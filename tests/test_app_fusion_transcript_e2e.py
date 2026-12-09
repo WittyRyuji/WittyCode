@@ -48,9 +48,7 @@ def test_fusion_activity_stays_above_opening_and_answer(tmp_path, monkeypatch, p
                 [WORKER],
                 LIGHT,
             )
-            settings.fusion_preference = (
-                25  # No debate calls; both kinds still travel through declare_topic.
-            )
+            settings.fusion_preference = 25  # An enabled discussion still gets one round.
             result = await rig.core.call(
                 "session.new", {"projectId": str(rig.project), "fusion": True, "autonomy": "full"}
             )
@@ -59,11 +57,35 @@ def test_fusion_activity_stays_above_opening_and_answer(tmp_path, monkeypatch, p
             batch = calls(
                 [
                     ("read_file", json.dumps({"file_path": "stock.txt"}), f"read_{i}", f"item_{i}")
-                    for i in range(34)
+                    for i in range(33)
                 ]
             )
             rig.plan.script(
                 _declare(kind, "discussion", "核对库存", next_step=OPENING),
+                *(
+                    [
+                        say("Is the stock current?"),
+                        say('{"hypothesis":"Check stock.","open_issue":""}'),
+                    ]
+                    if kind == "complex"
+                    else []
+                ),
+                call(
+                    "get_detail",
+                    {
+                        "questions": [
+                            {
+                                "id": "stock",
+                                "level": "L3",
+                                "question": "Read stock.txt.",
+                                "deps": [],
+                            }
+                        ]
+                    },
+                    call_id="stock",
+                ),
+                say('{"read":"stock.txt"}'),
+                say('{"facts":[{"path":"stock.txt","line":1,"fact":"4"}],"unknown":[]}'),
                 [("hold", "reads"), *batch],
                 [("hold", "answer"), *say(FINAL)],
             )

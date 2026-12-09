@@ -26,13 +26,14 @@ import struct
 import zipfile
 import zlib
 from collections.abc import Callable
-from contextlib import ExitStack
+from core.tool.local_file import open_local
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import BinaryIO
 from urllib.parse import unquote, urlsplit
 
 from core.prompt.attachment import image_size, sniff_image
+from desktop.ui.inline_svg import SvgProblem, static_svg
 
 PANEL_BYTES = 1_500_000
 """How much of a file the side panel reads."""
@@ -104,7 +105,7 @@ PREVIEW_VIDEOS = frozenset(
     ".mp4 .m4v .mov .webm .mkv .avi .wmv .mpg .mpeg .ogv .3gp .ts .m2ts".split()
 )
 # The assistant body opts into a narrower set than an explicitly opened file inspector.
-INLINE_IMAGES = frozenset(".png .apng .jpg .jpeg .jfif .jpe .gif .webp".split())
+INLINE_IMAGES = frozenset(".png .apng .jpg .jpeg .jfif .jpe .gif .webp .svg".split())
 INLINE_VIDEOS = frozenset(".mp4 .m4v .mov .3gp .webm .mkv".split())
 INLINE_IMAGE_BYTES = 6 * 1024**2
 INLINE_IMAGE_PIXELS = 16_000_000
@@ -229,81 +230,13 @@ def _inline_parts(
     return root, parts
 
 
-def _open_inline_windows(root: Path, parts: tuple[str, ...]) -> int:
-    import ctypes as c
-    import msvcrt
-    from ctypes import wintypes as w
-
-    kernel = c.WinDLL("kernel32", use_last_error=True)
-    drive_type, create, attrs, close = (
-        kernel.GetDriveTypeW,
-        kernel.CreateFileW,
-        kernel.GetFileInformationByHandleEx,
-        kernel.CloseHandle,
-    )
-    drive_type.argtypes, drive_type.restype = [w.LPCWSTR], w.UINT
-    create.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID, w.DWORD, w.DWORD, w.HANDLE]
-    create.restype = w.HANDLE
-    attrs.argtypes, attrs.restype = [w.HANDLE, c.c_int, w.LPVOID, w.DWORD], w.BOOL
-    close.argtypes, close.restype = [w.HANDLE], w.BOOL
-    # Including mapped drives: only removable, fixed, optical and RAM drives may be touched.
-    if not re.fullmatch(r"[A-Za-z]:", root.drive) or drive_type(root.anchor) not in (2, 3, 5, 6):
-        raise FileProblem(_INLINE_PATH)
-
-    def open_one(path: Path, directory: bool) -> int:
-        # OPEN_REPARSE_POINT opens each object itself, not its target (including junctions/cloud placeholders).
-        # Share read only while descending, so an ancestor cannot be swapped or retagged before the final open.
-        access, flags = (0x81, 0x02200000) if directory else (0x80000000, 0x00200000)
-        handle = create(str(path), access, 1, None, 3, flags, None)
-        if handle == c.c_void_p(-1).value:
-            raise c.WinError(c.get_last_error())
-        info = (w.DWORD * 2)()  # FILE_ATTRIBUTE_TAG_INFO
-        if not attrs(handle, 9, c.byref(info), c.sizeof(info)):
-            error = c.WinError(c.get_last_error())
-            close(handle)
-            raise error
-        if (
-            info[0] & stat.FILE_ATTRIBUTE_REPARSE_POINT
-            or bool(info[0] & stat.FILE_ATTRIBUTE_DIRECTORY) != directory
-        ):
-            close(handle)
-            raise FileProblem(_INLINE_PATH)
-        return handle
-
-    path = Path(root.anchor)
-    with ExitStack() as ancestors:
-        for part in (*root.parts[1:], *parts[:-1]):
-            path /= part
-            ancestors.callback(close, open_one(path, True))
-        handle = open_one(path / parts[-1], False)
-        try:
-            return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
-        except BaseException:
-            close(handle)
-            raise
-
-
-def _open_inline_posix(root: Path, parts: tuple[str, ...]) -> int:
-    # The desktop target is Windows; keep descriptor-relative traversal for non-Windows core/test users too.
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-    directory = os.open(root.anchor, flags | os.O_DIRECTORY)
-    try:
-        for part in (*root.parts[1:], *parts[:-1]):
-            child = os.open(part, flags | os.O_DIRECTORY, dir_fd=directory)
-            os.close(directory)
-            directory = child
-        return os.open(parts[-1], flags, dir_fd=directory)
-    finally:
-        os.close(directory)
-
-
 def _open_inline(
     raw: str, project: str | Path, suffixes: frozenset[str], limit: int
 ) -> tuple[Path, BinaryIO]:
     root, parts = _inline_parts(raw, project, suffixes)
     path = root.joinpath(*parts)
     try:
-        fd = (_open_inline_windows if os.name == "nt" else _open_inline_posix)(root, parts)
+        fd = open_local(root, parts)
         try:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
@@ -314,6 +247,8 @@ def _open_inline(
         except BaseException:
             os.close(fd)
             raise
+    except PermissionError as error:
+        raise FileProblem(_INLINE_PATH) from error
     except FileNotFoundError as error:
         raise FileProblem("在此会话的项目中找不到这个媒体文件。") from error
     except OSError as error:
@@ -334,6 +269,12 @@ def inline_image(
     if len(data) > INLINE_IMAGE_BYTES:
         raise FileProblem("图片太大，不能在正文中预览。")
     mime = PREVIEW_IMAGES[path.suffix.lower()]
+    if mime == "image/svg+xml":
+        try:
+            clean = static_svg(data, max_pixels=INLINE_IMAGE_PIXELS)
+        except SvgProblem as problem:
+            raise FileProblem(str(problem)) from problem
+        return {"url": _image_url(clean, mime)}
     actual = sniff_image(data)
     dimensions = (
         image_size(data) if actual == ("image/png" if mime == "image/apng" else mime) else None

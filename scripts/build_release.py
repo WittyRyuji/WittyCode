@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import struct
@@ -46,6 +47,7 @@ HOST_PYTHON = frozenset(
         "expert_roster.py",
         "file_panel.py",
         "files.py",
+        "inline_svg.py",
         "history_pages.py",
         "history_panel.py",
         "project_panel.py",
@@ -307,16 +309,16 @@ def build_setup_exe(archive: Path, work: Path, version: str) -> None:
         struct.pack("<Q", len(payload)) + version.encode("utf-8").ljust(32, b"\0") + SETUP_MAGIC
     )
     exe = archive.with_suffix(".exe")
-    exe.write_bytes(stub + payload + footer)
+    with exe.open("xb") as handle:
+        handle.write(stub + payload + footer)
     report = work / "selftest.txt"
     done = subprocess.run([str(exe), "--selftest", str(report)], timeout=600)
     text = report.read_text(encoding="utf-8").strip() if report.is_file() else "no report"
     if done.returncode != 0:
         raise SystemExit(f"the single-file exe failed its self-test: {text}")
     digest = hashlib.sha256(exe.read_bytes()).hexdigest()
-    (archive.parent / (exe.name + ".sha256")).write_text(
-        f"{digest} *{exe.name}\n", encoding="ascii"
-    )
+    with (archive.parent / (exe.name + ".sha256")).open("x", encoding="ascii") as handle:
+        handle.write(f"{digest} *{exe.name}\n")
     print(f"exe: {exe} ({exe.stat().st_size / 1e6:.0f} MB) — {text}\nsha256: {digest}")
 
 
@@ -384,16 +386,15 @@ Use the single-file installer for first install or upgrade. The installed WittyC
 
 
 def zip_folder(folder: Path, target: Path) -> str:
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+    with zipfile.ZipFile(target, "x", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         for path in sorted(folder.rglob("*")):
             archive.write(path, Path(folder.name) / path.relative_to(folder))
     digest = hashlib.sha256()
     with target.open("rb") as handle:
         for block in iter(lambda: handle.read(1 << 20), b""):
             digest.update(block)
-    (target.parent / (target.name + ".sha256")).write_text(
-        f"{digest.hexdigest()} *{target.name}\n", encoding="ascii"
-    )
+    with (target.parent / (target.name + ".sha256")).open("x", encoding="ascii") as handle:
+        handle.write(f"{digest.hexdigest()} *{target.name}\n")
     return digest.hexdigest()
 
 
@@ -405,20 +406,76 @@ def smoke(folder: Path) -> None:
     )
 
 
+def build_info(branch: str | None = None, commit: str | None = None) -> dict[str, str]:
+    """Identify the actual checkout, or require explicit provenance for an archive."""
+    if (branch is None) != (commit is None):
+        raise SystemExit("--branch and --commit must be supplied together")
+    if branch is not None and (ROOT / ".git").exists():
+        raise SystemExit("--branch and --commit are only for source archives")
+    if branch is None:
+        if not (ROOT / ".git").exists():
+            raise SystemExit("source archive requires --branch and --commit")
+        env = {
+            key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")
+        }
+
+        def rev(*args: str) -> str:
+            return subprocess.check_output(
+                ["git", "rev-parse", *args],
+                cwd=ROOT,
+                env=env,
+                encoding="utf-8",
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+            ).strip()
+
+        try:
+            if Path(rev("--show-toplevel")).resolve(strict=True) != ROOT.resolve():
+                raise SystemExit("Git worktree does not match the release source root")
+            branch, commit = rev("--abbrev-ref", "HEAD"), rev("--verify", "HEAD^{commit}")
+        except (OSError, UnicodeError, subprocess.SubprocessError) as error:
+            raise SystemExit("cannot determine release source revision") from error
+    if (
+        not branch
+        or not branch.strip()
+        or len(branch) > 200
+        or re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]", branch)
+        or not commit
+        or not re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", commit)
+    ):
+        raise SystemExit("invalid build branch or commit (expected the full Git object ID)")
+    return {"branch": branch, "commit": commit}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-smoke", action="store_true")
     parser.add_argument("--no-zip", action="store_true")
     parser.add_argument("--keep-work", action="store_true")
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=ROOT / "dist",
+        help="parent directory for release artifacts",
+    )
+    parser.add_argument("--branch", help="source branch for an archive without .git")
+    parser.add_argument("--commit", help="full source commit for an archive without .git")
     options = parser.parse_args()
     if sys.version_info[:2] != (3, 11):
         raise SystemExit("run this with the project's Python 3.11 (.venv)")
     version = project_version()
     name = f"WittyCode-{version}-win-x64"
-    out = ROOT / "dist" / name
-    if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
+    info = build_info(options.branch, options.commit)
+    output_dir = options.output_dir.resolve()
+    out = output_dir / name
+    suffixes = (".zip", ".zip.sha256", ".exe", ".exe.sha256")
+    artifacts = [out, *(out.with_name(name + suffix) for suffix in suffixes)]
+    if any(os.path.lexists(path) for path in artifacts):
+        raise SystemExit("release output already exists; choose a new --output-dir")
+    out.mkdir(parents=True, exist_ok=False)
+    (out / "BUILD-INFO.json").write_text(
+        json.dumps(info, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
     work = Path(tempfile.mkdtemp(prefix="wittycode-release-"))
     try:
         dists = runtime_distributions()
@@ -438,9 +495,7 @@ def main() -> int:
         if not options.no_smoke:
             smoke(out)
         if not options.no_zip:
-            archive = ROOT / "dist" / f"{name}.zip"
-            if archive.exists():
-                archive.unlink()
+            archive = output_dir / f"{name}.zip"
             digest = zip_folder(out, archive)
             print(f"zip: {archive} ({archive.stat().st_size / 1e6:.0f} MB)\nsha256: {digest}")
             build_setup_exe(archive, work, version)

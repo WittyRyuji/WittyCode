@@ -157,7 +157,7 @@ def test_order_seat_survives_amendment_takeover_and_revocation(tmp_path) -> None
 
 def test_v12_public_signatures_independent_join_and_notification_levels(tmp_path) -> None:
     required = {
-        "plan_init": ["goal", "constraints", "plan_id"],
+        "plan_init": ["goal", "constraints", "plan_id", "preview"],
         "task_join": ["task_id"],
         "task_budget": ["task_id", "is_newrun", "last_run_result"],
         "task_push": ["task_id"],

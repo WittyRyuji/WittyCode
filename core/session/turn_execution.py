@@ -270,8 +270,11 @@ class SubmittedTurn:
                         session.saved.items, session.saved.compaction, session.saved.masked
                     ),
                     next_notice=pending_notice if native is not None else None,
+                    completion_problem=fusion.orders.for_turn(turn.id).completion_problem,
                 )
             receipt.ensure_current()
+            if end.reason == "unverified":
+                turn.fusion_outcome = session.saved.turns[-1].fusion_outcome = "unverified"
             if tools.connections is not None and end.reason != "observer":
                 try:
                     await tools.connections.hooks(
@@ -353,7 +356,11 @@ class SubmittedTurn:
                 await self.fail(session, error)
                 return
             receipt.ensure_current()
-        note = stop_note(end, session.execution.step_ceiling if session.execution else None)
+        note = (
+            f"Fusion 未验收：{end.detail}"
+            if end.reason == "unverified"
+            else stop_note(end, session.execution.step_ceiling if session.execution else None)
+        )
         if note:
             session.transcript.add_notice(note)
         release_steers(session, turn)

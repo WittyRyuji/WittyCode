@@ -42,6 +42,7 @@ async def finish_binding(
     save: Callable[[], Awaitable[bool]],
     history: Callable[[], list[dict[str, Any]]],
     next_notice: Callable[[], Awaitable[str | None]] | None,
+    completion_problem: Callable[[], str] | None = None,
 ) -> TurnEnd:
     """Deliver work-order notifications in the original Main binding."""
 
@@ -65,6 +66,10 @@ async def finish_binding(
         if notice is None:
             break
         end = await continue_turn(notice, end.steps)
+    if end.reason in ("done", "plan") and completion_problem and (reason := completion_problem()):
+        # The transport can end normally while the work is blocked. Preserve the answer (including
+        # honest reports of unknowns); only the host decides whether the task itself is verified.
+        end = TurnEnd("unverified", reason, end.steps)
     watcher.release_answer()
     await fusion.ratings.settle()
     return end

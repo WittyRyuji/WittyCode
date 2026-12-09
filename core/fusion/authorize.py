@@ -70,6 +70,13 @@ def verify(
         "SELECT 1 FROM members WHERE plan=? AND task=?", (task["plan"], task["id"])
     ).fetchone():
         raise DomainError(409, "Task is not joined to its plan")
+    from core.fusion.contract_receipts import current_graph, verify_inputs
+
+    flow = getattr(api, "flow", None)
+    if flow is not None and (problem := flow.dispatch_problem(db, task)):
+        raise DomainError(409, problem)
+    graph = current_graph(db, api, task, continuing=bool(previous and previous.get("checkpoint")))
+    verify_inputs(db, api, task, graph)
     view = execution_view(db, task)
     for dependency in view["deps"]:
         row = db.execute(

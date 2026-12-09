@@ -90,6 +90,11 @@ class MainOrders:
             admit=admit,
             record_request=record_request,
         )
+        self.eligible = eligible
+        self.candidates = lambda: profiles.candidates(
+            parent.manager.profile_root, runtime.registry.policy
+        )
+        self._runtime = runtime
         self.driver = SessionDriver(
             policy,
             prepare=partial(prepare_order, runtime),
@@ -120,4 +125,8 @@ class MainOrders:
             self._bound = MainTurnProtocol(
                 JobStore(root / "work_orders.sqlite"), self.driver, self._main.session_id, turn
             )
+            if self._runtime.gates.on("v3"):
+                self._bound.project = self._main.project
+                self._bound.plan_candidates = self.candidates
+                self._bound.plan_quality = lambda: self._runtime.registry.policy.preference
         return self._bound

@@ -6,13 +6,11 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""The real bridge from a declared complex topic to a read-only L1–L2 debate.
+"""Bridge an enabled preliminary discussion to tool-free L1 and L2 requests.
 
-``discuss`` is called by the controller's ``declare_topic`` handler only when the main Fusion model declared the
-discussion complex. It runs ``debate.run_debate`` with one tool-free, read-only request per seat — L1 on the policy
-main model, L2 on the first worker — at each seat's configured reasoning level, over ``manager.stream`` for ChatGPT
-and API models or ``AcpSummary`` for Devin. Budget is checked before every seat request, usage is charged like the
-title path, a seat that calls a tool, times out, or returns nothing usable is a failure, never a success.
+Use the configured Main and one available, preferably different-family L2 at their configured
+reasoning levels. Check budget before each request and record actual usage. A seat that calls a tool,
+times out or returns nothing usable cannot supply a discussion hypothesis.
 The ledger is keyed by a fingerprint of the turn's real user request, never by the topic string the model can
 rename at will: a retried turn, a renamed topic or a subtask without its own user request lands on the same
 account, and a round is spent the moment its L2 request starts, so a failed seat cannot hand it back.
@@ -23,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
-import logging
+import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -31,8 +29,18 @@ from core.provider.openai.errors import RequestNotSent
 from core.provider.inference import CallBegun, CallDone, Finished, Started, TextDelta, TextDone
 from core.provider.openai.responses import build_request
 from core.prompt.input import user_message
-from core.fusion.router import SEAT_ROLE
-from core.fusion.debate import STATUS_CONCLUDED, DebateError, DebateResult, run_debate
+from core.fusion import profiles, review_seat
+from core.fusion.backends import GUARDED, native_model
+from core.fusion.debate import (
+    SEAT_L1,
+    SEAT_L2,
+    STATUS_CONCLUDED,
+    STATUS_SKIPPED,
+    DebateError,
+    DebateResult,
+    debate_band,
+    run_debate,
+)
 from core.fusion.policy import FusionError
 from core.harness import compact
 from core.harness.diagnostics import MAX_RECORDS
@@ -40,7 +48,6 @@ from core.harness.diagnostics import MAX_RECORDS
 if TYPE_CHECKING:
     from core.session.conversation import HarnessSession
 
-log = logging.getLogger(__name__)
 SEAT_SECONDS = 120.0
 MAX_INPUT = 24_000
 MAX_OUTPUT = 16_000
@@ -78,11 +85,10 @@ def _ledger(controller: HarnessSession) -> dict[str, dict[str, Any]]:
         for key, item in entries.items():
             if not isinstance(key, str) or not isinstance(item, dict):
                 continue
-            rounds, issues, conclusion = (
-                item.get("rounds"),
-                item.get("issues"),
-                item.get("conclusion"),
-            )
+            rounds, issues = item.get("rounds"), item.get("issues")
+            # Older sessions stored a verdict. Reuse it only as an unverified hypothesis.
+            hypothesis = item.get("hypothesis", item.get("conclusion"))
+            open_issue = item.get("open_issue")
             clean[key] = {
                 "rounds": rounds
                 if isinstance(rounds, int) and not isinstance(rounds, bool) and rounds >= 0
@@ -90,7 +96,8 @@ def _ledger(controller: HarnessSession) -> dict[str, dict[str, Any]]:
                 "issues": [i[:_LEDGER_TEXT] for i in issues if isinstance(i, str)][:_LEDGER_ISSUES]
                 if isinstance(issues, list)
                 else [],
-                "conclusion": conclusion[:2000] if isinstance(conclusion, str) else "",
+                "hypothesis": hypothesis[:2000] if isinstance(hypothesis, str) else "",
+                "open_issue": open_issue[:_LEDGER_TEXT] if isinstance(open_issue, str) else "",
                 "topic": item["topic"][:_LEDGER_TEXT] if isinstance(item.get("topic"), str) else "",
             }
     while len(clean) > _LEDGER_ENTRIES:
@@ -111,7 +118,7 @@ def _request_key(controller: HarnessSession) -> str | None:
 def _pending_key(entries: dict[str, dict[str, Any]]) -> str | None:
     """The newest still-open entry, where a declare without its own user request (a retry or a subtask) belongs."""
     for key in reversed(list(entries)):
-        if not entries[key].get("conclusion"):
+        if not entries[key].get("hypothesis"):
             return key
     return None
 
@@ -130,40 +137,53 @@ def _turn_cache(controller: HarnessSession) -> dict[str, DebateResult]:
 
 
 def result_text(result: DebateResult) -> str:
-    """The tool-result text the model sees for one debate outcome."""
-    if result.status == "skipped":
-        return "The topic was not debated: the quality slider is too low or its rounds are spent. Answer directly."
-    if result.status == "concluded":
-        return (
-            f"Debate concluded after {result.total_rounds} round(s). Return this as the discussion's answer; "
-            f"do not delegate or plan execution unless the user asked for it.\n\n{result.conclusion}"
-        )
-    open_issue = f"\n\nOpen issue: {result.open_issue}" if result.open_issue else ""
-    return (
-        f"Debate stopped after {result.total_rounds} round(s) without a conclusion; report this honestly, "
-        f"do not call it settled.{open_issue}"
-    )
+    """Render a discussion as unverified input to Get Detail, never as a verdict."""
+    if result.status == STATUS_SKIPPED:
+        lines = ["Preliminary discussion did not run."]
+    elif not result.rounds:
+        lines = ["Reused an earlier preliminary discussion; no new rounds ran."]
+    else:
+        lines = [f"Preliminary discussion ran {result.rounds} round(s). No facts were verified."]
+    if result.note:
+        lines.append(result.note)
+    if result.hypothesis:
+        lines.append(f"Unverified hypothesis: {result.hypothesis}")
+    if result.open_issue:
+        lines.append(f"Question to verify: {result.open_issue}")
+    return "\n".join(lines)
 
 
 DECLARE_TOPIC = "declare_topic"
 _MAX_OPENING_CHARS = 240
+_USER_DISCUSSION = re.compile(
+    r"(?<![\w-])discussion[`*]*\s*[:=：＝]\s*[`*]*(true|false)\b", re.IGNORECASE
+)
 DECLARE_TOPIC_DECLARATION: dict[str, Any] = {
     "name": DECLARE_TOPIC,
     "description": (
-        "Declare what this user turn is before acting on it. kind: 'simple' when no debate is needed, "
-        "'complex' for an open question that needs the read-only L1\u2013L2 debate the harness runs. intent: "
-        "'discussion' when the user only wants an answer, 'plan' when they want a plan, 'execute' when they want the "
-        "change carried out. A complex kind runs the debate once; its verdict comes back as this tool's result. "
-        "plan/execute intents also return the team's model profile snapshot for planning. One declaration per turn: "
-        "renaming the topic does not reopen it. For substantive work, use next_step to tell the user what you will do first."
+        "Declare this turn once before substantive work. Discussion controls only the preliminary, tool-free "
+        "L1–L2 discussion; intent separately describes what the user asked for. Both paths go to Get Detail. "
+        "Any hypotheses or open questions returned by discussion still need evidence. This tool grants no "
+        "execution authorization. For substantive work use next_step to tell the user what you will do first."
     ),
     "parameters": {
         "type": "object",
         "properties": {
+            "discussion": {
+                "type": "boolean",
+                "description": "Honor the user's explicit Discussion choice. Otherwise decide whether an L2 "
+                "challenge would help and give one short discussion_reason.",
+            },
+            "discussion_reason": {
+                "type": "string",
+                "maxLength": _MAX_OPENING_CHARS,
+                "description": "One sentence explaining Main's choice if the user did not specify it.",
+            },
             "kind": {
                 "type": "string",
                 "enum": ["simple", "complex"],
-                "description": "Whether this turn needs the debate.",
+                "description": "Legacy argument: without discussion, simple skips and complex requests discussion. "
+                "Omit in new declarations.",
             },
             "intent": {
                 "type": "string",
@@ -181,18 +201,18 @@ DECLARE_TOPIC_DECLARATION: dict[str, Any] = {
                 "language: what you will do next, not hidden reasoning, results or an announcement that experts started.",
             },
         },
-        "required": ["kind", "intent", "topic"],
+        "required": ["intent", "topic"],
     },
 }
 DECLARE_TOPIC_GUIDANCE = (
     "Answer plain chat directly, without an opening or declaration. Before follow-up work, use declare_topic once "
     "and put one short, useful next step for the user in next_step (do not send a separate message). "
-    "Use kind=simple when no debate is needed, "
-    "kind=complex for an open question that benefits from the read-only L1\u2013L2 debate; intent says whether the "
-    "user wants a discussion, a plan or execution. The harness owns the debate's rounds and verdict — you only "
-    "declare. Simple execution can still delegate to Coder. A discussion intent ends in the answer: do not plan or "
-    "delegate. Plan/execute intents receive the team's model snapshot after any debate; in Plan mode you still "
-    "finish by submitting the plan for the user's approval."
+    "Honor any explicit user choice about Discussion. Otherwise set discussion=true when a preliminary L2 challenge "
+    "would help, or false to go straight to evidence; give one short discussion_reason. Set intent separately. "
+    "Either way call get_detail before answering or planning. Treat hypotheses, including reused ones, as unverified. "
+    "For discussion intent, answer after Get Detail; for plan intent, stop at the plan. For execute intent, "
+    "plan from evidence first and still obey the existing mode and authorization checks. "
+    "When planning, get the model candidates from plan_init(goal, preview=true), not declare_topic."
 )
 
 
@@ -215,24 +235,117 @@ SUBMIT_WORK_PLAN_DECLARATION: dict[str, Any] = {
 }
 
 
-def parse_topic(args: Mapping[str, Any]) -> tuple[tuple[str, str, str, str] | None, str]:
-    """Validate the routing fields; ignore unusable display text rather than changing the route."""
-    kind, intent, topic = args.get("kind"), args.get("intent"), args.get("topic")
-    if kind not in ("simple", "complex") or intent not in ("discussion", "plan", "execute"):
-        return None, "kind must be simple|complex and intent must be discussion|plan|execute."
-    if not isinstance(topic, str) or not topic.strip() or len(topic) > 2000:
-        return None, "Provide a non-empty topic of at most 2000 characters."
-    next_step = args.get("next_step")
-    next_step = (
-        " ".join(next_step.split())
-        if isinstance(next_step, str) and len(next_step) <= _MAX_OPENING_CHARS
+def _short_line(value: Any) -> str:
+    return (
+        " ".join(value.split())
+        if isinstance(value, str) and len(value) <= _MAX_OPENING_CHARS
         else ""
     )
-    return (kind, intent, " ".join(topic.split()), next_step), ""
+
+
+def parse_topic(
+    args: Mapping[str, Any],
+) -> tuple[tuple[str | None, str, str, str, bool | None, str] | None, str]:
+    """Validate routing fields; untrusted display text never changes the route."""
+    kind, intent, topic = args.get("kind"), args.get("intent"), args.get("topic")
+    if kind is not None and kind not in ("simple", "complex"):
+        return None, "Legacy kind must be simple or complex."
+    if intent not in ("discussion", "plan", "execute"):
+        return None, "intent must be discussion|plan|execute."
+    flags = [args[key] for key in ("discussion", "Discussion") if key in args]
+    if any(type(flag) is not bool for flag in flags) or len(flags) == 2 and flags[0] != flags[1]:
+        return None, "discussion must be a single boolean."
+    if not isinstance(topic, str) or not topic.strip() or len(topic) > 2000:
+        return None, "Provide a non-empty topic of at most 2000 characters."
+    return (
+        kind,
+        intent,
+        " ".join(topic.split()),
+        _short_line(args.get("next_step")),
+        flags[0] if flags else None,
+        _short_line(args.get("discussion_reason")),
+    ), ""
+
+
+def discussion_choice(
+    turn: Any, kind: str | None, discussion: bool | None, reason: str
+) -> tuple[bool, str]:
+    """An unambiguous explicit flag in the user message wins over Main's declaration."""
+    text = getattr(getattr(turn, "user_block", None), "text", "")
+    flags = {flag.lower() == "true" for flag in _USER_DISCUSSION.findall(text or "")}
+    if len(flags) == 1:
+        return flags.pop(), "The user explicitly set Discussion."
+    if discussion is None:
+        if kind is not None:
+            return kind == "complex", f"Used the legacy kind={kind} declaration."
+        return False, "No preliminary discussion requested; verify the question directly."
+    return discussion, reason or (
+        "Seek alternative explanations before verification."
+        if discussion
+        else "Verify the question without a preliminary challenge."
+    )
+
+
+def _discussion_seats(controller, fusion) -> tuple[dict[str, tuple[str, str | None]], str]:
+    """Resolve only configured, usable seats; a known different family outranks any same-family score."""
+    manager = controller.manager
+    policy = fusion.registry.policy
+
+    def usable(page: str, role: str) -> tuple[str, str | None] | None:
+        model = native_model(page)
+        if manager.model_info(model) is None:
+            return None
+        try:
+            return model, fusion.experts.reasoning_for(page, role)
+        except FusionError:
+            return None
+
+    def family(page: str) -> str:
+        api = getattr(manager, "api", None)
+        spec = api.spec(page) if page.startswith("api:") and api is not None else None
+        return review_seat.vendor(page, spec.native if spec is not None else "")
+
+    l1 = usable(policy.main, "main")
+    if l1 is None:
+        raise FusionError("The configured L1 is unavailable for discussion.")
+    workers = {
+        page: seat for page in policy.workers if (seat := usable(page, "worker")) is not None
+    }
+    if not workers:
+        raise FusionError("No configured L2 is available for discussion.")
+
+    main_family = family(policy.main)
+    families = {page: family(page) for page in workers}
+    different = [
+        page for page, name in families.items() if name and main_family and name != main_family
+    ]
+    same = [page for page, name in families.items() if name and name == main_family]
+    pool = different or same or list(workers)
+    notes = []
+    if not different:
+        notes.append(
+            "No usable different-family L2; used a same-family L2."
+            if same
+            else "Could not confirm a different-family L2; model family is unknown."
+        )
+    scores = {
+        row["model_id"]: row["aa_index"]
+        for row in profiles.candidates(manager.profile_root, policy)
+        if row["level"] == "L2" and row["aa_index"] is not None
+    }
+    ranked = [page for page in pool if page in scores]
+    if ranked:
+        chosen = max(ranked, key=scores.__getitem__)  # Equal scores keep configuration order.
+    else:
+        chosen = pool[0]
+        notes.append(
+            "All AA Intelligence Index scores in the selected L2 pool are unknown; used configuration order."
+        )
+    return {SEAT_L1: l1, SEAT_L2: workers[chosen]}, " ".join(notes)
 
 
 async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
-    """Run the read-only L1–L2 debate for one declared complex topic and charge its real usage.
+    """Run the enabled read-only L1–L2 discussion and charge its real usage.
 
     Raises ``FusionError`` outside Fusion mode or without a usable seat model; a stopped controller, a seat that
     touches tools or a malformed reply ends the debate in an honest failure (``DebateError``), not a conclusion.
@@ -243,27 +356,10 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
     topic = " ".join(topic.split())
     if not topic:
         raise FusionError("A debate needs a topic.")
+    from core.fusion.summary import seat_stream
+
     policy = fusion.registry.policy
     turn = controller._turn
-    entries = _ledger(controller)
-    key = _request_key(controller) or _pending_key(entries) or "t:" + _norm(topic)
-    entry = entries.pop(key, {"rounds": 0, "issues": [], "conclusion": "", "topic": ""})
-    entries[key] = entry  # A touched entry becomes the newest account.
-    if not entry["topic"]:
-        entry["topic"] = topic[:_LEDGER_TEXT]
-    cache = _turn_cache(controller)
-    if key in cache:
-        return cache[key]  # One declare per request per turn: repeated asks must not reopen rounds.
-    if entry["conclusion"]:
-        # The issue was settled before, possibly in an earlier session: re-read the answer, do not re-debate it.
-        result = DebateResult(
-            status=STATUS_CONCLUDED,
-            topic=topic,
-            total_rounds=entry["rounds"],
-            conclusion=entry["conclusion"],
-        )
-        cache[key] = result
-        return result
 
     def alive() -> bool:
         return (
@@ -273,16 +369,46 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
             and not getattr(turn, "stopping", False)
         )
 
-    async def seat(seat: str, instructions: str, text: str) -> str:
-        from core.fusion.backends import native_model
+    if not alive():
+        raise DebateError("The debate was stopped.")
+    entries = _ledger(controller)
+    key = _request_key(controller) or _pending_key(entries) or "t:" + _norm(topic)
+    entry = entries.pop(
+        key, {"rounds": 0, "issues": [], "hypothesis": "", "open_issue": "", "topic": ""}
+    )
+    entries[key] = entry  # A touched entry becomes the newest account.
+    if not entry["topic"]:
+        entry["topic"] = topic[:_LEDGER_TEXT]
+    cache = _turn_cache(controller)
+    if key in cache:
+        return cache[key]  # One declare per request per turn: repeated asks must not reopen rounds.
+    if entry["hypothesis"]:
+        result = DebateResult(
+            status=STATUS_CONCLUDED,
+            topic=topic,
+            total_rounds=entry["rounds"],
+            hypothesis=entry["hypothesis"],
+            open_issue=entry["open_issue"],
+        )
+        cache[key] = result
+        return result
+    _, cap = debate_band(policy.preference)
+    if entry["rounds"] >= cap:
+        result = DebateResult(
+            status=STATUS_SKIPPED,
+            topic=topic,
+            total_rounds=entry["rounds"],
+            note="The discussion round cap for this request is already spent.",
+        )
+        cache[key] = result
+        return result
 
+    seats, note = _discussion_seats(controller, fusion)
+
+    async def seat(seat: str, instructions: str, text: str) -> str:
         if not alive():
             raise DebateError("The debate was stopped.")
-        page = policy.seat_model(seat.upper())
-        model = native_model(page)
-        from core.fusion.backends import GUARDED
-        from core.fusion.summary import seat_stream
-
+        model, effort = seats[seat]
         native = model.startswith(GUARDED)
         items = [user_message(_bound(text))]
         fusion.budget.check(compact.estimate_items(items) + compact.estimate_text(instructions))
@@ -291,10 +417,20 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
             instructions=instructions,
             items=items,
             tools=[],
-            reasoning=fusion.experts.reasoning_for(page, SEAT_ROLE[seat.upper()]),
+            reasoning=effort,
             shape=controller.manager.shape,
         )
         stream = seat_stream(controller, model, before_prompt=alive)
+        registry = fusion.registry
+        needed = 2 if seat == SEAT_L2 else 1
+        if registry.policy.max_calls and registry.calls + needed > registry.policy.max_calls:
+            raise FusionError("Insufficient Fusion calls for the discussion round.")
+        registry.calls += 1  # Reserve on the turn's event loop, before handing off to the stream.
+        if seat == SEAT_L2:
+            entry["rounds"] += (
+                1  # Count the attempt even if a seat then fails, not a rejected budget check.
+            )
+            controller.checkpoints.now()
         body, finished, tool_call, requested = "", None, False, not native
         try:
             async with (
@@ -333,7 +469,9 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
                 requested = False  # A proven local failure cannot have consumed tokens.
             raise DebateError(f"The debate seat failed: {type(error).__name__}.") from error
         finally:
-            if requested:
+            if not requested:
+                registry.calls -= 1
+            else:
                 usage = finished.usage if finished is not None else None
                 fusion.budget.record_request(
                     finished, failed=finished is None or finished.incomplete or tool_call
@@ -352,24 +490,19 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
                 )
                 del controller.saved.requests[:-MAX_RECORDS]
 
-    def round_started(round_no: int) -> None:
-        if round_no > entry["rounds"]:
-            entry["rounds"] = round_no  # A started round is spent even when its seat then fails.
-            controller.checkpoints.now()
-
     result = await run_debate(
         policy.preference,
         topic,
         seat,
         prior_rounds=entry["rounds"],
         prior_issues=entry["issues"],
-        on_round=round_started,
     )
-    entry["rounds"] = max(entry["rounds"], result.total_rounds)
+    result.note = note
     issues = {_norm(item["open_issue"]) for item in result.transcript if item["open_issue"]} - {""}
     entry["issues"] = sorted({*entry["issues"], *issues})[:_LEDGER_ISSUES]
     if result.concluded:
-        entry["conclusion"] = result.conclusion[:2000]
+        entry["hypothesis"] = result.hypothesis[:2000]
+        entry["open_issue"] = result.open_issue[:_LEDGER_TEXT]
     cache[key] = result
     controller.checkpoints.now()
     return result

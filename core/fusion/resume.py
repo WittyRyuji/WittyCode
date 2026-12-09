@@ -119,6 +119,9 @@ async def _resume_plan(api: FusionProtocol, plan_id: str) -> int:
                 current = task_of(db, api.owner, ticket.task)
                 _, new = settle(db, ticket, current, observation.result)
                 if new:
+                    from core.fusion.contract_receipts import attest
+
+                    attest(db, api, current, turn, observation.result)
                     notices.append(
                         ("turn_ended", plan_id, ticket.task, turn, observation.result["outcome"])
                     )

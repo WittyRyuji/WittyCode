@@ -46,14 +46,19 @@ class FusionProtocol:
         self.owner, self.user_turn = owner, user_turn
         self._notify = notify
         self.stopped = False
+        self.verified_sources: set[tuple[str, int]] = set()
+        self.plan_candidates = None
+        self.plan_quality = None
+        self.project = None
+        self.plan_previewed = False
 
     async def plan_init(
-        self, goal: str, constraints: Any = None, plan_id: str | None = None
+        self, goal: str, constraints: Any = None, plan_id: str | None = None, preview: bool = False
     ) -> Receipt:
         """Generate a validated plan or replan inside this same user turn."""
 
         return await _async(
-            plan_init(self, goal, constraints, plan_id), operation="Plan generation"
+            plan_init(self, goal, constraints, plan_id, preview), operation="Plan generation"
         )
 
     def task_join(self, task_id: str) -> Receipt:

@@ -31,7 +31,8 @@ PLAN_FORMAT = generation_prompt(
     '"paths":["src"],"acceptance":"how it is checked","deps":[],"risk":30}]}. Use short local ids; '
     'risk is 0-100, how hard and risky the task is. The "paths" of a task are only the project files or folders it may create or change: any project file can be '
     "read, so leave out what a task only reads, and a task that only reads or checks lists none. "
-    "Tasks whose paths do not overlap run at the same time. Give dependencies by local id. Do not "
+    "Tasks can run in parallel only when their prerequisites are met and write paths do not overlap. "
+    "Give dependencies by local id. Do not "
     "choose models, budgets or experts."
 )
 DEFAULT_STEPS = 24

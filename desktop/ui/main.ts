@@ -1,9 +1,10 @@
 // Window boundary for the Electron host. The composition root supplies the child and the installed page,
 // not values received from the renderer. A preview must never inherit this window's preload or IPC handlers.
 import { app, BrowserWindow, protocol, session } from "electron";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { getBuildId } from "./buildinfo";
 import { commands } from "./commands";
 import { nativeActions } from "./nativeActions";
 import { ServiceClient, type ServicePipe } from "./serviceClient";
@@ -29,7 +30,7 @@ function createWindow(preload?: string, trustedPage?: string): BrowserWindow {
     ...(preload && { minWidth: MIN_WIDTH, minHeight: MIN_HEIGHT }),
     webPreferences: { preload, session: profile, sandbox: true, contextIsolation: true,
       nodeIntegration: false, webviewTag: !!trustedPage, webSecurity: true,
-      additionalArguments: preload ? [`--wittycode-commands=${Object.keys(commands).join(",")}`, `--wittycode-build-id=${getBuildId()}`] : [],
+      additionalArguments: preload ? [`--wittycode-commands=${Object.keys(commands).join(",")}`, `--wittycode-build-id=${getBuildId(app.isPackaged, process.resourcesPath, __dirname)}`] : [],
       autoplayPolicy: preload ? "no-user-gesture-required" : "user-gesture-required" },
   });
   // Chromium requests permission at write time, separately from checking permission state.
@@ -132,17 +133,4 @@ export function desktopWindow(pageFile: string, preload: string, child: ServiceP
     throw error;
   });
   return { win, loaded, finished };
-}
-
-function getBuildId(): string {
-  if (app.isPackaged) return "";
-  // Resolve Git metadata from the host checkout, never from the user's open project.
-  const rev = (flag: string) => execFileSync("git", ["rev-parse", flag, "HEAD"], {
-    cwd: __dirname, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 1000, windowsHide: true,
-  }).trim();
-  try {
-    return `${rev("--abbrev-ref")} · ${rev("--short")}`;
-  } catch {
-    return ""; // Source archives and installations without Git still open normally.
-  }
 }

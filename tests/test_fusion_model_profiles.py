@@ -87,6 +87,25 @@ def seed_hash(root: Path, model: str, effort: str, row: dict) -> Path:
     return path
 
 
+def test_plan_roster_reads_only_the_aa_catalog_once_and_keeps_each_level(tmp_path, monkeypatch):
+    roster = SimpleNamespace(main=MODEL, workers=(OTHER_MODEL, SOL, "unrated"), lights=(SOL, MODEL))
+    seed(tmp_path, {SOL: MEASURED, "unrated": {"score": None, "cost": 10}})
+    read, paths = profiles._read_json, []
+
+    def observed(path):
+        paths.append(path)
+        return read(path)
+
+    monkeypatch.setattr(profiles, "_read_json", observed)
+    result = profiles.candidates(tmp_path, roster)
+    assert paths == [catalog_path(tmp_path)]
+    assert [(row["level"], row["model_id"], row["aa_index"]) for row in result] == [
+        (level, model, MEASURED["score"] if model == SOL else None)
+        for level, pool in (("L1", (MODEL,)), ("L2", roster.workers), ("L3", roster.lights))
+        for model in pool
+    ]
+
+
 def test_stored_catalog_contains_only_two_metrics_per_exact_model_id(tmp_path):
     one = profiles.ensure(tmp_path, MODEL, lambda _: {**MEASURED, "effort": "max", "fetchedAt": 22})
     two = profiles.ensure(tmp_path, "API:DEMO:MODEL", lambda _: {"score": 22, "cost": 0})
@@ -395,7 +414,7 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
         from core.fusion.router import team_snapshot
 
         plan = await team_snapshot(fusion, manager.profile_root)
-        assert "plan_init(goal, constraints)" in plan and "Cognition FrontierCode 2.0" in plan
+        assert "plan_init(goal, preview=true)" in plan and "Cognition FrontierCode 2.0" in plan
         assert f"L2: {SWE} @ max — 41.3%, $4.44" in plan and "26.1%" not in plan
         assert "not used for automatic ranking" in plan and cognition_benchmark.URL in plan
         for effort, expected in (("medium", "26.1%, $0.77"), (None, None), ("high", None)):

@@ -78,10 +78,22 @@ NOTICE_DECLARATION = {
 def bind_main(main, protocol) -> TurnOperations:
     runtime = main.active_team
     operations = TurnOperations()
+    flow = None
+    if main._fusion_identity is None and runtime.gates.on("v3"):
+        from core.fusion.detail_dispatch import GET_DETAIL_DECLARATION
+        from core.fusion.turn_flow import TurnFlow
+
+        flow = protocol.flow = TurnFlow(main, protocol)
+        operations.add(GET_DETAIL_DECLARATION, flow.detail)
 
     async def work_order(call):
+        if flow is not None and call.name == "plan_init" and not call.args.get("preview"):
+            if problem := flow.before_plan():
+                return Outcome(problem, True)
         receipt = await work_order_tools.dispatch(protocol, call.name, call.args)
         ok = receipt == 0 or isinstance(receipt, list) and bool(receipt) and receipt[0] == 0
+        if ok and flow is not None:
+            flow.accepted(call, receipt)
         return Outcome(json.dumps(receipt, ensure_ascii=False), not ok)
 
     for schema in work_order_tools.declarations():
@@ -108,7 +120,11 @@ def bind_main(main, protocol) -> TurnOperations:
         return Outcome(json.dumps(receipt, ensure_ascii=False), not ok)
 
     operations.add(CHECK_DECLARATION, check_task, allow_plan=False)
-    operations.guard = partial(intent_guard, lambda: runtime.declarations.state(main._turn))
+    operations.guard = (
+        flow.guard
+        if flow
+        else partial(intent_guard, lambda: runtime.declarations.state(main._turn))
+    )
 
     if runtime.drive_io.enabled:
         used = runtime.ratings.used if runtime.ratings.enabled else None

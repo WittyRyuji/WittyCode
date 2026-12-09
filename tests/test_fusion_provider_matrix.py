@@ -19,15 +19,32 @@ import pytest
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
 from tests.fusion_backend_support import RUNNERS, api_call, configure, peers
+from tests.fusion_verified_support import detail_question, evidence_responses, read_constraints
 from tests.test_app_api import says
 
 EVIDENCE = "Matrix evidence from the worktree."
 GOAL = "Confirm the worktree evidence."
-PROPOSAL = {
-    "tasks": [
-        {"id": "matrix", "goal": GOAL, "paths": [], "acceptance": "Report the evidence exactly."}
-    ]
-}
+
+
+def test_verified_matrix_fixture_describes_read_only_evidence():
+    from core.fusion.plan_complexity import calculate
+    from core.fusion.plan_graph import derive
+    from tests.fusion_verified_support import detail_question, evidence_responses, read_constraints
+
+    question = detail_question("L3")["questions"][0]
+    read, receipt = evidence_responses(EVIDENCE)
+    constraints = read_constraints(GOAL)
+    assert question["deps"] == [] and question["level"] == "L3"
+    assert read == {"read": "evidence.txt"}
+    assert receipt == {
+        "facts": [{"path": "evidence.txt", "line": 1, "fact": EVIDENCE}],
+        "unknown": [],
+    }
+    tasks, edges = derive(constraints["tasks"], {("evidence.txt", 1)})
+    assert not edges and not tasks[0]["paths"] and not tasks[0]["outputs"]
+    assert calculate(constraints["complexity_detail"], tasks, {("evidence.txt", 1)}, 0)["read_only"]
+
+
 LOCAL = (
     "plan",
     "api",
@@ -82,18 +99,13 @@ def test_v12_work_order_across_backends(tmp_path, monkeypatch, main_runner, work
                 )
             )["id"]
             main = core.sessions[cid].controller
-            await configure(core, models, main_runner, worker_runner, worker_runner)
+            evidence_runner = worker_runner if worker_runner in LOCAL else main_runner
+            await configure(core, models, main_runner, worker_runner, evidence_runner)
             assert (
                 await core.call("session.choose", {"id": cid, "field": "model", "value": "fusion"})
             )["ok"]
 
-            planner = (
-                main_runner
-                if main_runner in LOCAL
-                else worker_runner
-                if worker_runner in LOCAL
-                else ""
-            )
+            has_evidence_seat = evidence_runner in LOCAL
             if main_runner in LOCAL:
                 backends[main_runner].script(
                     tool(
@@ -102,12 +114,20 @@ def test_v12_work_order_across_backends(tmp_path, monkeypatch, main_runner, work
                         {"kind": "simple", "intent": "execute", "topic": GOAL},
                         "declare",
                     ),
-                    tool(main_runner, "plan_init", {"goal": GOAL}, "plan"),
+                    tool(main_runner, "get_detail", detail_question(), "detail"),
                 )
-            if planner:
-                text(planner, json.dumps(PROPOSAL))
+            if has_evidence_seat:
+                for response in evidence_responses(EVIDENCE):
+                    text(evidence_runner, json.dumps(response))
             if main_runner in LOCAL:
                 backends[main_runner].script(
+                    tool(main_runner, "plan_init", {"goal": GOAL, "preview": True}, "preview"),
+                    tool(
+                        main_runner,
+                        "plan_init",
+                        {"goal": GOAL, "constraints": read_constraints(GOAL)},
+                        "plan",
+                    ),
                     lambda body: tool(main_runner, "task_join", {"task_id": _task(body)}, "join"),
                     lambda body: tool(
                         main_runner,
@@ -117,7 +137,7 @@ def test_v12_work_order_across_backends(tmp_path, monkeypatch, main_runner, work
                     ),
                     lambda body: tool(main_runner, "task_push", {"task_id": _task(body)}, "push"),
                 )
-            if planner and worker_runner in LOCAL:
+            if worker_runner in LOCAL:
                 text(worker_runner, EVIDENCE)
             if main_runner in LOCAL:
                 text(main_runner, "Pushed.")
@@ -134,15 +154,15 @@ def test_v12_work_order_across_backends(tmp_path, monkeypatch, main_runner, work
             prompt = GOAL if main_runner in LOCAL else "[fusion-v12-matrix] " + GOAL
             assert (await core.call("session.send", {"id": cid, "text": prompt}))["ok"]
             await finish_turn(main, timeout=35)
-            assert [t.status for t in main.saved.turns] == ["done"], [
-                t.error for t in main.saved.turns
-            ]
+            assert [t.status for t in main.saved.turns] == [
+                "done" if has_evidence_seat else "interrupted"
+            ], [t.error for t in main.saved.turns]
             experts = [c for c in main.manager.controllers if c.saved.origin.get("app") == "fusion"]
             ledger = (
                 main.manager.sessions.outputs(main.session_id).root.parent / "work_orders.sqlite"
             )
-            if not planner:
-                assert not experts and "409" in str(main.saved.items[-3:])
+            if not has_evidence_seat:
+                assert not experts and "No directly controlled L3" in str(main.saved.items)
                 return
             with sqlite3.connect(ledger) as db:
                 assert [row[0] for row in db.execute("SELECT state FROM tasks")] == ["completed"]
@@ -152,12 +172,15 @@ def test_v12_work_order_across_backends(tmp_path, monkeypatch, main_runner, work
                 models[worker_runner].removeprefix("chatgpt:"),
             )
             assert EVIDENCE in str(expert.saved.items)
-            drafts = [
-                r
-                for r in (plan.requests if planner == "plan" else [b for _, _, b in api.posts])
-                if "Answer with one JSON object" in json.dumps(r)
-            ]
-            assert len(drafts) == 1
+            requests = [*plan.requests, *(b for _, _, b in api.posts)]
+            assert not any("Answer with one JSON object" in json.dumps(r) for r in requests)
+            assert (
+                sum(
+                    "Investigate the question with read-only project evidence" in json.dumps(r)
+                    for r in requests
+                )
+                == 2
+            )
 
     asyncio.run(scenario())
 
@@ -190,14 +213,20 @@ def test_one_v12_plan_runs_both_members_of_both_expert_pools(tmp_path, monkeypat
             starts = ExpertStarts()
             main.manager.add_listener(starts.observe)
             # Duplicate human labels are not an execution identity. The planner cannot pick a seat.
-            proposal = {"tasks": [{"id": name, "goal": GOAL} for name in "abcd"]}
-            api.script(says(json.dumps(proposal)), says("API first."), says("API last."))
-            plan.script(say("Plan expert."))
-            assert (
-                await core.call("session.send", {"id": cid, "text": "[fusion-v12-batch] " + GOAL})
-            )["ok"]
+            proposal = read_constraints(GOAL)
+            proposal["tasks"] = [{**proposal["tasks"][0], "id": name} for name in "abcd"]
+            api.script(says("API first."), says("API last."))
+            plan.script(
+                *(say(json.dumps(r)) for r in evidence_responses(EVIDENCE)), say("Plan expert.")
+            )
+            prompt = "[fusion-v12-batch] " + GOAL + "\nMatrix constraints: " + json.dumps(proposal)
+            assert (await core.call("session.send", {"id": cid, "text": prompt}))["ok"]
             await finish_turn(main, timeout=50)
-            assert [turn.status for turn in main.saved.turns] == ["done"]
+            assert [turn.status for turn in main.saved.turns] == ["done"], [
+                (i.get("call_id"), str(i.get("output", ""))[:130], str(i.get("output", ""))[-190:])
+                for i in main.saved.items
+                if i.get("type") == "function_call_output"
+            ]
             registry = main.active_team.registry
             assert registry.policy.main == models["devin"]
             restored = FusionRegistry.from_json(project, registry.to_json())

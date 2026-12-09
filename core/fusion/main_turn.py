@@ -30,12 +30,18 @@ class MainTurnProtocol(FusionProtocol):
         self._dispatching: set[asyncio.Task[None]] = set()
         self._results = driver.pending_results
         self._stop_signal: asyncio.Future[None] | None = None
+        self.flow = None
         super().__init__(store, driver, owner=owner, user_turn=turn, notify=self._receive)
+
+    def completion_problem(self) -> str:
+        return self.flow.completion_problem() if self.flow is not None else ""
 
     def stop(self) -> None:
         if self.stopped:
             return
         self.stopped = True
+        if self.flow is not None:
+            self.flow.stop()
         self._receipts.clear()
         for work in self._dispatching:
             if not work.cancelling():

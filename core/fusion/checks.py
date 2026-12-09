@@ -180,6 +180,11 @@ class Checks:
                 "reason": result.get("reason", ""),
                 "author": author["model"] if author is not None else "",
             }
+            from core.fusion.contract_receipts import graph_of, review_subject
+
+            if graph := graph_of(db, task):
+                subject["contracts"] = spec.get("outputs", [])
+                subject["contract_artifacts"] = review_subject(db, target, graph)
             found = []
             for row in db.execute(
                 "SELECT id,specification FROM tasks WHERE plan=? AND state='planned'",
@@ -230,6 +235,11 @@ class Checks:
                 result = latest_result(db, task_id)
                 if result is None or result.get("outcome") != "completed":
                     return [409, "Only a completed task can be checked; wait for its notification"]
+                from core.fusion.contract_receipts import graph_of
+
+                graph = graph_of(db, task)
+                if graph and task_id not in graph["deps"]:
+                    return [409, "The target is outside this frozen graph"]
                 taken = db.execute(
                     "SELECT COUNT(*) FROM tasks WHERE plan=? AND name LIKE ?",
                     (task["plan"], f"{task['name']}~{kind}%"),
@@ -244,6 +254,9 @@ class Checks:
                         "deps": [task_id],
                         "check": kind,
                         "target": task_id,
+                        # An explicitly requested extra opinion is read-only. It cannot replace a
+                        # required verdict or change the dependencies of any implementation task.
+                        **({"supplemental_version": graph["version"]} if graph else {}),
                     }
                 )
                 if not self.insert(db, task["plan"], check_id, name, facts, task_id):

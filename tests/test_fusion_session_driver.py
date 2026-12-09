@@ -34,6 +34,27 @@ from tests.test_fusion_identity_runtime import _fusion
 from tests.test_fusion_v12_contract import _Driver, _error, _get_plan, _queue
 
 
+def test_managed_plan_uses_the_actual_team_roster_and_quality_without_a_model_call(tmp_path):
+    async def scenario():
+        async with _fusion(tmp_path, active=("v3",)) as (main, fake):
+            runtime = main.active_team
+            api = runtime.orders.for_turn("first")
+            policy = runtime.registry.policy
+            assert api.plan_quality() == policy.preference
+            code, preview = await api.plan_init("Inspect planning candidates", preview=True)
+            assert code == 0
+            assert [row["model_id"] for row in preview["candidates"]] == [
+                policy.main,
+                *policy.workers,
+                *policy.lights,
+            ]
+            assert not fake.requests
+            with api.store.transaction() as db:
+                assert db.execute("SELECT COUNT(*) FROM plans").fetchone()[0] == 0
+
+    asyncio.run(scenario())
+
+
 def test_runtime_fences_rebinding_and_drains_its_accepted_attempt(tmp_path: Path) -> None:
     from core.fusion.policy import FusionError
 

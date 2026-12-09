@@ -54,6 +54,9 @@ def task_join(api: FusionProtocol, task_id: str, *, internal: bool = False) -> i
                 "WittyCode starts this check itself, on another model, once the task it checks "
                 "completes; wait for its work-order notification",
             )
+        from core.fusion.contract_receipts import current_graph
+
+        current_graph(db, api, task)
         changed = enqueue(db, task)
     if changed:
         api._notice("task_queued", task["plan"], task_id)

@@ -144,6 +144,10 @@ def record_result(api: FusionProtocol, ticket: Ticket, facts: Mapping[str, Any])
     with api.store.transaction(write=True) as db:
         task = task_of(db, api.owner, ticket.task)
         turn, changed = settle(db, ticket, task, facts)
+        if changed:
+            from core.fusion.contract_receipts import attest
+
+            attest(db, api, task, turn, facts)
     if changed:
         api._notice("turn_ended", task["plan"], ticket.task, turn, facts["outcome"])
     return turn

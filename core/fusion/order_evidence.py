@@ -14,6 +14,28 @@ from collections import Counter
 from core.session.record import CANDIDATE, SavedSession
 
 
+def confirmed_reads(saved: SavedSession, start: int) -> set[str]:
+    """Paths read through a completed dedicated tool in this review's own attempt."""
+    counts = Counter(i.get("call_id") for i in saved.items if i.get("type") == "function_call")
+    paths = {}
+    read = set()
+    for item in saved.items[start:]:
+        key = item.get("call_id")
+        if not key or counts[key] != 1:
+            continue
+        if item.get("type") == "function_call" and item.get("name") == "read_file":
+            try:
+                args = json.loads(item.get("arguments") or "{}")
+            except (TypeError, ValueError):
+                continue
+            if isinstance(args, dict) and isinstance(args.get("file_path"), str):
+                paths[key] = args["file_path"].replace("\\", "/")
+        elif item.get("type") == "function_call_output" and key in paths:
+            if saved.tools.get(key, {}).get("status") == "done" and item.get("output"):
+                read.add(paths.pop(key))
+    return read
+
+
 def evidence(
     saved: SavedSession, start: int, registry
 ) -> tuple[str, list[str], list[str], list[str]]:

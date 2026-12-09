@@ -84,7 +84,19 @@ async def select_link(rig, index):
 
 @pytest.mark.parametrize("email", [None, "demo@example.com"], ids=["fallback", "configured"])
 def test_about_page(tmp_path, email):
+    work = Path(os.environ["WITTYCODE_TEST_WORK"]).resolve()
+    assert tmp_path.resolve().is_relative_to(work), "use the managed test runner"
+    evidence = Path(os.environ["WITTYCODE_TEST_EVIDENCE"])
     page = build_page(tmp_path, email)
+    git_env = {
+        key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")
+    }
+    branch, sha = (
+        subprocess.check_output(
+            ["git", "rev-parse", flag, ref], cwd=FRONTEND, env=git_env, encoding="utf-8", timeout=10
+        ).strip()
+        for flag, ref in [("--abbrev-ref", "HEAD"), ("--verify", "HEAD^{commit}")]
+    )
 
     async def scenario():
         rig = await open_rig(tmp_path, size=(900, 680), page_file=page)
@@ -94,7 +106,9 @@ def test_about_page(tmp_path, email):
             clipboard = Clipboard(rig)
             await clipboard.install()
             await rig.press(",", modifiers=2)
+            await rig.wait_for(".snav")
             await rig.click_text(".snav", "关于")
+            await rig.wait_for(".about .kvs")
             assert await rig.text(".settings-body h2") == "关于"
             assert await rig.texts(".about .kvs > div > span") == [
                 "版本",
@@ -105,13 +119,7 @@ def test_about_page(tmp_path, email):
             ]
             version = json.loads((FRONTEND / "package.json").read_text(encoding="utf-8"))["version"]
             assert await rig.text(".about .kvs b") == f"{version} Backbone"
-            branch, sha = (
-                subprocess.check_output(
-                    ["git", "rev-parse", flag, "HEAD"], cwd=FRONTEND, text=True
-                ).strip()
-                for flag in ("--abbrev-ref", "--short")
-            )
-            assert await rig.text(".about .kvs > div:nth-child(2) b") == f"{branch} · {sha}"
+            assert await rig.text(".about .kvs > div:nth-child(2) b") == f"{branch} · {sha[:7]}"
             links = [
                 (email, f"mailto:{email}")
                 if email
@@ -122,6 +130,8 @@ def test_about_page(tmp_path, email):
             assert await rig.js(
                 "(() => { const s = document.querySelector('.settings-scroll'); return s.scrollWidth <= s.clientWidth; })()"
             )
+            path = evidence / ("about-configured.png" if email else "about-fallback.png")
+            await rig.shot(".about", path)
             for index, (text, href) in enumerate(links):
                 await select_link(rig, index)
                 await wait_for(
@@ -141,10 +151,6 @@ def test_about_page(tmp_path, email):
                 )
                 assert opened[-1] == href
             assert await rig.text(".settings-body h2") == "关于", "the web view must not navigate"
-            evidence = os.getenv("WITTYCODE_TEST_EVIDENCE")
-            if evidence:
-                path = Path(evidence) / ("about-configured.png" if email else "about-fallback.png")
-                await rig.shot(".about", path)
         finally:
             await rig.finish()
 

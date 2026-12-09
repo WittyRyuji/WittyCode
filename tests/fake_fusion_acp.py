@@ -260,7 +260,22 @@ class GuardedFake(Fake):
                     )["result"]
 
                 async def text_of(name, arguments):
-                    return (await invoke(name, arguments))["content"][0]["text"]
+                    text = (await invoke(name, arguments))["content"][0]["text"]
+                    ref = re.search(r"\[Full tool output retained as (o-[0-9a-f]+);", text)
+                    if name == "plan_init" and ref:
+                        chunks = []
+                        for offset in range(1, 64001, 1600):
+                            page = (
+                                await invoke(
+                                    "read_output",
+                                    {"reference": ref[1], "offset": offset, "limit": 1600},
+                                )
+                            )["content"][0]["text"]
+                            chunks.append(page.split("\n", 1)[1].rsplit("\n[", 1)[0])
+                            if "\n[End of retained output." in page:
+                                return "".join(chunks)
+                        raise AssertionError("Oversized fixture plan")
+                    return text
 
                 if action == "v12-expert":
                     evidence = await text_of("read_file", {"file_path": "evidence.txt"})
@@ -291,7 +306,19 @@ class GuardedFake(Fake):
                         "declare_topic",
                         {"kind": "simple", "intent": "execute", "topic": "Check matrix evidence."},
                     )
-                    receipt = json.loads(await text_of("plan_init", {"goal": goal}))
+                    from tests.fusion_verified_support import detail_question, native_constraints
+
+                    detail = json.loads(await text_of("get_detail", detail_question()))
+                    if detail["ready"]:
+                        await invoke("plan_init", {"goal": goal, "preview": True})
+                        receipt = json.loads(
+                            await text_of(
+                                "plan_init",
+                                {"goal": goal, "constraints": native_constraints(current, goal)},
+                            )
+                        )
+                    else:
+                        receipt = [409, detail]
                     if receipt[0] != 0:
                         answer = "Planning refused: " + json.dumps(receipt)
                     else:

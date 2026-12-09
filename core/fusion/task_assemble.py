@@ -53,6 +53,12 @@ def check_packet(task: Mapping[str, Any]) -> str:
     ]
     if subject.get("acceptance"):
         lines.append("Acceptance: " + str(subject["acceptance"]))
+    if subject.get("contracts"):
+        lines.append(
+            "Use read_file on every output below. Verify each named contract in the delivered "
+            "version; a missing interface or an unverified condition fails this check. "
+            + json.dumps(subject["contracts"], ensure_ascii=False)
+        )
     if subject.get("completed"):
         lines.append("Files written: " + ", ".join(map(str, subject["completed"])))
     if subject.get("reason"):
@@ -71,6 +77,12 @@ def task_packet(task: Mapping[str, Any], previous: Mapping[str, Any] | None) -> 
         lines.append("Acceptance: " + str(task["acceptance"]))
     if task.get("paths"):
         lines.append("Paths: " + ", ".join(task["paths"]))
+    for field in ("inputs", "outputs"):
+        if task.get(field):
+            lines.append(
+                f"{field.title()} (artifact contracts): "
+                + json.dumps(task[field], ensure_ascii=False)
+            )
     if previous:
         lines.append("Continue remaining work from this checkpoint. Do not repeat settled actions.")
         lines.append("Previous formal result: " + json.dumps(previous, ensure_ascii=False))

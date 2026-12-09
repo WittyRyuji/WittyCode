@@ -107,8 +107,7 @@ def test_restricted_paths_rejected_before_open(tmp_path, monkeypatch, path):
     def not_open(*args):
         pytest.fail("unsafe path reached the filesystem")
 
-    monkeypatch.setattr(files, "_open_inline_windows", not_open)
-    monkeypatch.setattr(files, "_open_inline_posix", not_open)
+    monkeypatch.setattr(files, "open_local", not_open)
     with pytest.raises(files.FileProblem, match="普通本地文件"):
         files.inline_image(path, tmp_path)
 
@@ -185,6 +184,59 @@ def test_image_size_format_and_original_animated_bytes(tmp_path, monkeypatch):
     monkeypatch.setattr(files, "INLINE_IMAGE_BYTES", 20)
     with pytest.raises(files.FileProblem, match="文件超过"):
         files.inline_image("motion.gif", tmp_path, gif_poster=gif_poster_png)
+
+
+def test_inline_svg_checked_read_rebuilds_and_rejects_misuse(tmp_path, monkeypatch):
+    from tests.test_inline_svg import CHART
+
+    chart = tmp_path / "chart.svg"
+    chart.write_bytes(CHART)
+    reply = files.inline_image("chart.svg", tmp_path)
+    assert reply["url"].startswith("data:image/svg+xml;base64,")
+    assert payload(reply["url"]) != CHART
+    assert "中文曲线".encode() in payload(reply["url"])
+    assert payload(files.image_data_url(chart)) == CHART  # Explicit sidebar is unchanged.
+    (tmp_path / "wrong.svg").write_bytes(png())
+    (tmp_path / "wrong.png").write_bytes(CHART)
+    for name in ("wrong.svg", "wrong.png", "../chart.svg"):
+        with pytest.raises(files.FileProblem):
+            files.inline_image(name, tmp_path)
+    monkeypatch.setattr(files, "INLINE_IMAGE_PIXELS", 100)
+    with pytest.raises(files.FileProblem):
+        files.inline_image("chart.svg", tmp_path)
+    monkeypatch.setattr(files, "INLINE_IMAGE_BYTES", 20)
+    with pytest.raises(files.FileProblem):
+        files.inline_image("chart.svg", tmp_path)
+
+
+def test_svg_rpc_uses_session_project_and_rejects_unsafe_content(tmp_path):
+    from tests.test_inline_svg import CHART
+
+    async def scenario():
+        core, _, _, _, _ = await ready_core(tmp_path)
+        root, other = tmp_path / "proj", tmp_path / "second"
+        try:
+            other.mkdir()
+            (root / "chart.svg").write_bytes(CHART)
+            (other / "chart.svg").write_bytes(CHART.replace(b"600 300", b"200 100"))
+            (root / "unsafe.svg").write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><script/></svg>',
+                encoding="utf-8",
+            )
+            core.workspace.register(other)
+            first = (await core.call("session.new", {"projectId": str(root)}))["id"]
+            second = (await core.call("session.new", {"projectId": str(other)}))["id"]
+            for cid, width in ((first, b'width="600"'), (second, b'width="200"')):
+                result = await core.call("files.inlineImage", {"id": cid, "path": "chart.svg"})
+                assert width in payload(result["url"])
+            with pytest.raises(AppError):
+                await core.call("files.inlineImage", {"id": first, "path": "unsafe.svg"})
+            with pytest.raises(AppError):
+                await core.call("files.inlineImage", {"id": "stale", "path": "chart.svg"})
+        finally:
+            await core.shutdown()
+
+    asyncio.run(scenario())
 
 
 def test_opened_inline_video_is_usable_by_the_electron_transport_without_its_path(

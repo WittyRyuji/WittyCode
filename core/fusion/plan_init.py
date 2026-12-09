@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Any
 from core.fusion.checks import KINDS
 from core.fusion.router import check_deps
 from core.fusion.job_store import DomainError, encode, identifier, key, plan_of, task_view
+from core.fusion.plan_complexity import calculate
+from core.fusion import plan_graph
 from core.harness.planning import parse_plan
 
 if TYPE_CHECKING:
@@ -30,7 +32,18 @@ def _proposal(raw: object) -> list[dict[str, Any]]:
     if not isinstance(raw, Mapping) or set(raw) != {"tasks"}:
         raise ValueError("Plan proposal must contain only tasks")
     tasks = raw["tasks"]
-    fields = {"id", "goal", "paths", "constraints", "acceptance", "deps", "risk", "checks"}
+    fields = {
+        "id",
+        "goal",
+        "paths",
+        "constraints",
+        "acceptance",
+        "deps",
+        "risk",
+        "checks",
+        "inputs",
+        "outputs",
+    }
     if not isinstance(tasks, list) or not 1 <= len(tasks) <= 128:
         raise ValueError("Plan proposal must describe between 1 and 128 tasks")
     clean = []
@@ -74,10 +87,14 @@ def plan_view(db: sqlite3.Connection, owner: str, plan_id: str) -> dict[str, Any
                           (SELECT task FROM members WHERE plan=?) ORDER BY name""",
         (plan_id, plan_id),
     )
+    constraints = json.loads(plan["constraints_json"])
+    complexity = constraints.get("_complexity") if isinstance(constraints, dict) else None
     return {
         "plan_id": plan_id,
         "goal": plan["goal"],
-        "constraints": json.loads(plan["constraints_json"]),
+        "constraints": constraints,
+        "complexity": complexity,
+        "dependency_graph": constraints.get("_graph") if isinstance(constraints, dict) else None,
         "state": plan["state"],
         "successor": plan["successor"],
         "held": bool(plan["held"]),
@@ -86,12 +103,29 @@ def plan_view(db: sqlite3.Connection, owner: str, plan_id: str) -> dict[str, Any
 
 
 async def plan_init(
-    api: FusionProtocol, goal: str, constraints: Any = None, plan_id: str | None = None
+    api: FusionProtocol,
+    goal: str,
+    constraints: Any = None,
+    plan_id: str | None = None,
+    preview: bool = False,
 ) -> list[Any]:
     """Prepare a proposal and commit it only to a still-writable plan of this user turn."""
 
     if not isinstance(goal, str) or not goal.strip() or len(goal) > 32_000:
         raise DomainError(400, "goal must be nonempty text of at most 32000 characters")
+    if type(preview) is not bool:
+        raise DomainError(400, "preview must be a boolean")
+    candidates = api.plan_candidates() if api.plan_candidates is not None else []
+    if preview:
+        api.plan_previewed = True
+        return [0, {"candidates": candidates}]
+    managed = api.plan_quality is not None
+    if managed and not api.plan_previewed:
+        raise DomainError(409, "Preview candidates before submitting a plan")
+    if managed and (
+        not isinstance(constraints, dict) or set(constraints) - {"tasks", "complexity_detail"}
+    ):
+        raise DomainError(400, "constraints must contain only tasks and complexity_detail")
     encoded = encode(constraints)
     if len(encoded) > 32_000:
         raise DomainError(400, "constraints are too long")
@@ -102,14 +136,43 @@ async def plan_init(
             _amendable(existing, api.user_turn)
     try:
         own = constraints.get("tasks") if isinstance(constraints, Mapping) else None
+        if managed and not isinstance(own, list):
+            raise DomainError(400, "Submit explicit tasks after preview")
         # Main plans and passes its tasks; only a goal without tasks is drafted by the planner.
         proposal = (
             {"tasks": own} if isinstance(own, list) else await api.driver.draft(goal, constraints)
         )
         tasks = parse_plan(proposal, validate=_proposal, structured=True)
+        if managed:
+            complexity = calculate(
+                constraints.get("complexity_detail"),
+                tasks,
+                api.verified_sources,
+                api.plan_quality(),
+            )
+            if complexity["complex"] and set(complexity["files"]) != {
+                path for task in tasks for path in task["paths"]
+            }:
+                raise ValueError("Complex implementation tasks must cover every planned change")
+            tasks, reasons = plan_graph.derive(tasks, api.verified_sources)
+            producers = {e["from"] for e in reasons}
+            for t in tasks:
+                if {o["artifact"] for o in t["outputs"]} != set(t["paths"]):
+                    raise ValueError(
+                        f"Task {t['id']} must specify a contract for each exact output file"
+                    )
+                if t["id"] in producers:
+                    if not t["outputs"]:
+                        raise ValueError(f"Missing deliverable for dependency {t['id']}")
+                    t["checks"] = list(dict.fromkeys([*t.get("checks", []), "qs"]))
         desk = getattr(api.driver, "checks", None)
         if desk is not None:
             tasks = desk.expand(tasks)
+        if managed:
+            tasks, reasons = plan_graph.with_checks(tasks, reasons)
+            for producer in producers:
+                if not any(t.get("target") == producer for t in tasks):
+                    raise DomainError(409, f"No contract check is available for {producer}")
     except ValueError as error:
         raise DomainError(400, str(error)) from error
     with api.store.transaction(write=True) as db:
@@ -120,7 +183,16 @@ async def plan_init(
                 (plan_id, api.owner, api.user_turn, goal.strip(), encoded),
             )
         else:
-            _amendable(plan_of(db, api.owner, plan_id), api.user_turn)
+            prior_plan = plan_of(db, api.owner, plan_id)
+            _amendable(prior_plan, api.user_turn)
+            if (
+                managed
+                and db.execute(
+                    "SELECT 1 FROM dispatch d JOIN tasks t ON t.id=d.task WHERE t.plan=? AND d.phase IN ('claimed','started','reserved')",
+                    (plan_id,),
+                ).fetchone()
+            ):
+                raise DomainError(409, "Cannot revise a contract graph during an active delivery")
             db.execute(
                 "UPDATE plans SET goal=?, constraints_json=? WHERE id=?",
                 (goal.strip(), encoded, plan_id),
@@ -163,7 +235,9 @@ async def plan_init(
             else:
                 if spec.get("check"):
                     # (no model other than the author's: there is no independent check, and no task for it)
-                    desk.insert(db, plan_id, ids[name], name, facts, data["target"])
+                    inserted = desk.insert(db, plan_id, ids[name], name, facts, data["target"])
+                    if managed and not inserted:
+                        raise DomainError(409, f"No independent seat for required check {name}")
                     continue
                 db.execute(
                     "INSERT INTO tasks(id,plan,name,specification,state) VALUES(?,?,?,?,'planned')",
@@ -198,10 +272,16 @@ async def plan_init(
                 db.execute(
                     "UPDATE tasks SET state='cancelled', estimate=NULL WHERE id=?", (prior["id"],)
                 )
+        if managed:
+            graph = plan_graph.freeze(tasks, ids, reasons, api.project)
+            db.execute(
+                "UPDATE plans SET constraints_json=? WHERE id=?",
+                (encode({**constraints, "_complexity": complexity, "_graph": graph}), plan_id),
+            )
         plan = plan_view(db, api.owner, plan_id)
         # Planned additions are visible immediately; only task_join may make them dispatchable.
     api._notice("plan_ready", plan_id)
-    return [0, plan]
+    return [0, {**plan, "candidates": candidates}]
 
 
 def _amendable(plan: sqlite3.Row, user_turn: str) -> None:

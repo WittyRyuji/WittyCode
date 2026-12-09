@@ -109,6 +109,7 @@ def test_acp_main_pushes_two_independent_work_orders_that_run_together(tmp_path)
     """A Devin Main queues and pushes two tasks; both experts run at once and each writes only its planned file."""
     from tests.app_support import ready_core
     from tests.fusion_acp_support import make_guarded_engine
+    from tests.fusion_verified_support import evidence_responses, read_constraints
 
     names = ("login", "icons")
     proposal = {
@@ -123,19 +124,43 @@ def test_acp_main_pushes_two_independent_work_orders_that_run_together(tmp_path)
         ]
     }
 
+    base = read_constraints("Deliver both modules.")
+    ref = {"source": {"path": "evidence.txt", "line": 1}}
+    proposal["complexity_detail"] = {
+        **base["complexity_detail"],
+        "files": [{"path": f"{name}.txt", **ref} for name in names],
+    }
+    for row in proposal["tasks"]:
+        row.update(
+            inputs=base["tasks"][0]["inputs"],
+            outputs=[{"artifact": row["paths"][0], "contract": "module report"}],
+        )
+
+    started = set()
+
     def expert_step(body):
-        """Write the file named in this expert's packet, then answer once the write is reported."""
+        """Hold the first write until the other expert has opened its own request."""
         if any(item.get("type") == "function_call_output" for item in body["input"]):
+            assert started == set(names)
             return say("Delivered.")
         packet = json.dumps(body["input"])
         (name,) = [n for n in names if f"{n}.txt" in packet]
-        return call(
+        started.add(name)
+        if len(started) == 2:
+            release.set()
+        events = call(
             "create_file", {"file_path": f"{name}.txt", "content": name}, call_id=f"write-{name}"
         )
+        # The driver must see response.created to acknowledge this push before Main pushes the next.
+        return [events[0], ("hold", "both-started"), *events[1:]]
+
+    release = None
 
     async def go():
+        nonlocal release
         harness = make_guarded_engine(tmp_path)
         core, fake, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
+        release = fake.fake.hold("both-started")
         try:
             await until(
                 lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20
@@ -148,8 +173,15 @@ def test_acp_main_pushes_two_independent_work_orders_that_run_together(tmp_path)
             )["id"]
             main = core.sessions[cid].controller
             main.team.enable(Policy("devin:swe-2-high", (WORKER,), WORKER, 0))
-            fake.script(say(json.dumps(proposal)), *[expert_step] * 4)
-            assert main.send_prompt("[fusion-v12-batch] Deliver both modules.")
+            evidence = "Deliver the two independent module reports."
+            (main.project / "evidence.txt").write_text(evidence, encoding="utf-8")
+            fake.script(
+                *(say(json.dumps(r)) for r in evidence_responses(evidence)), *[expert_step] * 4
+            )
+            assert main.send_prompt(
+                "[fusion-v12-batch] Deliver both modules.\nMatrix constraints: "
+                + json.dumps(proposal)
+            )
             await finish_turn(main, timeout=45)
             experts = [c for c in main.manager.controllers if c.saved.origin.get("app") == "fusion"]
             assert len(experts) == 2 and all(

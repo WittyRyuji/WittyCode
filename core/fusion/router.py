@@ -419,18 +419,32 @@ class TurnDeclaration:
                 task.cancel()
 
 
-async def declare(main, runtime, kind, intent, topic, next_step=""):
+async def declare(
+    main, runtime, kind, intent, topic, next_step="", discussion=None, discussion_reason=""
+):
+    from core.fusion.debate_bridge import discussion_choice
+
     turn = main._turn
+    enabled, reason = discussion_choice(turn, kind, discussion, discussion_reason)
+
+    def commit(receipt):
+        receipt.update(topic=topic, discussion=enabled, discussion_reason=reason)
+        outcome = _commit(main, receipt)
+        if not outcome.is_error:
+            receipt["phase"] = "get_detail"
+        return outcome
+
     return await runtime.declarations.declare(
         turn,
-        kind,
+        kind or "complex",  # Legacy execution guard; never derive it from the discussion decision.
         intent,
-        route=lambda: _route_topic(main, kind, intent, topic),
+        route=lambda: _route_topic(main, enabled, intent, topic, reason),
         opened=lambda: _opening(main, turn, next_step),
-        commit=lambda receipt: _commit(main, receipt),
+        commit=commit,
         current=lambda: main.active_team is runtime
         and main._turn is turn
-        and not main._close_requested,
+        and not main._close_requested
+        and not getattr(turn, "stopping", False),
     )
 
 
@@ -485,31 +499,32 @@ def _commit(main, receipt: dict) -> Outcome:
     return receipt["outcome"]
 
 
-async def _route_topic(main, kind: str, intent: str, topic: str) -> Outcome:
+async def _route_topic(main, discussion: bool, intent: str, topic: str, reason: str) -> Outcome:
     from core.fusion import debate_bridge
     from core.fusion.debate import DebateError
     from core.fusion.policy import FusionError
 
     if main.active_team is None:
-        return Outcome("Fusion mode is not active; answer directly.", True)
-    if kind == "simple":
-        from core.fusion.work_order_tools import SIMPLE_GUIDE
-
-        text = "Declared simple: no debate."
-        if intent == "execute":
-            text += " " + SIMPLE_GUIDE
-    else:
+        return Outcome("Fusion mode is not active.", True)
+    if discussion:
         try:
             result = await debate_bridge.discuss(main, topic)
         except (DebateError, FusionError) as error:
-            # A failed declare stays failed: this turn cannot plan or delegate off it.
-            return Outcome(
-                f"Declare failed: {error} Do not plan or delegate on this declaration.", True
-            )
-        text = debate_bridge.result_text(result)
-    if intent == "plan" or kind == "complex" and intent == "execute":
-        text += "\n\n" + await team_snapshot(main.active_team, main.manager.profile_root)
-    return Outcome(text)
+            text = f"Preliminary discussion did not complete: {error}"
+        else:
+            text = debate_bridge.result_text(result)
+    else:
+        text = "Preliminary discussion skipped by choice; no discussion model was called."
+    exit_guidance = {
+        "discussion": "After Get Detail, answer from the evidence; do not create an implementation plan.",
+        "plan": "After Get Detail, plan from the evidence and stop at the plan; do not execute.",
+        "execute": "After Get Detail, plan from the evidence before seeking or using execution authorization.",
+    }
+    return Outcome(
+        f"Discussion={discussion}; intent={intent}. {reason}\n{text}\n\n"
+        f"Topic to verify: {topic}\nNext: Get Detail (`get_detail`) for the original question and any open issues. "
+        f"Only verified evidence supports findings. {exit_guidance[intent]}"
+    )
 
 
 async def team_snapshot(fusion, profile_root) -> str:

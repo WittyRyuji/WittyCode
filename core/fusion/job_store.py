@@ -71,6 +71,10 @@ CREATE TABLE IF NOT EXISTS results (
     task TEXT NOT NULL REFERENCES tasks(id), run_turn INTEGER NOT NULL, facts TEXT NOT NULL,
     PRIMARY KEY(task, run_turn)
 );
+CREATE TABLE IF NOT EXISTS contract_receipts (
+    task TEXT NOT NULL, run_turn INTEGER NOT NULL, version TEXT NOT NULL, artifacts TEXT NOT NULL,
+    PRIMARY KEY(task, run_turn), FOREIGN KEY(task, run_turn) REFERENCES results(task, run_turn)
+);
 CREATE TRIGGER IF NOT EXISTS results_no_update BEFORE UPDATE ON results
 BEGIN SELECT RAISE(ABORT, 'formal result is immutable'); END;
 CREATE TRIGGER IF NOT EXISTS results_no_delete BEFORE DELETE ON results

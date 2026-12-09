@@ -147,14 +147,14 @@ def test_working_factory_debate_seat_uses_its_own_tool_free_connection(tmp_path,
             main = core.sessions[cid].controller
             plan.script(
                 _declare("complex", "discussion", "Assess local evidence"),
-                say('{"conclusion":"Inspect the file first.","open_issue":""}'),
+                say('{"hypothesis":"The file may be incomplete.","open_issue":""}'),
                 say("Review complete."),
             )
             assert (await core.call("session.send", {"id": cid, "text": "Discuss the evidence"}))[
                 "ok"
             ]
             await finish_turn(main)
-            assert "Inspect the file first." in _output(main, "declare")
+            assert "Unverified hypothesis: The file may be incomplete." in _output(main, "declare")
             (debate,) = factory_turns(tmp_path)
             assert (debate["action"], debate["tools"], debate["model"], debate["effort"]) == (
                 "debate",

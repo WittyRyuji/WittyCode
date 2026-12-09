@@ -17,7 +17,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from core.fusion import check_verdict, gates, order_checkpoint
-from core.fusion.order_evidence import evidence
+from core.fusion.order_evidence import confirmed_reads, evidence
 from core.fusion.review import review_order
 from core.fusion.task_assemble import task_packet
 from core.fusion.worker_order import PreparedOrder
@@ -47,7 +47,7 @@ def _formal(
     facts: ExecutionFacts,
     status: Status,
     *,
-    check: Mapping[str, str] | None = None,
+    check: Mapping[str, Any] | None = None,
 ) -> Mapping[str, Any]:
     """Settle one attempt into the protocol's formal result; nothing is inferred beyond the facts.
 
@@ -77,6 +77,13 @@ def _formal(
     judged = None
     if check is not None and done:
         found = check_verdict.verdict(answer)
+        if found and found["status"] == "passed" and (required := check.get("files")):
+            missing = set(required) - confirmed_reads(child.saved, child.execution_log_start)
+            if missing:
+                found = {
+                    "status": "failed",
+                    "result": "Contract files not read: " + ", ".join(sorted(missing)),
+                }
         if found is None:
             done, answer, reason = False, "", "The check ended without a passed or failed verdict"
         else:
@@ -241,6 +248,7 @@ async def prepare_order(
             bool(task.get("paths")),
             check={
                 "kind": str(task["check"]),
+                "files": [o["artifact"] for o in task.get("subject", {}).get("contracts", [])],
                 "model": model,
                 "author": str((task.get("subject") or {}).get("author", "")),
             }

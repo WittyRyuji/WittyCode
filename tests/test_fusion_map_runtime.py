@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 
 import pytest
@@ -32,8 +33,29 @@ def _delegate(identity="Coder", *, call_id="delegate", **overrides):
     return call("delegate_task", _brief(identity, **overrides), call_id=call_id)
 
 
+def _plan_map(main):
+    from tests.fusion_verified_support import detail_question, evidence_responses, read_constraints
+
+    line = "Store the project map in its configured location."
+    (main.project / "evidence.txt").write_text(line, encoding="utf-8")
+    plan = read_constraints(line)
+    plan["tasks"][0].update(
+        paths=[".witty_map.md"], outputs=[{"artifact": ".witty_map.md", "contract": "project map"}]
+    )
+    plan["complexity_detail"]["files"] = [
+        {"path": ".witty_map.md", "source": {"path": "evidence.txt", "line": 1}}
+    ]
+    return [
+        _declare(),
+        call("get_detail", detail_question(), call_id="detail"),
+        *(say(json.dumps(r)) for r in evidence_responses(line)),
+        call("plan_init", {"goal": line, "preview": True}, call_id="preview"),
+        call("plan_init", {"goal": line, "constraints": plan}, call_id="plan"),
+    ]
+
+
 async def _choose_turn(main, fake, selection, *responses):
-    fake.script(_declare(), _choose(), *responses, say("Ready."))
+    fake.script(*_plan_map(main), _choose(), *responses, say("Ready."))
     assert main.send_prompt("Choose how to store the project map.")
     await until(lambda: main.transcript.pending_prompts())
     (prompt,) = main.transcript.pending_prompts()
@@ -157,7 +179,7 @@ def test_existing_file_wins_then_updates_one_entry_and_imports_hand_edit(tmp_pat
             await _turn(
                 main,
                 fake,
-                _declare(),
+                *_plan_map(main),
                 _update("counts", role="Counts boxes.", traits="", paths=[]),
                 _update("counts", paths=["C:/outside.txt"], call_id="bad-path"),
                 say("Updated."),

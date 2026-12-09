@@ -54,7 +54,8 @@ jobs:
         env:
           WITTYCODE_GITHUB_CLIENT_ID: ${{ vars.WITTYCODE_GITHUB_CLIENT_ID }}
           WITTYCODE_GOOGLE_CLIENT_ID: ${{ vars.WITTYCODE_GOOGLE_CLIENT_ID }}
-        run: python scripts/build_release.py
+        # This is a tag checkout: use its detached HEAD and full commit, not a guessed branch.
+        run: python scripts/build_release.py --output-dir dist
       - name: Attest the build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

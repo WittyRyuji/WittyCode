@@ -141,10 +141,10 @@ def _legacy(folder: Path) -> dict[str, dict]:
     return models
 
 
-def _read(path: Path) -> tuple[dict[str, Profile], bool]:
+def _read(path: Path, *, legacy_files: bool = True) -> tuple[dict[str, Profile], bool]:
     data = _read_json(path)
     stored = data.get("models") if isinstance(data, dict) else None
-    rows = stored if isinstance(stored, dict) else _legacy(path.parent)
+    rows = stored if isinstance(stored, dict) else (_legacy(path.parent) if legacy_files else {})
     models = {}
     for model, row in rows.items():
         if not isinstance(row, dict) or not model.strip() or len(model) > 512:
@@ -273,6 +273,19 @@ def frontiercode_snapshot(root: Path, seats: Iterable[tuple[str, str, str | None
         "The effort shown is the configured Fusion effort, not the model ID suffix."
     )
     return "\n".join([lead, *lines, f"Source: {cognition_benchmark.URL}"])
+
+
+def candidates(root: Path, policy) -> list[dict[str, Any]]:
+    """Take one read-only AA snapshot. Roster membership does not depend on a score."""
+    try:
+        rows, _ = _read(Path(root) / FOLDER / FILE, legacy_files=False)
+    except OSError:
+        rows = {}
+    return [
+        {"level": level, "model_id": model, "aa_index": rows.get(model, {}).get("score")}
+        for level, pool in (("L1", (policy.main,)), ("L2", policy.workers), ("L3", policy.lights))
+        for model in pool
+    ]
 
 
 def load(root: Path, model: str) -> Profile | None:

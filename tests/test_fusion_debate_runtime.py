@@ -124,7 +124,8 @@ def test_unusable_openings_do_not_change_the_declaration(tmp_path, opening):
     async def go():
         async with _fusion(tmp_path, active=("v3",)) as (main, fake):
             await _turn(main, fake, _declare(next_step=opening), say("Done."))
-            assert "Declared simple" in _output(main, "declare")
+            assert "Discussion=False" in _output(main, "declare")
+            assert "get_detail" in _output(main, "declare")
             assert not _opening(main.transcript.turns[-1])
 
     asyncio.run(go())
