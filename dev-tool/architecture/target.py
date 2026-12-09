@@ -547,7 +547,7 @@ for src, dst in [("step_budget", "step"), ("case_budget", "case"), ("metrics", "
 move(
     f"{F}/observer.py",
     f"{F}/budget/observer.py",
-    "专家观测：超时、超步数、越界写、重复调用、停滞判定。当前没有接进生产；第 5 阶段接入或删除。",
+    "专家观测。docs/fusion.md 写成已上线，但开关 observer、fusion_observer_judgement 和诊断码 U08 都没有生产者。待用户定：接入并收窄为重复调用与卡住判定（作为预算续派的刹车），或连同开关、U08、文档一起删除。",
 )
 for src, dst in [
     ("recovery", "restore"),
@@ -560,7 +560,15 @@ for src, dst in [
 move(
     f"{F}/checkpoint_evidence.py",
     f"{F}/recovery/checkpoint_evidence.py",
-    "中断冻结阶段的证据对账。当前没有接进生产；第 5 阶段接入或删除。",
+    "异常退出的证据对账（F10，已定接入）：恢复团队后对中断的冻结阶段调用 reconcile，只读，不启动专家；事后观察的规则也供 V1.2 工单的 lost_order 使用。",
+)
+new(
+    f"{F}/recovery/lost_order.py",
+    "V1.2 工单重启后丢失句柄时的对账：读绑定专家的私有会话存档，已结束的回合按存档重建正式结果，中途断的记事后观察并以 fusion.order.lost_run 失败；不重发，计划不再卡在 409。",
+)
+new(
+    f"{F}/task/handoff.py",
+    "预算收尾的固定格式（F11）：额度到阈值时专家提交已完成、未完成、下一步、证据引用和还需要的步数；主机校验后写进 Drive 与正式结果（paused，budget.steps / seconds / tokens），供 Main 重算预算并派回同一 task id 的同一专家。",
 )
 for name in ["debate", "debate_bridge", "detail_dispatch", "detail_seat", "detail_evidence"]:
     move(f"{F}/{name}.py", f"{F}/discussion/{name}.py")
@@ -780,6 +788,14 @@ new(
 new(
     "tests/provider/test_steering.py",
     "引导契约：外部循环后端按 initialize 声明打开引导；回合中途的 prompt 并入同一回合；被拒时文字放回输入框；回合刚结束时按普通消息发出；不支持时界面不提供引导。",
+)
+new(
+    "tests/fusion/test_interrupt_evidence.py",
+    "异常退出：冻结计划与 V1.2 工单各自在进程级重开后按证据推进或如实失败，不重发、不卡在 409。",
+)
+new(
+    "tests/fusion/test_budget_handoff.py",
+    "预算续派：步数、时间、Token 三种暂停；固定格式返回的校验与回退；Main 重算后派回同一 task id 的同一专家和会话；到硬上限停下；原生席位经 ACP 续派。",
 )
 new(
     "tests/architecture/test_backend_registry.py",

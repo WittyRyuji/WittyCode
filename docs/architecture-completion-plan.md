@@ -1,6 +1,6 @@
 # 架构迁移收尾：完整修复计划与验证方案（第三版）
 
-基线：`dev · 9783331`（代码与 `5a5c5dc` 相同），2026-12-10。本文是实施计划，不是实施记录。第三版新增：Antigravity 后端（§1 第 10 条、§3.6、P7）、Factory 引导（§1 第 11 条、P8）、后端注册表（§3.7、P9）。它取代前两版，并整合下面三份材料：`docs/wittyharness-fusion-impact-assessment.md`（身份与错误契约）、`docs/provider-fusion-layout-assessment.md`（分层与逐文件分析），以及一份不进库的独立审查。三份材料里的事实仍然有效；凡与本文冲突，以本文为准。
+基线：`dev · 9783331`（代码与 `5a5c5dc` 相同），2026-12-10。本文是实施计划，不是实施记录。第三版新增：Antigravity 后端（§1 第 10 条、§3.6、P7）、Factory 引导（§1 第 11 条、P8）、后端注册表（§3.7、P9）、异常退出的证据对账与预算续派（§5.9 的 F10、F11）。它取代前两版，并整合下面三份材料：`docs/wittyharness-fusion-impact-assessment.md`（身份与错误契约）、`docs/provider-fusion-layout-assessment.md`（分层与逐文件分析），以及一份不进库的独立审查。三份材料里的事实仍然有效；凡与本文冲突，以本文为准。
 
 **目标结构的唯一来源**是 `dev-tool/architecture/target.py`（迁移清单）。`dev-tool/architecture/build.py` 把它和当前代码一起渲染成审阅页 `outputs/architecture/target-architecture/WittyCode_Target_Architecture.html`，页面有目录、文件、每个文件的调用、功能分类、需改写的调用和平铺对比几个视图。重建命令：`.\.venv\Scripts\python.exe dev-tool\architecture\build.py`。后面的残留检查、分层检查和设计 HTML 都从同一份清单读取。
 
@@ -15,7 +15,7 @@
 5. **本地测试入口**是 `scripts/check_ci.py`（与 CI 对齐：前端构建与检查、ruff、Python 全量、`--part windows` 整机），发布预检是 `scripts/smoke_release.py`。目前没有任何检查覆盖分层、残留、命名合规和持久化读写对称，也没有“需求到用例”的用例库。
 6. **打包。** `scripts/build_release.py` 把 `core`、`desktop`、`workspace`、`config` 整棵树复制进安装包，新版本装进新的 `app-<版本>` 目录。持久化数据里不存 Python 模块路径，移动文件不影响旧存档。已发现一处现成的残留：`core/fusion/factory_guard.py` 写死了旧模块路径 `desktop.core.fusion.acp_server`。
 7. **平铺不只发生在 Fusion。** 按目录直接包含的源文件数：`core/fusion` 85、`core/session` 71、`desktop/ui` 58（其中 Electron 宿主的 TS 文件和 Python 服务文件混在一起）。
-8. **两个只有测试在引用的模块**（详见 §5.9）：生产路径里都没有替代实现，是已经写好但没有接进生产的功能。
+8. **两个只有测试在引用的模块**（详见 §5.9）：`checkpoint_evidence.py` 在生产路径里没有替代实现；`observer.py` 报告的 5 类事实里，3 类已由执行层拦截，另 2 类没有替代。两者都是写好了、但没有接进生产的功能。
 9. **说明文档已过期。** `docs/project.md` 有 10 处路径已不存在，`docs/knowledge.md` 30 处，`docs/newgate-architecture-check.md` 11 处。
 10. **Antigravity 的接入方式。** Google 的 Antigravity 提供官方 ACP 服务：`agy acp`，stdio JSON-RPC、ACP v1，会话支持新建、加载、恢复、列出、关闭；未登录返回 `-32000 Authentication required`，引导命令是 `agy acp --login`，也接受 `GEMINI_API_KEY`。ACP 客户端下只有 Gemini 系列模型（第三方模型官方不开放给自研 ACP 客户端）。官方条款允许把 Antigravity 作为工具或子代理经 ACP 包装进另一个 harness、无头调用，但禁止把凭据拿到官方运行时之外使用、修改或绕过运行时、把它当裸模型代理、共享或汇集额度。**已决定：Antigravity 经 ACP 接入，作为第 6 个后端，目录 `core/provider/antigravity/`，协议复用 `acp/`。** 合规约束写进实现要求：不提取、不转发凭据，不绕过官方运行时，额度属于最终用户本人。
 11. **Factory 不支持引导，是适配层的缺陷，不是 CLI 的限制。** `core/provider/factory_session.py:560` 的 `steer()` 无论什么情况都返回拒绝（“Factory CLI 的当前适配暂不确认引导回显，请使用排队。”）。这段代码随 newgate 合入（`0a81d6e`），没有对应的测试。Factory 两种协议其实都支持引导：
@@ -184,7 +184,7 @@ core/provider/
    - F4 恢复失败（DEAD 状态）后 WittyFusion 标记仍然显示；F5 `_include_linked` 不再把头行硬设为 `fusion=False`。
    - F6 取证席：捕获推理错误；回复带代码围栏时能在步数内纠错；用白名单放行非敏感的点开头路径。
    - F7 恢复失败抛带原因码的 `WittyFusionRestoreError`，写错误日志，拒绝时不改存档。
-   - F8 两个只有测试引用的模块（§5.9）；F9 文件级循环 import 清零。
+   - F8 Observer（§5.9，待定）；F9 文件级循环 import 清零；F10 异常退出的证据对账（§5.9）；F11 预算不够的续派链路（§5.9）。
 2. **P：Provider**
    - P1 按 §3.2 和 §3.3 移动、拆分、改名；P2 中立的 `ModelInfo` 取代 `ChatGPTModel`；P3 API Key 路线进 `api/`。
    - P4 Factory 改走 ACP；Devin、Factory、Antigravity 共用 `acp/` 和 `acp/guarded.py`；改写 L3、L4 的 8 处调用。
@@ -203,10 +203,22 @@ core/provider/
 6. **U：显示**：Plan 徽标、提问卡、交接分割线、PDF 提示、导入向导、日志器名称等 11 处显示错误全部改正；只有确认来源是 GPT Plan 才显示 Plan，来源未知就显示未知。另有引导相关的两处：引导失败的提示里出现「。。」（后端给的理由自带句号，`desktop/ui/composer.py:305` 和 `core/session/messages.py:208` 的模板又加一个）；后端不支持引导时，输入框仍提示「Ctrl+Enter 引导」，也仍显示「引导」按钮。改为按会话的 `can_steer` 显示：不支持时不提供引导，Ctrl+Enter 也做排队，并说明原因。
 7. **R：目录重排**：§3.4、§3.5 的 Fusion、Session、desktop/ui 分组；更正 `factory_guard.py` 里写死的旧模块路径。
 8. **D：文档**：重建设计 HTML；更新 `README*`、`CONTRIBUTING.md`、`ROADMAP*`、`docs/project.md`、`docs/development.md`、`docs/knowledge.md`（过期路径全部更正）、`docs/fusion.md`、`docs/newgate-*.md`；在旧评估文档里标明已被本文取代的部分。
-9. **两个未接入的模块（需要你决定）**
-   - `core/fusion/observer.py`：专家观测器。对单个专家的工具调用记录事实，包括超过时间预算、超过工具调用次数、只读专家写文件或写出声明范围、同一调用连续 3 次返回相同结果；连续 4 轮同样报错时，可选地请两个独立模型判断是否卡住，两者都以 0.9 以上的置信度判定卡住才报告。生产代码里的步数预算和写权限另有实现，但“重复调用”和“卡住判定”没有任何替代。
-   - `core/fusion/checkpoint_evidence.py`：中断阶段的证据对账。工单的冻结阶段中断后，读取该阶段绑定会话里已经开始的工具调用，核对现在的文件事实，把“之后观察到的结果”记入账本，让同一阶段只凭证据推进；它不会启动或重试专家。生产代码里没有其他实现。
-   - 两者都不是废代码，而是写好了但没接进生产的功能。接入或删除需要你定（见答复）。
+9. **未接入的 Observer 与中断续作**
+   - **F8 Observer（待你定）**：`core/fusion/observer.py` 只报告事实、不采取行动，共 5 类。其中超时、超步数、越界写，生产代码已经在执行层硬拦截（`work_policy` 的步数和时间额度、`session_driver` 的截止时间、`authorize.resolve_write_paths`）。剩下两类没有替代：一是“同一调用连续 3 次返回相同结果”，自有循环只给模型加一句提醒（`harness/command_call.py`），不暂停也不告诉 Main，原生席位完全不检测；二是“卡住判定”，连续 4 轮同样报错且没有改动时，请两个独立模型判断，都以 0.9 以上的置信度判定卡住才报告（默认关闭）。另外，`docs/fusion.md` 把它写成已上线的功能，开关 `fusion_gates.observer`、`fusion_observer_judgement` 和诊断码 U08 都在，但没有任何生产代码读这两个开关，也没有地方产生 U08。建议：接入，并收窄为这两类，作为 F11 自动续派的刹车（被报告的工单不自动续派，交 Main 决定）；超时、超步数、越界写交给现有拦截，不重复实现。如果不接入，就把模块、两个开关、U08 和文档描述一起删除。
+   - **F10 异常退出的证据对账（已定接入）**：专家会话在回合中途断掉（应用崩溃、进程被杀、连接丢失）时，看原来专家会话里的证据决定怎么推进，绝不重发。
+     - 冻结计划（`registry` 里的 `plans.cases`）：恢复团队后，对每个停在 “interrupted; inspect before resuming” 的阶段调用 `checkpoint_evidence.reconcile`。它只读：已开始、没有结果的工具调用，读取现在的文件事实，记成“事后观察”（不算完成证明）；阶段里已有完整的 `submit_report` 且交付物核对通过的，记下回执，推进到下一阶段，不重跑专家。
+     - V1.2 工单（SQLite 的 `tasks`、`dispatch`、`results`）：现在没有对账。重启后 `session_driver.observe` 找不到原来的句柄，只能答 `unknown`，`resume.py` 的 `_resume_plan` 因此报 409，整个计划再也派不出新工单。改为：句柄丢失时，读绑定专家的私有会话存档，并核对会话、专家、模型和项目（与 `order_checkpoint.matches` 相同）。存档里回合已结束的，按存档重建正式结果并结算；回合中途断的，按同样的规则记事后观察，正式结果记 `failed`（原因码 `fusion.order.lost_run`），附证据引用，不推断已交付。新文件 `core/fusion/recovery/lost_order.py`。
+     - 两条账本共用同一套观察规则和原因码。
+   - **F11 预算不够的续派链路（已定）**：步数、时间或 Token 额度在工单完成前用完时，由专家先给出固定格式的返回，Main 按它重算预算，再派回同一 task id 绑定的专家。
+     - 现有骨架（读代码确认，未运行）：自有循环专家到步数上限时，主机保存检查点（会话 id 和边界指纹，`order_checkpoint.py`），正式结果记 `paused`。Main 用 `task_budget(task_id, 0, last_run_result)` 重算；`resume(1, task_id)` 会重算、授权、入队并派出。派出前核对同一 task id、同一专家、同一会话、同一模型和边界指纹，首包带上次的正式结果。
+     - 缺口 1：没有专家写的交接。额度用完是主机事后截断，专家的最后一条消息被丢掉（`prepare_order.py:108`），`remaining` 只有一句固定文字；`work_policy.estimate` 拿这句话估算剩余工作量，新预算并不反映真实剩余。
+     - 缺口 2：只有步数用完会暂停。时间额度用完记 `cancelled` 并删掉检查点（`session_driver.py:229-237`）；Token 不足报 `FusionError`。
+     - 缺口 3：原生席位（Devin、Factory，以后的 Antigravity）没有检查点（`order_checkpoint.py:50`），到步数上限直接失败（`fusion/acp.py:261`）。
+     - 缺口 4：Main 的指引只写了“明确续作时”才 `resume`（`work_order_tools.py:105`），没有“预算暂停后自动续派”的规则。
+     - 缺口 5：有未确认的写入时不保存检查点（`prepare_order.py:100`），直接记 `failed`。
+     - 改法，专家侧：任一额度到收尾阈值时（初值：只剩 2 步、剩余时间不足 10% 且至少留 60 秒、剩余 Token 不够两次请求；Token 阈值要留出收尾这一次请求），主机让专家调用一次固定格式的收尾工具。格式和校验在新文件 `core/fusion/task/handoff.py`，声明放在 `tool/`，内容是：已完成、未完成、下一步、证据引用、还需要的步数和理由。主机校验后写进 Drive 和正式结果：`outcome=paused`，原因码分 `budget.steps`、`budget.seconds`、`budget.tokens`，`remaining` 用专家写的内容。专家没有按格式返回时，回退到现在的“主机截断加检查点”，并标明“未由专家确认”。
+     - 改法，Main 侧：收到预算暂停后，用这份返回调用 `task_budget(task_id, 0, last_run_result)` 重算，在硬上限内调用 `resume(1, task_id)`，派回同一 task id 绑定的同一专家和同一会话。到硬上限（U05）就停下，告诉用户。指引里“只在明确续作时 resume”改为只约束预算以外原因的暂停。
+     - 其余：时间和 Token 不足走同一条路；原生席位在 ACP 会话里收尾，续派用 `session/load` 回到同一会话（依赖第 4 阶段）；有未确认的写入时，先按 F10 的规则记事后观察，再决定能否续派；冻结计划的 `budgetReview`（U04）也改为读这份固定格式的返回。
 
 ## 6. 测试接入与用例库
 
@@ -226,7 +238,7 @@ core/provider/
 | 2 Fusion 持久化正确性 | F1–F7 | 在目录移动前，用测试把正确行为钉住 | L1 检查记录夹具转绿；读写对称测试全绿 |
 | 3 Provider 重排 | P1–P3、P9：纯移动和改名，不改行为；后端清单收进注册表；所有引用方在同一批改完 | 收敛和错误迁移要在最终位置上做 | 残留为 0；全量测试通过 |
 | 4 ACP 收敛 | P4–P8：Factory 改走 ACP，三个外部循环后端共用 `acp/` 与 `acp/guarded.py`，去掉私有属性访问，取到 Factory 窗口，接入 Antigravity，Factory 支持引导 | 依赖第 3 阶段的结构和注册表 | L3、L4、L6 清零；Devin、Factory 真实短回合通过（含 Factory 引导）；Antigravity 假进程用例全绿（真实 agy 未安装则记未验证） |
-| 5 目录重排 | R：Fusion、Session、desktop/ui 分组；Fusion 门面；`title`、`summary` 移出；F8、F9 | 依赖第 4 阶段，`native/` 的边界要在收敛后才能定 | L1、L2、L5 达标；全量测试通过 |
+| 5 目录重排 | R：Fusion、Session、desktop/ui 分组；Fusion 门面；`title`、`summary` 移出；F8–F11 | 依赖第 4 阶段：`native/` 的边界和原生席位的收尾、续派都要在 ACP 收敛后才能定 | L1、L2、L5 达标；异常退出与预算续派的进程级用例通过；全量测试通过 |
 | 6 错误迁移完成 | E：旧错误类全部删除，抛出端与捕获端同批切换 | 文件都已在最终位置，每处只改一次 | 仓库里没有旧错误类 |
 | 7 本地化 | LZ：界面文案全部进词表，补齐两份词表，加写死文案检查 | 错误文案在第 1 阶段已进词表，这一步完成其余文案 | 两份词表完整；检查为 0 违例；中英界面实看 |
 | 8 身份与显示 | I、U | 依赖第 6、7 阶段：显示要按新的错误、来源字段和词表来 | 界面实看；旧存档兼容 |
@@ -251,7 +263,7 @@ core/provider/
 | V1 | ruff；分层 L1–L7；残留；命名合规；前端类型检查；写死文案检查 | 0 违例 |
 | V2 | 契约测试（含引导）跑遍 chatgpt、api、grok、devin、factory、antigravity | 同一套用例全部通过 |
 | V3 | §8 的持久化对称全集 | 全部通过 |
-| V4 | 进程级重开续发 | 只发一次，不重派 |
+| V4 | 进程级重开续发；异常退出后按证据对账（冻结计划和 V1.2 工单各一例）；步数、时间、Token 三种预算暂停后自动续派 | 只发一次，不重派；异常退出不重发，计划不卡在 409；续派回到同一 task id 的同一专家和会话，到硬上限就停 |
 | V5 | 原个案只读恢复和安装版打开副本 | 恢复通过，原存档不变 |
 | V6 | 隔离窗口实看并截图：中英两种界面语言；Factory 窗口数字；Plan 徽标只在 Plan 来源出现；错误显示码和文案；恢复失败后 Fusion 标记仍在；引导按钮按后端能力显示，引导失败的提示没有「。。」；Antigravity 设置页 | 截图核对 |
 | V7 | 打包、安装、启动 exe；人为制造错误，检查 `logs\error.YYYYMMDD.N.log` 的换块和保留；在安装包上跑残留检查 | 日志可按原因码查到且已脱敏；没有残留 |
@@ -286,7 +298,10 @@ core/provider/
 | Fusion、Session、desktop/ui 平铺 | R |
 | `title`、`summary`、`backends` 放错位置 | §3.4、R |
 | 循环 import | F9、L5 |
-| 两个未接入的模块 | F8、§5.9 |
+| 两个未接入的模块 | F8、F10、§5.9 |
+| 异常退出后 V1.2 工单的计划卡在 409 | F10、V4 |
+| 预算用完：没有专家交接、重算按固定句子估、时间和 Token 用完不能续、原生席位不能续、Main 不会自己续派 | F11、V4 |
+| Observer 的开关和 U08 没有生产者，文档写成已上线 | F8 |
 | 设计 HTML 缺陷、说明文档过期 | §2、D |
 | 没有本地错误日志、没有错误码定义文件 | §4、E |
 | 界面没有走本地化 | LZ |
@@ -297,4 +312,4 @@ core/provider/
 
 ## 11. 工作量（估算，不是承诺）
 
-第 0 阶段 2–3 工程日，第 1 阶段 2–3，第 2 阶段 1–2，第 3 阶段 3–4，第 4 阶段 5–7，第 5 阶段 4–6，第 6 阶段 3–5，第 7 阶段 5–8，第 8 阶段 2–4，第 9 阶段 1–2，第 10 阶段 2–4（不含真实模型的等待时间），合计约 30–48 工程日。
+第 0 阶段 2–3 工程日，第 1 阶段 2–3，第 2 阶段 1–2，第 3 阶段 3–4，第 4 阶段 5–7，第 5 阶段 8–11，第 6 阶段 3–5，第 7 阶段 5–8，第 8 阶段 2–4，第 9 阶段 1–2，第 10 阶段 2–4（不含真实模型的等待时间），合计约 34–53 工程日。
