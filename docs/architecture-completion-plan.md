@@ -1,6 +1,6 @@
 # 架构迁移收尾：完整修复计划与验证方案（第三版）
 
-基线：`dev · 9783331`（代码与 `5a5c5dc` 相同），2026-12-10。本文是实施计划，不是实施记录。第三版新增：Antigravity 后端（§1 第 10 条、§3.6、P7）、Factory 引导（§1 第 11 条、P8）、后端注册表（§3.7、P9）、异常退出的证据对账与预算续派（§5.9 的 F10、F11）。它取代前两版，并整合下面三份材料：`docs/wittyharness-fusion-impact-assessment.md`（身份与错误契约）、`docs/provider-fusion-layout-assessment.md`（分层与逐文件分析），以及一份不进库的独立审查。三份材料里的事实仍然有效；凡与本文冲突，以本文为准。
+基线：`dev · 9783331`（代码与 `5a5c5dc` 相同），2026-12-10。本文是实施计划，不是实施记录。第三版新增：Antigravity 后端（§1 第 10 条、§3.6、P7）、Factory 引导（§1 第 11 条、P8）、后端注册表（§3.7、P9）、Observer 接入、异常退出的证据对账与预算续派（§5.9–§5.11 的 F8、F10、F11）。它取代前两版，并整合下面三份材料：`docs/wittyharness-fusion-impact-assessment.md`（身份与错误契约）、`docs/provider-fusion-layout-assessment.md`（分层与逐文件分析），以及一份不进库的独立审查。三份材料里的事实仍然有效；凡与本文冲突，以本文为准。
 
 **目标结构的唯一来源**是 `dev-tool/architecture/target.py`（迁移清单）。`dev-tool/architecture/build.py` 把它和当前代码一起渲染成审阅页 `outputs/architecture/target-architecture/WittyCode_Target_Architecture.html`，页面有目录、文件、每个文件的调用、功能分类、需改写的调用和平铺对比几个视图。重建命令：`.\.venv\Scripts\python.exe dev-tool\architecture\build.py`。后面的残留检查、分层检查和设计 HTML 都从同一份清单读取。
 
@@ -184,7 +184,7 @@ core/provider/
    - F4 恢复失败（DEAD 状态）后 WittyFusion 标记仍然显示；F5 `_include_linked` 不再把头行硬设为 `fusion=False`。
    - F6 取证席：捕获推理错误；回复带代码围栏时能在步数内纠错；用白名单放行非敏感的点开头路径。
    - F7 恢复失败抛带原因码的 `WittyFusionRestoreError`，写错误日志，拒绝时不改存档。
-   - F8 Observer（§5.9，待定）；F9 文件级循环 import 清零；F10 异常退出的证据对账（§5.9）；F11 预算不够的续派链路（§5.9）。
+   - F8 Observer 接入（§5.10）；F9 文件级循环 import 清零；F10 异常退出的证据对账（§5.9）；F11 预算续派（§5.11）。
 2. **P：Provider**
    - P1 按 §3.2 和 §3.3 移动、拆分、改名；P2 中立的 `ModelInfo` 取代 `ChatGPTModel`；P3 API Key 路线进 `api/`。
    - P4 Factory 改走 ACP；Devin、Factory、Antigravity 共用 `acp/` 和 `acp/guarded.py`；改写 L3、L4 的 8 处调用。
@@ -204,21 +204,51 @@ core/provider/
 7. **R：目录重排**：§3.4、§3.5 的 Fusion、Session、desktop/ui 分组；更正 `factory_guard.py` 里写死的旧模块路径。
 8. **D：文档**：重建设计 HTML；更新 `README*`、`CONTRIBUTING.md`、`ROADMAP*`、`docs/project.md`、`docs/development.md`、`docs/knowledge.md`（过期路径全部更正）、`docs/fusion.md`、`docs/newgate-*.md`；在旧评估文档里标明已被本文取代的部分。
 9. **未接入的 Observer 与中断续作**
-   - **F8 Observer（待你定）**：`core/fusion/observer.py` 只报告事实、不采取行动，共 5 类。其中超时、超步数、越界写，生产代码已经在执行层硬拦截（`work_policy` 的步数和时间额度、`session_driver` 的截止时间、`authorize.resolve_write_paths`）。剩下两类没有替代：一是“同一调用连续 3 次返回相同结果”，自有循环只给模型加一句提醒（`harness/command_call.py`），不暂停也不告诉 Main，原生席位完全不检测；二是“卡住判定”，连续 4 轮同样报错且没有改动时，请两个独立模型判断，都以 0.9 以上的置信度判定卡住才报告（默认关闭）。另外，`docs/fusion.md` 把它写成已上线的功能，开关 `fusion_gates.observer`、`fusion_observer_judgement` 和诊断码 U08 都在，但没有任何生产代码读这两个开关，也没有地方产生 U08。建议：接入，并收窄为这两类，作为 F11 自动续派的刹车（被报告的工单不自动续派，交 Main 决定）；超时、超步数、越界写交给现有拦截，不重复实现。如果不接入，就把模块、两个开关、U08 和文档描述一起删除。
+   - **F8 Observer（已定接入）**：只接两类在生产代码里没有替代的检测：同一调用连续 3 次返回相同结果，以及卡住判定。它们同时是 F11 自动续派的刹车。细节见 §5.10。
    - **F10 异常退出的证据对账（已定接入）**：专家会话在回合中途断掉（应用崩溃、进程被杀、连接丢失）时，看原来专家会话里的证据决定怎么推进，绝不重发。
      - 冻结计划（`registry` 里的 `plans.cases`）：恢复团队后，对每个停在 “interrupted; inspect before resuming” 的阶段调用 `checkpoint_evidence.reconcile`。它只读：已开始、没有结果的工具调用，读取现在的文件事实，记成“事后观察”（不算完成证明）；阶段里已有完整的 `submit_report` 且交付物核对通过的，记下回执，推进到下一阶段，不重跑专家。
      - V1.2 工单（SQLite 的 `tasks`、`dispatch`、`results`）：现在没有对账。重启后 `session_driver.observe` 找不到原来的句柄，只能答 `unknown`，`resume.py` 的 `_resume_plan` 因此报 409，整个计划再也派不出新工单。改为：句柄丢失时，读绑定专家的私有会话存档，并核对会话、专家、模型和项目（与 `order_checkpoint.matches` 相同）。存档里回合已结束的，按存档重建正式结果并结算；回合中途断的，按同样的规则记事后观察，正式结果记 `failed`（原因码 `fusion.order.lost_run`），附证据引用，不推断已交付。新文件 `core/fusion/recovery/lost_order.py`。
      - 两条账本共用同一套观察规则和原因码。
-   - **F11 预算不够的续派链路（已定）**：步数、时间或 Token 额度在工单完成前用完时，由专家先给出固定格式的返回，Main 按它重算预算，再派回同一 task id 绑定的专家。
-     - 现有骨架（读代码确认，未运行）：自有循环专家到步数上限时，主机保存检查点（会话 id 和边界指纹，`order_checkpoint.py`），正式结果记 `paused`。Main 用 `task_budget(task_id, 0, last_run_result)` 重算；`resume(1, task_id)` 会重算、授权、入队并派出。派出前核对同一 task id、同一专家、同一会话、同一模型和边界指纹，首包带上次的正式结果。
-     - 缺口 1：没有专家写的交接。额度用完是主机事后截断，专家的最后一条消息被丢掉（`prepare_order.py:108`），`remaining` 只有一句固定文字；`work_policy.estimate` 拿这句话估算剩余工作量，新预算并不反映真实剩余。
-     - 缺口 2：只有步数用完会暂停。时间额度用完记 `cancelled` 并删掉检查点（`session_driver.py:229-237`）；Token 不足报 `FusionError`。
-     - 缺口 3：原生席位（Devin、Factory，以后的 Antigravity）没有检查点（`order_checkpoint.py:50`），到步数上限直接失败（`fusion/acp.py:261`）。
-     - 缺口 4：Main 的指引只写了“明确续作时”才 `resume`（`work_order_tools.py:105`），没有“预算暂停后自动续派”的规则。
-     - 缺口 5：有未确认的写入时不保存检查点（`prepare_order.py:100`），直接记 `failed`。
-     - 改法，专家侧：任一额度到收尾阈值时（初值：只剩 2 步、剩余时间不足 10% 且至少留 60 秒、剩余 Token 不够两次请求；Token 阈值要留出收尾这一次请求），主机让专家调用一次固定格式的收尾工具。格式和校验在新文件 `core/fusion/task/handoff.py`，声明放在 `tool/`，内容是：已完成、未完成、下一步、证据引用、还需要的步数和理由。主机校验后写进 Drive 和正式结果：`outcome=paused`，原因码分 `budget.steps`、`budget.seconds`、`budget.tokens`，`remaining` 用专家写的内容。专家没有按格式返回时，回退到现在的“主机截断加检查点”，并标明“未由专家确认”。
-     - 改法，Main 侧：收到预算暂停后，用这份返回调用 `task_budget(task_id, 0, last_run_result)` 重算，在硬上限内调用 `resume(1, task_id)`，派回同一 task id 绑定的同一专家和同一会话。到硬上限（U05）就停下，告诉用户。指引里“只在明确续作时 resume”改为只约束预算以外原因的暂停。
-     - 其余：时间和 Token 不足走同一条路；原生席位在 ACP 会话里收尾，续派用 `session/load` 回到同一会话（依赖第 4 阶段）；有未确认的写入时，先按 F10 的规则记事后观察，再决定能否续派；冻结计划的 `budgetReview`（U04）也改为读这份固定格式的返回。
+   - **F11 预算不够的续派链路（已定：自动续派；默认没有硬上限，只认用户显式指定的上限）**：额度快用完时，专家先给出固定格式的交接，Main 按交接重算预算，再派回同一 task id 绑定的专家。现有骨架和 5 处缺口的逐项修复见 §5.11。
+
+### 5.10 F8 Observer 接入
+
+- **现状。** `core/fusion/observer.py` 只报告事实、不采取行动，共 5 类。超时、超步数、越界写，生产代码已经在执行层拦截（`work_policy` 的步数和时间额度、`session_driver` 的截止时间、`authorize.resolve_write_paths`）。剩下两类没有替代：同一调用连续 3 次返回相同结果，自有循环只给模型加一句提醒（`harness/command_call.py`），原生席位完全不检测；卡住判定（连续 4 轮同样报错且没有改动时，请两个独立模型判断，都以 0.9 以上的置信度判定卡住才报告）。`docs/fusion.md` 把它写成已上线的功能，但开关 `fusion_gates.observer`、`fusion_observer_judgement` 没有任何代码读取，诊断码 U08 也没有地方产生。
+- **范围。** `Watch` 只保留重复调用（`repeat`）和卡住判定（`stuck`）。超时、超步数、越界写从 `Watch` 里删掉，交给现有拦截：工具调用次数不等于推理步数，按次数判超预算会误报。
+- **接入点。** 自有循环专家每次工具调用结束，由 `harness/command_call.py` 把调用名、参数摘要、结果摘要、写入路径和错误交给这个专家的 `Watch`。原生席位（Devin、Factory、Antigravity）由 `acp/events.py` 的工具调用完成事件交给 `Watch`。开关 `fusion_gates.observer` 关闭时不创建 `Watch`。
+- **报告之后。** 在两次工具调用之间暂停专家：自有循环用回合观察器已有的 `finish_requested` 结束本轮，原生席位发 ACP 的 `session/cancel`。保存检查点，正式结果记 `paused`，原因码 `fusion.observer.repeat` 或 `fusion.observer.stuck`，报告写进 Drive；冻结计划记 `Observer:` 开头的原因，产生 U08。这类暂停不自动续派，由 Main 决定继续、改派或接手；Main 选择继续时，派单里要写明换了什么做法。
+- **卡住判定。** 仍默认关闭（`fusion_observer_judgement`），打开时才调用两个独立模型；前置条件不满足时不发模型请求。
+- **文档。** `docs/fusion.md` 按实际行为改写。
+- **测试。** `tests/fusion/test_observer_wiring.py`：自有循环和原生假进程各有一例重复调用被暂停；开关关闭时不暂停；判定关闭时不发模型请求；被报告的工单不自动续派；继续时回到同一专家。
+
+### 5.11 F11 预算续派：规则与逐项修复
+
+**现有骨架（读代码确认，未运行）。** 自有循环专家到步数上限时，主机保存检查点（会话 id 和边界指纹，`order_checkpoint.py`），正式结果记 `paused`。Main 用 `task_budget(task_id, 0, last_run_result)` 重算；`resume(1, task_id)` 会重算、授权、入队并派出。派出前核对同一 task id、同一专家、同一会话、同一模型和边界指纹，首包带上次的正式结果。
+
+**规则（用户 2026-12-10 定）。**
+
+1. 每次派单的步数和时间是一轮的长度，不是上限。一轮快用完时专家交接，Main 重算后自动续派，直到完成。
+2. 默认没有硬上限。上限只来自用户的显式指定，每个上限都记录来源（对话或界面）和时间：
+   - 对话里说过：Main 把上限写进 `plan_init` 的 `constraints.user_limits`（Token、步数、时间、续派次数，任选），并附上用户的原话；主机核对这句原话确实出现在本会话的用户消息里，对不上就拒绝这个字段。
+   - 界面上主动设过：Fusion 面板的调用次数和 Token 总额，以及设置页取消 Adaptive 后手填的步数和时间。
+   - 到了上限就停下，告诉用户已经用了多少、还剩什么、要继续得放宽哪一项。
+3. 去掉内置的硬停：冻结计划每个阶段最多尝试 3 次、最多返工 2 次（`case_budget.py:14-15`），改由规则 4 的刹车判断；时间用完不再记取消（缺口 2）。单次尝试 24 小时的安全上限（`step_budget.MAX_SECONDS`）保留：它只截断一轮，截断后照常交接、续派。
+4. 不属于预算的刹车照常有效，触发时不自动续派，交 Main 决定：用户按停止；Observer 报告重复调用或卡住（F8）；连续两轮交接都没有进展（没有新的已完成项，没有文件变化，未完成项没有减少）。
+5. 旧会话里没有来源记录的上限（例如老版本默认的 8 次调用、50 万 Token）不再当作用户指定：恢复时不执行，并在会话里提示一次。新会话本来就没有团队上限（`fusion_preferences.py` 建策略时两项都是 0）。
+6. 用量照常记账和显示：工单卡片显示续派次数、累计用量和最近一份交接。有用户上限时，用量未知仍按现有规则阻断。
+
+**逐项修复（文件路径按目标结构）。**
+
+| 缺口 | 修复 | 主要文件 | 用例 |
+|---|---|---|---|
+| 1 没有专家写的交接：专家最后一条消息被丢掉（`prepare_order.py:108`），`remaining` 是一句固定文字，重算预算按这句话估 | 到收尾阈值（初值：剩 2 步；剩余时间不足 10% 且至少留 60 秒；有 Token 上限时，剩余不够两次请求）时，主机给专家一次收尾指令，专家调用 `budget_handoff`，字段为 `completed`、`remaining`、`next`、`evidence`（Drive 指针）、`need_steps`、`reason`。主机校验字段齐全、证据指针可读、`completed` 与已确认的写入一致，通过后写进 Drive 和正式结果（`paused`，原因码 `budget.steps`、`budget.seconds` 或 `budget.tokens`）。专家没有调用或格式不对时，回退到主机截断加检查点，标明“未由专家确认”，续派首包要求先核对状态。`work_policy.estimate` 改用专家写的 `remaining` 估算剩余工作量；`need_steps` 只作参考，结果仍受估算曲线约束，专家不能给自己批预算。 | `task/handoff.py`（新）、`tool/declarations.py`、`task/prepare_order.py`、`task/work_policy.py`、`budget/step.py` | 校验通过与各种不合格；回退路径；重算确实用到 `remaining` |
+| 2 只有步数用完能续：时间用完记 `cancelled` 并删掉检查点（`session_driver.py:229-237`），Token 不足直接报错 | 时间：到阈值就收尾，不等超时。专家对收尾没有响应、真的超时时才截断，但保留检查点并记 `paused`（`budget.seconds`），有未确认写入时先按缺口 5 处理。Token：只有用户设了 Token 上限才有这一项；到阈值收尾，到上限按规则 2 停下。 | `task/session_driver.py`、`task/task_budget.py`、`task/prepare_order.py` | 步数、时间、Token 各走一遍完整链路 |
+| 3 原生席位续不上：没有检查点（`order_checkpoint.py:50`），到步数上限直接失败（`fusion/acp.py:261`） | Devin、Factory、Antigravity 到阈值时，用引导（P8）发出收尾指令，专家经 WittyCode MCP 调用同一个 `budget_handoff`。检查点改为 ACP 会话 id 加上“能用 `session/load` 恢复”的确认；续派用 `session/load` 回到同一会话，首包与自有循环相同。删掉到步数直接失败的分支。 | `task/order_checkpoint.py`、`provider/acp/guarded.py`、`native/guard.py`、`native/tool_bridge.py` | 假 Devin、假 Factory ACP、假 agy 各一例 |
+| 4 Main 不会自己续派：指引只写了“明确续作时”才 `resume`（`work_order_tools.py:105`） | 指引改为：收到原因码是 `budget.*` 的暂停后，读结果，调用 `task_budget(task_id, 0, last_run_result)` 重算，再调用 `resume(1, task_id)`；“明确续作时才 resume”只约束其他原因的暂停。`resume` 对预算暂停直接放行，只检查规则 2 的用户上限和规则 4 的刹车，不放行时返回原因码。Main 结束回合前如果还有没续派的预算暂停，主机提醒 Main 一次。 | `tool/work_order.py`、`recovery/resume.py`、`turn/finish.py` | 自动续派到同一 task id、同一专家、同一会话；到用户上限停下；刹车时不续派 |
+| 5 有未确认的写入就直接失败（`prepare_order.py:100`） | 先按 F10 的规则对未确认的写入做事后观察，把现在的文件事实写进账本；观察完照常保存检查点并记 `paused`。交接和续派首包列出这些写入“已观察、未确认”，专家续作时先核对。 | `task/prepare_order.py`、`task/order_evidence.py`、`recovery/checkpoint_evidence.py` | 未确认写入的暂停与续作 |
+| 冻结计划 | `budgetReview`（U04）不再等批准：读同一份交接，按规则 2、4 自动续派；`MAX_ATTEMPTS`、`MAX_REPAIRS` 改由规则 4 判断。 | `budget/case.py`、`plan/verification_case.py` | 冻结计划的预算暂停与返工 |
+
+测试集中在 `tests/fusion/test_budget_handoff.py`（含用户上限的来源核对）和 `tests/fusion/test_observer_wiring.py`，进程级用例并入 V4。
 
 ## 6. 测试接入与用例库
 
@@ -263,9 +293,9 @@ core/provider/
 | V1 | ruff；分层 L1–L7；残留；命名合规；前端类型检查；写死文案检查 | 0 违例 |
 | V2 | 契约测试（含引导）跑遍 chatgpt、api、grok、devin、factory、antigravity | 同一套用例全部通过 |
 | V3 | §8 的持久化对称全集 | 全部通过 |
-| V4 | 进程级重开续发；异常退出后按证据对账（冻结计划和 V1.2 工单各一例）；步数、时间、Token 三种预算暂停后自动续派 | 只发一次，不重派；异常退出不重发，计划不卡在 409；续派回到同一 task id 的同一专家和会话，到硬上限就停 |
+| V4 | 进程级重开续发；异常退出后按证据对账（冻结计划和 V1.2 工单各一例）；步数、时间、Token 三种预算暂停后自动续派 | 只发一次，不重派；异常退出不重发，计划不卡在 409；续派回到同一 task id 的同一专家和会话；没有用户上限时续到完成，有用户上限时到上限停下；Observer 报告或连续两轮没有进展时不自动续派 |
 | V5 | 原个案只读恢复和安装版打开副本 | 恢复通过，原存档不变 |
-| V6 | 隔离窗口实看并截图：中英两种界面语言；Factory 窗口数字；Plan 徽标只在 Plan 来源出现；错误显示码和文案；恢复失败后 Fusion 标记仍在；引导按钮按后端能力显示，引导失败的提示没有「。。」；Antigravity 设置页 | 截图核对 |
+| V6 | 隔离窗口实看并截图：中英两种界面语言；Factory 窗口数字；Plan 徽标只在 Plan 来源出现；错误显示码和文案；恢复失败后 Fusion 标记仍在；引导按钮按后端能力显示，引导失败的提示没有「。。」；Antigravity 设置页；工单卡片的续派次数、累计用量和最近一份交接 | 截图核对 |
 | V7 | 打包、安装、启动 exe；人为制造错误，检查 `logs\error.YYYYMMDD.N.log` 的换块和保留；在安装包上跑残留检查 | 日志可按原因码查到且已脱敏；没有残留 |
 | V8 | 已安装的 0.4.0 与新版互读存档 | 双向可读，不改字节。0.4.0 本来就读不出 L1 记录，如实记录 |
 | V9 | 已约定的五组真实模型矩阵；Factory 和 Devin 经 ACP 的短回合（含窗口、受控席和回合中途引导一次）；Antigravity 真实短回合（本机装有 agy 才跑，否则记未验证） | 逐格有回执；沿用 1 亿 Token 累计总账，有未结请求就停 |
@@ -300,8 +330,9 @@ core/provider/
 | 循环 import | F9、L5 |
 | 两个未接入的模块 | F8、F10、§5.9 |
 | 异常退出后 V1.2 工单的计划卡在 409 | F10、V4 |
-| 预算用完：没有专家交接、重算按固定句子估、时间和 Token 用完不能续、原生席位不能续、Main 不会自己续派 | F11、V4 |
-| Observer 的开关和 U08 没有生产者，文档写成已上线 | F8 |
+| 预算用完：没有专家交接、重算按固定句子估、时间和 Token 用完不能续、原生席位不能续、Main 不会自己续派 | F11、§5.11、V4 |
+| Observer 的开关和 U08 没有生产者，文档写成已上线 | F8、§5.10 |
+| 内置硬停（每阶段最多尝试 3 次、返工 2 次，旧会话的默认上限），时间用完记取消 | F11 规则 2–5、§5.11 |
 | 设计 HTML 缺陷、说明文档过期 | §2、D |
 | 没有本地错误日志、没有错误码定义文件 | §4、E |
 | 界面没有走本地化 | LZ |
@@ -312,4 +343,4 @@ core/provider/
 
 ## 11. 工作量（估算，不是承诺）
 
-第 0 阶段 2–3 工程日，第 1 阶段 2–3，第 2 阶段 1–2，第 3 阶段 3–4，第 4 阶段 5–7，第 5 阶段 8–11，第 6 阶段 3–5，第 7 阶段 5–8，第 8 阶段 2–4，第 9 阶段 1–2，第 10 阶段 2–4（不含真实模型的等待时间），合计约 34–53 工程日。
+第 0 阶段 2–3 工程日，第 1 阶段 2–3，第 2 阶段 1–2，第 3 阶段 3–4，第 4 阶段 5–7，第 5 阶段 11–15，第 6 阶段 3–5，第 7 阶段 5–8，第 8 阶段 2–4，第 9 阶段 1–2，第 10 阶段 2–4（不含真实模型的等待时间），合计约 37–57 工程日。

@@ -547,7 +547,7 @@ for src, dst in [("step_budget", "step"), ("case_budget", "case"), ("metrics", "
 move(
     f"{F}/observer.py",
     f"{F}/budget/observer.py",
-    "专家观测。docs/fusion.md 写成已上线，但开关 observer、fusion_observer_judgement 和诊断码 U08 都没有生产者。待用户定：接入并收窄为重复调用与卡住判定（作为预算续派的刹车），或连同开关、U08、文档一起删除。",
+    "专家观测（F8，已定接入）：只保留重复调用与卡住判定，作为预算续派的刹车；自有循环经 command_call、原生席位经 acp/events 喂入；报告后在两次工具调用之间暂停，记 fusion.observer.*，冻结计划产生 U08；不自动续派。",
 )
 for src, dst in [
     ("recovery", "restore"),
@@ -568,7 +568,7 @@ new(
 )
 new(
     f"{F}/task/handoff.py",
-    "预算收尾的固定格式（F11）：额度到阈值时专家提交已完成、未完成、下一步、证据引用和还需要的步数；主机校验后写进 Drive 与正式结果（paused，budget.steps / seconds / tokens），供 Main 重算预算并派回同一 task id 的同一专家。",
+    "预算收尾的固定格式（F11）：额度到阈值时专家调用 budget_handoff，提交已完成、未完成、下一步、证据引用和还需要的步数；主机校验后写进 Drive 与正式结果（paused，budget.steps / seconds / tokens），Main 据此重算并自动派回同一 task id 的同一专家。默认没有硬上限，只认用户显式指定的上限。",
 )
 for name in ["debate", "debate_bridge", "detail_dispatch", "detail_seat", "detail_evidence"]:
     move(f"{F}/{name}.py", f"{F}/discussion/{name}.py")
@@ -795,7 +795,11 @@ new(
 )
 new(
     "tests/fusion/test_budget_handoff.py",
-    "预算续派：步数、时间、Token 三种暂停；固定格式返回的校验与回退；Main 重算后派回同一 task id 的同一专家和会话；到硬上限停下；原生席位经 ACP 续派。",
+    "预算续派：步数、时间、Token 三种暂停；固定格式返回的校验与回退；Main 重算后自动派回同一 task id 的同一专家和会话；默认续到完成，用户上限（核对原话来源）到了就停；刹车时不续派；原生席位经 ACP 续派。",
+)
+new(
+    "tests/fusion/test_observer_wiring.py",
+    "Observer 接入：自有循环与原生席位的重复调用被暂停；开关关闭不暂停；判定关闭不发模型请求；被报告的工单不自动续派。",
 )
 new(
     "tests/architecture/test_backend_registry.py",
