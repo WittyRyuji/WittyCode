@@ -44,6 +44,8 @@ class ChatGPTError(InferenceError):
 class RequestNotSent(ChatGPTError):
     """Local request preparation failed before any inference call could be sent."""
 
+    sent = "no"
+
 
 class AuthError(ChatGPTError):
     """Signing in or renewing the sign-in failed. ``terminal``: the tokens cannot be used again, sign in anew."""

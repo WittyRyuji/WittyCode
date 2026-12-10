@@ -25,7 +25,8 @@ from core.provider.openai.responses import build_request
 from core.prompt.input import user_message
 from core.fusion.backends import GUARDED
 from core.fusion.recovery import TITLE_ATTEMPT as ATTEMPT
-from core.fusion.summary import seat_stream
+from core.fusion.summary import native_stream
+from core.harness.side_stream import seat_stream
 from core.fusion.policy import FusionError
 from core.harness import compact
 from core.harness.diagnostics import MAX_RECORDS
@@ -186,7 +187,7 @@ async def generate(
         reasoning=controller._summary_effort(),
         shape=controller.manager.shape,
     )
-    stream = seat_stream(controller, model, before_prompt=still_allowed)
+    stream = seat_stream(controller, model, before_prompt=still_allowed, native=native_stream)
 
     if not draft:
         # Existing sessions checkpoint the attempt; a draft must not become an archive just for naming.

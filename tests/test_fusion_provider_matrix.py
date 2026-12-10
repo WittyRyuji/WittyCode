@@ -175,13 +175,7 @@ def test_v12_work_order_across_backends(tmp_path, monkeypatch, main_runner, work
             assert EVIDENCE in str(expert.saved.items)
             requests = [*plan.requests, *(b for _, _, b in api.posts)]
             assert not any("Answer with one JSON object" in json.dumps(r) for r in requests)
-            assert (
-                sum(
-                    "Investigate the question with read-only project evidence" in json.dumps(r)
-                    for r in requests
-                )
-                == 2
-            )
+            assert sum('"name": "detail_query"' in json.dumps(r) for r in requests) == 2
 
     asyncio.run(scenario())
 

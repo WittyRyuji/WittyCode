@@ -62,7 +62,7 @@ def test_factory_title_discards_result_if_credential_changes(monkeypatch, change
         with pytest.raises(TypeError, match="cannot be serialized"):
             pickle.dumps(accepted[-1])
 
-        def channel(host, chosen, *, before_prompt):
+        def channel(host, chosen, *, before_prompt, native):
             assert host is controller and chosen == model
 
             async def stream(request):

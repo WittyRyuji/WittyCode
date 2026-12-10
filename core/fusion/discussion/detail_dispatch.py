@@ -142,8 +142,21 @@ def _normalize(qid: str, result: Any) -> dict[str, Any]:
             reasons.append("Detail seat returned an invalid fact citation.")
             continue
         accepted[path, line, fact] = {"path": path, "line": line, "fact": fact}
-    if not accepted:
-        reasons.append("No usable file and line evidence was returned.")
+    negative = result.get("negative", [])
+    if not isinstance(negative, list) or any(
+        not isinstance(entry, Mapping)
+        or entry.get("complete") is not True
+        or not _text(entry.get("query_id"))
+        or not _text(entry.get("under"))
+        or entry.get("kind") not in ("no_match", "absent")
+        for entry in negative
+    ):
+        reasons.append("Detail seat returned invalid negative coverage.")
+        negative = []
+    if not accepted and not negative:
+        reasons.append(
+            "No usable file and line evidence or complete negative coverage was returned."
+        )
     if status == "unknown" and not reasons:
         reasons.append("Detail seat did not verify this question.")
     return {
@@ -151,6 +164,7 @@ def _normalize(qid: str, result: Any) -> dict[str, Any]:
         "status": "unknown" if reasons else "verified",
         "facts": list(accepted.values()),
         "unknown": list(dict.fromkeys(reasons)),
+        **({"negative": deepcopy(negative)} if negative else {}),
     }
 
 
@@ -161,6 +175,7 @@ class DetailDispatch:
         """Use the injected investigator when provided; otherwise load the seat on demand."""
         self._main = main
         self._investigate = investigate
+        self._queries = None
         self._specs: dict[str, _Question] = {}
         self._work: dict[str, _Work] = {}
         self._locations: dict[str, set[tuple[str, int]]] = {}
@@ -244,11 +259,21 @@ class DetailDispatch:
         by_work = self._receipts(parents)
         dependencies = [by_work[parent] for parent in parents]
         try:
-            investigate = self._investigate
-            if investigate is None:
+            if self._investigate is None:
                 from .detail_seat import investigate
+                from .detail_query import DetailQuery
 
-            result = await investigate(self._main, spec.level, spec.payload(), dependencies)
+                if self._queries is None:
+                    self._queries = DetailQuery(
+                        self._main.project, self._main.manager.protected_tool_paths()
+                    )
+                result = await investigate(
+                    self._main, spec.level, spec.payload(), dependencies, queries=self._queries
+                )
+            else:
+                result = await self._investigate(
+                    self._main, spec.level, spec.payload(), dependencies
+                )
             receipt = _normalize(spec.id, result)
         except Exception as error:
             receipt = _unknown(spec.id, f"Detail investigation failed ({type(error).__name__}).")

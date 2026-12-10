@@ -14,10 +14,10 @@ import os
 import shutil
 import stat
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 
-from core.tool.file_access import FILE_ATTRIBUTE_REPARSE_POINT, IS_WINDOWS, _fold
+from core.tool.file_access import FILE_ATTRIBUTE_REPARSE_POINT, IS_WINDOWS, _fold, _is_link_dir
 from core.tool.git_environment import neutralize_git_environment
 from core.tool.git_metadata import GitMetadataUnknown, find_worktree, git_runs_own_programs
 
@@ -135,6 +135,64 @@ def _git_inventory(
         if not linked:
             safe.append(name.replace("\\", "/"))
     return safe
+
+
+def walk_files(
+    root: str,
+    rel: str,
+    allow: frozenset[str],
+    aborted: Callable[[], bool],
+    blocked: list[str],
+    on_error: Callable[[str], None] | None = None,
+) -> Iterator[tuple[str, str]]:
+    if aborted():
+        return
+    try:
+        with os.scandir(root) as scan:
+            entries = sorted(scan, key=lambda item: item.name)
+    except OSError:
+        if on_error is not None:
+            on_error(rel.rstrip("/") or ".")
+        return
+    for entry in entries:
+        path = entry.path
+        if blocked:
+            folded = _fold(os.path.abspath(path))
+            if any(folded == item or folded.startswith(item + os.sep) for item in blocked):
+                continue
+        try:
+            if entry.is_dir(follow_symlinks=False):
+                lowered = entry.name.lower()
+                if _is_link_dir(entry) or (lowered in SKIP_DIRS and lowered not in allow):
+                    continue
+                yield from walk_files(
+                    path, f"{rel}{entry.name}/", allow, aborted, blocked, on_error
+                )
+            elif not _is_link_dir(entry) and entry.is_file(follow_symlinks=False):
+                yield path, rel + entry.name
+        except OSError:
+            if on_error is not None:
+                on_error(rel.rstrip("/") or ".")
+            continue
+
+
+def project_files(folder: Path, *, protected=(), on_error=None) -> list[str]:
+    """Use the same Git inventory and fallback traversal as the project's content search."""
+    blocked = [_fold(str(path)) for path in protected]
+    inventory = _git_inventory(folder, blocked)
+    if inventory is None:
+        return [
+            name
+            for _, name in walk_files(
+                str(folder), "", frozenset(), lambda: False, blocked, on_error
+            )
+        ]
+    return [
+        name
+        for name in inventory
+        if not any(part.lower() in SKIP_DIRS for part in Path(name).parts[:-1])
+        and (folder / name).is_file()
+    ]
 
 
 def _named_dirs(patterns: list[str]) -> frozenset[str]:

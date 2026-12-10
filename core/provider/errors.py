@@ -16,6 +16,8 @@ from typing import Any
 class InferenceError(Exception):
     """An inference request failed. ``code`` is the server's own (or ``network`` / ``stream`` for our own findings)."""
 
+    sent = "unknown"
+
     def __init__(
         self,
         message: str,
@@ -47,6 +49,13 @@ class InferenceError(Exception):
         if self.request_id:
             parts.append(f"request {self.request_id}")
         return " · ".join(parts)
+
+
+def classify(error: BaseException):
+    """Describe legacy inference delivery without leaking raw text or importing its caller."""
+    if not isinstance(error, InferenceError):
+        return None
+    return error.sent, {"status": error.status} if type(error.status) is int else {}
 
 
 TRANSIENT_STATUSES = frozenset({408, 409, 425, 429, 500, 502, 503, 504, 529})

@@ -14,12 +14,12 @@ from collections import Counter
 
 import pytest
 
-from core.fusion.detail_dispatch import DetailDispatch
+from core.fusion.discussion.detail_dispatch import DetailDispatch
 
 
 @pytest.fixture(autouse=True)
 def _no_production_seat(monkeypatch):
-    monkeypatch.setitem(sys.modules, "core.fusion.detail_seat", None)
+    monkeypatch.setitem(sys.modules, "core.fusion.discussion.detail_seat", None)
 
 
 def _question(qid, *deps, level="L2", text=None):
@@ -375,7 +375,7 @@ def test_failed_or_malformed_receipts_do_not_claim_verification():
             "exception": "Detail investigation failed (TimeoutError).",
             "wrong-id": "Detail seat did not return a receipt for this question.",
             "invalid-citation": "Detail seat returned an invalid fact citation.",
-            "no-evidence": "No usable file and line evidence was returned.",
+            "no-evidence": "No usable file and line evidence or complete negative coverage was returned.",
         }
         result = await dispatch.run([_question(qid) for qid in reasons])
         assert result["ready"] is False

@@ -122,9 +122,10 @@ async def compact_turn(
             source.saved.requests.append(entry)
             del source.saved.requests[:-MAX_RECORDS]
 
-    from core.fusion.summary import seat_stream
+    from core.fusion.summary import native_stream
+    from core.harness.side_stream import seat_stream
 
-    stream = seat_stream(source, model)
+    stream = seat_stream(source, model, native=native_stream)
 
     async def summary_stream(request: dict[str, Any]):
         if fusion is not None:

@@ -80,7 +80,7 @@ def bind_main(main, protocol) -> TurnOperations:
     operations = TurnOperations()
     flow = None
     if main._fusion_identity is None and runtime.gates.on("v3"):
-        from core.fusion.detail_dispatch import GET_DETAIL_DECLARATION
+        from core.fusion.discussion.detail_dispatch import GET_DETAIL_DECLARATION
         from core.fusion.turn_flow import TurnFlow
 
         flow = protocol.flow = TurnFlow(main, protocol)

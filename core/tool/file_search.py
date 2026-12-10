@@ -27,13 +27,12 @@ from typing import Any
 from core.tool.file_access import (
     IS_WINDOWS,
     _fold,
-    _is_link_dir,
     _not_found,
     _resolve_quietly,
     _target,
     protected_roots,
 )
-from core.tool.file_inventory import SKIP_DIRS, _git_inventory, _named_dirs
+from core.tool.file_inventory import SKIP_DIRS, _git_inventory, _named_dirs, walk_files
 from core.tool.file_patterns import _file_filter, expand_braces
 from core.tool.file_text import _cut_text, _decode, _is_binary, _split_lines
 from core.tool.registry import (
@@ -52,35 +51,6 @@ _REGEX_META = frozenset("\\^$.|?*+()[]{}")
 _IMPORT_ROOT = Path(__file__).resolve().parents[2]
 """The folder that holds the ``core`` package: where the search process imports it from."""
 _SEARCH_PROCESS = "import sys; from core.tool.file_search import _search_process; _search_process(sys.argv[1], sys.argv[2])"
-
-
-def _walk_files(
-    root: str, rel: str, allow: frozenset[str], aborted: Callable[[], bool], blocked: list[str]
-) -> Iterator[tuple[str, str]]:
-    if aborted():
-        return
-    try:
-        with os.scandir(root) as scan:
-            entries = sorted(scan, key=lambda item: item.name)
-    except OSError:
-        return
-    for entry in entries:
-        path = entry.path
-        if blocked:
-            folded = _fold(os.path.abspath(path))
-            if any(folded == item or folded.startswith(item + os.sep) for item in blocked):
-                continue
-        try:
-            if entry.is_dir(follow_symlinks=False):
-                lowered = entry.name.lower()
-                if _is_link_dir(entry) or (lowered in SKIP_DIRS and lowered not in allow):
-                    continue
-                yield from _walk_files(path, f"{rel}{entry.name}/", allow, aborted, blocked)
-            elif not _is_link_dir(entry) and entry.is_file(follow_symlinks=False):
-                # An implicit walk has no approval to read a link's target. Naming it explicitly is checked by policy.
-                yield path, rel + entry.name
-        except OSError:
-            continue
 
 
 def _read_searchable(path: str) -> list[str] | None:
@@ -164,7 +134,7 @@ def _search(request: Mapping[str, Any], aborted: Callable[[], bool]) -> tuple[li
             else None
         )
         if inventory is None:
-            files = _walk_files(str(target), "", allow, aborted, list(request["blocked"]))
+            files = walk_files(str(target), "", allow, aborted, list(request["blocked"]))
         else:
             files = (
                 (str(target / name), name)

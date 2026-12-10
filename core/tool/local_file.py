@@ -9,7 +9,6 @@
 """Open a regular local file without following component links, including Windows junctions."""
 
 from contextlib import ExitStack
-from itertools import islice
 import hashlib
 import os
 from pathlib import Path, PureWindowsPath
@@ -25,14 +24,12 @@ def _allowed(path, protected):
 def _names(target, path, protected):
     _allowed(path, protected)
     with os.scandir(target) as entries:
-        return sorted(
-            e.name
-            for e in islice(entries, 128)
-            if not e.name.startswith(".") and path / e.name not in protected
-        )
+        return sorted(e.name for e in entries if path / e.name not in protected)
 
 
-def _open_windows(root: Path, parts: tuple[str, ...], listing=False, protected=()):
+def _open_windows(
+    root: Path, parts: tuple[str, ...], listing=False, protected=(), check_only=False
+):
     import ctypes as c
     import msvcrt
     from ctypes import wintypes as w
@@ -79,7 +76,8 @@ def _open_windows(root: Path, parts: tuple[str, ...], listing=False, protected=(
             path /= part
             ancestors.callback(close, open_one(path, True))
         if listing:
-            return _names(path, path, protected)
+            _allowed(path, protected)
+            return [] if check_only else _names(path, path, protected)
         handle = open_one(path / parts[-1], False)
         try:
             return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
@@ -88,7 +86,7 @@ def _open_windows(root: Path, parts: tuple[str, ...], listing=False, protected=(
             raise
 
 
-def _open_posix(root: Path, parts: tuple[str, ...], listing=False, protected=()):
+def _open_posix(root: Path, parts: tuple[str, ...], listing=False, protected=(), check_only=False):
     # The desktop target is Windows; keep descriptor-relative traversal for non-Windows core/test users too.
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     directory = os.open(root.anchor, flags | os.O_DIRECTORY)
@@ -97,11 +95,10 @@ def _open_posix(root: Path, parts: tuple[str, ...], listing=False, protected=())
             child = os.open(part, flags | os.O_DIRECTORY, dir_fd=directory)
             os.close(directory)
             directory = child
-        return (
-            _names(directory, root.joinpath(*parts), protected)
-            if listing
-            else os.open(parts[-1], flags, dir_fd=directory)
-        )
+        if listing:
+            _allowed(root.joinpath(*parts), protected)
+            return [] if check_only else _names(directory, root.joinpath(*parts), protected)
+        return os.open(parts[-1], flags, dir_fd=directory)
     finally:
         os.close(directory)
 
@@ -111,7 +108,6 @@ def _validate(root, parts):
         not root.is_absolute()
         or ".." in root.parts
         or str(root).startswith(("//", "\\\\"))
-        or len(parts) > 64
         or any(
             not part
             or part != part.strip()
@@ -124,10 +120,10 @@ def _validate(root, parts):
         raise PermissionError("Not a local file path")
 
 
-def list_local(root: Path, parts: tuple[str, ...], *, protected=()) -> list[str]:
+def list_local(root: Path, parts: tuple[str, ...], *, protected=(), check_only=False) -> list[str]:
     _validate(root, parts)
     return (_open_windows if os.name == "nt" else _open_posix)(
-        root, parts, listing=True, protected=protected
+        root, parts, listing=True, protected=protected, check_only=check_only
     )
 
 

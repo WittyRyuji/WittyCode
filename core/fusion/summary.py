@@ -145,8 +145,8 @@ def devin_advisory(engine, root, request):
     return AcpSummary(SimpleNamespace(devin=engine, root=root), advisory=True).stream(request)
 
 
-def seat_stream(controller, model, *, before_prompt=None):
-    """Tool-free requests belong to the selected seat even when it has no Responses transport."""
+def native_stream(controller, model, *, before_prompt=None):
+    """Supply the native adapter while neutral side requests own the common stream routing."""
     if model.startswith("factory:"):
         from core.fusion.factory_seat import summary
 
@@ -155,4 +155,4 @@ def seat_stream(controller, model, *, before_prompt=None):
         return lambda request: AcpSummary(controller.manager, before_prompt=before_prompt).stream(
             request
         )
-    return controller.manager.stream
+    return None

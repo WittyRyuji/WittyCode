@@ -82,7 +82,7 @@ def test_a_walk_skips_file_link_metadata_even_without_symlink_creation_privilege
     tmp_path, monkeypatch
 ):
     from contextlib import nullcontext
-    from core.tool import file_search
+    from core.tool import file_inventory
 
     (tmp_path / "linked.txt").write_text("example", encoding="utf-8")
     with os.scandir(tmp_path) as entries:
@@ -99,7 +99,7 @@ def test_a_walk_skips_file_link_metadata_even_without_symlink_creation_privilege
             return getattr(entry, name)
 
     monkeypatch.setattr(os, "scandir", lambda path: nullcontext([FileLink()]))
-    assert list(file_search._walk_files(str(tmp_path), "", frozenset(), lambda: False, [])) == []
+    assert list(file_inventory.walk_files(str(tmp_path), "", frozenset(), lambda: False, [])) == []
 
 
 def test_an_implicit_glob_does_not_enter_a_directory_link_but_an_explicit_approved_path_can(

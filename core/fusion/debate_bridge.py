@@ -356,7 +356,8 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
     topic = " ".join(topic.split())
     if not topic:
         raise FusionError("A debate needs a topic.")
-    from core.fusion.summary import seat_stream
+    from core.fusion.summary import native_stream
+    from core.harness.side_stream import seat_stream
 
     policy = fusion.registry.policy
     turn = controller._turn
@@ -420,7 +421,7 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
             reasoning=effort,
             shape=controller.manager.shape,
         )
-        stream = seat_stream(controller, model, before_prompt=alive)
+        stream = seat_stream(controller, model, before_prompt=alive, native=native_stream)
         registry = fusion.registry
         needed = 2 if seat == SEAT_L2 else 1
         if registry.policy.max_calls and registry.calls + needed > registry.policy.max_calls:
