@@ -25,10 +25,10 @@ from typing import Any
 
 import pytest
 
-from core.fusion.job_store import Binding, DomainError, JobStore, Observation, Ticket, task_of
+from core.fusion.task.job_store import Binding, DomainError, JobStore, Observation, Ticket, task_of
 from core.fusion.plan_init import plan_view
 from core.fusion.protocol import FusionProtocol
-from core.fusion.task_get_result import record_result
+from core.fusion.task.task_get_result import record_result
 from core.fusion.task_push import Delivery, capture, commit_start
 from core.tool.shell import run_shell
 from tests.test_fusion_detail_flow import proposal
@@ -206,7 +206,15 @@ def test_v12_public_signatures_independent_join_and_notification_levels(tmp_path
         assert await api.task_push(b) == 0 and await api.task_push(a) == 0
         assert driver.starts == [first, second]
         assert record_result(api, first, _formal("failed")) == 0
-        assert api.task_get_result(a, 0) == [0, {"task_id": a, "run_turn": 0, **_formal("failed")}]
+        assert api.task_get_result(a, 0) == [
+            0,
+            {
+                "task_id": a,
+                "run_turn": 0,
+                **_formal("failed"),
+                "usage": {"tokens": 7, "tokens_known": 0, "approval_seconds": 0},
+            },
+        ]
         assert _get_plan(api, plan)["state"] == "active", "execution is not acceptance"
         assert [p["event"] for p in notices].count("plan_active") == 1
         for event in notices:
@@ -223,7 +231,7 @@ def test_v12_public_signatures_independent_join_and_notification_levels(tmp_path
 
 
 def test_report_text_cannot_finish_a_running_ticket_or_replace_its_formal_result(tmp_path) -> None:
-    from core.fusion.job_store import DomainError
+    from core.fusion.task.job_store import DomainError
 
     async def scenario():
         notices, driver = [], _Driver()
@@ -241,7 +249,15 @@ def test_report_text_cannot_finish_a_running_ticket_or_replace_its_formal_result
         assert record_result(api, ticket, facts) == record_result(api, ticket, facts) == 0
         with pytest.raises(DomainError):
             record_result(api, ticket, _formal("failed"))
-        assert api.task_get_result(task, 0) == [0, {"task_id": task, "run_turn": 0, **facts}]
+        assert api.task_get_result(task, 0) == [
+            0,
+            {
+                "task_id": task,
+                "run_turn": 0,
+                **facts,
+                "usage": {"tokens": 7, "tokens_known": 0, "approval_seconds": 0},
+            },
+        ]
         _error(api.task_get_result(other, 0), 404)
         assert len([n for n in notices if n["event"] == "turn_ended"]) == 1
         assert driver.starts == [ticket]

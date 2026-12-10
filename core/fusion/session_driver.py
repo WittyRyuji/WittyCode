@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from core.fusion.authorize import resolve_write_paths
-from core.fusion.job_store import Binding, DomainError, Observation, Ticket, WorkPolicy
+from core.fusion.task.job_store import Binding, DomainError, Observation, Ticket, WorkPolicy
 from core.fusion.task_push import Delivery, StartRefused
 from core.harness.attempt import RunHandle, Status
 

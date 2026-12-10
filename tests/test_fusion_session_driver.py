@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from core.fusion.agent_model_selection import change_main
-from core.fusion.job_store import Binding, JobStore
+from core.fusion.task.job_store import Binding, JobStore
 from core.fusion.protocol import FusionProtocol
 from core.fusion.session_driver import SessionDriver
 from core.fusion.worker_order import PreparedOrder

@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from core.fusion.job_store import DomainError, Ticket, dispatch_of, encode, key, task_of
+from core.fusion.task.job_store import DomainError, Ticket, dispatch_of, encode, key, task_of
 
 if TYPE_CHECKING:
     from core.fusion.protocol import FusionProtocol
@@ -24,13 +24,70 @@ if TYPE_CHECKING:
 _OUTCOMES = frozenset({"completed", "paused", "failed", "cancelled"})
 
 
-def latest_result(db: sqlite3.Connection, task_id: str) -> dict[str, Any] | None:
-    """Return the most recent settled record without waiting for a newer attempt."""
+def latest_result(
+    db: sqlite3.Connection, task_id: str, project: Path | None = None
+) -> dict[str, Any] | None:
+    """Return the latest result view without waiting for a newer attempt."""
 
     row = db.execute(
-        "SELECT facts FROM results WHERE task=? ORDER BY run_turn DESC LIMIT 1", (task_id,)
+        "SELECT run_turn,facts FROM results WHERE task=? ORDER BY run_turn DESC LIMIT 1", (task_id,)
     ).fetchone()
-    return json.loads(row[0]) if row is not None else None
+    if row is None:
+        return None
+    task = db.execute("SELECT id,specification FROM tasks WHERE id=?", (task_id,)).fetchone()
+    return _result_view(db, task, row[0], project, json.loads(row[1]))
+
+
+def _stored_result(facts: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep derived metadata out of the version-0.4.0 result document."""
+
+    data = dict(facts)
+    data.pop("out_of_scope", None)
+    if isinstance(data.get("usage"), Mapping):
+        data["usage"] = {
+            key: value
+            for key, value in data["usage"].items()
+            if key not in ("approval_seconds", "tokens_known")
+        }
+    return data
+
+
+def _result_view(
+    db: sqlite3.Connection,
+    task: sqlite3.Row,
+    run_turn: int,
+    project: Path | None,
+    data: dict[str, Any],
+) -> dict[str, Any]:
+    usage = db.execute(
+        "SELECT tokens_known,approval_seconds FROM usage_ledger WHERE task=? AND run_turn=? AND kind='round'",
+        (task["id"], run_turn),
+    ).fetchone()
+    if usage is not None:
+        data["usage"] = {**data["usage"], **dict(usage)}
+    if project is not None:
+        root = project.resolve()
+        planned = tuple(
+            (root / path).resolve() for path in json.loads(task["specification"]).get("paths", [])
+        )
+        written = db.execute(
+            """SELECT w.path FROM delivery_writes w JOIN dispatch d
+               ON d.task=w.task AND d.generation=w.generation
+               WHERE d.task=? AND d.run_turn=? ORDER BY w.path""",
+            (task["id"], run_turn),
+        )
+        outside = []
+        for (path,) in written:
+            target = Path(path)
+            if not any(target.is_relative_to(scope) for scope in planned):
+                outside.append(
+                    target.relative_to(root).as_posix()
+                    if target.is_relative_to(root)
+                    else str(target)
+                )
+        if outside:
+            data["out_of_scope"] = outside
+    return data
 
 
 def total_usage(db: sqlite3.Connection, task_id: str) -> dict[str, int]:
@@ -51,12 +108,12 @@ def task_get_result(api: FusionProtocol, task_id: str, run_turn: int) -> list[An
     if type(run_turn) is not int or not 0 <= run_turn < 2**53:
         raise DomainError(400, "run_turn must be a nonnegative integer")
     with api.store.transaction() as db:
-        task_of(db, api.owner, task_id)
+        task = task_of(db, api.owner, task_id)
         row = db.execute(
             "SELECT facts FROM results WHERE task=? AND run_turn=?", (task_id, run_turn)
         ).fetchone()
         if row is not None:
-            return [0, json.loads(row[0])]
+            return [0, _result_view(db, task, run_turn, api.project, json.loads(row[0]))]
         started = db.execute(
             "SELECT 1 FROM dispatch WHERE task=? AND run_turn=?", (task_id, run_turn)
         ).fetchone()
@@ -72,7 +129,12 @@ def task_get_result(api: FusionProtocol, task_id: str, run_turn: int) -> list[An
 
 
 def settle(
-    db: sqlite3.Connection, ticket: Ticket, task: sqlite3.Row, facts: Mapping[str, Any]
+    db: sqlite3.Connection,
+    ticket: Ticket,
+    task: sqlite3.Row,
+    facts: Mapping[str, Any],
+    *,
+    project: Path | None,
 ) -> tuple[int, bool]:
     """Commit the result and status together, and reconcile duplicates without rewriting."""
 
@@ -122,15 +184,35 @@ def settle(
             isinstance(v, str) for v in data[field]
         ):
             raise DomainError(400, f"Formal result requires a string list for {field}")
-    encoded = encode({"task_id": task["id"], "run_turn": run_turn, **data})
-    if len(encoded) > 32_000:
+    document = {"task_id": task["id"], "run_turn": run_turn, **data}
+    if len(encode(document)) > 32_000:
         raise DomainError(400, "Formal result is too large; retain large evidence by reference")
+    encoded = encode(_stored_result(document))
     prior = db.execute(
-        "SELECT facts FROM results WHERE task=? AND run_turn=?", (ticket.task, run_turn)
+        """SELECT r.facts,u.tokens_known,u.approval_seconds FROM results r
+           LEFT JOIN usage_ledger u ON u.task=r.task AND u.run_turn=r.run_turn AND u.kind='round'
+           WHERE r.task=? AND r.run_turn=?""",
+        (ticket.task, run_turn),
     ).fetchone()
     if prior is not None:
-        if prior[0] != encoded:
+        previous = json.loads(prior[0])
+        known = prior[1] if prior[1] is not None else previous["usage"].get("tokens_known", 0)
+        approval = (
+            prior[2] if prior[2] is not None else previous["usage"].get("approval_seconds", 0)
+        )
+        if encode(_stored_result(previous)) != encoded or (known, approval) != (
+            int(usage.get("tokens_known") == 1),
+            usage.get("approval_seconds", 0),
+        ):
             raise DomainError(409, f"Formal result for turn {run_turn} has already been committed")
+        if project is not None:
+            saved = _result_view(db, task, run_turn, project, previous)
+            recorded = {(project / path).resolve() for path in saved.get("out_of_scope", [])}
+            reported = {(project / path).resolve() for path in data.get("out_of_scope", [])}
+            if recorded != reported:
+                raise DomainError(
+                    409, f"Formal result for turn {run_turn} has already been committed"
+                )
         return run_turn, False
     if task["generation"] != ticket.generation or task["state"] != "running":
         raise DomainError(409, "This task is not running in the supplied execution batch")
@@ -142,6 +224,28 @@ def settle(
         "UPDATE dispatch SET phase='ended' WHERE task=? AND generation=?",
         (ticket.task, ticket.generation),
     )
+    known = usage.get("tokens_known") == 1
+    db.execute(
+        "INSERT INTO usage_ledger(task,run_turn,kind,steps,seconds,tokens,tokens_known,approval_seconds) VALUES(?,?,?,?,?,?,?,?)",
+        (
+            ticket.task,
+            run_turn,
+            "round",
+            usage.get("steps"),
+            usage.get("seconds"),
+            usage.get("tokens") if known else None,
+            int(known),
+            usage.get("approval_seconds", 0),
+        ),
+    )
+    if project is not None:
+        db.executemany(
+            "INSERT OR IGNORE INTO delivery_writes(task,generation,path) VALUES(?,?,?)",
+            (
+                (ticket.task, ticket.generation, str((project / path).resolve()))
+                for path in data.get("out_of_scope", [])
+            ),
+        )
     return run_turn, True
 
 
@@ -150,34 +254,11 @@ def record_result(api: FusionProtocol, ticket: Ticket, facts: Mapping[str, Any])
 
     with api.store.transaction(write=True) as db:
         task = task_of(db, api.owner, ticket.task)
-        turn, changed = settle(db, ticket, task, facts)
+        turn, changed = settle(db, ticket, task, facts, project=api.project)
         if changed:
             from core.fusion.contract_receipts import attest
 
             attest(db, api, task, turn, facts)
-            usage = facts["usage"]
-            known = usage.get("tokens_known") == 1
-            db.execute(
-                "INSERT INTO usage_ledger(task,run_turn,kind,steps,seconds,tokens,tokens_known,approval_seconds) VALUES(?,?,?,?,?,?,?,?)",
-                (
-                    ticket.task,
-                    turn,
-                    "round",
-                    usage.get("steps"),
-                    usage.get("seconds"),
-                    usage.get("tokens") if known else None,
-                    int(known),
-                    usage.get("approval_seconds", 0),
-                ),
-            )
-            if api.project is not None:
-                db.executemany(
-                    "INSERT OR IGNORE INTO delivery_writes(task,generation,path) VALUES(?,?,?)",
-                    (
-                        (ticket.task, ticket.generation, str((Path(api.project) / path).resolve()))
-                        for path in facts.get("out_of_scope", [])
-                    ),
-                )
     if changed:
         api._notice("turn_ended", task["plan"], ticket.task, turn, facts["outcome"])
     return turn

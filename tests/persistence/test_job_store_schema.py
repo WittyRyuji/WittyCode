@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from core.fusion.job_store import DomainError, JobStore
+from core.fusion.task.job_store import DomainError, JobStore
 from core.fusion.task import job_schema
 
 

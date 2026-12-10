@@ -14,7 +14,7 @@ import json
 import sqlite3
 from typing import TYPE_CHECKING
 
-from core.fusion.job_store import DomainError, key, task_of
+from core.fusion.task.job_store import DomainError, key, task_of
 from core.fusion.plan_join import plan_join
 
 if TYPE_CHECKING:

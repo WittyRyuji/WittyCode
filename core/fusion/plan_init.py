@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from core.fusion.checks import KINDS
 from core.fusion.router import check_deps
-from core.fusion.job_store import DomainError, encode, identifier, key, plan_of, task_view
+from core.fusion.task.job_store import DomainError, encode, identifier, key, plan_of, task_view
 from core.fusion.plan_complexity import calculate
 from core.fusion import plan_graph
 from core.harness.planning import parse_plan

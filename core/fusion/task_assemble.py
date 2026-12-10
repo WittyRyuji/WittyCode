@@ -27,7 +27,7 @@ from typing import Any
 from core.fusion import inject
 from core.fusion.drive.fingerprint import fingerprint
 from core.fusion.drive.store import DriveError
-from core.fusion.job_store import DomainError
+from core.fusion.task.job_store import DomainError
 from core.prompt.estimate import estimate_text
 from core.tool.registry import ToolError
 

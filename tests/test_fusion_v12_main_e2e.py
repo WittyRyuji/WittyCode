@@ -263,7 +263,7 @@ def test_plans_are_drafted_by_the_first_directly_callable_seat() -> None:
 
     from types import SimpleNamespace
 
-    from core.fusion.job_store import DomainError
+    from core.fusion.task.job_store import DomainError
     from core.fusion.policy import Policy
     from core.fusion.work_policy import RuntimeWorkPolicy
 
@@ -282,7 +282,7 @@ def test_plans_are_drafted_by_the_first_directly_callable_seat() -> None:
 def test_only_the_owning_turn_waits_for_an_unannounced_attempt(tmp_path: Path) -> None:
     from types import SimpleNamespace
 
-    from core.fusion.job_store import JobStore
+    from core.fusion.task.job_store import JobStore
     from core.fusion.main_turn import MainTurnProtocol
 
     async def scenario() -> None:

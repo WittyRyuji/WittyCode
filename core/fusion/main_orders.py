@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from core.fusion import gates, order_checkpoint, profiles
 from core.fusion.backends import native_model
 from core.fusion.checks import Checks
-from core.fusion.job_store import DomainError, JobStore
+from core.fusion.task.job_store import DomainError, JobStore
 from core.fusion.main_turn import MainTurnProtocol
 from core.fusion.policy import FusionError
 from core.fusion.prepare_order import prepare_order
@@ -125,8 +125,8 @@ class MainOrders:
             self._bound = MainTurnProtocol(
                 JobStore(root / "work_orders.sqlite"), self.driver, self._main.session_id, turn
             )
+            self._bound.project = self._main.project
             if self._runtime.gates.on("v3"):
-                self._bound.project = self._main.project
                 self._bound.plan_candidates = self.candidates
                 self._bound.plan_quality = lambda: self._runtime.registry.policy.preference
         return self._bound

@@ -11,7 +11,7 @@
 import asyncio
 import json
 from core.fusion.discussion.detail_dispatch import DetailDispatch
-from core.fusion.job_store import DomainError, plan_of
+from core.fusion.task.job_store import DomainError, plan_of
 from core.tool.local_file import fingerprint
 from core.harness.command_call import Outcome
 

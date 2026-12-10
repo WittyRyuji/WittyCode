@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from hashlib import sha256
 
 from core.fusion.backends import GUARDED, native_model
-from core.fusion.job_store import encode
+from core.fusion.task.job_store import encode
 from workspace.project import same_folder
 
 

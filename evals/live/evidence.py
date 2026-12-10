@@ -147,6 +147,43 @@ def delivery_verified(
                 "SELECT task,generation,professor,session FROM delivery_bindings"
             ).fetchall()
             (result,) = db.execute("SELECT task,run_turn,facts FROM results").fetchall()
+            facts = json.loads(result[2])
+            tables = {
+                row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            if "usage_ledger" in tables:
+                usage = db.execute(
+                    "SELECT tokens_known,approval_seconds FROM usage_ledger WHERE task=? AND run_turn=? AND kind='round'",
+                    result[:2],
+                ).fetchone()
+                if usage is not None:
+                    facts["usage"] = {
+                        **facts["usage"],
+                        "tokens_known": usage[0],
+                        "approval_seconds": usage[1],
+                    }
+                    root = Path(main.project).resolve()
+                    (spec,) = db.execute(
+                        "SELECT specification FROM tasks WHERE id=?", (result[0],)
+                    ).fetchone()
+                    scopes = tuple(
+                        (root / path).resolve() for path in json.loads(spec).get("paths", [])
+                    )
+                    written = db.execute(
+                        "SELECT path FROM delivery_writes WHERE task=? AND generation=? ORDER BY path",
+                        dispatch[:2],
+                    )
+                    outside = []
+                    for (path,) in written:
+                        target = Path(path)
+                        if not any(target.is_relative_to(scope) for scope in scopes):
+                            outside.append(
+                                target.relative_to(root).as_posix()
+                                if target.is_relative_to(root)
+                                else str(target)
+                            )
+                    if outside:
+                        facts["out_of_scope"] = outside
         (task,) = [row for row in tasks if row[0] == dispatch[0]]
         idle = [row for row in tasks if row[0] != dispatch[0]]
         if idle and not allow_idle:
@@ -155,7 +192,6 @@ def delivery_verified(
             return False  # A second task may stay planned, never started or settled.
         ident, generation = task[0], task[3]
         run = dispatch[3]
-        facts = json.loads(result[2])
         if not (
             plan[1] == main.session_id
             and task[1:3] == (plan[0], "completed")

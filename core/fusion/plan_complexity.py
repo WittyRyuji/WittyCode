@@ -16,7 +16,7 @@ import re
 import tokenize
 from pathlib import Path, PurePosixPath
 
-from core.fusion.job_store import DomainError
+from core.fusion.task.job_store import DomainError
 from core.tool.local_file import open_local
 
 _CODE_SUFFIXES = (".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")

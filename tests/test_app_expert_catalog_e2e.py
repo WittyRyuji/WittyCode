@@ -111,6 +111,7 @@ def test_identity_tool_dropdown_writes_builtin_all_and_custom_categories(tmp_pat
             await rig.press("Escape")
             await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "Fusion")
+            await rig.wait_for('[aria-label="专家目录下拉"]:enabled')
             await rig.click('[aria-label="专家目录下拉"]')
             await rig.click_text(".menu-item", "Tool Fixture")
             await rig.wait_text('[aria-label="专家工具"]', "编辑、执行")

@@ -14,11 +14,11 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 from core.fusion.authorize import verify
-from core.fusion.job_store import Binding, DomainError, Observation, Ticket, dispatch_of
-from core.fusion.job_store import identifier, key, plan_of, task_of
+from core.fusion.task.job_store import Binding, DomainError, Observation, Ticket, dispatch_of
+from core.fusion.task.job_store import identifier, key, plan_of, task_of
 from core.fusion.plan_join import plan_join
 from core.fusion.task_budget import estimate_for
-from core.fusion.task_get_result import latest_result, settle
+from core.fusion.task.task_get_result import latest_result, settle
 from core.fusion.task_join import enqueue
 from core.fusion.task_push import commit_start, task_push, void_claim
 
@@ -42,7 +42,7 @@ async def _resume_task(api: FusionProtocol, task_id: str) -> int:
 
     with api.store.transaction(write=True) as db:
         task = task_of(db, api.owner, task_id)
-        previous = latest_result(db, task_id)
+        previous = latest_result(db, task_id, api.project)
         if task["state"] != "paused" or previous is None or previous["outcome"] != "paused":
             raise DomainError(409, "Resume requires a paused execution with a formal result")
         estimated = estimate_for(db, api, task, previous, refresh=True)
@@ -117,7 +117,7 @@ async def _resume_plan(api: FusionProtocol, plan_id: str) -> int:
                 if observation.result is None:
                     raise DomainError(409, f"Task {ticket.task} ended without a formal result")
                 current = task_of(db, api.owner, ticket.task)
-                _, new = settle(db, ticket, current, observation.result)
+                _, new = settle(db, ticket, current, observation.result, project=api.project)
                 if new:
                     from core.fusion.contract_receipts import attest
 

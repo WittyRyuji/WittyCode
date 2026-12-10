@@ -118,9 +118,10 @@ def test_main_full_runs_git_push_and_a_check_without_an_extra_work_order(tmp_pat
     asyncio.run(run())
 
 
-def test_expert_full_runs_shell_and_records_in_scope_and_extra_writes(tmp_path):
+@pytest.mark.parametrize("active", [(), ("v3",)])
+def test_expert_full_runs_shell_and_records_in_scope_and_extra_writes(tmp_path, active):
     async def run():
-        async with _fusion(tmp_path, active=("v3",)) as (main, fake):
+        async with _fusion(tmp_path, active=active) as (main, fake):
             (main.project / "scope").mkdir()
             api, task = await _task(main)
             fake.script(

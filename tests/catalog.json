@@ -404,6 +404,11 @@
       "test_newer_additive_store_remains_readable_and_writable",
       "test_schema_failure_rolls_back_ddl_version_and_original_bytes"
     ],
+    "tests/persistence/test_result_metadata.py": [
+      "test_legacy_and_previous_extension_writers_preserve_original_documents",
+      "test_reconciled_native_result_settles_metadata_atomically_without_resending",
+      "test_result_metadata_round_trip_preserves_legacy_json_and_repeat_estimates"
+    ],
     "tests/persistence/test_symmetry.py": [
       "test_l1_check_archive_opens_in_a_fresh_process_without_writing",
       "test_policy_writer_reader_symmetry",

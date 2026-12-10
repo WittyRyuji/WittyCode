@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.fusion.checks import Checks
-from core.fusion.task_get_result import record_result
+from core.fusion.task.task_get_result import record_result
 from core.fusion.task_push import capture
 from tests.test_fusion_v12_contract import _Driver, _api, _formal, _queue, write_with_shell
 

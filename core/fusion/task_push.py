@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from core.fusion.authorize import verify
-from core.fusion.job_store import (
+from core.fusion.task.job_store import (
     Binding,
     DomainError,
     Ticket,
@@ -28,7 +28,7 @@ from core.fusion.job_store import (
     task_of,
 )
 from core.fusion.task_budget import existing_estimate
-from core.fusion.task_get_result import latest_result, record_result
+from core.fusion.task.task_get_result import latest_result, record_result
 from core.tool.local_file import fingerprint
 
 if TYPE_CHECKING:
@@ -140,7 +140,7 @@ class Delivery:
                 or task["user_turn"] != api.user_turn
             ):
                 raise DomainError(409, "The enqueue batch no longer owns this task")
-            return latest_result(db, ticket.task)
+            return latest_result(db, ticket.task, api.project)
 
     def begin(
         self, binding: Binding, *, writes: tuple[Path, ...] = (), root: Path | None = None
@@ -158,7 +158,7 @@ class Delivery:
                 or task["state"] != "queued"
             ):
                 raise DomainError(409, "The reserved enqueue batch is no longer available")
-            previous = latest_result(db, ticket.task)
+            previous = latest_result(db, ticket.task, api.project)
             estimate = existing_estimate(api, task, previous)
             verify(db, api, task, estimate, previous)
             _check_binding(task, binding)
@@ -283,7 +283,7 @@ async def task_push(api: FusionProtocol, ticket: Ticket) -> int:
             raise DomainError(409, "The enqueue batch is no longer valid or must be reconciled")
         if task["state"] != "queued":
             raise DomainError(409, "Only queued tasks may be pushed")
-        previous = latest_result(db, ticket.task)
+        previous = latest_result(db, ticket.task, api.project)
         verify(db, api, task, existing_estimate(api, task, previous), previous)
         db.execute(
             "UPDATE dispatch SET phase='reserved' WHERE task=? AND generation=?",

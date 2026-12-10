@@ -104,14 +104,16 @@ def test_a_run_keeps_application_faults_without_their_arguments(tmp_path):
             except sqlite3.Error as error:
                 raise RuntimeError("wrapped") from error
         except RuntimeError:
-            logging.getLogger("core.fusion.job_store").warning(
+            logging.getLogger("core.fusion.task.job_store").warning(
                 "store failed (%s)", "secret-text", exc_info=True
             )
         logging.getLogger("provider.elsewhere").warning("not ours")
     finally:
         faults.detach()
     (entry,) = faults.seen
-    assert entry["logger"] == "core.fusion.job_store" and entry["message"] == "store failed (%s)"
+    assert (
+        entry["logger"] == "core.fusion.task.job_store" and entry["message"] == "store failed (%s)"
+    )
     assert "secret-text" not in str(entry)
     assert entry["errors"] == [["RuntimeError", None], ["OperationalError", "SQLITE_ERROR"]]
     assert entry["frames"][0][-1].startswith("tests/test_live_fusion_groups.py:")

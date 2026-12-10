@@ -14,11 +14,11 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from core.fusion.job_store import DomainError, Driver, JobStore, Ticket
+from core.fusion.task.job_store import DomainError, Driver, JobStore, Ticket
 from core.fusion.plan_init import plan_init
 from core.fusion.resume import resume
 from core.fusion.task_budget import task_budget
-from core.fusion.task_get_result import task_get_result
+from core.fusion.task.task_get_result import task_get_result
 from core.fusion.task_join import task_join
 from core.fusion.task_push import capture, task_push
 

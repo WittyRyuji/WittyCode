@@ -15,7 +15,7 @@ import logging
 from collections import deque
 from typing import Any
 
-from core.fusion.job_store import JobStore
+from core.fusion.task.job_store import JobStore
 from core.fusion.protocol import FusionProtocol
 from core.fusion.session_driver import SessionDriver
 

@@ -67,10 +67,11 @@ def test_wire_preserves_the_ticket_before_an_await_and_returns_exact_receipts(
         driver.allowance = 80
         assert await dispatch(api, "task_push", task) == await dispatch(api, "task_push", task) == 0
         assert len(driver.starts) == 1
-        from core.fusion.task_get_result import record_result
+        from core.fusion.task.task_get_result import record_result
 
         record_result(api, driver.starts[0], _formal("failed", checkpoint=None))
         code, result = await dispatch(api, "task_get_result", {**task, "run_turn": 0})
-        assert code == 0 and result["outcome"] == "failed" and result["usage"] == {"tokens": 7}
+        assert code == 0 and result["outcome"] == "failed"
+        assert result["usage"] == {"tokens": 7, "tokens_known": 0, "approval_seconds": 0}
 
     asyncio.run(scenario())

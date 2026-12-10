@@ -10,7 +10,7 @@
 
 import json
 
-from core.fusion.job_store import DomainError, encode
+from core.fusion.task.job_store import DomainError, encode
 from core.tool.local_file import fingerprint
 
 

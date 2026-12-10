@@ -24,11 +24,11 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from core.fusion import review, review_seat
-from core.fusion.job_store import DomainError, encode, identifier, task_of
+from core.fusion.task.job_store import DomainError, encode, identifier, task_of
 from core.fusion.reasoning import requested_effort
 from core.fusion.router import SEAT_ROLE
 from core.fusion.task_budget import task_budget
-from core.fusion.task_get_result import latest_result
+from core.fusion.task.task_get_result import latest_result
 from core.fusion.task_join import task_join
 
 if TYPE_CHECKING:
@@ -167,7 +167,7 @@ class Checks:
     def _prepare(self, api: FusionProtocol, target: str, only: str | None) -> list[str]:
         with api.store.transaction(write=True) as db:
             task = task_of(db, api.owner, target)
-            result = latest_result(db, target)
+            result = latest_result(db, target, api.project)
             if result is None or result.get("outcome") != "completed":
                 return []
             author = db.execute("SELECT model FROM order_seats WHERE task=?", (target,)).fetchone()
@@ -232,7 +232,7 @@ class Checks:
                     return [400, "A check is not checked again; read its review"]
                 if task["user_turn"] != api.user_turn:
                     return [409, "Take over the plan before checking its tasks in this user turn"]
-                result = latest_result(db, task_id)
+                result = latest_result(db, task_id, api.project)
                 if result is None or result.get("outcome") != "completed":
                     return [409, "Only a completed task can be checked; wait for its notification"]
                 from core.fusion.contract_receipts import graph_of

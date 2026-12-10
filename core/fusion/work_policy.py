@@ -18,7 +18,7 @@ from typing import Any
 from core.fusion import step_budget
 from core.fusion.router import SEAT_ROLE
 from core.fusion.backends import GUARDED
-from core.fusion.job_store import DomainError
+from core.fusion.task.job_store import DomainError
 from core.fusion.model_selection import rank_order_pool
 from core.fusion.reasoning import requested_effort
 from core.harness import compact

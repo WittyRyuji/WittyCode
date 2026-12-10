@@ -15,7 +15,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
-from core.fusion.job_store import DomainError, execution_view
+from core.fusion.task.job_store import DomainError, execution_view
 
 if TYPE_CHECKING:
     from core.fusion.protocol import FusionProtocol

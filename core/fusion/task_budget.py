@@ -15,9 +15,9 @@ import sqlite3
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from core.fusion.job_store import DomainError, encode, key, task_of, task_view
+from core.fusion.task.job_store import DomainError, encode, key, task_of, task_view
 from core.fusion.policy import FusionError
-from core.fusion.task_get_result import latest_result, total_usage
+from core.fusion.task.task_get_result import latest_result, total_usage
 from core.session.token_count import Tokens
 
 if TYPE_CHECKING:
@@ -94,7 +94,7 @@ def task_budget(
         task = task_of(db, api.owner, task_id)
         if task["user_turn"] != api.user_turn or task["held"]:
             raise DomainError(409, "Reconcile this plan before changing its task budget")
-        previous = latest_result(db, task_id)
+        previous = latest_result(db, task_id, api.project)
         if is_newrun:
             if task["state"] != "queued" or previous is not None:
                 raise DomainError(

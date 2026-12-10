@@ -15,7 +15,7 @@ import os
 from pathlib import Path, PureWindowsPath
 
 from core.tool.local_file import fingerprint, open_local
-from core.fusion.job_store import DomainError, identifier
+from core.fusion.task.job_store import DomainError, identifier
 from core.fusion.router import check_deps
 
 

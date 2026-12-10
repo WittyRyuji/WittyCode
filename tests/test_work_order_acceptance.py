@@ -128,8 +128,10 @@ def test_ready_is_exactly_one_line(tmp_path, content, valid):
     assert expected_file(tmp_path, "sample.txt", "READY") is valid
 
 
+@pytest.mark.parametrize("known", [None, False, True])
 def test_a_never_started_plan_task_fails_the_original_standard_and_passes_only_on_request(
     tmp_path,
+    known,
 ):
     import sqlite3
 
@@ -146,18 +148,40 @@ def test_a_never_started_plan_task_fails_the_original_standard_and_passes_only_o
     ledger = tmp_path / "work_orders.sqlite"
     with sqlite3.connect(ledger) as db:
         db.execute("CREATE TABLE plans(id, owner)")
-        db.execute("CREATE TABLE tasks(id, plan, state, generation)")
+        db.execute("CREATE TABLE tasks(id, plan, state, generation, specification)")
         db.execute("CREATE TABLE dispatch(task, generation, phase, run_turn)")
         db.execute("CREATE TABLE delivery_bindings(task, generation, professor, session)")
         db.execute("CREATE TABLE results(task, run_turn, facts)")
         db.execute("INSERT INTO plans VALUES(?, ?)", (plan, "main"))
         db.executemany(
-            "INSERT INTO tasks VALUES(?, ?, ?, ?)",
-            [(task, plan, "completed", 1), ("check", plan, "planned", 0)],
+            "INSERT INTO tasks VALUES(?, ?, ?, ?, ?)",
+            [
+                (task, plan, "completed", 1, json.dumps({"paths": ["notes"]})),
+                ("check", plan, "planned", 0, "{}"),
+            ],
         )
         db.execute("INSERT INTO dispatch VALUES(?, ?, ?, ?)", (task, 1, "ended", run))
         db.execute("INSERT INTO delivery_bindings VALUES(?, ?, ?, ?)", (task, 1, "prof", "w"))
+        if known is not None:
+            facts["usage"] = {"tokens": 9 if known else 0}
         db.execute("INSERT INTO results VALUES(?, ?, ?)", (task, run, json.dumps(facts)))
+        if known is not None:
+            db.execute(
+                "CREATE TABLE usage_ledger(task,run_turn,kind,tokens_known,approval_seconds)"
+            )
+            db.execute(
+                "INSERT INTO usage_ledger VALUES(?,?,?,?,?)", (task, run, "round", int(known), 3)
+            )
+            db.execute("CREATE TABLE delivery_writes(task,generation,path)")
+            db.executemany(
+                "INSERT INTO delivery_writes VALUES(?,?,?)",
+                [
+                    (task, 1, str(tmp_path / "notes")),
+                    (task, 1, str(tmp_path / "extra.txt")),
+                ],
+            )
+            facts["usage"].update(tokens_known=int(known), approval_seconds=3)
+            facts["out_of_scope"] = ["extra.txt"]
     args = {"task_id": task}
     notice = {
         "type": "message",
@@ -191,7 +215,9 @@ def test_a_never_started_plan_task_fails_the_original_standard_and_passes_only_o
         *exchange("task_get_result", {**args, "run_turn": run}, [0, facts]),
     ]
     done = SimpleNamespace(status="done")
-    main = SimpleNamespace(session_id="main", saved=SimpleNamespace(turns=[done], items=items))
+    main = SimpleNamespace(
+        session_id="main", project=tmp_path, saved=SimpleNamespace(turns=[done], items=items)
+    )
     worker = SimpleNamespace(
         session_id="w",
         saved=SimpleNamespace(turns=[done], origin={"expert": "prof", "parent": "main"}),
@@ -201,3 +227,8 @@ def test_a_never_started_plan_task_fails_the_original_standard_and_passes_only_o
     target = "notes/status.txt"
     assert not delivery_verified(main, [worker], starts, ledger, target)
     assert delivery_verified(main, [worker], starts, ledger, target, allow_idle=True)
+    if known is not None:
+        forged = json.loads(items[-1]["output"])
+        forged[1]["usage"]["approval_seconds"] += 1
+        items[-1]["output"] = json.dumps(forged)
+        assert not delivery_verified(main, [worker], starts, ledger, target, allow_idle=True)
