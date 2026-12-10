@@ -20,7 +20,22 @@ from core.fusion.job_store import DomainError, JobStore
 from core.fusion.task import job_schema
 
 
-def test_empty_store_and_legacy_store_open_at_version_one(tmp_path):
+LEGACY_TABLES = (
+    "plans",
+    "members",
+    "tasks",
+    "order_seats",
+    "order_choices",
+    "check_seats",
+    "dispatch",
+    "delivery_bindings",
+    "delivery_writes",
+    "results",
+    "contract_receipts",
+)
+
+
+def test_empty_store_and_legacy_store_open_at_the_latest_version(tmp_path):
     """A version-zero database with real work-order rows upgrades without rewriting them."""
 
     path = tmp_path / "old.sqlite"
@@ -38,34 +53,25 @@ def test_empty_store_and_legacy_store_open_at_version_one(tmp_path):
         )
         db.execute("INSERT INTO members VALUES (?,?)", ("p", "t"))
         db.commit()
-        before = list(db.iterdump())
+        before = {t: db.execute(f"SELECT * FROM {t}").fetchall() for t in LEGACY_TABLES}
     store = JobStore(path)
     with store.transaction() as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == job_schema.VERSION
-        assert list(db.iterdump()) == before
+        assert {
+            t: [tuple(row) for row in db.execute(f"SELECT * FROM {t}")] for t in LEGACY_TABLES
+        } == before
     empty = JobStore(tmp_path / "new.sqlite")
     with empty.transaction() as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == job_schema.VERSION
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert tables == {
-            "plans",
-            "members",
-            "tasks",
-            "order_seats",
-            "order_choices",
-            "check_seats",
-            "dispatch",
-            "delivery_bindings",
-            "delivery_writes",
-            "results",
-            "contract_receipts",
-        }
+        assert tables == {*LEGACY_TABLES, "delivery_baseline", "usage_ledger"}
 
 
 def test_schema_failure_rolls_back_ddl_version_and_original_bytes(tmp_path, monkeypatch):
     """A failed later migration cannot commit the preceding DDL or a version increment."""
 
     path = tmp_path / "ledger.sqlite"
+    monkeypatch.setattr(job_schema, "VERSION", 1)
     JobStore(path)
     original = path.read_bytes()
     monkeypatch.setattr(job_schema, "VERSION", 3)

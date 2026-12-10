@@ -13,8 +13,30 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Mapping
 
-VERSION = 1
-MIGRATIONS: Mapping[int, str] = {}
+VERSION = 2
+MIGRATIONS: Mapping[int, str] = {
+    2: """
+CREATE TABLE IF NOT EXISTS delivery_baseline (
+    task TEXT NOT NULL, generation INTEGER NOT NULL, path TEXT NOT NULL, sha256 TEXT,
+    PRIMARY KEY(task, generation, path),
+    FOREIGN KEY(task, generation) REFERENCES dispatch(task, generation)
+);
+CREATE TABLE IF NOT EXISTS usage_ledger (
+    task TEXT NOT NULL, run_turn INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('round','wrapup')),
+    steps INTEGER, seconds INTEGER, tokens INTEGER, tokens_known INTEGER NOT NULL,
+    approval_seconds INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(task, run_turn, kind), FOREIGN KEY(task, run_turn) REFERENCES results(task, run_turn)
+);
+CREATE TRIGGER IF NOT EXISTS delivery_baseline_no_update BEFORE UPDATE ON delivery_baseline
+BEGIN SELECT RAISE(ABORT, 'delivery baseline is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS delivery_baseline_no_delete BEFORE DELETE ON delivery_baseline
+BEGIN SELECT RAISE(ABORT, 'delivery baseline is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS usage_ledger_no_update BEFORE UPDATE ON usage_ledger
+BEGIN SELECT RAISE(ABORT, 'usage ledger is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS usage_ledger_no_delete BEFORE DELETE ON usage_ledger
+BEGIN SELECT RAISE(ABORT, 'usage ledger is immutable'); END;
+"""
+}
 
 
 def execute_statements(db: sqlite3.Connection, script: str) -> None:
