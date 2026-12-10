@@ -36,7 +36,7 @@ import pytest
 
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import call_output, history_item
-from core.provider.openai.responses import read_events
+from core.provider.common.responses import read_stream as responses_read_stream
 from core.prompt.input import user_message
 from core.harness import compact
 from core.harness.command_call import Outcome
@@ -118,7 +118,7 @@ def _streamed(events: list[Any]):
             yield "data: " + json.dumps(event)
             yield ""
 
-    return read_events(lines())
+    return responses_read_stream(lines())
 
 
 class Strict:

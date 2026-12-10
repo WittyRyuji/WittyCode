@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from core.provider.openai import http
+from core.provider.common import http
 from core.provider.inference import Finished
-from core.provider.openai.responses import read_events
+from core.provider.common.responses import read_stream as responses_read_stream
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, cut, say
@@ -33,7 +33,7 @@ def test_terminal_event_does_not_consume_a_late_transport_error(event):
             yield ""
             raise AssertionError("the terminal response must not wait for EOF")
 
-        events = [item async for item in read_events(lines())]
+        events = [item async for item in responses_read_stream(lines())]
         assert len(events) == 1 and isinstance(events[0], Finished)
 
     asyncio.run(go())

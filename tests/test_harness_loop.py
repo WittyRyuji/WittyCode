@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from core.provider.openai.errors import ChatGPTError
-from core.provider.openai.responses import read_events
+from core.provider.common.responses import read_stream as responses_read_stream
 from core.harness.command_call import (
     ALLOW,
     ASK,
@@ -56,7 +56,7 @@ class Script:
                 yield "data: " + json.dumps(event)
                 yield ""
 
-        return read_events(lines())
+        return responses_read_stream(lines())
 
 
 class FakeTools:

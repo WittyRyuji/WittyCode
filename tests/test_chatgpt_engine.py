@@ -20,7 +20,7 @@ import pytest
 from core.provider.openai.errors import AuthError, ChatGPTError
 from core.provider.chatgpt.models import FALLBACK_MODELS
 from core.provider.inference import Finished, TextDone
-from core.provider.openai.responses import build_request
+from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 from tests.chatgpt_support import ACCESS_TOKEN, CLIENT_ID, make_engine, sign_in
 from tests.fake_openai_auth import FakeBrowser, FakeOpenAIAuth

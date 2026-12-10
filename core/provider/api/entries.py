@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from core.provider.api.aws import Access, BedrockSettings
+from core.provider.common.aws_sigv4 import Access, BedrockSettings
 from core.provider.api.keys import (
     PROTECTED_KEY_FIELD,
     PROTECTED_KEYS_FIELD,

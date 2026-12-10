@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 
 from core.provider.openai.errors import RequestNotSent
 from core.provider.inference import CallBegun, CallDone, Finished, Started, TextDelta, TextDone
-from core.provider.openai.responses import build_request
+from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 from core.fusion import profiles, review_seat
 from core.fusion.backends import GUARDED, native_model

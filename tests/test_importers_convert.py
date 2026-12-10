@@ -16,7 +16,7 @@ import re
 
 from core.tool.builtin_tools import builtin_registry
 from core.session.replay import build_turns
-from core.provider.openai.responses import build_request
+from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 from core.session.record import SavedSession
 from core.session.store import SessionStore

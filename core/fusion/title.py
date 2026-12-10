@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 from core.session import title as session_title
 from core.provider.openai.errors import ChatGPTError, RequestNotSent, friendly_failure
 from core.provider.inference import CallBegun, CallDone, Finished, Started, TextDelta, TextDone
-from core.provider.openai.responses import build_request
+from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 from core.fusion.backends import GUARDED
 from core.fusion.recovery import TITLE_ATTEMPT as ATTEMPT

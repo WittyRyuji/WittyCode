@@ -14,14 +14,14 @@ import json
 import pytest
 
 from core.provider.inference import call_output
-from core.provider.openai.responses import for_responses
+from core.provider.common.responses import for_responses
 from core.prompt.input import user_message
 from core.prompt.history import NO_TOOL_IMAGES
-from core.provider.api.anthropic_messages import anthropic_body
-from core.provider.api.bedrock_converse import converse_body
-from core.provider.api.chat_completions import chat_body
-from core.provider.openai.api_route import responses_body
-from core.provider.api.wire import ANTHROPIC, CHAT, RESPONSES, Route
+from core.provider.common.anthropic_messages import build_body as anthropic_build_body
+from core.provider.common.bedrock_converse import build_body as bedrock_build_body
+from core.provider.common.chat_completions import build_body as chat_build_body
+from core.provider.common.responses import build_body as responses_build_body
+from core.provider.common.route import ANTHROPIC, CHAT, RESPONSES, Route
 from tests.tool_image_support import png
 
 
@@ -49,7 +49,7 @@ def test_responses_expands_picture_batch_after_last_tool_output(count):
     items.append(user_message("Another question"))
     sent = for_responses(items)
     assert (
-        responses_body({"input": items}, Route(RESPONSES, "https://api.example/v1", "model"))[
+        responses_build_body({"input": items}, Route(RESPONSES, "https://api.example/v1", "model"))[
             "input"
         ]
         == sent
@@ -71,7 +71,7 @@ def test_responses_expands_picture_batch_after_last_tool_output(count):
 @pytest.mark.parametrize("count", [1, 3])
 def test_chat_expands_after_contiguous_tool_messages(count):
     items, results, pictures = answer(count)
-    first, assistant, *tools, attached = chat_body(
+    first, assistant, *tools, attached = chat_build_body(
         {"input": items}, Route(CHAT, "https://api.example/v1", "model")
     )["messages"]
     assert first["role"] == "user" and assistant["role"] == "assistant"
@@ -92,7 +92,7 @@ def test_chat_expands_after_contiguous_tool_messages(count):
 @pytest.mark.parametrize("count", [1, 3])
 def test_anthropic_puts_picture_inside_its_tool_result(count):
     items, results, pictures = answer(count)
-    first, assistant, reply = anthropic_body(
+    first, assistant, reply = anthropic_build_body(
         {"input": items}, Route(ANTHROPIC, "https://api.example", "model")
     )["messages"]
     assert [first["role"], assistant["role"], reply["role"]] == ["user", "assistant", "user"]
@@ -116,7 +116,7 @@ def test_anthropic_puts_picture_inside_its_tool_result(count):
 
 def test_converse_includes_picture_as_user_content_after_all_tool_results():
     items, results, pictures = answer(1)
-    reply = converse_body({"input": items}, Route("converse", "https://api.example", "model"))[
+    reply = bedrock_build_body({"input": items}, Route("converse", "https://api.example", "model"))[
         "messages"
     ][-1]
     first, second, label, picture = reply["content"]
@@ -131,10 +131,10 @@ def test_converse_includes_picture_as_user_content_after_all_tool_results():
 @pytest.mark.parametrize(
     "kind,body",
     [
-        (CHAT, chat_body),
-        (ANTHROPIC, anthropic_body),
-        (RESPONSES, responses_body),
-        ("converse", converse_body),
+        (CHAT, chat_build_body),
+        (ANTHROPIC, anthropic_build_body),
+        (RESPONSES, responses_build_body),
+        ("converse", bedrock_build_body),
     ],
 )
 def test_text_only_provider_gets_notice_and_no_tool_picture(kind, body):

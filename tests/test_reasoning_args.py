@@ -15,11 +15,11 @@ import json
 
 import pytest
 
-from core.provider.api.anthropic_messages import anthropic_body
+from core.provider.common.anthropic_messages import build_body as anthropic_build_body
 from core.provider.api.backend import ApiBackend, route_of
-from core.provider.api.chat_completions import chat_body
-from core.provider.openai.api_route import responses_body
-from core.provider.api.wire import Route
+from core.provider.common.chat_completions import build_body as chat_build_body
+from core.provider.common.responses import build_body as responses_build_body
+from core.provider.common.route import Route
 from core.provider.api.entries import EFFORTS, ProviderError
 from tests.fake_responses import say
 from tests.llm_support import FakeApi
@@ -140,7 +140,11 @@ def test_every_selected_effort_reaches_the_local_server_and_off_really_requests_
 
 @pytest.mark.parametrize(
     "kind,builder",
-    [("chat", chat_body), ("responses", responses_body), ("anthropic", anthropic_body)],
+    [
+        ("chat", chat_build_body),
+        ("responses", responses_build_body),
+        ("anthropic", anthropic_build_body),
+    ],
 )
 def test_override_precedence_null_deletes_only_top_level_and_inputs_are_not_modified(kind, builder):
     mapping = {
@@ -244,8 +248,8 @@ def test_invalid_update_preserves_existing_files_and_invalid_manual_mapping_fail
 
 def test_chatgpt_plan_and_bedrock_do_not_gain_provider_specific_overrides():
     from dataclasses import replace
-    from core.provider.api.aws import BedrockSettings
-    from core.provider.openai.responses import build_request
+    from core.provider.common.aws_sigv4 import BedrockSettings
+    from core.provider.common.responses import build_request
     from core.prompt.input import user_message
 
     request = build_request(

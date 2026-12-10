@@ -52,7 +52,7 @@ from pathlib import Path
 from typing import Any
 
 from core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
-from core.provider.openai.http import HttpClient
+from core.provider.common.http import HttpClient
 from core.provider.openai.oauth import PLAN_SCOPE, Endpoints, refresh, revoke
 from core.file_lock import try_lock as _try_lock, unlock as _unlock
 

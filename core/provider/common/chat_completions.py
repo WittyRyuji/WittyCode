@@ -45,8 +45,8 @@ from core.provider.inference import (
     Usage,
 )
 from core.prompt.history import with_tool_picture_messages
-from core.provider.sse import sse_data
-from core.provider.api.wire import (
+from core.provider.common.sse import sse_data
+from core.provider.common.route import (
     Route,
     apply_reasoning_args,
     declared_functions,
@@ -156,7 +156,7 @@ def chat_messages(
     return messages
 
 
-def chat_body(request: Mapping[str, Any], route: Route) -> dict[str, Any]:
+def build_body(request: Mapping[str, Any], route: Route) -> dict[str, Any]:
     """The JSON body for the route, from the loop's request."""
     body: dict[str, Any] = {
         "model": route.model,
@@ -259,7 +259,7 @@ def _tag_prefix(text: str, tag: str) -> int:
     return 0
 
 
-def _error_of(payload: Mapping[str, Any]) -> ChatGPTError:
+def failure(payload: Mapping[str, Any]) -> ChatGPTError:
     error = payload.get("error")
     if isinstance(error, Mapping):
         code = error.get("code") if isinstance(error.get("code"), (str, int)) else error.get("type")
@@ -297,7 +297,7 @@ class _Call:
         self.begun = False
 
 
-async def read_chat(lines: AsyncIterator[str], origin: str = "") -> AsyncIterator[Event]:
+async def read_stream(lines: AsyncIterator[str], origin: str = "") -> AsyncIterator[Event]:
     """The stream of a chat completion as events. ``origin`` marks the thoughts so only the same origin gets them back. Raises
     ``ChatGPTError`` for an error the server reports in the stream, and for a stream that ends before the answer is complete."""
     thinker = ThinkSplitter()
@@ -330,7 +330,7 @@ async def read_chat(lines: AsyncIterator[str], origin: str = "") -> AsyncIterato
             log.warning("a stream chunk was not JSON: %.200s", data)
             continue
         if payload.get("error"):
-            raise _error_of(payload)
+            raise failure(payload)
         response_id = str(payload.get("id") or response_id)
         if isinstance(payload.get("usage"), Mapping):
             usage = _usage(payload["usage"]) or usage

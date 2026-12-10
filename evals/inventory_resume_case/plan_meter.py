@@ -421,7 +421,7 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
     from core.provider.openai.accounts import AccountStore, TokenProvider
     from core.session.model_engine import ModelSessionEngine
     from core.provider.openai.errors import AuthError
-    from core.provider.openai.http import HttpClient
+    from core.provider.common.http import HttpClient
     from core.session.store import SessionStore
     from desktop.setting.profile import AppSettings
 

@@ -32,11 +32,11 @@ from core.provider.inference import Event, Shape
 from core.provider.openai.accounts import AccountStore, TokenProvider
 from core.provider.chatgpt.models import ChatGPTModels, TurnServiceTier
 from core.provider.openai.errors import ChatGPTError
-from core.provider.openai.http import HttpClient
+from core.provider.common.http import HttpClient
 from core.provider.model import ModelInfo
 from core.provider.openai.oauth import Endpoints
 from core.provider.openai.plan_transport import PlanTransport, shape_from_env
-from core.provider.openai.responses import BASE_URL
+from core.provider.common.responses import BASE_URL
 from core.provider.openai.subscription import PlanSubscription
 from core.session.indexed_store import IndexedSessionStore
 from core.session.owned_sessions import OwnedSessions, SessionScopeError

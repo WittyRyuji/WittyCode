@@ -18,12 +18,12 @@ import pytest
 
 from core.provider.openai.plan_transport import SHAPE_ENV, shape_from_env
 from core.provider.inference import Shape, developer_message
-from core.provider.openai.responses import build_request, can_cache_developer_instructions
+from core.provider.common.responses import build_request, can_cache_developer_instructions
 from core.prompt.input import user_message
 from core.harness import compact
 from core.harness.diagnostics import RequestTrace, fingerprint
-from core.provider.openai.api_route import responses_body
-from core.provider.api.wire import RESPONSES, Route
+from core.provider.common.responses import build_body as responses_build_body
+from core.provider.common.route import RESPONSES, Route
 from evals.metrics import prefix_breaks
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, say
@@ -254,7 +254,7 @@ def api_route(base_url: str = "https://api.openai.com/v1", model: str = MODEL, *
 def test_the_official_api_route_places_instructions_like_the_plan_route():
     request = api_request()
     original = copy.deepcopy(request)
-    body = responses_body(request, api_route())
+    body = responses_build_body(request, api_route())
     assert "instructions" not in body
     assert body["input"] == [DEVELOPER, user_message("one")]
     assert body["model"] == MODEL and body["tools"] == [TOOL]
@@ -278,21 +278,21 @@ def test_the_official_api_route_places_instructions_like_the_plan_route():
     ],
 )
 def test_other_routes_and_models_keep_top_level_instructions(base_url, model):
-    body = responses_body(api_request(), api_route(base_url, model))
+    body = responses_build_body(api_request(), api_route(base_url, model))
     assert body["instructions"] == INSTRUCTIONS and body["input"] == [user_message("one")]
 
 
 def test_empty_instructions_stay_a_fieldless_official_request_not_an_empty_message():
-    body = responses_body(api_request(instructions=""), api_route())
+    body = responses_build_body(api_request(instructions=""), api_route())
     assert "instructions" not in body and body["input"] == [user_message("one")]
 
 
 def test_a_developer_prefix_already_in_the_input_is_not_duplicated():
     items = [DEVELOPER, user_message("one")]
-    body = responses_body(api_request(items=items), api_route())
+    body = responses_build_body(api_request(items=items), api_route())
     assert "instructions" not in body and body["input"] == items
     other = developer_message("other rules")
-    body = responses_body(api_request(items=[other, user_message("one")]), api_route())
+    body = responses_build_body(api_request(items=[other, user_message("one")]), api_route())
     assert body["input"] == [DEVELOPER, other, user_message("one")]
 
 
@@ -304,21 +304,23 @@ def test_a_developer_prefix_already_in_the_input_is_not_duplicated():
     ],
 )
 def test_user_extra_args_naming_instructions_or_input_win(extra_args, instructions):
-    body = responses_body(api_request(), api_route(extra_args=extra_args))
+    body = responses_build_body(api_request(), api_route(extra_args=extra_args))
     assert body["instructions"] == instructions and body["input"] == (
         [] if "input" in extra_args else [user_message("one")]
     )
 
 
 def test_reasoning_args_of_the_current_effort_also_win_and_none_does_not_resurrect():
-    body = responses_body(
+    body = responses_build_body(
         api_request(), api_route(reasoning_args={"low": {"instructions": "per-effort"}})
     )
     assert body["instructions"] == "per-effort" and body["input"] == [user_message("one")]
-    body = responses_body(api_request(), api_route(reasoning_args={"low": {"instructions": None}}))
+    body = responses_build_body(
+        api_request(), api_route(reasoning_args={"low": {"instructions": None}})
+    )
     assert "instructions" not in body and body["input"] == [user_message("one")]
     # An override of another effort is not this request's and does not count.
-    body = responses_body(
+    body = responses_build_body(
         api_request(), api_route(reasoning_args={"high": {"instructions": "per-effort"}})
     )
     assert "instructions" not in body and body["input"][0] == DEVELOPER
@@ -334,7 +336,9 @@ def test_reasoning_args_of_the_current_effort_also_win_and_none_does_not_resurre
     ],
 )
 def test_the_model_the_body_asks_for_decides_not_the_route(native, override, moved):
-    body = responses_body(api_request(), api_route(model=native, extra_args={"model": override}))
+    body = responses_build_body(
+        api_request(), api_route(model=native, extra_args={"model": override})
+    )
     assert body["model"] == override
     if moved:
         assert "instructions" not in body and body["input"][0] == DEVELOPER
@@ -343,7 +347,7 @@ def test_the_model_the_body_asks_for_decides_not_the_route(native, override, mov
 
 
 def test_reasoning_args_model_of_the_current_effort_decides_the_same_way():
-    promoted = responses_body(
+    promoted = responses_build_body(
         api_request(), api_route(model="gpt-6.1-sol", reasoning_args={"low": {"model": MODEL}})
     )
     assert (
@@ -351,12 +355,12 @@ def test_reasoning_args_model_of_the_current_effort_decides_the_same_way():
         and "instructions" not in promoted
         and promoted["input"][0] == DEVELOPER
     )
-    demoted = responses_body(
+    demoted = responses_build_body(
         api_request(), api_route(reasoning_args={"low": {"model": "gpt-6.1-sol"}})
     )
     assert demoted["model"] == "gpt-6.1-sol" and demoted["instructions"] == INSTRUCTIONS
     # extraArgs still has the last word over reasoningArgs: 6.2 by effort, 6.1 in the end.
-    final = responses_body(
+    final = responses_build_body(
         api_request(),
         api_route(reasoning_args={"low": {"model": MODEL}}, extra_args={"model": "gpt-6.1-sol"}),
     )

@@ -17,7 +17,7 @@ from typing import Any
 
 from core.provider.openai.accounts import AccountRecord, AccountStore, TokenProvider
 from core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
-from core.provider.openai.http import HttpClient
+from core.provider.common.http import HttpClient
 from core.provider.openai.oauth import Endpoints, SignIn
 
 log = logging.getLogger(__name__)

@@ -13,7 +13,7 @@ import base64
 import json
 
 from core.provider.inference import call_output
-from core.provider.openai.responses import for_responses
+from core.provider.common.responses import for_responses
 from core.prompt.input import user_message
 from core.harness import compact
 from core.prompt.history import EXPIRED_TOOL_IMAGES, NO_TOOL_IMAGES

@@ -75,10 +75,10 @@ async def exercise():
     backend = ApiBackend(store, SimpleNamespace(stream_lines=stream_lines))
     assert [model.id for model in backend.models()] == [spec.id] and not taken
     codecs = {
-        "core.provider.api.chat_completions",
-        "core.provider.api.bedrock_converse",
-        "core.provider.api.anthropic_messages",
-        "core.provider.openai.responses",
+        "core.provider.common.chat_completions",
+        "core.provider.common.bedrock_converse",
+        "core.provider.common.anthropic_messages",
+        "core.provider.common.responses",
     }
     assert not codecs.intersection(sys.modules)
     request = {
@@ -108,7 +108,7 @@ async def exercise():
         == [("POST", spec.base_url + "/chat/completions", [{"role": "user", "content": "Hi"}])] * 2
     )
     assert closed == [True, True] and codecs.intersection(sys.modules) == {
-        "core.provider.api.chat_completions"
+        "core.provider.common.chat_completions"
     }
 
 

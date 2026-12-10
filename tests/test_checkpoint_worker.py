@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.provider.openai.input import user_item
+from core.provider.common.responses import user_item
 from core.session.conversation import HarnessSession
 from core.provider.openai.errors import ChatGPTError
 from core.session.record import SavedTurn

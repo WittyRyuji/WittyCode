@@ -45,7 +45,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from core.provider.openai.accounts import AccountRecord
-from core.provider.openai.http import HttpClient
+from core.provider.common.http import HttpClient
 from core.provider.openai.oauth import (
     CALLBACK_HOST,
     CALLBACK_PATH,

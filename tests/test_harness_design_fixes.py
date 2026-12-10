@@ -20,7 +20,7 @@ import pytest
 from core.tool.builtin_tools import builtin_registry
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import Finished, ItemDone, Started
-from core.provider.openai.responses import for_responses
+from core.provider.common.responses import for_responses
 from core.prompt.input import user_message
 from core.harness import compact
 from core.harness.command_call import Call
@@ -31,9 +31,9 @@ from core.session.record import SavedSession, SavedTurn
 from core.session.checkpoint_repair import recover
 from core.tool.registry import ToolContext
 from core.harness.toolset import HarnessTools, mcp_name
-from core.provider.api.anthropic_messages import anthropic_messages
-from core.provider.api.bedrock_converse import converse_messages
-from core.provider.api.chat_completions import chat_messages
+from core.provider.common.anthropic_messages import anthropic_messages
+from core.provider.common.bedrock_converse import converse_messages
+from core.provider.common.chat_completions import chat_messages
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, say
 from tests.test_harness_loop import FakeTools

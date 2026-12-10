@@ -34,8 +34,8 @@ from core.provider.openai.errors import (
     is_transient,
     request_refused,
 )
-from core.provider.openai.input import user_item
-from core.provider.openai.responses import build_request
+from core.provider.common.responses import user_item
+from core.provider.common.responses import build_request
 from core.provider.process_errors import EngineRpcError
 from core.session.masking import mask_after_turn
 from core.session.attempt_record import AttemptRecord

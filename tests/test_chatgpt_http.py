@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from core.provider.openai.errors import ChatGPTError, error_from_body, friendly_failure
-from core.provider.openai.http import HttpClient
+from core.provider.common.http import HttpClient
 
 
 class _Handler(BaseHTTPRequestHandler):

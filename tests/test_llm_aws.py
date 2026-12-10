@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from core.provider.api import aws
-from core.provider.api.aws import Access, AwsError, BedrockSettings, Credentials, Resolver
+from core.provider.common import aws_sigv4 as aws
+from core.provider.common.aws_sigv4 import Access, AwsError, BedrockSettings, Credentials, Resolver
 
 SECRET = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"
 NOW = dt.datetime(2026, 11, 11, 12, 30, 45, tzinfo=dt.timezone.utc)

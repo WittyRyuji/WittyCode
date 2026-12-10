@@ -22,7 +22,7 @@ from typing import Any
 import pytest
 
 from desktop.ui.platform import AppError
-from core.provider.openai.http import HttpClient
+from core.provider.common.http import HttpClient
 from core.provider.api.backend import ApiBackend
 from core.provider.api.store import ProviderStore
 from tests.app_support import make_core, ready_core, without_numbered_reply

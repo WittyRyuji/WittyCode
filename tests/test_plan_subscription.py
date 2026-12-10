@@ -15,7 +15,7 @@ import pytest
 
 from core.provider.openai.accounts import AccountStore, TokenProvider
 from core.provider.openai.errors import AuthError, ChatGPTError
-from core.provider.openai.http import HttpClient
+from core.provider.common.http import HttpClient
 from core.provider.openai.oauth import Endpoints
 from core.provider.openai.subscription import PlanSubscription
 

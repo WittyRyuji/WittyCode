@@ -17,8 +17,8 @@ import pytest
 from core.provider.openai.errors import ChatGPTError
 from core.prompt.input import user_message
 from core.harness.runtime import AgentLoop, Observer
-from core.provider.api.bedrock_converse import read_converse
-from core.provider.api.chat_completions import read_chat
+from core.provider.common.bedrock_converse import read_stream as bedrock_read_stream
+from core.provider.common.chat_completions import read_stream as chat_read_stream
 from tests.llm_support import event_frame, lines_of
 from tests.test_harness_loop import FakeTools
 
@@ -42,11 +42,11 @@ def test_an_accepted_empty_api_stream_is_not_resent_after_eof(kind):
     async def stream(request):
         requests.append(request)
         if kind == "chat":
-            events = read_chat(
+            events = chat_read_stream(
                 lines_of([{"id": "demo-response", "choices": [{"delta": {"role": "assistant"}}]}])
             )
         else:
-            events = read_converse(chunks())
+            events = bedrock_read_stream(chunks())
         async for event in events:
             yield event
 

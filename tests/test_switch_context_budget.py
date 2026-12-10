@@ -16,7 +16,7 @@ from pathlib import Path
 
 from core.provider.api.backend import ApiBackend
 from core.provider.api.store import ProviderStore
-from core.provider.openai.http import HttpClient
+from core.provider.common.http import HttpClient
 from tests.app_support import ready_core
 from tests.chatgpt_support import make_engine
 from tests.fakes import until

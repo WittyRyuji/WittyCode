@@ -17,7 +17,7 @@ import urllib.request
 import pytest
 
 from core.provider.openai.errors import ChatGPTError, friendly_failure
-from core.provider.openai.http import HttpClient
+from core.provider.common.http import HttpClient
 from core.provider.chatgpt.models import FALLBACK_MODELS, models_from_result
 from core.provider.inference import declare_tools
 from core.provider.inference import (
@@ -34,7 +34,7 @@ from core.provider.inference import (
     call_output,
     history_item,
 )
-from core.provider.openai.responses import build_request, read_events
+from core.provider.common.responses import build_request, read_stream as responses_read_stream
 from core.prompt.input import user_message
 from tests.fake_responses import FakeResponses, call, calls, cut, fail, http_error, say, usage
 
@@ -78,7 +78,7 @@ def read(fake: FakeResponses, request: dict | None = None) -> list:
             headers={"Authorization": "Bearer t"},
             json_body=request or {},
         )
-        return [event async for event in read_events(lines)]
+        return [event async for event in responses_read_stream(lines)]
 
     return asyncio.run(go())
 

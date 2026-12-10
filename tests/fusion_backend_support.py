@@ -21,7 +21,7 @@ import zipfile
 from pip._vendor import distlib
 
 from core.fusion import factory_guard
-from core.provider.openai.http import HttpClient
+from core.provider.common.http import HttpClient
 from core.provider.factory_engine import FactoryEngine
 from core.fusion.backends import BACKENDS
 from core.provider.api.backend import ApiBackend

@@ -18,7 +18,7 @@ from typing import Any
 
 from core.provider.openai.accounts import AccountRecord, AccountStore
 from core.session.model_engine import ModelSessionEngine
-from core.provider.openai.http import HttpClient
+from core.provider.common.http import HttpClient
 from core.provider.openai.oauth import PLAN_SCOPE, Endpoints
 from core.session.state import SessionState
 from desktop.setting.profile import AppSettings, default_settings_path

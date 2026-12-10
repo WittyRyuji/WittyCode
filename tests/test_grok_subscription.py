@@ -19,10 +19,10 @@ import pytest
 
 from desktop.setting.catalog import build_catalog
 from core.provider.openai.errors import ChatGPTError, friendly_failure
-from core.provider.openai.http import HttpClient
+from core.provider.common.http import HttpClient
 from core.http_response import HttpResponse
 from core.provider.inference import Shape, TextDone
-from core.provider.openai.responses import build_request
+from core.provider.common.responses import build_request
 from core.provider import grok
 from core.provider.api.backend import ApiBackend
 from core.provider.api.store import ProviderStore

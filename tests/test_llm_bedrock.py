@@ -29,10 +29,10 @@ from core.provider.inference import (
     call_output,
 )
 from core.prompt.input import user_message
-from core.provider.openai.responses import build_request as _build_request
-from core.provider.api import bedrock_converse as bedrock
-from core.provider.api.anthropic_messages import read_anthropic
-from core.provider.api.wire import RESPONSES, Route
+from core.provider.common.responses import build_request as _build_request
+from core.provider.common import bedrock_converse as bedrock
+from core.provider.common.anthropic_messages import read_stream as anthropic_read_stream
+from core.provider.common.route import RESPONSES, Route
 from tests.llm_support import collect, event_frame, kinds
 
 
@@ -77,7 +77,7 @@ def read(*frames: bytes, whole: bool = False) -> list:
     data = (
         [b"".join(frames)] if whole else [bytes([byte]) for byte in b"".join(frames)]
     )  # (by default one byte at a time: a frame is cut everywhere)
-    return collect(bedrock.read_converse(pieces(data), ORIGIN))
+    return collect(bedrock.read_stream(pieces(data), ORIGIN))
 
 
 def event(name: str, **payload) -> bytes:
@@ -190,7 +190,7 @@ def test_the_body_has_the_system_prompt_the_tools_and_no_room_unless_the_user_ga
         },
         {"type": "function", "name": "noop"},
     ]
-    body = bedrock.converse_body(
+    body = bedrock.build_body(
         build_request(model="m", instructions="Be brief.", items=[user_message("hi")], tools=tools),
         Route("converse", "https://x", "meta.llama3-1-70b-instruct-v1:0"),
     )
@@ -209,7 +209,7 @@ def test_the_body_has_the_system_prompt_the_tools_and_no_room_unless_the_user_ga
     assert "description" not in second and second["inputSchema"] == {
         "json": {"type": "object", "properties": {}}
     }
-    limited = bedrock.converse_body(
+    limited = bedrock.build_body(
         build_request(model="m", instructions="", items=[user_message("hi")], tools=[]),
         Route("converse", "https://x", "meta.llama3-1-70b-instruct-v1:0", max_output=4096),
     )
@@ -235,7 +235,7 @@ def test_the_body_has_the_system_prompt_the_tools_and_no_room_unless_the_user_ga
     ],
 )
 def test_cache_points_go_only_to_the_models_that_take_them(model, caches):
-    body = bedrock.converse_body(
+    body = bedrock.build_body(
         build_request(model="m", instructions="sys", items=[user_message("hi")], tools=[]),
         Route("converse", "https://x", model),
     )
@@ -249,29 +249,29 @@ def test_thinking_is_asked_of_claude_with_room_for_the_answer_and_not_of_other_m
     request = build_request(
         model="m", instructions="", items=[user_message("hi")], tools=[], reasoning="medium"
     )
-    claude = bedrock.converse_body(request, ROUTE)
+    claude = bedrock.build_body(request, ROUTE)
     assert claude["additionalModelRequestFields"] == {
         "thinking": {"type": "enabled", "budget_tokens": 8192}
     }
     assert claude["inferenceConfig"]["maxTokens"] > 8192, (
         "the answer must have room beyond the thought"
     )
-    small = bedrock.converse_body(request, Route("converse", "https://x", CLAUDE, max_output=2000))
+    small = bedrock.build_body(request, Route("converse", "https://x", CLAUDE, max_output=2000))
     assert "additionalModelRequestFields" not in small, (
         "no room for 1 024 tokens of thought and an answer"
     )
-    llama = bedrock.converse_body(
+    llama = bedrock.build_body(
         request, Route("converse", "https://x", "meta.llama3-1-70b-instruct-v1:0")
     )
     assert "additionalModelRequestFields" not in llama
-    own = bedrock.converse_body(
+    own = bedrock.build_body(
         build_request(model="m", instructions="", items=[user_message("hi")], tools=[]),
         Route("converse", "https://x", CLAUDE, max_output=20_000, thinking=5000),
     )
     assert own["additionalModelRequestFields"]["thinking"]["budget_tokens"] == 5000, (
         "an entry that turned thinking on has its own budget when no level is chosen"
     )
-    chosen = bedrock.converse_body(
+    chosen = bedrock.build_body(
         request, Route("converse", "https://x", CLAUDE, max_output=20_000, thinking=5000)
     )
     assert chosen["additionalModelRequestFields"]["thinking"]["budget_tokens"] == 8192, (
@@ -290,7 +290,7 @@ def test_request_metadata_and_extra_args_are_merged_into_the_body():
         },
         max_output=1000,
     )
-    body = bedrock.converse_body(
+    body = bedrock.build_body(
         build_request(model="m", instructions="", items=[user_message("hi")], tools=[]),
         route,
         {"team": "a"},
@@ -625,7 +625,9 @@ def test_invoke_chunks_are_anthropics_events_in_base64_and_read_as_such():
         ),
         chunk({"type": "message_stop"}),
     ]
-    events = collect(read_anthropic(bedrock.invoke_lines(pieces([b"".join(frames)])), ORIGIN))
+    events = collect(
+        anthropic_read_stream(bedrock.invoke_lines(pieces([b"".join(frames)])), ORIGIN)
+    )
     assert kinds(events) == ["Started", "TextDelta", "TextDone", "ItemDone", "Finished"]
     assert events[1].text == "Hi"
 

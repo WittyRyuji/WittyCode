@@ -50,8 +50,8 @@ from core.prompt.history import (
     tool_images_of,
     tool_output_text,
 )
-from core.provider.sse import sse_data
-from core.provider.api.wire import (
+from core.provider.common.sse import sse_data
+from core.provider.common.route import (
     DEFAULT_MAX_OUTPUT,
     Route,
     apply_reasoning_args,
@@ -251,7 +251,7 @@ def thinking_fields(
     return {"thinking": thinking} if thinking is not None else {}
 
 
-def anthropic_body(request: Mapping[str, Any], route: Route) -> dict[str, Any]:
+def build_body(request: Mapping[str, Any], route: Route) -> dict[str, Any]:
     """The JSON body for the route, from the loop's request."""
     max_tokens = route.max_output or DEFAULT_MAX_OUTPUT
     messages = anthropic_messages(
@@ -316,7 +316,7 @@ def _to_usage(raw: Mapping[str, Any]) -> Usage:
     )
 
 
-def _error_of(payload: Mapping[str, Any]) -> ChatGPTError:
+def failure(payload: Mapping[str, Any]) -> ChatGPTError:
     error = payload.get("error") if isinstance(payload.get("error"), Mapping) else {}
     message = (
         error.get("message") if isinstance(error.get("message"), str) else "The response failed."
@@ -333,7 +333,7 @@ class _Block:
         self.fields = fields
 
 
-async def read_anthropic(lines: AsyncIterator[str], origin: str = "") -> AsyncIterator[Event]:
+async def read_stream(lines: AsyncIterator[str], origin: str = "") -> AsyncIterator[Event]:
     """The stream of a message as events. Raises ``ChatGPTError`` for an ``error`` event and for a stream that ends early."""
     blocks: dict[int, _Block] = {}
     usage: dict[str, Any] = {}
@@ -347,7 +347,7 @@ async def read_anthropic(lines: AsyncIterator[str], origin: str = "") -> AsyncIt
             continue
         kind = payload.get("type")
         if kind == "error":
-            raise _error_of(payload)
+            raise failure(payload)
         if kind == "message_start":
             message = payload.get("message") if isinstance(payload.get("message"), Mapping) else {}
             response_id = str(message.get("id") or "")

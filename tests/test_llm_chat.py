@@ -24,10 +24,15 @@ from core.provider.inference import (
     TextDone,
     call_output,
 )
-from core.provider.openai.responses import build_request
+from core.provider.common.responses import build_request
 from core.prompt.input import user_message
-from core.provider.api.chat_completions import ThinkSplitter, chat_body, chat_messages, read_chat
-from core.provider.api.wire import CHAT, Route
+from core.provider.common.chat_completions import (
+    ThinkSplitter,
+    build_body as chat_build_body,
+    chat_messages,
+    read_stream as chat_read_stream,
+)
+from core.provider.common.route import CHAT, Route
 from tests.llm_support import collect, kinds, lines_of
 
 ROUTE = Route(CHAT, "https://api.deepseek.com/v1", "deepseek-chat", max_output=8000)
@@ -56,7 +61,7 @@ def chunk(delta: dict | None = None, finish: str | None = None, **extra) -> dict
 
 
 def read(chunks, origin: str = ORIGIN) -> list:
-    return collect(read_chat(lines_of(chunks), origin))
+    return collect(chat_read_stream(lines_of(chunks), origin))
 
 
 # ------------------------------------------------------------------------------------------------ the request
@@ -199,7 +204,7 @@ def test_the_body_declares_the_tools_the_level_the_room_and_asks_for_the_usage()
             }
         ],
     )
-    body = chat_body(request, ROUTE)
+    body = chat_build_body(request, ROUTE)
     assert (
         body["model"] == "deepseek-chat"
         and body["stream"] is True
@@ -228,7 +233,7 @@ def test_the_token_limit_field_follows_the_authority_not_the_gateway_path():
         ("https://api.openai.com:443/v1", "max_completion_tokens"),
         ("https://gateway.example/api.openai.com", "max_tokens"),
     ]:
-        body = chat_body({}, Route(CHAT, base, "model", max_output=40))
+        body = chat_build_body({}, Route(CHAT, base, "model", max_output=40))
         assert body[field] == 40
         assert body.keys() & {"max_completion_tokens", "max_tokens"} == {field}
 
@@ -241,7 +246,7 @@ def test_openai_itself_wants_max_completion_tokens_and_the_users_own_arguments_h
         max_output=1000,
         extra_args={"temperature": 0.2, "max_completion_tokens": 50},
     )
-    body = chat_body(
+    body = chat_build_body(
         build_request(
             model="m", instructions="", items=[user_message("hi")], tools=[], reasoning=None
         ),

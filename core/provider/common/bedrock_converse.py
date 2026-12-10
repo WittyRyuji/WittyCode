@@ -53,8 +53,12 @@ from core.provider.inference import (
     TextDelta,
     TextDone,
 )
-from core.provider.api.anthropic_messages import anthropic_body, thinking_effort, thinking_fields
-from core.provider.api.wire import (
+from core.provider.common.anthropic_messages import (
+    build_body as anthropic_build_body,
+    thinking_effort,
+    thinking_fields,
+)
+from core.provider.common.route import (
     DEFAULT_MAX_OUTPUT,
     Route,
     count,
@@ -220,7 +224,7 @@ def _merge(body: dict[str, Any], extra: Mapping[str, Any]) -> None:
             body[key] = value
 
 
-def converse_body(
+def build_body(
     request: Mapping[str, Any], route: Route, metadata: Mapping[str, str] | None = None
 ) -> dict[str, Any]:
     """The JSON body of ``converse-stream`` for the route, from the loop's request."""
@@ -274,7 +278,7 @@ def converse_body(
 def invoke_body(request: Mapping[str, Any], route: Route) -> dict[str, Any]:
     """The body of ``invoke-with-response-stream`` for Anthropic's models: the Messages API's, without ``model`` and ``stream``, with
     the version Bedrock asks for."""
-    body = anthropic_body(request, route)
+    body = anthropic_build_body(request, route)
     body.pop("model", None)
     body.pop("stream", None)
     return {"anthropic_version": ANTHROPIC_VERSION, **body}
@@ -366,7 +370,7 @@ async def frames(chunks: AsyncIterator[bytes]) -> AsyncIterator[Frame]:
         )
 
 
-def failure_of(frame: Frame) -> ChatGPTError:
+def failure(frame: Frame) -> ChatGPTError:
     """The error an ``exception`` / ``error`` frame carries."""
     payload = load_json(frame.payload.decode("utf-8", "replace")) or {}
     message = (
@@ -400,7 +404,7 @@ class _Block:
         self.fields = fields
 
 
-async def read_converse(chunks: AsyncIterator[bytes], origin: str = "") -> AsyncIterator[Event]:
+async def read_stream(chunks: AsyncIterator[bytes], origin: str = "") -> AsyncIterator[Event]:
     """The answer of ``converse-stream`` as events. Raises ``ChatGPTError`` for an exception frame and for a stream that ends early."""
     blocks: dict[int, _Block] = {}
     usage: Mapping[str, Any] = {}
@@ -416,7 +420,7 @@ async def read_converse(chunks: AsyncIterator[bytes], origin: str = "") -> Async
 
     async for frame in frames(chunks):
         if frame.kind != "event":
-            raise failure_of(frame)
+            raise failure(frame)
         payload = load_json(frame.payload.decode("utf-8", "replace"))
         if payload is None:
             log.warning("a stream event was not JSON: %.200s", frame.payload)
@@ -537,7 +541,7 @@ async def invoke_lines(chunks: AsyncIterator[bytes]) -> AsyncIterator[str]:
     carries one event, JSON in base64."""
     async for frame in frames(chunks):
         if frame.kind != "event":
-            raise failure_of(frame)
+            raise failure(frame)
         payload = load_json(frame.payload.decode("utf-8", "replace")) or {}
         encoded = payload.get("bytes")
         if not isinstance(encoded, str):

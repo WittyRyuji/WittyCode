@@ -85,7 +85,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from core.provider.api.aws import AwsError, BedrockSettings, Resolver
+from core.provider.common.aws_sigv4 import AwsError, BedrockSettings, Resolver
 from core.provider.api.discovery import (
     BEDROCK_TEST_NOTE,
     _fail,

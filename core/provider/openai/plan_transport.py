@@ -18,10 +18,10 @@ from dataclasses import fields
 
 from core.provider.inference import Event, Shape
 from core.provider.openai.errors import ChatGPTError
-from core.provider.openai.http import stream_idle_timeout
+from core.provider.common.http import stream_idle_timeout
 from core.provider.model import ModelInfo
 from core.provider.chatgpt.models import FALLBACK_MODELS, models_from_result
-from core.provider.openai.responses import for_responses, read_events
+from core.provider.common.responses import for_responses, read_stream
 
 log = logging.getLogger(__name__)
 SHAPE_ENV = "WITTYCODE_CHATGPT_SHAPE"
@@ -91,7 +91,7 @@ class PlanTransport:
             begun = False
             retry = False
             try:
-                async for event in read_events(lines):
+                async for event in read_stream(lines):
                     begun = True
                     yield event
             except ChatGPTError as error:

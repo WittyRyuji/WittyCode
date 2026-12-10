@@ -23,6 +23,7 @@ The stream is read into neutral events (``TextDelta`` …) so the loop does not 
 
 from __future__ import annotations
 
+import base64
 import copy
 import json
 import logging
@@ -30,8 +31,13 @@ import re
 from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any
 
+from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, sniff_image
+from core.prompt.input import attachment_block
+from core.provider.common.route import RESPONSES, Route, apply_reasoning_args, text_of
+from core.provider.inference import developer_message
+
 from core.prompt.history import message_text, replayable, with_tool_picture_messages
-from core.provider.sse import sse_data
+from core.provider.common.sse import sse_data
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import (
     CallBegun,
@@ -131,8 +137,9 @@ def _summary_text(item: Mapping[str, Any]) -> str:
     )
 
 
-def _failure(response: Mapping[str, Any] | None, event: Mapping[str, Any]) -> ChatGPTError:
-    error = (response or {}).get("error") if isinstance(response, Mapping) else None
+def failure(event: Mapping[str, Any]) -> ChatGPTError:
+    response = event.get("response")
+    error = response.get("error") if isinstance(response, Mapping) else None
     if not isinstance(error, Mapping):
         error = event.get("error") if isinstance(event.get("error"), Mapping) else event
     code = error.get("code") if isinstance(error.get("code"), str) else None
@@ -145,7 +152,7 @@ def _failure(response: Mapping[str, Any] | None, event: Mapping[str, Any]) -> Ch
     return ChatGPTError(message, code=code, body=dict(error))
 
 
-async def read_events(lines: AsyncIterator[str], origin: str = "") -> AsyncIterator[Event]:
+async def read_stream(lines: AsyncIterator[str], origin: str = "") -> AsyncIterator[Event]:
     """Server-sent events -> neutral events. Raises ``ChatGPTError`` for a failed response or a stream that ends early.
     ``origin``: the host that answers; its output items record it, so ``for_responses`` knows whose they are."""
     reasoning_parts: dict[str, dict[int, str]] = {}
@@ -244,9 +251,103 @@ def _translate(event: Mapping[str, Any], reasoning_parts: dict[str, dict[int, st
                 Usage.of(response.get("usage")), str(response.get("id") or ""), reason, diagnostics
             )
         ]
-    if kind == "response.failed":
-        response = event.get("response") if isinstance(event.get("response"), Mapping) else None
-        raise _failure(response, event)
-    if kind == "error":
-        raise _failure(None, event)
+    if kind in ("response.failed", "error"):
+        raise failure(event)
     return []
+
+
+def user_item(text: str, attachments: Sequence[Attachment] = ()) -> dict[str, Any]:
+    """The user's message as a Responses item: the typed text, then each file's text as a block of its own, then pictures."""
+    content: list[dict[str, Any]] = [{"type": "input_text", "text": text}]
+    images: list[dict[str, Any]] = []
+    for attachment in attachments:
+        if attachment.kind == IMAGE and attachment.data:
+            media_type = attachment.media_type or sniff_image(attachment.data) or "image/png"
+            images.append(
+                {
+                    "type": "input_image",
+                    "image_url": f"data:{media_type};base64,{base64.b64encode(attachment.data).decode('ascii')}",
+                }
+            )
+        elif attachment.kind == TEXT:
+            content.append(
+                {
+                    "type": "input_text",
+                    "text": attachment_block(attachment.name, "text/plain", attachment.text),
+                }
+            )
+        elif attachment.kind == PDF:
+            if not (attachment.parsed_text or "").strip():
+                raise ValueError(f"PDF「{attachment.name}」里没有可读的文字")
+            content.append(
+                {
+                    "type": "input_text",
+                    "text": attachment_block(
+                        attachment.name, "application/pdf", attachment.parsed_text or ""
+                    ),
+                }
+            )
+    return {"type": "message", "role": "user", "content": content + images}
+
+
+def _official(route: Route) -> bool:
+    """``POST https://api.openai.com/v1/responses`` exactly: where the GPT-6.2 billing of top-level instructions is
+    documented. A compatible gateway keeps the documented API shape as it is."""
+    return route.kind == RESPONSES and route.base_url.rstrip("/") == BASE_URL
+
+
+def _override_fields(request: Mapping[str, Any], route: Route) -> set[str]:
+    """The body fields the user's ``reasoningArgs`` (for this effort, resolved like ``apply_reasoning_args``) and
+    ``extraArgs`` set or remove."""
+    reasoning = request.get("reasoning")
+    effort = request.get("wc_reasoning_effort") or (
+        reasoning.get("effort") if isinstance(reasoning, Mapping) else None
+    )
+    return set(route.reasoning_args.get(effort, ())) | set(route.extra_args)
+
+
+def _cacheable_instructions(body: dict[str, Any], request: Mapping[str, Any], route: Route) -> None:
+    """Move top-level ``instructions`` into the first developer message where they are billed uncached otherwise
+    (official endpoint, the GPT-6.2+ model the body finally asks for). An override naming ``instructions`` or ``input``
+    keeps the final word, so the body is left alone rather than made to duplicate or resurrect them."""
+    model = body.get("model")
+    if not (
+        _official(route) and isinstance(model, str) and can_cache_developer_instructions(model)
+    ):
+        return
+    if _override_fields(request, route) & {"input", "instructions"}:
+        return
+    inputs = body.get("input")
+    if not isinstance(inputs, list):
+        return
+    instructions = body.pop("instructions", "")
+    if not isinstance(instructions, str) or not instructions:
+        return
+    first = inputs[0] if inputs else None
+    if not (
+        isinstance(first, Mapping)
+        and first.get("role") == "developer"
+        and text_of(first) == instructions
+    ):
+        inputs.insert(0, developer_message(instructions))
+
+
+def build_body(request: Mapping[str, Any], route: Route) -> dict[str, Any]:
+    """The JSON body for the route, from the loop's request."""
+    body = dict(request)
+    body.pop("wc_reasoning_effort", None)
+    body.pop("wc_session", None)
+    body["model"] = route.model
+    body["input"] = for_responses(
+        body.get("input") or (), supports_images=route.supports_images, origin=route.origin
+    )
+    reasoning = body.get("reasoning")
+    if not (isinstance(reasoning, Mapping) and reasoning.get("effort")):
+        body.pop("reasoning", None)
+        body.pop("include", None)
+    if route.max_output:
+        body["max_output_tokens"] = route.max_output
+    apply_reasoning_args(body, request, route)
+    body.update(route.extra_args)
+    _cacheable_instructions(body, request, route)
+    return body

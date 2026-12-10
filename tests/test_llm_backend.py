@@ -21,11 +21,11 @@ import pytest
 
 from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.provider.inference import Finished, ItemDone, TextDone
-from core.provider.openai.responses import build_request
+from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 from core.provider.api.backend import ApiBackend, api_failure, route_of
 from core.provider.api import is_api_model
-from core.provider.api.wire import ANTHROPIC, CHAT, RESPONSES
+from core.provider.common.route import ANTHROPIC, CHAT, RESPONSES
 from core.provider.api.entries import ApiModelSpec, ProviderError, _Key
 from core.provider.api.store import ProviderStore
 from tests.fake_responses import say
@@ -443,7 +443,7 @@ def test_a_compatible_gateway_model_keeps_top_level_instructions_on_the_wire(tmp
 def test_the_thoughts_another_api_wrote_are_not_sent_to_a_responses_endpoint_but_openais_own_are(
     tmp_path,
 ):
-    from core.provider.openai.responses import for_responses
+    from core.provider.common.responses import for_responses
 
     foreign = {
         "type": "reasoning",
@@ -739,7 +739,7 @@ def test_a_responses_host_gets_its_own_items_back_and_another_hosts_without_thei
     import asyncio
 
     from core.provider.inference import ItemDone
-    from core.provider.openai.responses import for_responses, read_events
+    from core.provider.common.responses import for_responses, read_stream as responses_read_stream
 
     deepseek = "api.deepseek.com"
     thought = {
@@ -764,7 +764,11 @@ def test_a_responses_host_gets_its_own_items_back_and_another_hosts_without_thei
         yield ""
 
     async def items():
-        return [e.item async for e in read_events(stream(), deepseek) if isinstance(e, ItemDone)]
+        return [
+            e.item
+            async for e in responses_read_stream(stream(), deepseek)
+            if isinstance(e, ItemDone)
+        ]
 
     kept = asyncio.run(items())
     assert all(item["wc_origin"] == deepseek for item in kept)

@@ -19,7 +19,7 @@ from core.harness.runtime import AgentLoop
 from core.provider import grok
 from core.provider.api.backend import ApiBackend
 from core.provider.api.entries import KINDS
-from core.provider.openai.http import HttpClient
+from core.provider.common.http import HttpClient
 from core.session.identity import row_id
 from core.session.state import SessionState
 from core.session.turn import TurnStatus
