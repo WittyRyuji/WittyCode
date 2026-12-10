@@ -32,7 +32,7 @@ def test_contracts_add_edges_even_when_deps_omitted_or_empty():
         task("b", inputs=[a], outputs=[b]),
         {"id": "c", "inputs": [b], "outputs": [], "paths": []},
     ]
-    graph, edges = derive(tasks, set())
+    graph, edges = derive(tasks)
     assert [t["deps"] for t in graph] == [[], ["a"], ["b"]]
     assert [(e["from"], e["to"], e["artifact"]) for e in edges] == [
         ("a", "b", "a.py"),
@@ -41,32 +41,28 @@ def test_contracts_add_edges_even_when_deps_omitted_or_empty():
     assert "deps" not in tasks[2]
 
 
-def test_existing_inputs_require_verified_source_and_empty_is_independent():
-    existing = {**item("a.py"), "source": {"path": "a.py", "line": 1}}
-    graph, edges = derive([task("a", inputs=[existing]), task("b")], {("a.py", 1)})
+def test_existing_inputs_and_empty_inputs_are_independent(tmp_path):
+    (tmp_path / "a.py").write_text("value = 4", encoding="utf-8")
+    graph, edges = derive([task("a", inputs=[item("a.py")]), task("b")], tmp_path)
     assert [t["deps"] for t in graph] == [[], []]
     assert edges == []
-    with pytest.raises(ValueError, match="Unverified"):
-        derive([task("a", inputs=[existing])], set())
-    with pytest.raises(ValueError, match="No source"):
-        derive([task("a", inputs=[item("a.py")])], set())
 
 
 def test_conflicts_cycles_and_unordered_writes_rejected():
     a, b = item("a.py"), item("b.py")
     with pytest.raises(ValueError, match="Ambiguous"):
-        derive([task("a", outputs=[a]), task("b", outputs=[a]), task("c", inputs=[a])], set())
+        derive([task("a", outputs=[a]), task("b", outputs=[a]), task("c", inputs=[a])])
     with pytest.raises(ValueError, match="Contract conflict"):
-        derive([task("a", outputs=[a]), task("b", inputs=[item("a.py", "other")])], set())
+        derive([task("a", outputs=[a]), task("b", inputs=[item("a.py", "other")])])
     with pytest.raises(ValueError, match="cycle"):
-        derive([task("a", inputs=[b], outputs=[a]), task("b", inputs=[a], outputs=[b])], set())
+        derive([task("a", inputs=[b], outputs=[a]), task("b", inputs=[a], outputs=[b])])
     with pytest.raises(ValueError, match="overlap"):
-        derive([task("a", paths=["src/a.py"]), task("b", paths=["src/a.py"])], set())
-    derive([task("a", paths=["src/a.py"]), task("b", deps=["a"], paths=["src/a.py"])], set())
+        derive([task("a", paths=["src/a.py"]), task("b", paths=["src/a.py"])])
+    derive([task("a", paths=["src/a.py"]), task("b", deps=["a"], paths=["src/a.py"])])
 
 
 def test_artifact_validation_and_required_lists():
     with pytest.raises(ValueError, match="requires inputs"):
-        derive([{"id": "a", "outputs": []}], set())
+        derive([{"id": "a", "outputs": []}])
     with pytest.raises(ValueError, match="project-relative"):
-        derive([task("a", outputs=[item("../a.py")])], set())
+        derive([task("a", outputs=[item("../a.py")])])

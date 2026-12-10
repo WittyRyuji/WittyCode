@@ -11,22 +11,17 @@
 This pure calculation does not freeze a plan or authorize a dispatch.
 """
 
-import hashlib
 import os
 from pathlib import Path, PureWindowsPath
 
-from core.tool.local_file import open_local
+from core.tool.local_file import fingerprint, open_local
 from core.fusion.job_store import DomainError, identifier
 from core.fusion.router import check_deps
 
 
-def _artifact(row, *, input_item, verified_sources):
-    if not isinstance(row, dict) or set(row) not in (
-        ({"artifact", "contract"}, {"artifact", "contract", "source"})
-        if input_item
-        else ({"artifact", "contract"},)
-    ):
-        raise ValueError("Artifact requires artifact and contract; only inputs may have a source")
+def _artifact(row):
+    if not isinstance(row, dict) or set(row) != {"artifact", "contract"}:
+        raise ValueError("Artifact requires artifact and contract")
     path, contract = row["artifact"], row["contract"]
     if not isinstance(path, str) or not path or "\\" in path:
         raise ValueError("Artifact must be a normalized project-relative file")
@@ -43,20 +38,10 @@ def _artifact(row, *, input_item, verified_sources):
         raise ValueError("Artifact must be a normalized project-relative file")
     if not isinstance(contract, str) or not contract.strip() or contract != contract.strip():
         raise ValueError("Artifact contract must be a nonempty interface identifier")
-    if "source" in row:
-        source = row["source"]
-        if (
-            not isinstance(source, dict)
-            or set(source) != {"path", "line"}
-            or source["path"] != path
-            or type(source["line"]) is not int
-            or (source["path"], source["line"]) not in verified_sources
-        ):
-            raise ValueError(f"Unverified source for {path}: {contract}")
     return path, contract
 
 
-def derive(tasks, verified_sources):
+def derive(tasks, project=None):
     """Return copied tasks and edge reasons, or reject an ambiguous implementation graph."""
     if len({task["id"] for task in tasks}) != len(tasks):
         raise ValueError("Task local ids must be unique")
@@ -78,7 +63,7 @@ def derive(tasks, verified_sources):
             if not isinstance(task.get(field), list):
                 raise ValueError(f"Task {task['id']} requires {field}")
         for output in task["outputs"]:
-            key = _artifact(output, input_item=False, verified_sources=verified_sources)
+            key = _artifact(output)
             if key in producers:
                 raise ValueError(f"Ambiguous producers for {key[0]}: {key[1]}")
             producers[key] = [task["id"]]
@@ -89,7 +74,7 @@ def derive(tasks, verified_sources):
         for dep in deps:
             edges.append({"from": dep, "to": task["id"], "reason": "declared"})
         for item in task["inputs"]:
-            key = _artifact(item, input_item=True, verified_sources=verified_sources)
+            key = _artifact(item)
             providers = producers.get(key, [])
             if not providers and any(path == key[0] for path, _ in producers):
                 raise ValueError(f"Contract conflict for {key[0]}: {key[1]}")
@@ -110,8 +95,14 @@ def derive(tasks, verified_sources):
                         "contract": key[1],
                     }
                 )
-            elif "source" not in item:
-                raise ValueError(f"No source or producer for {key[0]}: {key[1]}")
+            else:
+                try:
+                    with os.fdopen(open_local(Path(project), tuple(key[0].split("/"))), "rb"):
+                        pass
+                except (OSError, TypeError, ValueError) as error:
+                    raise ValueError(
+                        f"No existing file or producer for {key[0]}: {key[1]}"
+                    ) from error
         result.append({**task, "deps": deps})
     if problem := check_deps(result):
         raise ValueError(problem)
@@ -161,22 +152,11 @@ def with_checks(tasks, reasons):
     return tasks, reasons
 
 
-def fingerprint(project, path):
-    if not project:
-        return None
-    try:
-        with os.fdopen(open_local(Path(project), tuple(path.split("/"))), "rb") as stream:
-            data = stream.read(8 * 1024 * 1024 + 1)
-        return hashlib.sha256(data).hexdigest() if len(data) <= 8 * 1024 * 1024 else None
-    except (OSError, RuntimeError, ValueError):
-        return None
-
-
 def freeze(tasks, ids, reasons, project):
     existing = {}
     for t in tasks:
         for item in t.get("inputs", []):
-            if "source" in item and not any(
+            if not any(
                 e.get("artifact") == item["artifact"] and e["to"] == t["id"] for e in reasons
             ):
                 path = item["artifact"]

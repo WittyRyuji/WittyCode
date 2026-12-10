@@ -342,12 +342,16 @@ def test_the_registry_roundtrip_restores_and_rejects_tampering(tmp_path):
     for field, value in (("seat", "L1"), ("score", 0.9), ("N", "50.0")):
         raw = registry.to_json()
         raw["allocations"][0][field] = value
-        with pytest.raises(FusionError, match="invalid"):
+        from core.fusion.errors import WittyFusionRestoreError
+
+        with pytest.raises(WittyFusionRestoreError) as caught:
             FusionRegistry.from_json(registry.project, raw)
+        assert caught.value.reason == "fusion.restore.ledger"
     raw = registry.to_json()
     raw["agents"][0]["seat"] = "L3"
-    with pytest.raises(FusionError, match="invalid"):
+    with pytest.raises(WittyFusionRestoreError) as caught:
         FusionRegistry.from_json(registry.project, raw)
+    assert caught.value.reason == "fusion.restore.expert_record"
 
 
 def test_check_deps_walks_deep_chains_without_recursing():

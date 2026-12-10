@@ -10,6 +10,7 @@
 
 from contextlib import ExitStack
 from itertools import islice
+import hashlib
 import os
 from pathlib import Path, PureWindowsPath
 import re
@@ -145,3 +146,14 @@ def open_local(root: Path, parts: tuple[str, ...], *, protected=()) -> int:
     except BaseException:
         os.close(fd)
         raise
+
+
+def fingerprint(project, path):
+    """Hash a regular local file through the same reader used by project tools."""
+    if not project:
+        return None
+    try:
+        with os.fdopen(open_local(Path(project), tuple(path.split("/"))), "rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+    except (OSError, RuntimeError, ValueError):
+        return None

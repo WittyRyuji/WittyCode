@@ -16,11 +16,10 @@ import pytest
 from core.fusion.checks import Checks
 from core.fusion.task_get_result import record_result
 from core.fusion.task_push import capture
-from tests.test_fusion_v12_contract import _Driver, _api, _formal, _queue
+from tests.test_fusion_v12_contract import _Driver, _api, _formal, _queue, write_with_shell
 
 
 def proposal():
-    ref = {"source": {"path": "design.md", "line": 1}}
     a = {"artifact": "seat.py", "contract": "investigate(question)"}
     b = {"artifact": "scheduler.py", "contract": "dispatch(questions)"}
     rows = [
@@ -42,9 +41,9 @@ def proposal():
     return {
         "tasks": rows,
         "complexity_detail": {
-            "files": [{"path": p, **ref} for p in ("seat.py", "scheduler.py")],
+            "files": [{"path": p} for p in ("seat.py", "scheduler.py")],
             "relations": [],
-            "acceptance": [{"object": "delivery", "condition": "implements both APIs", **ref}],
+            "acceptance": [{"object": "delivery", "condition": "implements both APIs"}],
         },
     }
 
@@ -61,8 +60,6 @@ def test_contract_dispatch_checks_current_artifacts_and_actual_verdict(tmp_path,
         driver.place = lambda ordinal: ("L2", "writer", None, "configured")
         api = _api(tmp_path / "ledger.db", driver)
         api.project, api.plan_quality = tmp_path, lambda: 0
-        api.verified_sources = {("design.md", 1)}
-        await api.plan_init("contracts", preview=True)
         code, plan = await api.plan_init("contracts", proposal())
         assert code == 0, plan
         tasks = {t["goal"]: t for t in plan["tasks"] if not t.get("check")}
@@ -79,10 +76,17 @@ def test_contract_dispatch_checks_current_artifacts_and_actual_verdict(tmp_path,
             ticket = _queue(api, target)
             assert await api.task_push(target) == 0
             path = name + ".py"
-            if fault != "missing" or name != "seat":
+            if fault is None:
+                await write_with_shell(tmp_path, path, "b'implementation'")
+            elif fault != "missing" or name != "seat":
                 (tmp_path / path).write_text("implementation", encoding="utf-8")
             record_result(
-                api, ticket, {**_formal("completed"), "completed": ["create_file " + path]}
+                api,
+                ticket,
+                {
+                    **_formal("completed"),
+                    "completed": ["shell" if fault is None else "create_file " + path],
+                },
             )
             assert (await desk.start(api, target))[0][1] == 0
             check = capture(api, checks[target]["task_id"])

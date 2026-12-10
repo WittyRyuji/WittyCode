@@ -24,6 +24,7 @@ from typing import Any, Mapping, Sequence
 
 from core.fusion.write_scope import canonical as canonical_scope, logical as logical_scope
 from core.fusion.expert import Expert
+from core.fusion.errors import WittyFusionRestoreError
 from core.fusion.policy import FusionError, Policy, SEATS, SEAT_ROLES, valid_model
 from core.fusion import verification_case, router
 from core.fusion.identity import load
@@ -656,317 +657,335 @@ class FusionRegistry:
 
     @classmethod
     def from_json(cls, project: Path, raw: Any) -> FusionRegistry:
-        if (
-            not isinstance(raw, Mapping)
-            or raw.get("version") not in (1, 2)
-            or not isinstance(raw.get("agents"), list)
-        ):
-            raise FusionError("The Fusion state is missing or damaged.")
-        calls, tokens, unmetered = raw.get("calls"), raw.get("tokens"), raw.get("unmetered")
-        had_unknown = raw.get("hadUnknown", unmetered)
-        if (
-            isinstance(calls, bool)
-            or not isinstance(calls, int)
-            or calls < 0
-            or isinstance(tokens, bool)
-            or not isinstance(tokens, int)
-            or tokens < 0
-            or not isinstance(unmetered, bool)
-            or not isinstance(had_unknown, bool)
-            or (unmetered and not had_unknown)
-        ):
-            raise FusionError("The Fusion budget state is invalid.")
-        misroutes = raw.get("misroutes", 0)
-        if type(misroutes) is not int or misroutes < 0:
-            raise FusionError("The Fusion misroute count is invalid.")
-        result = cls(
-            project,
-            Policy.from_json(raw.get("policy")),
-            calls=calls,
-            tokens=tokens,
-            unmetered=unmetered,
-            had_unknown=had_unknown,
-            misroutes=misroutes,
-            task_metrics=retained_tasks(raw.get("metrics")),
-        )
-        plans = raw.get("unitPlans", {})
-        if not isinstance(plans, dict) or len(plans) > _MAX_ALLOCATIONS:
-            raise FusionError("Invalid frozen plan ledger.")
+        reason = "fusion.restore.state"
         try:
-            result.plans = {
-                key: verification_case.restore(key, deepcopy(plan)) for key, plan in plans.items()
-            }
-        except (TypeError, ValueError, KeyError, AttributeError) as error:
-            raise FusionError("Invalid frozen plan ledger.") from error
-        allocations = raw.get("allocations", [])
-        if not isinstance(allocations, list) or len(allocations) > _MAX_ALLOCATIONS:
-            raise FusionError("The Fusion allocation records are invalid.")
-        for entry in allocations:
-            try:
-                record = router.seal(entry, entry.get("N") if isinstance(entry, Mapping) else None)
-                record["paths"] = tuple(
-                    canonical_scope(result.project, path) for path in record["paths"]
-                )
-            except ValueError as error:
-                raise FusionError("The Fusion allocation records are invalid.") from error
-            bind = router.key(record["workstream"], record["role"])
-            if bind in result.allocations or any(
-                other["id"] == record["id"] for other in result.allocations.values()
+            if (
+                not isinstance(raw, Mapping)
+                or raw.get("version") not in (1, 2)
+                or not isinstance(raw.get("agents"), list)
             ):
-                raise FusionError("The Fusion allocation records overlap.")
-            result.allocations[bind] = record
-        if router.check_deps(list(result.allocations.values())):
-            raise FusionError("The Fusion allocation records are invalid.")
-        for item in raw["agents"]:
-            if not isinstance(item, Mapping):
-                raise FusionError("The expert record is invalid.")
-            ident, scope, model, role, status = (
-                item.get(k) for k in ("id", "scope", "model", "role", "status")
+                raise FusionError("The Fusion state is missing or damaged.")
+            reason = "fusion.restore.budget"
+            calls, tokens, unmetered = raw.get("calls"), raw.get("tokens"), raw.get("unmetered")
+            had_unknown = raw.get("hadUnknown", unmetered)
+            if (
+                isinstance(calls, bool)
+                or not isinstance(calls, int)
+                or calls < 0
+                or isinstance(tokens, bool)
+                or not isinstance(tokens, int)
+                or tokens < 0
+                or not isinstance(unmetered, bool)
+                or not isinstance(had_unknown, bool)
+                or (unmetered and not had_unknown)
+            ):
+                raise FusionError("The Fusion budget state is invalid.")
+            misroutes = raw.get("misroutes", 0)
+            if type(misroutes) is not int or misroutes < 0:
+                raise FusionError("The Fusion misroute count is invalid.")
+            reason = "fusion.restore.policy"
+            result = cls(
+                project,
+                Policy.from_json(raw.get("policy")),
+                calls=calls,
+                tokens=tokens,
+                unmetered=unmetered,
+                had_unknown=had_unknown,
+                misroutes=misroutes,
+                task_metrics=retained_tasks(raw.get("metrics")),
             )
-            seat = item.get("seat", "")
-            plan, stage = item.get("plan", ""), item.get("stage", "")
-            if (
-                not isinstance(ident, str)
-                or len(ident) != 32
-                or any(c not in "0123456789abcdef" for c in ident)
-                or role not in SEAT_ROLES.values()
-                or not valid_model(model)
-                or seat not in ("", *SEATS)
-                or not isinstance(plan, str)
-                or not isinstance(stage, str)
-                or (
-                    status != "retired"
-                    and not result.authorized(
-                        model, role, seat, item.get("identity"), item.get("workstream"), plan, stage
+            reason = "fusion.restore.ledger"
+            plans = raw.get("unitPlans", {})
+            if not isinstance(plans, dict) or len(plans) > _MAX_ALLOCATIONS:
+                raise FusionError("Invalid frozen plan ledger.")
+            try:
+                result.plans = {
+                    key: verification_case.restore(key, deepcopy(plan))
+                    for key, plan in plans.items()
+                }
+            except (TypeError, ValueError, KeyError, AttributeError) as error:
+                raise FusionError("Invalid frozen plan ledger.") from error
+            allocations = raw.get("allocations", [])
+            if not isinstance(allocations, list) or len(allocations) > _MAX_ALLOCATIONS:
+                raise FusionError("The Fusion allocation records are invalid.")
+            for entry in allocations:
+                try:
+                    record = router.seal(
+                        entry, entry.get("N") if isinstance(entry, Mapping) else None
                     )
+                    record["paths"] = tuple(
+                        canonical_scope(result.project, path) for path in record["paths"]
+                    )
+                except ValueError as error:
+                    raise FusionError("The Fusion allocation records are invalid.") from error
+                bind = router.key(record["workstream"], record["role"])
+                if bind in result.allocations or any(
+                    other["id"] == record["id"] for other in result.allocations.values()
+                ):
+                    raise FusionError("The Fusion allocation records overlap.")
+                result.allocations[bind] = record
+            if router.check_deps(list(result.allocations.values())):
+                raise FusionError("The Fusion allocation records are invalid.")
+            reason = "fusion.restore.expert_record"
+            for item in raw["agents"]:
+                if not isinstance(item, Mapping):
+                    raise FusionError("The expert record is invalid.")
+                ident, scope, model, role, status = (
+                    item.get(k) for k in ("id", "scope", "model", "role", "status")
                 )
-                or status not in ("idle", "running", "done", "failed", "interrupted", "retired")
-            ):
-                raise FusionError("The expert record is invalid.")
-            workstream = item.get("workstream", "")
-            if workstream:
-                workstream = result._workstream(workstream)
-            elif workstream != "":
-                raise FusionError("The expert workstream is invalid.")
-            identity = item.get("identity", "")
-            name = item.get("displayName", "")
-            if (
-                not isinstance(name, str)
-                or len(name) > 80
-                or "\0" in name
-                or len(name.splitlines()) > 1
-            ):
-                raise FusionError("The expert display name is invalid.")
-            if plan:
-                frozen = result.plans[plan]
-                unit = frozen["spec"]["units"][workstream]
-                bound = (
-                    unit["roster"][stage]
-                    if status == "retired"
-                    else result.binding(plan, workstream, stage)
-                )
-                historical_models = {bound["model"]}
-                if status == "retired":
-                    historical_models.update(
-                        row["to"]["model"]
-                        for row in frozen["cases"][workstream].get("rebindings", ())
-                        if row["stage"] == stage
-                    )
-                expected = unit["paths"] if stage == "worker" else []
+                seat = item.get("seat", "")
+                plan, stage = item.get("plan", ""), item.get("stage", "")
                 if (
-                    identity != bound["identity"]
-                    or model not in historical_models
-                    or item.get("paths") != expected
-                    or role != bound["role"]
-                    or seat != bound["seat"]
-                ):
-                    raise FusionError("A saved expert does not match its frozen binding.")
-            elif identity != "" and (identity not in _IDENTITIES or not workstream):
-                raise FusionError("The expert identity is invalid.")
-            paths_raw = item.get("paths", [])
-            if (
-                not isinstance(paths_raw, list)
-                or len(paths_raw) > 128
-                or (paths_raw and not workstream)
-            ):
-                raise FusionError("The expert write paths are invalid.")
-            paths = tuple(canonical_scope(result.project, path) for path in paths_raw)
-            if any(path != logical_scope(raw_path) for path, raw_path in zip(paths, paths_raw)):
-                raise FusionError("A saved write path changed its resolved target.")
-            canonical = canonical_scope(result.project, scope)
-            if canonical != logical_scope(scope):
-                raise FusionError("The saved module path changed its resolved target.")
-            aliases_raw = item.get("aliases")
-            if aliases_raw is None:
-                aliases_raw = [scope]
-            if not isinstance(aliases_raw, list) or len(aliases_raw) > 128:
-                raise FusionError("The expert scope aliases are invalid.")
-            aliases = tuple(logical_scope(alias) for alias in aliases_raw)
-            frozen_label = item.get("allocationWorkstream", "")
-            if not isinstance(frozen_label, str):
-                raise FusionError("The expert's frozen work item is invalid.")
-            if frozen_label:
-                frozen = result.allocations.get(router.key(frozen_label, role))
-                label, _ = result._allocation_scope_key(frozen_label, role)
-                if (
-                    workstream
-                    or not seat
-                    or frozen is None
-                    or not any(
-                        label == alias.casefold() or label.startswith(alias.casefold() + "/")
-                        for alias in aliases
-                    )
-                ):
-                    raise FusionError("The expert's frozen work item is invalid.")
-                # Older checkpoints could re-estimate an owned alias when its resolved scope had a different name.
-                # Keep both records readable without silently changing the expert's seat or frozen item.
-                if frozen["seat"] != seat and (
-                    "new_facts" not in frozen or label == canonical.casefold()
-                ):
-                    raise FusionError("The expert's frozen work item is invalid.")
-            # Identified workstreams may keep multiple finished attempts with the same label.
-            if ident in result.agents or (
-                not identity
-                and status != "retired"
-                and any(
-                    not other.identity
-                    and other.status != "retired"
-                    and (
-                        (
-                            bool(workstream)
-                            and (other.workstream or other.scope).casefold()
-                            == workstream.casefold()
+                    not isinstance(ident, str)
+                    or len(ident) != 32
+                    or any(c not in "0123456789abcdef" for c in ident)
+                    or role not in SEAT_ROLES.values()
+                    or not valid_model(model)
+                    or seat not in ("", *SEATS)
+                    or not isinstance(plan, str)
+                    or not isinstance(stage, str)
+                    or (
+                        status != "retired"
+                        and not result.authorized(
+                            model,
+                            role,
+                            seat,
+                            item.get("identity"),
+                            item.get("workstream"),
+                            plan,
+                            stage,
                         )
-                        or (
-                            not workstream
-                            and not other.workstream
-                            and (
-                                result._overlaps(other.scope, canonical)
-                                or any(
-                                    result._overlaps(left, right)
-                                    for left in other.aliases
-                                    for right in aliases
+                    )
+                    or status not in ("idle", "running", "done", "failed", "interrupted", "retired")
+                ):
+                    raise FusionError("The expert record is invalid.")
+                workstream = item.get("workstream", "")
+                if workstream:
+                    workstream = result._workstream(workstream)
+                elif workstream != "":
+                    raise FusionError("The expert workstream is invalid.")
+                identity = item.get("identity", "")
+                name = item.get("displayName", "")
+                if (
+                    not isinstance(name, str)
+                    or len(name) > 80
+                    or "\0" in name
+                    or len(name.splitlines()) > 1
+                ):
+                    raise FusionError("The expert display name is invalid.")
+                if plan:
+                    frozen = result.plans[plan]
+                    unit = frozen["spec"]["units"][workstream]
+                    bound = (
+                        unit["roster"][stage]
+                        if status == "retired"
+                        else result.binding(plan, workstream, stage)
+                    )
+                    historical_models = {bound["model"]}
+                    if status == "retired":
+                        historical_models.update(
+                            row["to"]["model"]
+                            for row in frozen["cases"][workstream].get("rebindings", ())
+                            if row["stage"] == stage
+                        )
+                    expected = unit["paths"] if stage == "worker" else []
+                    if (
+                        identity != bound["identity"]
+                        or model not in historical_models
+                        or item.get("paths") != expected
+                        or role != bound["role"]
+                        or seat != bound["seat"]
+                    ):
+                        raise FusionError("A saved expert does not match its frozen binding.")
+                elif identity != "" and (identity not in _IDENTITIES or not workstream):
+                    raise FusionError("The expert identity is invalid.")
+                paths_raw = item.get("paths", [])
+                if (
+                    not isinstance(paths_raw, list)
+                    or len(paths_raw) > 128
+                    or (paths_raw and not workstream)
+                ):
+                    raise FusionError("The expert write paths are invalid.")
+                paths = tuple(canonical_scope(result.project, path) for path in paths_raw)
+                if any(path != logical_scope(raw_path) for path, raw_path in zip(paths, paths_raw)):
+                    raise FusionError("A saved write path changed its resolved target.")
+                canonical = canonical_scope(result.project, scope)
+                if canonical != logical_scope(scope):
+                    raise FusionError("The saved module path changed its resolved target.")
+                aliases_raw = item.get("aliases")
+                if aliases_raw is None:
+                    aliases_raw = [scope]
+                if not isinstance(aliases_raw, list) or len(aliases_raw) > 128:
+                    raise FusionError("The expert scope aliases are invalid.")
+                aliases = tuple(logical_scope(alias) for alias in aliases_raw)
+                frozen_label = item.get("allocationWorkstream", "")
+                if not isinstance(frozen_label, str):
+                    raise FusionError("The expert's frozen work item is invalid.")
+                if frozen_label:
+                    frozen = result.allocations.get(router.key(frozen_label, role))
+                    label, _ = result._allocation_scope_key(frozen_label, role)
+                    if (
+                        workstream
+                        or not seat
+                        or frozen is None
+                        or not any(
+                            label == alias.casefold() or label.startswith(alias.casefold() + "/")
+                            for alias in aliases
+                        )
+                    ):
+                        raise FusionError("The expert's frozen work item is invalid.")
+                    # Older checkpoints could re-estimate an owned alias when its resolved scope had a different name.
+                    # Keep both records readable without silently changing the expert's seat or frozen item.
+                    if frozen["seat"] != seat and (
+                        "new_facts" not in frozen or label == canonical.casefold()
+                    ):
+                        raise FusionError("The expert's frozen work item is invalid.")
+                # Identified workstreams may keep multiple finished attempts with the same label.
+                if ident in result.agents or (
+                    not identity
+                    and status != "retired"
+                    and any(
+                        not other.identity
+                        and other.status != "retired"
+                        and (
+                            (
+                                bool(workstream)
+                                and (other.workstream or other.scope).casefold()
+                                == workstream.casefold()
+                            )
+                            or (
+                                not workstream
+                                and not other.workstream
+                                and (
+                                    result._overlaps(other.scope, canonical)
+                                    or any(
+                                        result._overlaps(left, right)
+                                        for left in other.aliases
+                                        for right in aliases
+                                    )
                                 )
                             )
                         )
-                    )
-                    for other in result.agents.values()
-                )
-            ):
-                raise FusionError("The expert ownership records overlap.")
-            task, started, finished, source = (
-                item.get("task", ""),
-                item.get("startedAt", 0.0),
-                item.get("finishedAt"),
-                item.get("transferredFrom", ""),
-            )
-            handoff = item.get("handoffComplete", False)
-            replaced = item.get("replacedStatus", "")
-            if replaced not in ("", "idle", "done", "interrupted", "failed") or (
-                replaced and status != "retired"
-            ):
-                raise FusionError("The retired expert checkpoint is invalid.")
-            if (
-                not isinstance(handoff, bool)
-                or (handoff and not source)
-                or not isinstance(task, str)
-                or len(task) > (60_000 if identity else 50_000)
-                or isinstance(started, bool)
-                or not isinstance(started, (int, float))
-                or not math.isfinite(started)
-                or started < 0
-                or not isinstance(source, str)
-                or (
-                    source
-                    and (len(source) != 32 or any(c not in "0123456789abcdef" for c in source))
-                )
-                or (
-                    finished is not None
-                    and (
-                        isinstance(finished, bool)
-                        or not isinstance(finished, (int, float))
-                        or not math.isfinite(finished)
-                        or finished < 0
-                    )
-                )
-            ):
-                raise FusionError("The expert task record is invalid.")
-            session, generation = item.get("session", ""), item.get("generation", 0)
-            if (
-                not isinstance(session, str)
-                or type(generation) is not int
-                or (not session and generation != 0)
-                or (
-                    session
-                    and (
-                        not plan
-                        or generation < 1
-                        or len(session) != 32
-                        or any(c not in "0123456789abcdef" for c in session)
-                    )
-                )
-                or any(a.session_id == (session or ident) for a in result.agents.values())
-            ):
-                raise FusionError("Invalid expert session binding.")
-            if status == "running":
-                result.unmetered = result.had_unknown = True
-            result.agents[ident] = Expert(
-                ident,
-                canonical,
-                model,
-                role,
-                "interrupted" if status == "running" else status,
-                task,
-                float(started),
-                float(finished) if finished is not None else None,
-                source,
-                handoff,
-                aliases,
-                workstream,
-                paths,
-                identity,
-                seat=seat,
-                replaced_status=replaced,
-                allocation_workstream=frozen_label,
-                plan=plan,
-                stage=stage,
-                revision=item.get("revision", 0),
-                display_name=name,
-                session=session,
-                generation=generation,
-            )
-        for expert in result.agents.values():
-            seen = {expert.id}
-            source = expert.transferred_from
-            while source:
-                previous = result.agents.get(source)
-                if (
-                    source in seen
-                    or previous is None
-                    or previous.status != "retired"
-                    or previous.identity != expert.identity
-                    or (
-                        (previous.workstream or previous.scope).casefold()
-                        != expert.workstream.casefold()
-                        if expert.workstream
-                        else previous.workstream
-                        or not result._overlaps(previous.scope, expert.scope)
+                        for other in result.agents.values()
                     )
                 ):
-                    raise FusionError("The expert handoff chain is invalid.")
-                seen.add(source)
-                source = previous.transferred_from
-        for key, plan in result.plans.items():
-            for name, case in plan["cases"].items():
-                for stage, proof in case["receipts"].items():
-                    owner = result.agents.get(proof["expert"])
-                    if (
-                        owner is None
-                        or (owner.plan, owner.workstream, owner.stage, owner.revision)
-                        != (key, name, stage, case["revision"])
-                        or (owner.replaced_status or owner.status) != "done"
-                    ):
-                        raise FusionError(
-                            "Frozen evidence does not belong to a completed expert of this unit revision."
+                    raise FusionError("The expert ownership records overlap.")
+                task, started, finished, source = (
+                    item.get("task", ""),
+                    item.get("startedAt", 0.0),
+                    item.get("finishedAt"),
+                    item.get("transferredFrom", ""),
+                )
+                handoff = item.get("handoffComplete", False)
+                replaced = item.get("replacedStatus", "")
+                if replaced not in ("", "idle", "done", "interrupted", "failed") or (
+                    replaced and status != "retired"
+                ):
+                    raise FusionError("The retired expert checkpoint is invalid.")
+                if (
+                    not isinstance(handoff, bool)
+                    or (handoff and not source)
+                    or not isinstance(task, str)
+                    or len(task) > (60_000 if identity else 50_000)
+                    or isinstance(started, bool)
+                    or not isinstance(started, (int, float))
+                    or not math.isfinite(started)
+                    or started < 0
+                    or not isinstance(source, str)
+                    or (
+                        source
+                        and (len(source) != 32 or any(c not in "0123456789abcdef" for c in source))
+                    )
+                    or (
+                        finished is not None
+                        and (
+                            isinstance(finished, bool)
+                            or not isinstance(finished, (int, float))
+                            or not math.isfinite(finished)
+                            or finished < 0
                         )
-        return result
+                    )
+                ):
+                    raise FusionError("The expert task record is invalid.")
+                session, generation = item.get("session", ""), item.get("generation", 0)
+                if (
+                    not isinstance(session, str)
+                    or type(generation) is not int
+                    or (not session and generation != 0)
+                    or (
+                        session
+                        and (
+                            not plan
+                            or generation < 1
+                            or len(session) != 32
+                            or any(c not in "0123456789abcdef" for c in session)
+                        )
+                    )
+                    or any(a.session_id == (session or ident) for a in result.agents.values())
+                ):
+                    raise FusionError("Invalid expert session binding.")
+                if status == "running":
+                    result.unmetered = result.had_unknown = True
+                result.agents[ident] = Expert(
+                    ident,
+                    canonical,
+                    model,
+                    role,
+                    "interrupted" if status == "running" else status,
+                    task,
+                    float(started),
+                    float(finished) if finished is not None else None,
+                    source,
+                    handoff,
+                    aliases,
+                    workstream,
+                    paths,
+                    identity,
+                    seat=seat,
+                    replaced_status=replaced,
+                    allocation_workstream=frozen_label,
+                    plan=plan,
+                    stage=stage,
+                    revision=item.get("revision", 0),
+                    display_name=name,
+                    session=session,
+                    generation=generation,
+                )
+            for expert in result.agents.values():
+                seen = {expert.id}
+                source = expert.transferred_from
+                while source:
+                    previous = result.agents.get(source)
+                    if (
+                        source in seen
+                        or previous is None
+                        or previous.status != "retired"
+                        or previous.identity != expert.identity
+                        or (
+                            (previous.workstream or previous.scope).casefold()
+                            != expert.workstream.casefold()
+                            if expert.workstream
+                            else previous.workstream
+                            or not result._overlaps(previous.scope, expert.scope)
+                        )
+                    ):
+                        raise FusionError("The expert handoff chain is invalid.")
+                    seen.add(source)
+                    source = previous.transferred_from
+            reason = "fusion.restore.ledger"
+            for key, plan in result.plans.items():
+                for name, case in plan["cases"].items():
+                    for stage, proof in case["receipts"].items():
+                        owner = result.agents.get(proof["expert"])
+                        if (
+                            owner is None
+                            or (owner.plan, owner.workstream, owner.stage, owner.revision)
+                            != (key, name, stage, case["revision"])
+                            or (owner.replaced_status or owner.status) != "done"
+                        ):
+                            raise FusionError(
+                                "Frozen evidence does not belong to a completed expert of this unit revision."
+                            )
+            return result
+        except FusionError as error:
+            raise WittyFusionRestoreError(reason) from error

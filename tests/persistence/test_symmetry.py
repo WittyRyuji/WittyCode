@@ -10,7 +10,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import subprocess
 import sys
 from dataclasses import replace
@@ -18,6 +20,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from core.error.log import ErrorLog, ErrorLogHandler
+from core.fusion.errors import WittyFusionRestoreError
+from desktop.localization.messages import message
+from tests.app_support import MODEL, OTHER_MODEL, ready_core, save_conversation
 from core.fusion.agent_team import TeamSettings
 from core.fusion.policy import Policy
 from core.fusion.registry import FusionRegistry
@@ -125,3 +131,75 @@ def test_policy_writer_reader_symmetry():
         lights=("chatgpt:light", "devin:small"),
     )
     assert Policy.from_json(json.loads(json.dumps(policy.to_json()))) == policy
+
+
+@pytest.mark.parametrize(
+    "field,reason",
+    [
+        ("calls", "budget"),
+        ("policy", "policy"),
+        ("unitPlans", "ledger"),
+        ("agents", "expert_record"),
+        ("enabled", "mode"),
+        ("model", "main_model"),
+        ("owner", "owner"),
+    ],
+)
+def test_restore_reports_the_failed_stage_without_rewriting_the_archive(tmp_path, field, reason):
+    async def scenario():
+        core, fake, _, _, engine = await ready_core(tmp_path)
+        sink = ErrorLog(tmp_path / "isolated-profile")
+        handler = ErrorLogHandler(sink)
+        logger = logging.getLogger()
+        logger.addHandler(handler)
+        try:
+            project = (tmp_path / "proj").resolve()
+            ident = "a" * 32
+            save_conversation(engine, project, ident, "Synthetic history")
+            saved = engine.sessions.load(ident)
+            registry = FusionRegistry(project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, 0))
+            registry.assign_workstream(
+                "Synthetic check", (), MODEL, "main", seat="L1", stage="work_order"
+            )
+            saved.fusion = registry.to_json()
+            if field == "calls":
+                saved.fusion["calls"] = -1
+            elif field == "policy":
+                saved.fusion["policy"]["main"] = "invalid:model"
+            elif field == "unitPlans":
+                saved.fusion["unitPlans"] = []
+            elif field == "agents":
+                saved.fusion["agents"][0]["role"] = "broken"
+            elif field == "enabled":
+                saved.fusion["enabled"] = "broken"
+            elif field == "model":
+                saved.model = "gpt-6-luna"
+            elif field == "owner":
+                saved.origin["fusionOwner"] = ""
+            engine.sessions.save(saved)
+            path = engine.root / "sessions" / f"{ident}.json"
+            original, stamp = path.read_bytes(), path.stat().st_mtime_ns
+            before = len(fake.requests)
+            with pytest.raises(WittyFusionRestoreError) as caught:
+                await engine.open_saved(project, ident)
+            assert caught.value.reason == "fusion.restore." + reason
+            assert caught.value.code == (409 if reason in ("mode", "main_model") else 422)
+            assert path.read_bytes() == original and path.stat().st_mtime_ns == stamp
+            assert len(fake.requests) == before
+            records = [
+                json.loads(line)
+                for p in sink.folder.glob("error.*.log")
+                for line in p.read_text(encoding="utf-8").splitlines()
+            ]
+            record = next(row for row in records if row["reason"] == caught.value.reason)
+            assert record["session_id"] == ident and record["stage"] == "fusion.restore"
+            shown = caught.value.to_payload(message)
+            assert shown["ErrorCode"] == caught.value.code and shown["ErrorMsg"]
+            assert "invalid:model" not in json.dumps(shown)
+        finally:
+            logger.removeHandler(handler)
+            handler.close()
+            await core.shutdown()
+        assert path.read_bytes() == original and path.stat().st_mtime_ns == stamp
+
+    asyncio.run(scenario())

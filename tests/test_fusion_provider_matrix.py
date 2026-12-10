@@ -26,7 +26,7 @@ EVIDENCE = "Matrix evidence from the worktree."
 GOAL = "Confirm the worktree evidence."
 
 
-def test_verified_matrix_fixture_describes_read_only_evidence():
+def test_verified_matrix_fixture_describes_read_only_evidence(tmp_path):
     from core.fusion.plan_complexity import calculate
     from core.fusion.plan_graph import derive
     from tests.fusion_verified_support import detail_question, evidence_responses, read_constraints
@@ -40,9 +40,10 @@ def test_verified_matrix_fixture_describes_read_only_evidence():
         "facts": [{"path": "evidence.txt", "line": 1, "fact": EVIDENCE}],
         "unknown": [],
     }
-    tasks, edges = derive(constraints["tasks"], {("evidence.txt", 1)})
+    (tmp_path / "evidence.txt").write_text(EVIDENCE, encoding="utf-8")
+    tasks, edges = derive(constraints["tasks"], tmp_path)
     assert not edges and not tasks[0]["paths"] and not tasks[0]["outputs"]
-    assert calculate(constraints["complexity_detail"], tasks, {("evidence.txt", 1)}, 0)["read_only"]
+    assert calculate(constraints["complexity_detail"], tasks, 0, tmp_path)["read_only"]
 
 
 LOCAL = (

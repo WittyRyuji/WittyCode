@@ -11,7 +11,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
+import json
+import os
+import shlex
 import re
 import sqlite3
 import subprocess
@@ -21,11 +25,13 @@ from typing import Any
 
 import pytest
 
-from core.fusion.job_store import Binding, DomainError, JobStore, Observation, Ticket
+from core.fusion.job_store import Binding, DomainError, JobStore, Observation, Ticket, task_of
 from core.fusion.plan_init import plan_view
 from core.fusion.protocol import FusionProtocol
 from core.fusion.task_get_result import record_result
-from core.fusion.task_push import Delivery, capture
+from core.fusion.task_push import Delivery, capture, commit_start
+from core.tool.shell import run_shell
+from tests.test_fusion_detail_flow import proposal
 
 
 class _Driver:
@@ -557,3 +563,86 @@ def test_a_refusal_raised_mid_read_leaves_the_ledger_writable(tmp_path) -> None:
         other.execute("COMMIT")
     finally:
         other.close()
+
+
+async def write_with_shell(root, path, expression):
+    args = [
+        sys.executable,
+        "-c",
+        f"from pathlib import Path; Path('{path}').write_bytes({expression})",
+    ]
+    command = "& " + subprocess.list2cmdline(args) if os.name == "nt" else shlex.join(args)
+    output, code, timed_out, aborted = await run_shell(command, root, 30)
+    assert (code, timed_out, aborted) == (0, False, False), output
+
+
+@pytest.mark.parametrize("state", ["new", "changed", "unchanged"])
+def test_baseline_and_content_changes_determine_shell_delivery(tmp_path, state):
+    async def run():
+        api = _api(tmp_path / "orders.db", _Driver())
+        api.project, api.plan_quality = tmp_path, lambda: 50
+        (tmp_path / "design.txt").write_text("inventory = 4", encoding="utf-8")
+        path = tmp_path / "report.txt"
+        if state != "new":
+            path.write_bytes(b"before")
+        code, plan = await api.plan_init("Report", proposal(5))
+        assert code == 0 and plan["complexity"]["complex"]
+        task = plan["tasks"][0]["task_id"]
+        ticket = _queue(api, task)
+        assert await api.task_push(task) == 0
+        with api.store.transaction() as db:
+            row = db.execute("SELECT * FROM delivery_baseline WHERE task=?", (task,)).fetchone()
+            assert (row["generation"], row["path"], row["sha256"]) == (
+                ticket.generation,
+                "report.txt",
+                None if state == "new" else hashlib.sha256(b"before").hexdigest(),
+            )
+        expression = "b'before'" if state == "unchanged" else "b'x' * (9 * 1024 * 1024)"
+        await write_with_shell(tmp_path, "report.txt", expression)
+        record_result(
+            api, ticket, {**_formal("completed"), "completed": ["shell generated report"]}
+        )
+        with api.store.transaction() as db:
+            receipt = db.execute(
+                "SELECT artifacts FROM contract_receipts WHERE task=?", (task,)
+            ).fetchone()
+        artifacts = json.loads(receipt[0])
+        expected = (
+            {}
+            if state == "unchanged"
+            else {"report.txt": hashlib.sha256(path.read_bytes()).hexdigest()}
+        )
+        assert artifacts == expected
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("tool", ["create_file", "edit_file"])
+def test_old_dispatch_without_baseline_uses_its_editor_receipt(tmp_path, tool):
+    async def run():
+        api = _api(tmp_path / "orders.db", _Driver())
+        api.project, api.plan_quality = tmp_path, lambda: 50
+        (tmp_path / "design.txt").write_text("inventory = 4", encoding="utf-8")
+        code, plan = await api.plan_init("Report", proposal(5))
+        assert code == 0
+        task = plan["tasks"][0]["task_id"]
+        ticket = _queue(api, task)
+        # A pre-F15 dispatch claimed its binding without recording output baselines.
+        with api.store.transaction(write=True) as db:
+            db.execute(
+                "UPDATE dispatch SET phase='claimed' WHERE task=? AND generation=?",
+                (task, ticket.generation),
+            )
+            commit_start(
+                db, task_of(db, api.owner, task), ticket, Binding("legacy", "legacy-session")
+            )
+            assert db.execute("SELECT COUNT(*) FROM delivery_baseline").fetchone()[0] == 0
+        (tmp_path / "report.txt").write_bytes(b"4")
+        record_result(api, ticket, {**_formal("completed"), "completed": [tool + " report.txt"]})
+        with api.store.transaction() as db:
+            receipt = db.execute(
+                "SELECT artifacts FROM contract_receipts WHERE task=?", (task,)
+            ).fetchone()
+        assert json.loads(receipt[0]) == {"report.txt": hashlib.sha256(b"4").hexdigest()}
+
+    asyncio.run(run())

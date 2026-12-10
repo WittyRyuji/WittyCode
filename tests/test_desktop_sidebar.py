@@ -168,3 +168,60 @@ def test_refresh_is_coalesced_and_cannot_outlive_the_sidebar(tmp_path, monkeypat
         assert reloads == [a] and len(notifications) == 1
 
     asyncio.run(scenario())
+
+
+def test_linked_head_inherits_the_fusion_source_without_opening_a_backend(tmp_path):
+    from types import SimpleNamespace
+
+    from desktop.setting.profile import AppSettings
+    from desktop.sidebar import Sidebar
+    from desktop.ui.sidebar_listings import SidebarListings
+    from workspace.project import Workspace
+
+    async def scenario():
+        root = str(tmp_path)
+        settings = AppSettings(projects=[root], chatgpt_enabled=True)
+        settings.session_links = {"cg:old": "dv:new"}
+        view = Sidebar(
+            Workspace(settings),
+            settings,
+            open_rows=lambda _: (),
+            save=lambda: None,
+            emit=lambda *_: None,
+            reload=lambda _: None,
+        )
+
+        async def own(project, limit):
+            return [
+                SimpleNamespace(
+                    id="old",
+                    title="Fusion history",
+                    modified_at=2,
+                    created_at=1,
+                    messages=1,
+                    model="",
+                    fusion=True,
+                )
+            ]
+
+        listings = SidebarListings(
+            view,
+            factory=None,
+            devin=None,
+            own=own,
+            has_api=lambda: False,
+            model=lambda *_: "",
+            include_devin=lambda *_: True,
+            cache=lambda *_: None,
+            staged_sources=lambda *_: {},
+        )
+        try:
+            await listings.reload(root)
+            rows = {row.id: row for row in view.saved_for(root)}
+            assert rows["dv:new"].fusion and rows["dv:new"].native == "new"
+            assert rows["dv:new"].engine == "devin"
+        finally:
+            listings.close()
+            view.close()
+
+    asyncio.run(scenario())

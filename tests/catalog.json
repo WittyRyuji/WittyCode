@@ -11,8 +11,10 @@
       ]
     },
     "F2": {
-      "state": "pending",
-      "cases": []
+      "state": "verified",
+      "cases": [
+        "desktop/frontend/check/dragon-sprites.test.mjs"
+      ]
     },
     "F3": {
       "state": "verified",
@@ -21,20 +23,26 @@
       ]
     },
     "F4": {
-      "state": "pending",
-      "cases": []
+      "state": "verified",
+      "cases": [
+        "tests/test_session_presentation.py::test_failed_restore_retains_fusion_display_identity"
+      ]
     },
     "F5": {
-      "state": "pending",
-      "cases": []
+      "state": "verified",
+      "cases": [
+        "tests/test_desktop_sidebar.py::test_linked_head_inherits_the_fusion_source_without_opening_a_backend"
+      ]
     },
     "F6": {
       "state": "pending",
       "cases": []
     },
     "F7": {
-      "state": "pending",
-      "cases": []
+      "state": "partial",
+      "cases": [
+        "tests/persistence/test_symmetry.py::test_restore_reports_the_failed_stage_without_rewriting_the_archive"
+      ]
     },
     "F8": {
       "state": "pending",
@@ -55,20 +63,31 @@
       "cases": []
     },
     "F12": {
-      "state": "pending",
-      "cases": []
+      "state": "partial",
+      "cases": [
+        "tests/test_fusion_detail_flow.py::test_simple_plan_binds_without_detail_or_preview_and_allows_direct_edits"
+      ]
     },
     "F13": {
       "state": "pending",
       "cases": []
     },
     "F14": {
-      "state": "pending",
-      "cases": []
+      "state": "verified",
+      "cases": [
+        "tests/test_fusion_detail_flow.py",
+        "tests/test_fusion_plan_complexity.py",
+        "tests/test_fusion_plan_graph.py",
+        "tests/test_fusion_completion_gate.py"
+      ]
     },
     "F15": {
-      "state": "pending",
-      "cases": []
+      "state": "verified",
+      "cases": [
+        "tests/test_fusion_v12_contract.py::test_baseline_and_content_changes_determine_shell_delivery",
+        "tests/test_fusion_v12_contract.py::test_old_dispatch_without_baseline_uses_its_editor_receipt",
+        "tests/test_fusion_contract_dispatch.py"
+      ]
     },
     "F16": {
       "state": "pending",
@@ -338,6 +357,7 @@
     "tests/persistence/test_symmetry.py": [
       "test_l1_check_archive_opens_in_a_fresh_process_without_writing",
       "test_policy_writer_reader_symmetry",
+      "test_restore_reports_the_failed_stage_without_rewriting_the_archive",
       "test_retired_l1_check_survives_main_model_change",
       "test_work_order_expert_writer_reader_symmetry"
     ],
@@ -1628,6 +1648,7 @@
     ],
     "tests/test_desktop_sidebar.py": [
       "test_late_native_summary_cannot_admit_a_draft_or_repopulate_the_index",
+      "test_linked_head_inherits_the_fusion_source_without_opening_a_backend",
       "test_pin_uses_live_display_id_but_persists_only_the_saved_key",
       "test_refresh_is_coalesced_and_cannot_outlive_the_sidebar"
     ],
@@ -2055,8 +2076,8 @@
       "test_stop_cancels_and_drains_work_without_publishing_late_evidence"
     ],
     "tests/test_fusion_detail_flow.py": [
-      "test_revision_revokes_old_direct_write_authority",
-      "test_two_routes_use_real_seat_and_respect_frozen_scope"
+      "test_discussion_finishes_normally_without_ready_evidence",
+      "test_simple_plan_binds_without_detail_or_preview_and_allows_direct_edits"
     ],
     "tests/test_fusion_detail_seat.py": [
       "test_invalid_or_empty_evidence_is_not_accepted",
@@ -2304,20 +2325,21 @@
       "test_main_and_child_protected_paths_win_over_full_access_and_grants"
     ],
     "tests/test_fusion_plan_candidates.py": [
-      "test_managed_commit_requires_preview",
       "test_preview_does_not_touch_store_or_driver"
     ],
     "tests/test_fusion_plan_complexity.py": [
+      "test_existing_file_can_be_planned_while_its_import_header_is_being_repaired",
       "test_file_and_relation_curves_and_the_full_quality_range",
-      "test_read_only_scope_is_not_scored_and_does_not_hide_writes",
-      "test_rejects_unverified_and_out_of_scope",
-      "test_threshold_and_deduplication"
+      "test_python_header_and_main_relations_merge_once_including_new_files",
+      "test_read_only_scope_is_not_scored",
+      "test_threshold_and_deduplication",
+      "test_typescript_and_javascript_header_relations_deduplicate"
     ],
     "tests/test_fusion_plan_graph.py": [
       "test_artifact_validation_and_required_lists",
       "test_conflicts_cycles_and_unordered_writes_rejected",
       "test_contracts_add_edges_even_when_deps_omitted_or_empty",
-      "test_existing_inputs_require_verified_source_and_empty_is_independent"
+      "test_existing_inputs_and_empty_inputs_are_independent"
     ],
     "tests/test_fusion_planned_budget.py": [
       "test_curve04_manual_global_and_plan_upper_limits_never_exceed_the_tightest",
@@ -2491,8 +2513,10 @@
     ],
     "tests/test_fusion_v12_contract.py": [
       "test_a_refusal_raised_mid_read_leaves_the_ledger_writable",
+      "test_baseline_and_content_changes_determine_shell_delivery",
       "test_cancelling_the_push_waiter_holds_only_an_unconfirmed_delivery",
       "test_late_start_receipt_cannot_confirm_a_different_binding_after_reconciliation",
+      "test_old_dispatch_without_baseline_uses_its_editor_receipt",
       "test_order_seat_survives_amendment_takeover_and_revocation",
       "test_overlapping_write_leases_survive_reopen_until_the_original_delivery_settles",
       "test_real_process_restart_never_replays_the_native_start",
@@ -4312,6 +4336,7 @@
       "test_withdraw_preserves_order_and_puts_returned_attachments_before_draft"
     ],
     "tests/test_session_presentation.py": [
+      "test_failed_restore_retains_fusion_display_identity",
       "test_lost_renderer_frame_replays_full_state_without_promoting_a_browse_tab",
       "test_refreshing_the_activity_age_never_timestamps_the_session_or_a_replacement"
     ],

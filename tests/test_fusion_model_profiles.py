@@ -414,7 +414,7 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
         from core.fusion.router import team_snapshot
 
         plan = await team_snapshot(fusion, manager.profile_root)
-        assert "plan_init(goal, preview=true)" in plan and "Cognition FrontierCode 2.0" in plan
+        assert "Cognition FrontierCode 2.0" in plan
         assert f"L2: {SWE} @ max — 41.3%, $4.44" in plan and "26.1%" not in plan
         assert "not used for automatic ranking" in plan and cognition_benchmark.URL in plan
         for effort, expected in (("medium", "26.1%, $0.77"), (None, None), ("high", None)):

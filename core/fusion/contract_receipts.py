@@ -11,7 +11,7 @@
 import json
 
 from core.fusion.job_store import DomainError, encode
-from core.fusion.plan_graph import fingerprint
+from core.tool.local_file import fingerprint
 
 
 def graph_of(db, task):
@@ -66,12 +66,25 @@ def attest(db, api, task, turn, facts):
         pinned = spec.get("subject", {}).get("contract_artifacts", {})
         artifacts = {p: h for p, h in pinned.items() if fingerprint(api.project, p) == h}
     else:
-        # Only confirmed write tool receipts can attribute bytes to this producer.
+        baselines = {
+            row["path"]: row["sha256"]
+            for row in db.execute(
+                "SELECT path,sha256 FROM delivery_baseline WHERE task=? AND generation=?",
+                (task["id"], task["generation"]),
+            )
+        }
         for output in spec.get("outputs", []):
             path = output["artifact"]
-            if any(s in facts["completed"] for s in ("create_file " + path, "edit_file " + path)):
-                if h := fingerprint(api.project, path):
-                    artifacts[path] = h
+            current = fingerprint(api.project, path)
+            delivered = (
+                current != baselines[path]
+                if path in baselines
+                else any(
+                    s in facts["completed"] for s in ("create_file " + path, "edit_file " + path)
+                )
+            )
+            if current and delivered:
+                artifacts[path] = current
     db.execute(
         "INSERT INTO contract_receipts VALUES(?,?,?,?)",
         (task["id"], turn, graph["version"], encode(artifacts)),

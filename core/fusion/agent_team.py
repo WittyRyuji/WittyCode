@@ -49,7 +49,12 @@ class AgentTeam:
         registry, enabled = restore_registry(
             saved, host.project, host.model, expert=host._fusion_parent is not None
         )
-        runtime = self._create(host, registry)
+        try:
+            runtime = self._create(host, registry)
+        except FusionError as error:
+            from core.fusion.errors import WittyFusionRestoreError
+
+            raise WittyFusionRestoreError("fusion.restore.owner") from error
         self.active, self.paused = (runtime, None) if enabled else (None, runtime)
         runtime.checkpoint()
 

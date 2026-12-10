@@ -27,10 +27,3 @@ def test_preview_does_not_touch_store_or_driver():
     result = asyncio.run(api.plan_init("goal", preview=True))
     assert result == [0, {"candidates": rows}]
     assert len(result[1]["candidates"]) == 6
-
-
-def test_managed_commit_requires_preview():
-    api = FusionProtocol(None, None, owner="owner", user_turn="turn")
-    api.plan_candidates = lambda: []
-    api.plan_quality = lambda: 50
-    assert asyncio.run(api.plan_init("goal"))[0] == 409

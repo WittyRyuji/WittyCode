@@ -87,9 +87,6 @@ def bind_main(main, protocol) -> TurnOperations:
         operations.add(GET_DETAIL_DECLARATION, flow.detail)
 
     async def work_order(call):
-        if flow is not None and call.name == "plan_init" and not call.args.get("preview"):
-            if problem := flow.before_plan():
-                return Outcome(problem, True)
         receipt = await work_order_tools.dispatch(protocol, call.name, call.args)
         ok = receipt == 0 or isinstance(receipt, list) and bool(receipt) and receipt[0] == 0
         if ok and flow is not None:

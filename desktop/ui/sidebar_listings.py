@@ -204,8 +204,6 @@ class SidebarListings:
                 engine = prefixes.get(prefix + sep)
                 if previous is None or not engine or not native:
                     continue
-                cached = replace(
-                    previous, id=head, engine=engine, native=native, model="", fusion=False
-                )
+                cached = replace(previous, id=head, engine=engine, native=native, model="")
             rows.append(cached)
             known.add(head)

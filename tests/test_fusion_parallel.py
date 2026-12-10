@@ -125,10 +125,9 @@ def test_acp_main_pushes_two_independent_work_orders_that_run_together(tmp_path)
     }
 
     base = read_constraints("Deliver both modules.")
-    ref = {"source": {"path": "evidence.txt", "line": 1}}
     proposal["complexity_detail"] = {
         **base["complexity_detail"],
-        "files": [{"path": f"{name}.txt", **ref} for name in names],
+        "files": [{"path": f"{name}.txt"} for name in names],
     }
     for row in proposal["tasks"]:
         row.update(

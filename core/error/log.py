@@ -133,7 +133,12 @@ class ErrorLogHandler(logging.Handler):
         else:
             return
         try:
-            self.writer.write(error, stage=record.funcName or "", trace=trace)
+            self.writer.write(
+                error,
+                session_id=getattr(record, "session_id", ""),
+                stage=getattr(record, "stage", record.funcName or ""),
+                trace=trace,
+            )
         except OSError:
             # Logging failure must be visible without printing the original unsafe record.
             import sys

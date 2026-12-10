@@ -165,17 +165,15 @@ def resume_targets(
 def restore_registry(saved: SavedSession, project, model: str, *, expert: bool):
     """Validate a saved team before consuming an uncertain title attempt or binding a runtime."""
     from core.fusion.backends import native_model
-    from core.fusion.policy import FusionError
+    from core.fusion.errors import WittyFusionRestoreError
     from core.fusion.registry import FusionRegistry
 
     registry = FusionRegistry.from_json(project, saved.fusion)
     enabled = saved.fusion.get("enabled", True)
-    if (
-        not isinstance(enabled, bool)
-        or expert
-        or (enabled and native_model(registry.policy.main) != model)
-    ):
-        raise FusionError("The Fusion mode or fixed main model does not match the saved session.")
+    if not isinstance(enabled, bool) or expert:
+        raise WittyFusionRestoreError("fusion.restore.mode")
+    if enabled and native_model(registry.policy.main) != model:
+        raise WittyFusionRestoreError("fusion.restore.main_model")
     if saved.origin.get(TITLE_ATTEMPT) == "pending":
         saved.origin[TITLE_ATTEMPT] = "attempted"
         registry.unmetered = registry.had_unknown = True

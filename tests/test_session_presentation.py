@@ -80,3 +80,14 @@ def test_lost_renderer_frame_replays_full_state_without_promoting_a_browse_tab(l
     assert patch["historyNeedsPreparation"] and patch["title"] == handle.title
     assert view.present(session, lambda *_: pytest.fail("unchanged frame")) == ("ready", False)
     assert not session.queue and session.controller is handle
+
+
+def test_failed_restore_retains_fusion_display_identity():
+    from core.session.state import SessionState
+
+    conv = SimpleNamespace(
+        controller=SimpleNamespace(state=SessionState.DEAD),
+        selection=SimpleNamespace(target=None),
+        opening_row=SimpleNamespace(fusion=True),
+    )
+    assert SessionPresentation.shows_fusion(conv)

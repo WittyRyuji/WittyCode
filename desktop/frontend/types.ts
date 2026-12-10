@@ -264,7 +264,7 @@ export interface AgentInfo {
   status: "pending" | "working" | "waiting" | "done" | "stopped" | "failed";
   fusionState?: "idle" | "running" | "done" | "failed" | "interrupted" | "retired" | null;
   fusionModel?: string | null;
-  fusionRole?: "worker" | "light" | null;
+  fusionRole?: "main" | "worker" | "light" | null;
   /** The actual Fusion assignment (e.g. Coder), independent of the model pool above. */
   fusionIdentity?: string | null;
   unstartedTransfer?: boolean;

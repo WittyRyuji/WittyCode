@@ -516,14 +516,14 @@ async def _route_topic(main, discussion: bool, intent: str, topic: str, reason: 
     else:
         text = "Preliminary discussion skipped by choice; no discussion model was called."
     exit_guidance = {
-        "discussion": "After Get Detail, answer from the evidence; do not create an implementation plan.",
-        "plan": "After Get Detail, plan from the evidence and stop at the plan; do not execute.",
-        "execute": "After Get Detail, plan from the evidence before seeking or using execution authorization.",
+        "discussion": "Answer the question and disclose unresolved evidence; do not create an implementation plan.",
+        "plan": "Submit the plan with plan_init and stop at the plan; do not execute.",
+        "execute": "Call plan_init before editing project files; implement a Complex plan through its work orders.",
     }
     return Outcome(
         f"Discussion={discussion}; intent={intent}. {reason}\n{text}\n\n"
-        f"Topic to verify: {topic}\nNext: Get Detail (`get_detail`) for the original question and any open issues. "
-        f"Only verified evidence supports findings. {exit_guidance[intent]}"
+        f"Topic: {topic}\nUse Get Detail (`get_detail`) when evidence is needed; preview is optional. "
+        f"Do not present unresolved evidence as verified. {exit_guidance[intent]}"
     )
 
 

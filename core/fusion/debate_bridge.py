@@ -162,7 +162,7 @@ DECLARE_TOPIC_DECLARATION: dict[str, Any] = {
     "name": DECLARE_TOPIC,
     "description": (
         "Declare this turn once before substantive work. Discussion controls only the preliminary, tool-free "
-        "L1–L2 discussion; intent separately describes what the user asked for. Both paths go to Get Detail. "
+        "L1–L2 discussion; intent separately describes what the user asked for. Get Detail is available when needed. "
         "Any hypotheses or open questions returned by discussion still need evidence. This tool grants no "
         "execution authorization. For substantive work use next_step to tell the user what you will do first."
     ),
@@ -209,10 +209,10 @@ DECLARE_TOPIC_GUIDANCE = (
     "and put one short, useful next step for the user in next_step (do not send a separate message). "
     "Honor any explicit user choice about Discussion. Otherwise set discussion=true when a preliminary L2 challenge "
     "would help, or false to go straight to evidence; give one short discussion_reason. Set intent separately. "
-    "Either way call get_detail before answering or planning. Treat hypotheses, including reused ones, as unverified. "
-    "For discussion intent, answer after Get Detail; for plan intent, stop at the plan. For execute intent, "
-    "plan from evidence first and still obey the existing mode and authorization checks. "
-    "When planning, get the model candidates from plan_init(goal, preview=true), not declare_topic."
+    "Use get_detail when evidence is needed. Treat hypotheses, including reused ones, as unverified. "
+    "For discussion intent, answer honestly about any gaps; for plan intent, stop at the plan. For execute intent, "
+    "call plan_init before editing and obey the existing mode and authorization checks. "
+    "Optional plan_init(goal, preview=true) shows model candidates; it is not a prerequisite."
 )
 
 

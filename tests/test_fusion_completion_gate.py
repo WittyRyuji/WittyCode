@@ -20,15 +20,13 @@ def test_complex_settlement_needs_exact_read_and_current_versioned_write(tmp_pat
         api = _api(tmp_path / "orders.db", _Driver())
         api.stopped = False
         api.project, api.plan_quality = tmp_path, lambda: 50
-        api.verified_sources = {("design.txt", 1)}
         (tmp_path / "design.txt").write_text("inventory = 4", encoding="utf-8")
         turn = SimpleNamespace(id=api.user_turn)
         team = SimpleNamespace(declarations=SimpleNamespace(state=lambda t: {"intent": "execute"}))
         flow = TurnFlow(SimpleNamespace(active_team=team, _turn=turn), api)
-        await api.plan_init("Report", preview=True)
         code, plan = await api.plan_init("Report", proposal(5))
         assert code == 0 and plan["complexity"]["complex"]
-        flow.plan, flow.ready = plan, True
+        flow.accepted(SimpleNamespace(name="plan_init", args={}), [code, plan])
         ident = plan["tasks"][0]["task_id"]
         assert flow.completion_problem()
         ticket = _queue(api, ident)

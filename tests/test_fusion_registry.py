@@ -14,6 +14,7 @@ import json
 
 import pytest
 
+from core.fusion.errors import WittyFusionRestoreError
 from core.fusion.policy import FusionError, Policy
 from core.fusion.registry import FusionRegistry
 
@@ -203,5 +204,6 @@ def test_registry_round_trips_identity_and_new_attempts_and_loads_legacy(tmp_pat
         == coder.id
     )
     saved["agents"][1]["identity"] = "Unknown"
-    with pytest.raises(FusionError, match="identity"):
+    with pytest.raises(WittyFusionRestoreError) as caught:
         FusionRegistry.from_json(tmp_path, saved)
+    assert caught.value.reason == "fusion.restore.expert_record"

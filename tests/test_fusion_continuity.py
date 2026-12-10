@@ -9,7 +9,8 @@
 import pytest
 
 from core.fusion.continuity import RetainedTeam, snapshot
-from core.fusion.policy import FusionError, Policy
+from core.fusion.errors import WittyFusionRestoreError
+from core.fusion.policy import Policy
 from core.fusion.registry import FusionRegistry
 from core.session.token_count import Tokens
 from core.session.token_count import UsageLedger
@@ -39,7 +40,7 @@ def test_retained_usage_belongs_to_one_registry_and_never_counts_the_previous_ma
         {"seen": {key + "other": Tokens(0).to_json()}},
         {"modelSeen": {key: None}},
     ):
-        with pytest.raises(FusionError):
+        with pytest.raises(WittyFusionRestoreError):
             RetainedTeam.decode(tmp_path, {**raw, **bad})
     assert registry.calls == 0 and registry.agents[expert.id] is expert
 

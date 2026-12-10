@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
@@ -28,6 +29,7 @@ from core.fusion.job_store import (
 )
 from core.fusion.task_budget import existing_estimate
 from core.fusion.task_get_result import latest_result, record_result
+from core.tool.local_file import fingerprint
 
 if TYPE_CHECKING:
     from core.fusion.protocol import FusionProtocol
@@ -171,6 +173,14 @@ class Delivery:
             db.execute(
                 "INSERT INTO delivery_bindings(task,generation,professor,session) VALUES(?,?,?,?)",
                 (ticket.task, ticket.generation, binding.professor_id, binding.session_id),
+            )
+            outputs = json.loads(task["specification"]).get("outputs", [])
+            db.executemany(
+                "INSERT INTO delivery_baseline(task,generation,path,sha256) VALUES(?,?,?,?)",
+                (
+                    (ticket.task, ticket.generation, path, fingerprint(api.project, path))
+                    for path in dict.fromkeys(output["artifact"] for output in outputs)
+                ),
             )
             _lease_writes(db, ticket, writes, root)
             db.execute(

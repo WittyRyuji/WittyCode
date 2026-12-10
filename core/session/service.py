@@ -291,14 +291,16 @@ class SessionLifecycle:
             model=host.model, reasoning=host.reasoning, autonomy=host.autonomy, mode=host.mode
         )
         if saved.fusion:
-            from core.fusion.policy import FusionError
+            from core.fusion.errors import WittyFusionRestoreError
 
             try:
                 host.team.restore(saved)
-            except FusionError as error:
-                raise ChatGPTError(
-                    "Fusion 状态损坏或主模型不一致，已暂停恢复，原始存档未被覆盖。", code="fusion"
-                ) from error
+            except WittyFusionRestoreError:
+                log.exception(
+                    "Fusion restore failed",
+                    extra={"session_id": host.session_id, "stage": "fusion.restore"},
+                )
+                raise
         if recovered_plan:
             await host.checkpoints.durable(required=True)
             host.transcript.add_notice(saved.plan["warning"])

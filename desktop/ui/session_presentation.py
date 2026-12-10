@@ -264,7 +264,7 @@ class SessionPresentation:
                 else conv.opening_row and conv.opening_row.fusion
             )
         return (
-            conv.controller.state is SessionState.OPENING
+            conv.controller.state in (SessionState.OPENING, SessionState.DEAD)
             and conv.opening_row is not None
             and conv.opening_row.fusion
         )

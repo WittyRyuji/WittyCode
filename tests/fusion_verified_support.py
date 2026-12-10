@@ -42,8 +42,7 @@ def native_constraints(prompt, goal):
 
 
 def read_constraints(goal):
-    """An explicit read-only task; the source must have been verified by get_detail."""
-    source = {"path": "evidence.txt", "line": 1}
+    """An explicit read-only task using an existing input file."""
     return {
         "tasks": [
             {
@@ -55,7 +54,6 @@ def read_constraints(goal):
                     {
                         "artifact": "evidence.txt",
                         "contract": "First line of evidence.txt",
-                        "source": source,
                     }
                 ],
                 "outputs": [],
@@ -69,7 +67,6 @@ def read_constraints(goal):
                 {
                     "object": "evidence",
                     "condition": "Report the evidence exactly.",
-                    "source": source,
                 }
             ],
         },

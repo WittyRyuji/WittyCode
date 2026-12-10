@@ -42,15 +42,16 @@ def _tool(
 
 _TOOLS = {
     "plan_init": _tool(
-        "After Get Detail call plan_init(goal, preview=true) before submitting. Preview only returns candidates. "
-        "For a new or revised plan pass constraints.complexity_detail with files [{path,source}], "
-        "relations [{caller,callee,source}] and acceptance [{object,condition,source}], each source "
-        "being {path,line} from verified detail. Paths must be exact project-relative files, not directories. "
+        "Call plan_init before using edit tools to change project files. Get Detail and preview=true are optional; "
+        "preview only returns candidates. For a new or revised plan pass constraints.complexity_detail with "
+        "files [{path}], relations [{caller,callee}] and acceptance [{object,condition}]. "
+        "The host merges import-header relations with yours; no source citations or line numbers are required. "
+        "Paths must be exact project-relative files, not directories. "
         "Use plan_id to revise in this turn; use resume(0, plan_id) to reconcile an earlier plan, "
         "and task_get_result to query an exact task turn. "
         "Each task supplies id, goal, paths, acceptance, inputs and outputs. Each input/output is "
-        "{artifact: project-relative file, contract: required interface}; an existing input also has "
-        "source:{path,line}. List all changed files as outputs. The host computes dependencies. "
+        "{artifact: project-relative file, contract: required interface}. The host checks existing input files. "
+        "List all changed files as outputs. The host computes dependencies. "
         "Use deps only for extra ordering. Independent paths run in parallel only after all versioned "
         "contracts have passed. Optional risk is 0-100, and checks may request runner or qs. WittyCode adds the checks a "
         "writing task needs (yours, and those its risk and the session's quality setting call for) as "
@@ -90,8 +91,8 @@ _TOOLS = {
 NAMES = frozenset(_TOOLS)
 
 MAIN_GUIDE = (
-    "You are Main. Follow the declared intent: investigate substantive questions with get_detail. "
-    "For changes, preview candidates then submit the verified scope and contracts with plan_init; "
+    "You are Main. Follow the declared intent; use get_detail when evidence is needed. "
+    "Before editing project files, submit the scope and contracts with plan_init; preview is optional and "
     "it authorizes nothing. For each task: task_join queues it, task_budget(task_id, 1) estimates what remains (an "
     "estimate is not permission), and task_push starts it once. While pushed tasks run your turn waits; each ended "
     "task turn arrives as a work-order notification with task_id, run_turn and its status (completed, paused, "
@@ -105,8 +106,10 @@ MAIN_GUIDE = (
     "On explicit continuation, resume(1, task_id) may continue only a paused task at its verified checkpoint. "
     "Do not choose models, experts or budgets."
 )
-SIMPLE_GUIDE = "Get Detail first; skipping discussion does not grant permission to write."
-PLAN_GUIDE = "After Get Detail, call plan_init(goal, preview=true) before submitting verified scope; planning does not authorize work."
+SIMPLE_GUIDE = (
+    "Use Get Detail if needed; call plan_init before editing. A Simple plan allows direct edits."
+)
+PLAN_GUIDE = "Submit the plan with plan_init; Get Detail and preview are optional. Planning does not authorize execution."
 
 
 def declarations() -> list[dict[str, Any]]:

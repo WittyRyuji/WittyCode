@@ -117,11 +117,8 @@ async def plan_init(
         raise DomainError(400, "preview must be a boolean")
     candidates = api.plan_candidates() if api.plan_candidates is not None else []
     if preview:
-        api.plan_previewed = True
         return [0, {"candidates": candidates}]
     managed = api.plan_quality is not None
-    if managed and not api.plan_previewed:
-        raise DomainError(409, "Preview candidates before submitting a plan")
     if managed and (
         not isinstance(constraints, dict) or set(constraints) - {"tasks", "complexity_detail"}
     ):
@@ -137,7 +134,7 @@ async def plan_init(
     try:
         own = constraints.get("tasks") if isinstance(constraints, Mapping) else None
         if managed and not isinstance(own, list):
-            raise DomainError(400, "Submit explicit tasks after preview")
+            raise DomainError(400, "Submit explicit tasks")
         # Main plans and passes its tasks; only a goal without tasks is drafted by the planner.
         proposal = (
             {"tasks": own} if isinstance(own, list) else await api.driver.draft(goal, constraints)
@@ -147,14 +144,14 @@ async def plan_init(
             complexity = calculate(
                 constraints.get("complexity_detail"),
                 tasks,
-                api.verified_sources,
                 api.plan_quality(),
+                api.project,
             )
             if complexity["complex"] and set(complexity["files"]) != {
                 path for task in tasks for path in task["paths"]
             }:
                 raise ValueError("Complex implementation tasks must cover every planned change")
-            tasks, reasons = plan_graph.derive(tasks, api.verified_sources)
+            tasks, reasons = plan_graph.derive(tasks, api.project)
             producers = {e["from"] for e in reasons}
             for t in tasks:
                 if {o["artifact"] for o in t["outputs"]} != set(t["paths"]):

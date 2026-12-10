@@ -42,9 +42,7 @@ def _plan_map(main):
     plan["tasks"][0].update(
         paths=[".witty_map.md"], outputs=[{"artifact": ".witty_map.md", "contract": "project map"}]
     )
-    plan["complexity_detail"]["files"] = [
-        {"path": ".witty_map.md", "source": {"path": "evidence.txt", "line": 1}}
-    ]
+    plan["complexity_detail"]["files"] = [{"path": ".witty_map.md"}]
     return [
         _declare(),
         call("get_detail", detail_question(), call_id="detail"),

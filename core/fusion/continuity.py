@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from core.fusion.policy import FusionError
+from core.fusion.errors import WittyFusionRestoreError
 from core.fusion.registry import FusionRegistry
 from core.session.token_count import Tokens
 from core.session.token_count import UsageLedger
@@ -59,18 +59,18 @@ class RetainedTeam:
             and 0 <= total <= 2**63 - 1
             and (data.get("settings") is None or isinstance(data["settings"], dict))
         ):
-            raise FusionError("Invalid retained Fusion state.")
+            raise WittyFusionRestoreError("fusion.restore.state")
         registry = FusionRegistry.from_json(project, data.get("registry"))
 
         def series(name):
             result = {}
             values = data.get(name, {})
             if not isinstance(values, dict):
-                raise FusionError("Invalid retained expert usage.")
+                raise WittyFusionRestoreError("fusion.restore.ledger")
             for key, raw in values.items():
                 value = Tokens.of(raw)
                 if value is None or not _expert_key(key, registry):
-                    raise FusionError("Invalid retained expert usage.")
+                    raise WittyFusionRestoreError("fusion.restore.ledger")
                 result[key] = value
             return result
 

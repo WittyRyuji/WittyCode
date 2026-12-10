@@ -6,6 +6,8 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
+from core.error.base import WittyError
+from desktop.localization.messages import message
 from core.provider.api.entries import ProviderError
 from core.provider.openai.errors import ChatGPTError, friendly_failure as plan_failure
 from core.provider.acp.errors import friendly_failure as native_failure
@@ -15,6 +17,9 @@ from desktop.ui.platform import AppError
 
 
 def error_text(error: BaseException) -> str:
+    if isinstance(error, WittyError):
+        payload = error.to_payload(message)
+        return f"[{payload['ErrorCode']}] {payload['ErrorMsg']} ({error.reason})"
     if isinstance(error, (AppError, SessionLimitError)) and error.args:
         return str(error.args[0])
     if isinstance(error, ProviderError):

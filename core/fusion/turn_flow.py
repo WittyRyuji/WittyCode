@@ -10,15 +10,10 @@
 
 import asyncio
 import json
-import os
-from pathlib import Path
-
-from core.fusion.authorize import resolve_write_paths
 from core.fusion.detail_dispatch import DetailDispatch
 from core.fusion.job_store import DomainError, plan_of
-from core.fusion.plan_graph import fingerprint
+from core.tool.local_file import fingerprint
 from core.harness.command_call import Outcome
-from core.tool.local_file import open_local
 
 
 class TurnFlow:
@@ -51,14 +46,12 @@ class TurnFlow:
         self.plan = None
         self.read.clear()
         self.restored = False
-        self.ready = self.api.plan_previewed = False
-        self.api.verified_sources.clear()
+        self.ready = False
 
     async def detail(self, call):
         async with self.busy:
             if not self.state().get("intent"):
                 return Outcome("Call declare_topic before Get Detail.", True)
-            self.invalidate()
             result = await self.dispatch.run(call.args.get("questions"))
             receipts = self.dispatch.settled()
             self.ready = bool(
@@ -67,10 +60,6 @@ class TurnFlow:
                 and receipts
                 and all(r["status"] == "verified" for r in receipts)
             )
-            if self.ready:
-                self.api.verified_sources.update(
-                    (f["path"], f["line"]) for r in receipts for f in r["facts"]
-                )
             result = {**result, "ready": self.ready}
             if not self.ready:
                 result["unresolved"] = [
@@ -113,12 +102,13 @@ class TurnFlow:
         if name == "task_get_result":
             return ""  # Historical, session-scoped read with no dispatch authority.
         dispatch = name in ("task_push", "task_join", "task_budget", "task_check", "resume")
-        editing = changes or name in ("update_map_entry", "choose_map_location")
-        if not (dispatch or editing or plan_only or name == "plan_init"):
+        editing = name in ("create_file", "edit_file", "update_map_entry", "choose_map_location")
+        changing = changes or editing
+        if not (dispatch or changing or plan_only or name == "plan_init"):
             return ""
         if not intent:
             return "Call declare_topic before planning, delegating or editing."
-        if intent == "discussion" or (intent != "execute" and (dispatch or editing)):
+        if intent == "discussion" or (intent != "execute" and (dispatch or changing)):
             return f"The {intent} intent does not authorize this operation."
         if name == "resume" and call.args.get("typeid") == 0:
             try:
@@ -129,16 +119,14 @@ class TurnFlow:
             except DomainError as error:
                 return str(error)
             return "Only an earlier frozen plan may be taken over."
-        if name == "plan_init":
-            return (
-                ""
-                if self.ready and not self.busy.locked()
-                else "Complete Get Detail before planning."
-            )
+        if name == "plan_init" or not (dispatch or editing or plan_only):
+            return ""
         try:
             with self.api.store.transaction() as db:
                 if not self.current(db):
-                    return "No current verified plan; complete Get Detail, preview candidates and submit the plan."
+                    return (
+                        "Call plan_init to bind a plan to this turn before editing or dispatching."
+                    )
         except DomainError as error:
             return str(error)
         if plan_only:
@@ -152,64 +140,14 @@ class TurnFlow:
                     return "An old plan permits only exact paused-task recovery."
             return "" if task in members else "Task is outside this turn’s frozen plan."
         scope = self.plan.get("complexity")
-        map_edit = name in ("choose_map_location", "update_map_entry")
-        if (
-            self.restored
-            or not scope
-            or scope["complex"]
-            or not (map_edit or name in ("create_file", "edit_file"))
-        ):
-            return "This change needs a scoped work order; no unrestricted Main writes."
-        # These two host operations have one fixed project file, never a model-selected destination.
-        raw = ".witty_map.md" if map_edit else call.args.get("file_path")
-        if raw not in scope["files"]:
-            return "File is outside the verified write scope."
-        try:
-            root = Path(self.api.project).resolve(strict=True)
-            (target,) = resolve_write_paths(root, [raw])
-            if target != root / raw or (
-                target.exists() and (not target.is_file() or target.stat().st_nlink != 1)
-            ):
-                return "Not a plain file in the frozen write scope."
-        except (OSError, RuntimeError, ValueError, DomainError):
-            return "Invalid scoped file path."
-        return ""
-
-    def before_plan(self):
-        self.plan = None
-        self.read.clear()
-        self.restored = False
-        # Recheck the actual quotations before freezing a new version. Do not silently
-        # bind a changed file to a citation from the previous version of that file.
-        sources = {}
-        for receipt in self.dispatch.settled():
-            for fact in receipt["facts"]:
-                sources.setdefault(fact["path"], []).append((fact["line"], fact["fact"]))
-        for path, quotes in sources.items():
-            try:
-                fd = open_local(
-                    Path(self.api.project),
-                    tuple(path.split("/")),
-                    protected=self.main.manager.protected_tool_paths(),
-                )
-                with os.fdopen(fd, "rb") as stream:
-                    raw = stream.read(512 * 1024 + 1)
-                lines = raw.decode("utf-8-sig").splitlines()
-                if len(raw) <= 512 * 1024 and all(
-                    n <= len(lines) and lines[n - 1] == text for n, text in quotes
-                ):
-                    continue
-            except (OSError, ValueError):
-                pass
-            self.stop()
-            self.dispatch = DetailDispatch(self.main)
-            return f"Verified source changed: {path}. Repeat Get Detail before submitting."
+        if not scope or scope["complex"]:
+            return "Implement a Complex plan through its work orders."
         return ""
 
     def accepted(self, call, receipt):
         if not self.state().get("intent"):
             return
-        if call.name == "plan_init" and not call.args.get("preview") and self.ready:
+        if call.name == "plan_init" and not call.args.get("preview"):
             self.plan = receipt[1]
         elif call.name == "task_get_result":
             self.read.add((call.args["task_id"], call.args["run_turn"]))
@@ -228,8 +166,6 @@ class TurnFlow:
         intent = declaration.get("intent")
         if not intent:
             return ""
-        if not self.ready and not self.restored:
-            return "Get Detail has not verified the requested evidence."
         if intent == "discussion":
             return ""
         with self.api.store.transaction() as db:
