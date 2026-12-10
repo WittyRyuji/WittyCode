@@ -35,7 +35,7 @@ import logging
 import random
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from core.harness.attempt import execute_turn, report_acceptance
@@ -53,6 +53,7 @@ from core.harness.result import TurnEnd
 from core.limits import DEFAULT_MAX_STEPS, DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT
 from core.prompt.history import replayable
 from core.prompt.input import user_message
+from core.provider.contracts import Stream
 from core.provider.errors import InferenceError, is_transient
 from core.provider.inference import (
     CallBegun,
@@ -167,9 +168,6 @@ class Observer:
         """Publish the staged final answer, if any: the turn settled without a continuation."""
 
     def notice(self, text: str) -> None: ...
-
-
-Stream = Callable[[dict[str, Any]], AsyncIterator[Any]]
 
 
 class BoundTurn:

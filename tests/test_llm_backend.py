@@ -1,12 +1,12 @@
 # --------------------------------------------------------------------------
-# Info      :   ``ApiBackend`` against servers on this machine: the models of the providers in…
+# Info      :   ``ApiTransport`` against servers on this machine: the models of the providers in…
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-11
 # Guide     :   Run with the managed test runner; the test creates and owns its data.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""``ApiBackend`` against servers on this machine: the models of the providers in settings.json, a request to each kind of API with its
+"""``ApiTransport`` against servers on this machine: the models of the providers in settings.json, a request to each kind of API with its
 key and headers, the events that come back, and what the user is told when it fails."""
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.provider.inference import Finished, ItemDone, TextDone
 from core.provider.common.responses import build_request
 from core.prompt.input import user_message
-from core.provider.api.backend import ApiBackend, api_failure, route_of
+from core.provider.api.transport import ApiTransport, api_failure, route_of
 from core.provider.api import is_api_model
 from core.provider.common.route import ANTHROPIC, CHAT, RESPONSES
 from core.provider.api.entries import ApiModelSpec, ProviderError, _Key
@@ -74,7 +74,7 @@ def request_for(model_id: str, reasoning: str | None = None) -> dict:
     )
 
 
-async def ask(backend: ApiBackend, request: dict) -> list:
+async def ask(backend: ApiTransport, request: dict) -> list:
     return [event async for event in backend.stream(request)]
 
 
@@ -118,7 +118,7 @@ def test_the_providers_entries_are_the_models_with_the_window_the_room_and_the_l
         reasoningEffort="high",
         noImageSupport=False,
     )
-    backend = ApiBackend(store_for(path))
+    backend = ApiTransport(store_for(path))
     (model,) = backend.models()
     assert (
         is_api_model(model.id)
@@ -150,7 +150,7 @@ def test_the_providers_entries_are_the_models_with_the_window_the_room_and_the_l
 def test_without_a_level_there_is_no_reasoning_menu_and_a_chat_model_takes_no_pictures_unless_told(
     tmp_path,
 ):
-    (chat,) = ApiBackend(
+    (chat,) = ApiTransport(
         store_for(settings_with(tmp_path, "https://a.example/v1", maxContextLimit=None))
     ).models()
     assert (chat.efforts, chat.default_effort, chat.context_window, chat.supports_images) == (
@@ -159,7 +159,7 @@ def test_without_a_level_there_is_no_reasoning_menu_and_a_chat_model_takes_no_pi
         None,
         False,
     )
-    claude = ApiBackend(
+    claude = ApiTransport(
         store_for(settings_with(tmp_path, "https://a.example", provider="anthropic"))
     ).models()[0]
     assert claude.supports_images is True
@@ -174,7 +174,7 @@ def test_a_bedrock_model_is_one_of_the_own_loop_and_a_model_that_is_gone_is_unkn
         "bedrock": {"awsRegion": "us-west-2"},
     }
     path.write_text(json.dumps({"customModels": [entry]}), encoding="utf-8")
-    backend = ApiBackend(store_for(path))
+    backend = ApiTransport(store_for(path))
     (model,) = backend.models()
     assert (
         model.display_name == "b"
@@ -186,7 +186,7 @@ def test_a_bedrock_model_is_one_of_the_own_loop_and_a_model_that_is_gone_is_unkn
 
 def test_the_models_are_read_again_when_the_file_changes_and_not_before(tmp_path):
     path = settings_with(tmp_path, "https://a.example/v1")
-    backend = ApiBackend(store_for(path))
+    backend = ApiTransport(store_for(path))
     first = backend.specs()
     assert backend.specs() is first, (
         "nothing changed: the loop asks many times a turn, the file is read once"
@@ -261,7 +261,9 @@ def test_a_chat_model_is_asked_at_its_own_server_with_its_key_and_its_headers(tm
                     extraArgs={"temperature": 0},
                 )
             )
-            events = await ask(ApiBackend(store), request_for(model_id_of(store), reasoning="off"))
+            events = await ask(
+                ApiTransport(store), request_for(model_id_of(store), reasoning="off")
+            )
             ((path, headers, body),) = api.posts
             assert (
                 path == "/v1/chat/completions"
@@ -331,7 +333,7 @@ def test_a_claude_model_is_asked_with_the_x_api_key_and_a_responses_model_with_a
             claude = store_for(
                 settings_with(tmp_path, api.base_url, provider="anthropic", maxOutputTokens=4000)
             )
-            events = await ask(ApiBackend(claude), request_for(model_id_of(claude)))
+            events = await ask(ApiTransport(claude), request_for(model_id_of(claude)))
             path, headers, body = api.posts[0]
             assert (
                 path == "/v1/messages"
@@ -346,7 +348,7 @@ def test_a_claude_model_is_asked_with_the_x_api_key_and_a_responses_model_with_a
             openai = store_for(
                 settings_with(tmp_path, api.base_url, provider="openai", maxOutputTokens=500)
             )
-            events = await ask(ApiBackend(openai), request_for(model_id_of(openai)))
+            events = await ask(ApiTransport(openai), request_for(model_id_of(openai)))
             path, headers, body = api.posts[1]
             assert path == "/v1/responses" and headers["authorization"] == "Bearer sk-test-1"
             assert (
@@ -367,7 +369,7 @@ def test_a_responses_model_with_a_level_asks_for_reasoning_and_its_encrypted_con
             store = store_for(
                 settings_with(tmp_path, api.base_url, provider="openai", reasoningEffort="medium")
             )
-            await ask(ApiBackend(store), request_for(model_id_of(store), reasoning="medium"))
+            await ask(ApiTransport(store), request_for(model_id_of(store), reasoning="medium"))
             body = api.posts[0][2]
             assert body["reasoning"]["effort"] == "medium" and body["include"] == [
                 "reasoning.encrypted_content"
@@ -404,7 +406,7 @@ def test_the_official_responses_route_sends_instructions_as_the_first_developer_
             )
         )
         request = request_for(model_id_of(store))
-        events = await ask(ApiBackend(store, http=tap), request)
+        events = await ask(ApiTransport(store, http=tap), request)
         assert isinstance(events[-1], Finished)
         ((method, url, _headers, body),) = tap.sent
         assert (method, url) == ("POST", "https://api.openai.com/v1/responses")
@@ -431,7 +433,7 @@ def test_a_compatible_gateway_model_keeps_top_level_instructions_on_the_wire(tmp
             store = store_for(
                 settings_with(tmp_path, api.base_url, provider="openai", model="gpt-6.2-sol")
             )
-            events = await ask(ApiBackend(store), request_for(model_id_of(store)))
+            events = await ask(ApiTransport(store), request_for(model_id_of(store)))
             assert isinstance(events[-1], Finished)
             ((path, headers, body),) = api.posts
             assert path == "/v1/responses" and body["model"] == "gpt-6.2-sol"
@@ -491,7 +493,7 @@ def test_the_thoughts_another_api_wrote_are_not_sent_to_a_responses_endpoint_but
             assert foreign in request["input"], (
                 "the request the loop builds keeps them: the adapters of the other APIs read them from it"
             )
-            await ask(ApiBackend(store), request)
+            await ask(ApiTransport(store), request)
             assert api.posts[0][2]["input"] == [
                 user_message("go"),
                 own,
@@ -532,7 +534,7 @@ def test_api_providers_do_not_receive_plan_session_routing(tmp_path, provider, e
         with FakeApi() as api:
             api.script(turn)
             store = store_for(settings_with(tmp_path, api.base_url, provider=provider))
-            engine = make_engine(tmp_path, None, signed_in=False, api=ApiBackend(store))
+            engine = make_engine(tmp_path, None, signed_in=False, api=ApiTransport(store))
             session_id = "a" * 32
             request = build_request(
                 model=model_id_of(store),
@@ -562,7 +564,7 @@ def test_the_engine_knows_an_api_models_name_window_and_pictures_and_nothing_of_
         tmp_path, "https://api.example.com/v1", maxContextLimit=64_000, noImageSupport=True
     )
     store = store_for(path)
-    engine = make_engine(tmp_path, None, signed_in=False, api=ApiBackend(store))
+    engine = make_engine(tmp_path, None, signed_in=False, api=ApiTransport(store))
     model_id = model_id_of(store)
     info = engine.model_info(model_id)
     assert info is not None and info.display_name == "Model One" and info.supports_images is False
@@ -665,7 +667,7 @@ def test_what_the_user_is_told_names_the_provider_and_what_to_check(
             store = store_for(settings_with(tmp_path, api.base_url))
             api.script(http_error(status, {"error": {"message": message}}))
             with pytest.raises(ChatGPTError) as raised:
-                await ask(ApiBackend(store), request_for(model_id_of(store)))
+                await ask(ApiTransport(store), request_for(model_id_of(store)))
             text = friendly_failure(raised.value)
             provider = store.api_models()[0].provider_name
             assert headline in text and message in text and provider in text
@@ -690,7 +692,7 @@ def test_a_refusal_about_the_request_itself_keeps_its_own_words_and_code(tmp_pat
                 )
             )
             with pytest.raises(ChatGPTError) as raised:
-                await ask(ApiBackend(store), request_for(model_id_of(store)))
+                await ask(ApiTransport(store), request_for(model_id_of(store)))
             assert (
                 raised.value.code == "context_length_exceeded"
                 and "maximum context length" in raised.value.message
@@ -702,7 +704,7 @@ def test_a_refusal_about_the_request_itself_keeps_its_own_words_and_code(tmp_pat
 def test_a_key_that_is_not_set_and_a_model_that_was_removed_are_told_to_the_user(tmp_path):
     async def go() -> None:
         store = store_for(settings_with(tmp_path, "http://127.0.0.1:9/v1"), environ={})
-        backend = ApiBackend(store)
+        backend = ApiTransport(store)
         with pytest.raises(ChatGPTError, match="TEST_API_KEY") as unset:
             await ask(backend, request_for(model_id_of(store)))
         assert unset.value.code == "api" and friendly_failure(unset.value).startswith(
@@ -719,7 +721,7 @@ def test_a_server_that_is_not_there_is_a_network_error_with_the_providers_name(t
     async def go() -> None:
         store = store_for(settings_with(tmp_path, "http://127.0.0.1:9/v1"))
         with pytest.raises(ChatGPTError) as raised:
-            await ask(ApiBackend(store), request_for(model_id_of(store)))
+            await ask(ApiTransport(store), request_for(model_id_of(store)))
         assert friendly_failure(raised.value).startswith("连不上 ") and store.api_models()[
             0
         ].provider_name in friendly_failure(raised.value)

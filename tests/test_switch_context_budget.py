@@ -14,7 +14,7 @@ import json
 import urllib.request
 from pathlib import Path
 
-from core.provider.api.backend import ApiBackend
+from core.provider.api.transport import ApiTransport
 from core.provider.api.store import ProviderStore
 from core.provider.common.http import HttpClient
 from tests.app_support import ready_core
@@ -47,7 +47,7 @@ async def two_windows(tmp_path: Path, api: FakeApi):
         registry_env=lambda: {},
     )
     no_proxy = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
-    engine = make_engine(tmp_path, None, signed_in=False, api=ApiBackend(store, http=no_proxy))
+    engine = make_engine(tmp_path, None, signed_in=False, api=ApiTransport(store, http=no_proxy))
     core, _, events, _, _ = await ready_core(tmp_path, chatgpt_engine=engine, providers=store)
     engine.settings = core.settings
     models = {
@@ -129,7 +129,7 @@ def test_switching_backend_refreshes_shown_and_enforced_window_to_the_target_mod
                 registry_env=lambda: {},
             )
             no_proxy = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
-            engine = make_engine(tmp_path, plan, api=ApiBackend(store, http=no_proxy))
+            engine = make_engine(tmp_path, plan, api=ApiTransport(store, http=no_proxy))
             core, _, events, _, _ = await ready_core(
                 tmp_path, chatgpt_engine=engine, providers=store
             )

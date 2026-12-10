@@ -22,7 +22,7 @@ from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.provider.inference import Finished, TextDone
 from core.provider.common.responses import build_request
 from core.prompt.input import user_message
-from core.provider.api.backend import ApiBackend
+from core.provider.api.transport import ApiTransport
 from core.provider.api.entries import ProviderError
 from core.provider.api.store import ProviderStore
 from tests.llm_support import FakeApi, event_frame, event_stream, http_error
@@ -76,7 +76,7 @@ def request_for(store: ProviderStore, reasoning: str | None = None) -> dict:
     )
 
 
-async def ask(backend: ApiBackend, request: dict) -> list:
+async def ask(backend: ApiTransport, request: dict) -> list:
     return [event async for event in backend.stream(request)]
 
 
@@ -145,7 +145,7 @@ def test_bedrock_entries_of_every_kind_are_models_of_the_own_loop(tmp_path):
     )
     assert (a.thinking, b.thinking, c.thinking) == (None, 6000, None)
     assert all(spec.provider_name.startswith("AWS Bedrock") for spec in specs)
-    assert len(ApiBackend(store_for(path)).models()) == 3
+    assert len(ApiTransport(store_for(path)).models()) == 3
 
 
 def test_only_the_kinds_that_think_take_thinking_from_the_entry(tmp_path):
@@ -203,7 +203,7 @@ def test_a_converse_request_is_signed_and_its_stream_is_read(tmp_path):
                 tmp_path, {**entry(base=base), "reasoningEffort": "low", "maxOutputTokens": 20_000}
             )
         )
-        events = run(ask(ApiBackend(store), request_for(store, "low")))
+        events = run(ask(ApiTransport(store), request_for(store, "low")))
     ((path, headers, body),) = api.posts
     assert path == "/model/anthropic.claude-sonnet-4-5-20250929-v1%3A0/converse-stream"
     assert (
@@ -244,7 +244,7 @@ def test_a_bedrock_api_key_is_sent_as_a_bearer_token_and_nothing_is_signed(tmp_p
             ),
             {"AWS_BEARER_TOKEN_BEDROCK": "bedrock-key-1"},
         )
-        run(ask(ApiBackend(store), request_for(store)))
+        run(ask(ApiTransport(store), request_for(store)))
     ((_path, headers, _body),) = api.posts
     assert headers["authorization"] == "Bearer bedrock-key-1" and "x-amz-date" not in headers
 
@@ -267,7 +267,7 @@ def test_the_users_headers_are_signed_with_the_rest_and_the_variables_in_the_blo
             write_settings(tmp_path, record),
             {**KEYS, "ENDPOINT": base, "WHERE": "eu-west-1", "TEAM": "core"},
         )
-        run(ask(ApiBackend(store), request_for(store)))
+        run(ask(ApiTransport(store), request_for(store)))
     ((_path, headers, body),) = api.posts
     assert "/eu-west-1/bedrock/aws4_request" in headers["authorization"]
     assert "x-team" in headers["authorization"] and headers["x-team"] == "platform"
@@ -315,7 +315,7 @@ def test_the_anthropic_wire_goes_to_invoke_with_the_metadata_in_a_signed_header(
                 ),
             )
         )
-        events = run(ask(ApiBackend(store), request_for(store)))
+        events = run(ask(ApiTransport(store), request_for(store)))
     ((path, headers, body),) = api.posts
     assert path == "/model/anthropic.claude-sonnet-4-5-20250929-v1%3A0/invoke-with-response-stream"
     assert (
@@ -347,7 +347,7 @@ def test_the_openai_wire_goes_to_responses_with_a_bearer_key_and_sends_no_metada
             ),
             {"AWS_BEARER_TOKEN_BEDROCK": "k"},
         )
-        events = run(ask(ApiBackend(store), request_for(store)))
+        events = run(ask(ApiTransport(store), request_for(store)))
     ((path, headers, body),) = api.posts
     assert (
         path == "/v1/responses"
@@ -368,7 +368,7 @@ def failing(tmp_path, turn, **more) -> ChatGPTError:
             write_settings(tmp_path, entry(base=api.base_url.removesuffix("/v1"))), **more
         )
         with pytest.raises(ChatGPTError) as caught:
-            run(ask(ApiBackend(store), request_for(store)))
+            run(ask(ApiTransport(store), request_for(store)))
     return caught.value
 
 
@@ -465,7 +465,7 @@ def test_missing_credentials_a_missing_region_and_a_bad_variable_say_what_to_do(
     with pytest.raises(ChatGPTError, match="找不到 AWS 凭据") as nothing:
         run(
             ask(
-                ApiBackend(store_for(write_settings(tmp_path, entry()), {})),
+                ApiTransport(store_for(write_settings(tmp_path, entry()), {})),
                 request_for(store_for(write_settings(tmp_path, entry()), {})),
             )
         )
@@ -478,10 +478,10 @@ def test_missing_credentials_a_missing_region_and_a_bad_variable_say_what_to_do(
     }
     store = store_for(write_settings(tmp_path, no_region), {"AWS_BEARER_TOKEN_BEDROCK": "k"})
     with pytest.raises(ChatGPTError, match="没有指定 AWS 区域"):
-        run(ask(ApiBackend(store), request_for(store)))
+        run(ask(ApiTransport(store), request_for(store)))
     store = store_for(write_settings(tmp_path, entry(awsRegion="${NOWHERE}")), KEYS)
     with pytest.raises(ChatGPTError, match="环境变量 NOWHERE 没有设置"):
-        run(ask(ApiBackend(store), request_for(store)))
+        run(ask(ApiTransport(store), request_for(store)))
 
 
 def test_request_metadata_beyond_awss_limits_fails_the_model_and_names_the_key(tmp_path):
@@ -517,7 +517,7 @@ def test_a_credentials_command_that_prints_json_signs_the_request(tmp_path, monk
             "_run_aws_command",
             lambda command, *_: output if command == "print-creds" else "",
         )
-        run(ask(ApiBackend(store), request_for(store)))
+        run(ask(ApiTransport(store), request_for(store)))
     assert api.posts[0][1]["authorization"].startswith("AWS4-HMAC-SHA256 Credential=AKIDCMD/")
 
 
@@ -526,7 +526,7 @@ def test_a_model_that_was_taken_out_of_the_settings_is_told_to_the_user(tmp_path
     request = request_for(store)
     store.models_file.write_text(json.dumps({"customModels": []}), encoding="utf-8")
     with pytest.raises(ChatGPTError, match="已经不在 API Provider"):
-        run(ask(ApiBackend(store_for(store.models_file)), request))
+        run(ask(ApiTransport(store_for(store.models_file)), request))
 
 
 def test_the_openai_wire_without_an_endpoint_goes_to_mantle_and_is_signed_for_it(tmp_path):
@@ -544,7 +544,7 @@ def test_the_openai_wire_without_an_endpoint_goes_to_mantle_and_is_signed_for_it
 
     store = store_for(write_settings(tmp_path, entry("openai")))
     with pytest.raises(ChatGPTError, match="ended before"):
-        run(ask(ApiBackend(store, http=Recorder()), request_for(store)))
+        run(ask(ApiTransport(store, http=Recorder()), request_for(store)))
     assert (
         seen["method"] == "POST"
         and seen["url"] == "https://bedrock-mantle.us-east-1.api.aws/v1/responses"
@@ -552,7 +552,7 @@ def test_the_openai_wire_without_an_endpoint_goes_to_mantle_and_is_signed_for_it
     assert "/us-east-1/bedrock-mantle/aws4_request" in seen["headers"]["Authorization"]
     store = store_for(write_settings(tmp_path, entry("openai", base="https://vpce.example.com/v1")))
     with pytest.raises(ChatGPTError):
-        run(ask(ApiBackend(store, http=Recorder()), request_for(store)))
+        run(ask(ApiTransport(store, http=Recorder()), request_for(store)))
     assert (
         seen["url"] == "https://vpce.example.com/v1/responses"
         and "/us-east-1/bedrock/aws4_request" in seen["headers"]["Authorization"]
@@ -578,7 +578,7 @@ def test_a_busy_server_and_a_dead_connection_stay_hiccups_when_the_sentence_is_o
         port = sock.getsockname()[1]
     store = store_for(write_settings(tmp_path, entry(base=f"http://127.0.0.1:{port}")))
     with pytest.raises(ChatGPTError) as dead:
-        run(ask(ApiBackend(store), request_for(store)))
+        run(ask(ApiTransport(store), request_for(store)))
     assert (
         "连不上" in dead.value.message and dead.value.transient is True and is_transient(dead.value)
     )

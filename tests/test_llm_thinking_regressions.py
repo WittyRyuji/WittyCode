@@ -72,7 +72,7 @@ def test_unsupported_adaptive_effort_is_refused_instead_of_silently_changed(mode
 
 
 def test_the_direct_anthropic_route_preserves_explicit_enable_thinking():
-    from core.provider.api.backend import route_of
+    from core.provider.api.transport import route_of
     from tests.test_llm_backend import spec_of
 
     route = route_of(spec_of("anthropic", native="claude-opus-4-7", thinking=4096), None, {})

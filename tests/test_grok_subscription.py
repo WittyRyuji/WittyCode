@@ -24,7 +24,7 @@ from core.http_response import HttpResponse
 from core.provider.inference import Shape, TextDone
 from core.provider.common.responses import build_request
 from core.provider import grok
-from core.provider.api.backend import ApiBackend
+from core.provider.api.transport import ApiTransport
 from core.provider.api.store import ProviderStore
 from tests.fake_responses import say
 
@@ -193,7 +193,7 @@ def test_device_login_discovers_the_account_models_and_keeps_tokens_out_of_page_
         assert not store.models_file.exists() and not store.sidecar.exists()
 
         sub = grok.GrokSubscription(sub.path, open_browser=pages.append, http=http)
-        backend = ApiBackend(store, http, grok_subscription=sub)
+        backend = ApiTransport(store, http, grok_subscription=sub)
         (model,) = backend.specs()
         assert (model.id, model.window, model.images) == (MODEL, 420_000, True)
         # Looking up a model spec with a forged base URL/header cannot redirect a subscription bearer.
@@ -290,7 +290,7 @@ def test_rejected_subscription_never_sends_the_turn_to_an_api_key_route(tmp_path
             tmp_path / "subscription.bin", open_browser=lambda url: None, http=http
         )
         await sign_in(sub)
-        backend = ApiBackend(store, http, grok_subscription=sub)
+        backend = ApiTransport(store, http, grok_subscription=sub)
         assert len(backend.models()) == 2
         (custom,) = [spec for spec in backend.specs() if spec.id != MODEL]
         custom_route = await backend.route(custom)
@@ -321,7 +321,7 @@ def test_reasoning_catalog_merges_documented_defaults_and_exact_account_capabili
         grok.secret_protection.crypt(json.dumps(before).encode(), entropy=grok._ENTROPY)
     )
     sub = grok.GrokSubscription(path, open_browser=lambda url: None, http=http)
-    backend = ApiBackend(make_store(tmp_path), http, grok_subscription=sub)
+    backend = ApiTransport(make_store(tmp_path), http, grok_subscription=sub)
     offered = build_catalog(api_models=backend.specs()).find(MODEL)
     assert (
         offered["efforts"] == ["low", "medium", "high", "xhigh"]
@@ -367,7 +367,7 @@ def test_harness_effort_is_sent_unchanged_except_xai_none_and_never_sent_for_inv
             tmp_path / "subscription.bin", open_browser=lambda url: None, http=http
         )
         await sign_in(sub)
-        backend = ApiBackend(make_store(tmp_path), http, grok_subscription=sub)
+        backend = ApiTransport(make_store(tmp_path), http, grok_subscription=sub)
         http.responses = [say("OK")] * 5
         for model, levels in (
             (MODEL, ("low", "medium", "high", "xhigh")),

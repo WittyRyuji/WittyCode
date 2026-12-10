@@ -60,11 +60,11 @@ def make_chatgpt(
     """Build the existing own-harness engine with its plan and API-backed models."""
 
     from core.session.model_engine import ModelSessionEngine
-    from core.provider.api.backend import ApiBackend
+    from core.provider.api.transport import ApiTransport
     from core.provider.grok import GrokSubscription
 
     subscription = GrokSubscription(root / "grok-subscription.bin", open_browser=open_url)
-    api = ApiBackend(providers, grok_subscription=subscription)
+    api = ApiTransport(providers, grok_subscription=subscription)
     overrides = (
         storage.professors if storage == layout(root, modern=True) else root / "configs" / "agents"
     )

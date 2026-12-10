@@ -7,7 +7,7 @@
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
 """The API providers' models inside the application, end to end: the real ``Desktop``, the real engine with the real agent loop and
-tools, and the real ``ApiBackend``, talking to servers on this machine. Nobody is signed in to ChatGPT: an API provider's
+tools, and the real ``ApiTransport``, talking to servers on this machine. Nobody is signed in to ChatGPT: an API provider's
 model needs its key and nothing else."""
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ import pytest
 
 from desktop.ui.platform import AppError
 from core.provider.common.http import HttpClient
-from core.provider.api.backend import ApiBackend
+from core.provider.api.transport import ApiTransport
 from core.provider.api.store import ProviderStore
 from tests.app_support import make_core, ready_core, without_numbered_reply
 from tests.chatgpt_support import make_engine
@@ -99,7 +99,7 @@ async def api_core(tmp_path: Path, api: FakeApi, *, key: str | None = "sk-test-1
         registry_env=lambda: {},
     )
     no_proxy = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
-    engine = make_engine(tmp_path, None, signed_in=False, api=ApiBackend(store, http=no_proxy))
+    engine = make_engine(tmp_path, None, signed_in=False, api=ApiTransport(store, http=no_proxy))
     core, factory, events, platform, _ = await ready_core(
         tmp_path, chatgpt_engine=engine, providers=store
     )

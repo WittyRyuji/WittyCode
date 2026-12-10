@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from core.provider.contracts import Models
 from core.provider.grok import PREFIX as GROK_PREFIX
 
 log = logging.getLogger(__name__)
@@ -29,7 +30,7 @@ class DiscoveredModels:
 
 
 class ModelSources:
-    def __init__(self, factory, devin, plan, providers, grok) -> None:
+    def __init__(self, factory, devin, plan: Models | None, providers, grok) -> None:
         self.factory, self.devin, self.plan = factory, devin, plan
         self.providers, self.grok = providers, grok
 

@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from core.provider import grok
-from core.provider.api.backend import ApiBackend
+from core.provider.api.transport import ApiTransport
 from tests.electron_support import open_rig, run
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import call, say
@@ -47,7 +47,7 @@ def test_grok_device_login_model_selection_harness_tools_and_logout(tmp_path, mo
             tmp_path,
             None,
             signed_in=False,
-            api=ApiBackend(providers, http, grok_subscription=subscription),
+            api=ApiTransport(providers, http, grok_subscription=subscription),
         )
         rig = await open_rig(tmp_path, chatgpt_engine=engine, providers=providers, plan=False)
         (rig.project / "sample.txt").write_text("Local sample for Grok.", encoding="utf-8")

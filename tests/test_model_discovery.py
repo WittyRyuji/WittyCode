@@ -17,7 +17,7 @@ import pytest
 from core.provider.grok import PREFIX
 from core.provider.chatgpt.models import speed_model_id
 from desktop.ui.platform import AppError
-from core.provider.model_discovery import ModelSources
+from core.provider.discovery import ModelSources
 from desktop.setting.model_menu import ModelMenu
 from desktop.setting.profile import AppSettings
 

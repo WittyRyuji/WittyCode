@@ -73,7 +73,7 @@ class ActiveSignIn(AccountStore):
 async def build(profile: Path, work: Path, campaign, need: set[str], *, settings=None):
     """(engine, devin, wire, pages, efforts, missing) for the backends in ``need``."""
     from core.provider.acp.engine import DevinEngine
-    from core.provider.api.backend import ApiBackend
+    from core.provider.api.transport import ApiTransport
     from core.provider.api.store import ProviderStore
     from core.provider.grok import AUTH_ORIGIN, SUBSCRIPTION_URL, GrokSubscription
     from core.session.model_engine import ModelSessionEngine
@@ -104,7 +104,7 @@ async def build(profile: Path, work: Path, campaign, need: set[str], *, settings
         profile_root=work / "app",
         http=wire,
         accounts=ActiveSignIn(profile / "chatgpt") if "plan" in need else None,
-        api=ApiBackend(providers, http=wire, grok_subscription=grok),
+        api=ApiTransport(providers, http=wire, grok_subscription=grok),
     )
     if "plan" in need:
         token = await engine.tokens.access_token()

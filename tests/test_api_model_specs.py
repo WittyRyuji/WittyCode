@@ -14,7 +14,7 @@ import pytest
 
 from desktop.setting.catalog import build_catalog
 from core.provider.openai.errors import ChatGPTError
-from core.provider.api.backend import ApiBackend
+from core.provider.api.transport import ApiTransport
 from core.provider.api.model_specs import known_window
 from core.provider.api.entries import EFFORTS
 from tests.llm_support import FakeApi
@@ -53,7 +53,7 @@ def test_a_known_window_is_used_without_changing_the_users_file(tmp_path):
     store = store_for(path)
     spec = store.api_models()[0]
     assert spec.window == 1_050_000
-    assert ApiBackend(store).models()[0].context_window == 1_050_000
+    assert ApiTransport(store).models()[0].context_window == 1_050_000
     assert build_catalog(api_models=[spec]).models[0]["window"] == 1_050_000
     assert store.window_of(spec.id.split(":", 2)[2]) == 1_050_000
     assert "contextWindow" not in store.list()[0]["models"][0], (
@@ -93,7 +93,7 @@ def test_an_unknown_window_refuses_before_credentials_or_network(tmp_path):
                 settings_with(tmp_path, api.base_url, maxContextLimit=None), environ={}
             )
             with pytest.raises(ChatGPTError, match="上下文上限") as error:
-                await ask(ApiBackend(store), request_for(model_id_of(store)))
+                await ask(ApiTransport(store), request_for(model_id_of(store)))
             assert error.value.code == "api" and "填写" in str(error.value)
             assert api.posts == []
 
@@ -110,7 +110,7 @@ def test_all_configurable_levels_reach_the_api_without_downgrading(tmp_path, lev
             store = store_for(
                 settings_with(tmp_path, api.base_url, provider="openai", reasoningEffort=level)
             )
-            backend = ApiBackend(store)
+            backend = ApiTransport(store)
             model = backend.models()[0]
             assert model.default_effort == level and model.efforts == EFFORTS
             assert build_catalog(api_models=store.api_models()).models[0]["efforts"] == list(

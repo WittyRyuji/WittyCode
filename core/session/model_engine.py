@@ -27,7 +27,7 @@ from core.fusion.backends import GUARDED
 from core.fusion.catalog.expert_catalog import CatalogSource
 from core.prompt.handoff import Handoff
 from core.provider.api import is_api_model
-from core.provider.api.backend import ApiBackend, model_of
+from core.provider.api.transport import ApiTransport, model_of
 from core.provider.inference import Event, Shape
 from core.provider.openai.accounts import AccountStore, TokenProvider
 from core.provider.chatgpt.models import ChatGPTModels, TurnServiceTier
@@ -91,7 +91,7 @@ class ModelSessionEngine:
         shape: Shape | None = None,
         clock: Callable[[], float] = time.time,
         login_timeout: float = LOGIN_TIMEOUT_SECONDS,
-        api: ApiBackend | None = None,
+        api: ApiTransport | None = None,
     ) -> None:
         self.settings = settings
         self.api = api

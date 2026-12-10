@@ -38,7 +38,7 @@ from desktop.ui.memory_view import MemoryBridge
 from core.provider.acp import side as devin_side
 from core.fusion.title import draft_request as harness_title_request
 from core.extension.skill_marketplace import SkillMarketplace
-from core.provider.model_discovery import ModelSources
+from core.provider.discovery import ModelSources
 from desktop.setting.devin_panel import DevinPanel
 from desktop.setting.model_menu import ModelMenu
 from desktop.setting.plan_panel import PlanPanel

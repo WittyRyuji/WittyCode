@@ -16,7 +16,7 @@ import json
 import pytest
 
 from core.provider.common.anthropic_messages import build_body as anthropic_build_body
-from core.provider.api.backend import ApiBackend, route_of
+from core.provider.api.transport import ApiTransport, route_of
 from core.provider.common.chat_completions import build_body as chat_build_body
 from core.provider.common.responses import build_body as responses_build_body
 from core.provider.common.route import Route
@@ -62,7 +62,7 @@ def test_existing_wire_shapes_match_the_documented_problem_without_overrides(tmp
                     tmp_path, api.base_url, provider=kind, apiKey=None, reasoningEffort="high"
                 )
             )
-            backend = ApiBackend(store)
+            backend = ApiTransport(store)
             for effort in ("off", "low"):
                 await ask(backend, request_for(model_id_of(store), effort))
             off, low = [post[2] for post in api.posts]
@@ -112,7 +112,7 @@ def test_every_selected_effort_reaches_the_local_server_and_off_really_requests_
                     reasoningArgs=mapping,
                 )
             )
-            backend = ApiBackend(store)
+            backend = ApiTransport(store)
             for effort in (*EFFORTS, "off", "low"):
                 api.script(answer(kind))
                 await ask(backend, request_for(model_id_of(store), effort))

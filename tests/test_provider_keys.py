@@ -20,7 +20,7 @@ import pytest
 from core import protection as secret_protection
 from core.provider.openai.errors import ChatGPTError, RequestNotSent
 from core.provider.inference import Finished, TextDelta, TextDone
-from core.provider.api.backend import ApiBackend
+from core.provider.api.transport import ApiTransport
 from core.provider.api.keys import PROTECTED_KEY_FIELD, PROTECTED_KEYS_FIELD, seal
 from core.provider.api.store import BACKUP_SUFFIX
 from core.provider.api.entries import ProviderError
@@ -266,7 +266,7 @@ def test_direct_entry_rejects_auth_headers_for_save_probe_fetch_and_runtime(
         put_settings(
             store, {"customModels": [{**row, "extraHeaders": {header: "${ALTERNATE_KEY}"}}]}
         )
-        backend = ApiBackend(store)
+        backend = ApiTransport(store)
         with pytest.raises(RequestNotSent, match="Authorization") as error:
             run(ask(backend, request_for(backend.models()[0].id)))
         assert KEY not in str(error.value) and not api.posts
@@ -287,7 +287,7 @@ def test_other_key_modes_still_allow_custom_auth_headers(tmp_path, mode, hint):
     )
     assert run(store.test(saved))["ok"] and opener.headers["authorization"] == "Bearer demo-header"
     assert (
-        run(ApiBackend(store).route(store.api_models()[0])).headers["Authorization"]
+        run(ApiTransport(store).route(store.api_models()[0])).headers["Authorization"]
         == "Bearer demo-header"
     )
 
@@ -317,7 +317,7 @@ def test_dpapi_failure_never_persists_plaintext_or_falls_back_to_other_sources(
     )
     assert not run(store.test(saved))["ok"] and run(store.list_models(saved)) == []
     assert not opener.requests
-    backend = ApiBackend(store)
+    backend = ApiTransport(store)
     with pytest.raises(RequestNotSent, match="无法读取"):
         run(ask(backend, request_for(backend.models()[0].id)))
     assert run(store.test({**saved, "newApiKey": NEXT_KEY}))["ok"], (
@@ -343,7 +343,7 @@ def test_inference_uses_dpapi_at_request_time_and_never_sends_key_after_manual_e
         )
         store = make_store(tmp_path)
         store.save(direct(baseUrl=api.base_url))
-        backend = ApiBackend(make_store(tmp_path))
+        backend = ApiTransport(make_store(tmp_path))
         request = request_for(backend.models()[0].id)
         assert "Hello." in repr(run(ask(backend, request)))
         ((path, headers, body),) = api.posts
@@ -388,7 +388,7 @@ def test_http_and_stream_echoes_do_not_reach_errors_or_logs(tmp_path, monkeypatc
             http_error(422, {"error": {"message": "Invalid settings", "details": {KEY: "echo"}}}),
         )
         store.save(direct(baseUrl=api.base_url))
-        backend = ApiBackend(store)
+        backend = ApiTransport(store)
         for _ in range(3):
             with pytest.raises(ChatGPTError, match="包含 API Key") as err:
                 run(ask(backend, request_for(backend.models()[0].id)))
@@ -423,7 +423,7 @@ def test_short_key_does_not_match_protocol_fields_or_event_types(tmp_path, monke
         )
         store = make_store(tmp_path)
         store.save(direct(kind="openai", baseUrl=api.base_url, newApiKey=key))
-        backend = ApiBackend(store)
+        backend = ApiTransport(store)
         events = run(ask(backend, request_for(backend.models()[0].id)))
         assert [event.text for event in events if isinstance(event, TextDelta)] == ["Hel", "lo."]
         assert [event.text for event in events if isinstance(event, TextDone)] == ["Hello."]

@@ -24,7 +24,7 @@ from core.fusion import factory_guard
 from core.provider.common.http import HttpClient
 from core.provider.factory_engine import FactoryEngine
 from core.fusion.backends import BACKENDS
-from core.provider.api.backend import ApiBackend
+from core.provider.api.transport import ApiTransport
 from core.provider.api.store import ProviderStore
 from tests.app_support import ready_core
 from tests.chatgpt_support import make_engine
@@ -127,7 +127,7 @@ async def peers(tmp_path, monkeypatch):
             registry_env=lambda: {},
         )
         http = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
-        engine = make_engine(tmp_path, plan, api=ApiBackend(providers, http=http))
+        engine = make_engine(tmp_path, plan, api=ApiTransport(providers, http=http))
         devin = make_guarded_engine(
             tmp_path, FAKE_FUSION_BRIDGE_NOTICE="id-only", FAKE_FUSION_MCP_WRAPPERS="1"
         )

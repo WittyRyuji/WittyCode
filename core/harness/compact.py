@@ -44,10 +44,11 @@ import logging
 import re
 import time
 from collections import deque
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from core.provider.contracts import Stream
 from core.provider.errors import is_transient
 from core.provider.inference import (
     Finished,
@@ -539,9 +540,6 @@ def _joined(*texts: str) -> str:
 
 
 # ---------------------------------------------------------------------- asking the model
-
-
-Stream = Callable[[dict[str, Any]], AsyncIterator[Any]]
 
 
 def _request(

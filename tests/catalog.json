@@ -120,7 +120,9 @@
         "tests/test_provider_keys.py",
         "tests/test_devin_side.py",
         "tests/provider/test_common_protocols.py",
-        "tests/test_provider_stream_boundary.py"
+        "tests/test_provider_stream_boundary.py",
+        "tests/provider/test_contracts.py",
+        "tests/test_model_discovery.py"
       ]
     },
     "P2": {
@@ -133,8 +135,12 @@
       ]
     },
     "P3": {
-      "state": "pending",
-      "cases": []
+      "state": "partial",
+      "cases": [
+        "tests/provider/test_contracts.py::test_transport_contract_executes_api_responses_without_a_plan_account",
+        "tests/test_llm_backend.py",
+        "tests/test_provider_stream_boundary.py"
+      ]
     },
     "P4": {
       "state": "pending",
@@ -430,6 +436,11 @@
       "test_shared_failure_maps_the_wire_fact_used_by_its_reader",
       "test_shared_operations_build_and_read_without_changing_the_neutral_request",
       "test_shared_reader_keeps_a_delta_but_never_completes_an_unconfirmed_stream"
+    ],
+    "tests/provider/test_contracts.py": [
+      "test_contracts_import_without_a_backend_or_execution_runtime",
+      "test_models_and_stream_contracts_use_the_production_plan_directory_and_transport",
+      "test_transport_contract_executes_api_responses_without_a_plan_account"
     ],
     "tests/provider/test_model_info.py": [
       "test_engine_model_producers_return_the_same_neutral_capabilities",

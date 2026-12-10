@@ -17,7 +17,7 @@ import pytest
 
 from core.harness.runtime import AgentLoop
 from core.provider import grok
-from core.provider.api.backend import ApiBackend
+from core.provider.api.transport import ApiTransport
 from core.provider.api.entries import KINDS
 from core.provider.common.http import HttpClient
 from core.session.identity import row_id
@@ -117,7 +117,7 @@ async def ordinary_peer(root, route, packets):
                 root / "fixture.bin", open_browser=lambda _: None, http=http
             )
             await sign_in(sub)
-            api_backend = ApiBackend(providers, http=http, grok_subscription=sub)
+            api_backend = ApiTransport(providers, http=http, grok_subscription=sub)
             (spec,) = api_backend.specs()
             engine, model = make_engine(root, None, signed_in=False, api=api_backend), spec.id
 
@@ -142,7 +142,7 @@ async def ordinary_peer(root, route, packets):
             providers = store_for(write_settings(root, config), environ=environ)
             (spec,) = providers.api_models()
             http = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
-            engine = make_engine(root, None, signed_in=False, api=ApiBackend(providers, http))
+            engine = make_engine(root, None, signed_in=False, api=ApiTransport(providers, http))
             model = spec.id
             api.title_turn = text_packet(route, "Inventory")
             api.script(*packets)

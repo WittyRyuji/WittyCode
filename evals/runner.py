@@ -338,7 +338,7 @@ def real_engine(
     or, for an ``api:`` model, the providers of the ``models.json`` given. The conversations are saved in ``sessions``."""
     from core.session.model_engine import ModelSessionEngine
     from core.session.store import SessionStore
-    from core.provider.api.backend import ApiBackend
+    from core.provider.api.transport import ApiTransport
     from core.provider.api import is_api_model
     from core.provider.api.store import ProviderStore
 
@@ -348,7 +348,7 @@ def real_engine(
         if is_api_model(model) and models is not None
         else None
     )
-    api = ApiBackend(store) if store is not None else None
+    api = ApiTransport(store) if store is not None else None
     engine = ModelSessionEngine(settings, account, api=api)
     engine.sessions = SessionStore(sessions)
     return engine

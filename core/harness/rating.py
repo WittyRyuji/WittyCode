@@ -14,15 +14,15 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Any
 
+from core.provider.contracts import Stream
 from core.provider.inference import (
     CallBegun,
     CallDone,
-    Event,
     Finished,
     TextDelta,
     TextDone,
@@ -177,7 +177,7 @@ async def evaluate(
 
 
 async def evaluate_stream(
-    stream: Callable[[dict[str, Any]], AsyncIterator[Event]],
+    stream: Stream,
     *,
     model: str,
     delivery: Deliverable,

@@ -16,7 +16,7 @@ from core.fusion.policy import FusionError
 from core.fusion.reasoning import configured_effort
 from core.session.lifetime import StartRequest
 from desktop.setting.fusion_preferences import session_policy
-from core.provider.model_discovery import ModelSources
+from core.provider.discovery import ModelSources
 from core.session.engines import SessionLaunch
 from core.provider.openai.errors import ChatGPTError
 from core.provider.chatgpt.models import split_speed_model
