@@ -134,7 +134,10 @@ GROUPS: dict[str, tuple[str, str]] = {
     "desktop": ("桌面 · 装配", "桌面 Python 服务的装配入口与侧栏组合。"),
     "desktop/setting": ("桌面 · 设置", "桌面设置与各设置面板。"),
     "desktop/localization": ("桌面 · 本地化", "多语种词表（含 error.* 错误文案）。"),
-    "desktop/sandbox": ("桌面 · 沙箱", "可选执行沙箱的平台实现。"),
+    "desktop/sandbox": (
+        "桌面 · 沙箱",
+        "独立 OS 沙箱原型（Windows MXC、Linux bubblewrap、macOS Seatbelt），尚未接入；本计划不移动，接成写入边界时按 L7 移到 core/（前提见完成计划 §5.13）。",
+    ),
     "desktop/ui": ("桌面 · 包", "Electron 宿主和私有 Python 桌面服务。"),
     "desktop/ui/host": (
         "桌面 · Electron 宿主",
@@ -533,7 +536,7 @@ for name in [
 new(f"{F}/task/types.py", "protocol 与 task_* 共用的回执和类型，拆掉 6 组互相 import。")
 new(
     f"{F}/task/job_schema.py",
-    "工单库结构版本与迁移（§8.1）：PRAGMA user_version，0.4.0 的库视为第 1 版；第 2 版只新增 task_identity、user_limits、usage_ledger、handoffs、observations、watch_reports，不改 11 张旧表，0.4.0 照常读写；迁移在一个事务里完成，失败回滚。",
+    "工单库结构版本与迁移（§8.1）：PRAGMA user_version，0.4.0 的库视为第 1 版；第 2 版（delivery_baseline、usage_ledger）、第 3 版（user_limits、handoffs、observations、watch_reports）、第 4 版（task_identity）只新增表，不改 11 张旧表，0.4.0 照常读写；迁移在一个事务里完成，失败回滚。",
 )
 for src, dst in [
     ("checks", "checks"),
