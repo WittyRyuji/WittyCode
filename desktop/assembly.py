@@ -24,7 +24,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from core.fusion.expert_catalog import CatalogSource
+from core.fusion.catalog.expert_catalog import CatalogSource
 from core.fusion.profile_refresh import ProfileRefresh
 from desktop.setting.factory_panel import FactoryPanel
 from desktop.ui.platform import Platform

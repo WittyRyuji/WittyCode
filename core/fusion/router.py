@@ -38,7 +38,7 @@ from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
-from core.fusion.identity import WORK_ITEM_ROLES
+from core.fusion.catalog.identity import WORK_ITEM_ROLES
 import asyncio
 from core.harness.command_call import Outcome
 from core.session.turn import Turn

@@ -65,7 +65,7 @@ from core.fusion.native_seat import NativeSeat
 from core.session import summary_commands, turn_flow, turn_lifetime
 
 if TYPE_CHECKING:
-    from core.fusion.identity import Identity
+    from core.fusion.catalog.identity import Identity
     from core.session.model_engine import ModelSessionEngine
 
 log = logging.getLogger("desktop.chatgpt")
@@ -501,7 +501,12 @@ class HarnessSession(SessionHandle):
             outputs=self._outputs,
             connections=getattr(self.manager, "connections", None),
         )
-        if self._fusion_parent is None and self._fusion_identity is None:
+        if (
+            self._fusion_parent is None
+            and self._fusion_identity is None
+            or self._fusion_identity is not None
+            and "all" in self._fusion_identity.tools
+        ):
             # Record the recall contract before preparing the first request, not at the archive checkpoint.
             recall_tool.bind_history(self._context, self)
         info = self.manager.model_info(self.running_model)

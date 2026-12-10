@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from core.extension.hooks import Hooks
 from core.fusion.backends import GUARDED
-from core.fusion.expert_catalog import CatalogSource
+from core.fusion.catalog.expert_catalog import CatalogSource
 from core.prompt.handoff import Handoff
 from core.provider.api import is_api_model
 from core.provider.api.backend import ApiBackend, model_of

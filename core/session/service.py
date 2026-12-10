@@ -225,9 +225,9 @@ class SessionLifecycle:
         memory = host.manager.memory
         host.preface = memory.brief_for("chatgpt", host.project) if memory is not None else ""
         # An engine with a session root archives; one without (a bare fake manager) is never even asked to.
-        host.archive_mirror.pending = host._fusion_parent is None and isinstance(
-            getattr(host.manager, "root", None), Path
-        )
+        host.archive_mirror.pending = (
+            host._fusion_parent is None or "all" in getattr(host._fusion_identity, "tools", ())
+        ) and isinstance(getattr(host.manager, "root", None), Path)
         self.ready()
 
     async def open_saved(self, *, worker_checkpoint=None) -> None:
@@ -261,7 +261,7 @@ class SessionLifecycle:
             }
             saved.mode = PLAN
         host.saved = saved
-        if worker_checkpoint is None:
+        if worker_checkpoint is None or "all" in getattr(host._fusion_identity, "tools", ()):
             host.archive_mirror.reopen()
         host.checkpoints.written = True
         host.requested_model = saved.model

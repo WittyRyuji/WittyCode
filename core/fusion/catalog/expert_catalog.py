@@ -16,7 +16,7 @@ The catalog is a small backend API for the expert management UI and for delegati
     listed = catalog.query(work_type="execute", tags="windows")   # metadata only: no Markdown body is read
     frozen = catalog.resolve(made.stable_id)                     # immutable in-memory hand-off
     same = catalog.resolve_version(made.stable_id, frozen.summary.version)
-    runtime_identity = frozen.identity                           # the existing core.fusion.identity.Identity
+    runtime_identity = frozen.identity                           # the existing core.fusion.catalog.identity.Identity
 
 Stable machine values for the required work type are ``WORK_TYPES``: execute, manage, review, research, verify
 and observe. ``WORK_TYPE_LABELS`` carries their Chinese UI labels; storage and API keys never depend on locale.
@@ -31,8 +31,8 @@ disabling or deleting the current entry cannot rewrite or remove that version. A
 runnable expert and is not resolved.
 
 The API never accepts a caller-supplied body path. Paths shown in summaries are catalog-relative evidence, not
-write locations. The Markdown header may tighten the work type's permission ceiling but cannot raise it; Observer
-uses the same read-only ceiling as the built-in identity. Built-in text edits are versioned in the same index;
+write locations. The Markdown header selects tools independently of work type, including all tools.
+Built-in text and tool edits are versioned in the same index;
 version zero is the factory definition, and built-in machine names never change. The dispatch layer must use ASCII expert
 references of at most 180 bytes (for example ``expert:<stable-id>@v<version>``); the write-time P1 limit reserves
 that much reference space plus worst-case first-pack framing.
@@ -49,7 +49,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from core.fusion.catalog_storage import (
+from core.fusion.catalog.storage import (
     CatalogStorage,
     ExpertCatalogError,
     ExpertStorageError,
@@ -57,7 +57,7 @@ from core.fusion.catalog_storage import (
     body_hash,
     body_relpath,
 )
-from core.fusion.identity import (
+from core.fusion.catalog.identity import (
     Identity,
     builtin_markdown,
     load,
@@ -349,8 +349,15 @@ class ExpertCatalog:
             return parse_controlled(markdown, name=name, ceiling=_ceiling(work_type))
         base = load(None).get(builtin)
         parsed = parse_controlled(markdown, name=builtin, ceiling=base)
-        # Only presentation and prompt text are editable, even through a direct API call.
-        if replace(parsed, description=base.description, instructions=base.instructions) != base:
+        if (
+            replace(
+                parsed,
+                tools=base.tools,
+                description=base.description,
+                instructions=base.instructions,
+            )
+            != base
+        ):
             raise ProtectedExpertError("Built-in Fusion capabilities are protected.")
         return replace(parsed, display_name=name if name != builtin else "")
 
@@ -674,6 +681,13 @@ class ExpertCatalog:
                 raise ProtectedExpertError("Built-in Fusion identities are protected.")
             if markdown is None:
                 markdown = self._resolved(old).markdown
+            if new_work_type != old.work_type:
+                markdown = _normalize_markdown(markdown)
+                fields, _ = split_front_matter(markdown, require_name=False)
+                if "tools" not in fields:
+                    tools = ", ".join(sorted(self._resolved(old).identity.tools))
+                    opening, newline, body = markdown.partition("\n")
+                    markdown = f"{opening}{newline}tools: {tools}\n{body}"
             document = self._document(
                 new_name, new_work_type, markdown, old.stable_id if old.builtin else ""
             )

@@ -12,7 +12,7 @@ import asyncio
 from collections.abc import Callable
 from typing import Any
 
-from core.fusion.expert_catalog import (
+from core.fusion.catalog.expert_catalog import (
     CatalogSource,
     ExpertCatalogError,
     ExpertConflictError,
@@ -71,7 +71,7 @@ class ExpertPanel:
         if isinstance(error, ExpertConflictError):
             return AppError("这个专家已有新版本，本次未保存。请刷新后再编辑。")
         if isinstance(error, ProtectedExpertError):
-            return AppError("内置专家标识受保护，只能修改显示名、描述和角色提示词。")
+            return AppError("内置专家标识受保护，可修改显示名、描述、角色提示词和工具。")
         if isinstance(error, UnknownExpertError):
             return AppError("没有找到这个专家，可能已经在别处被删除。")
         if isinstance(error, ExpertStorageError):
@@ -106,6 +106,7 @@ class ExpertPanel:
                 "markdown": resolved.markdown,
                 "description": resolved.identity.description,
                 "body": resolved.identity.editable_body,
+                "tools": sorted(resolved.identity.tools),
             }
 
         try:

@@ -67,13 +67,13 @@ ALLOCATION = f"""Before delegating writes, freeze one item per workstream in sub
 
 _EXPERT_BOUNDARY = "Do not delegate or write to long-term memory."
 _DEFAULT_NAMES = ("coder", "runner", "quality-sampler", "observer")
-DEFAULT_PROFESSORS = Path(__file__).resolve().parents[2] / "config" / "agents" / "professors"
+DEFAULT_PROFESSORS = Path(__file__).resolve().parents[3] / "config" / "agents" / "professors"
 _BUILTIN_TEXT = tuple(
     (DEFAULT_PROFESSORS / f"{name}.md").read_text(encoding="utf-8").rstrip("\r\n")
     for name in _DEFAULT_NAMES
 )
 _FIELDS = frozenset(("name", "description", "role", "reasoning", "tools", "compact_at", "reuse"))
-_TOOL_KINDS = frozenset(("read", "edit", "exec"))
+_TOOL_KINDS = frozenset(("read", "edit", "exec", "all"))
 _MAX_BYTES = 64 * 1024
 
 
@@ -121,8 +121,10 @@ def _identity(fields: dict[str, str], body: str, base: Identity | None = None) -
     if "tools" in fields:
         requested = _tools_field(fields["tools"])
         if not requested <= _TOOL_KINDS:
-            raise ValueError("tools must be a comma-separated list of read, edit and/or exec.")
-        tools = requested & base.tools if base else requested
+            raise ValueError(
+                "tools must be all or a comma-separated list of read, edit and/or exec."
+            )
+        tools = requested
     reuse = base.reuse if base else False
     if "reuse" in fields:
         flag = fields["reuse"].casefold()
@@ -168,9 +170,8 @@ def builtin_markdown(name: str) -> str | None:
 def parse_controlled(markdown: str, *, name: str, ceiling: Identity) -> Identity:
     """Parse catalog-controlled Markdown into the existing runtime identity shape.
 
-    The catalog's display ``name`` and permission ``ceiling`` are authoritative. A header may tighten tools,
-    reuse or the model-role ceiling, and may repeat the same name; attempts to exceed the ceiling or use a
-    conflicting name are rejected instead of silently widening the expert. Unknown header fields stay ignored,
+    The catalog supplies the name and defaults. Tools are user-selected, including all;
+    role and reuse retain their existing rules. Unknown header fields stay ignored,
     as they are in legacy override files.
     """
     fields, body = split_front_matter(markdown, require_name=False)
@@ -178,17 +179,13 @@ def parse_controlled(markdown: str, *, name: str, ceiling: Identity) -> Identity
     if declared and declared.casefold() != name.casefold():
         raise ValueError("Front matter name must match the catalog entry name.")
     fields["name"] = name
-    if "tools" in fields:
-        requested = _tools_field(fields["tools"])
-        if not requested <= _TOOL_KINDS:
-            raise ValueError("tools must be a comma-separated list of read, edit and/or exec.")
-        if not requested <= ceiling.tools:
-            raise ValueError("tools cannot exceed the controlled permission ceiling.")
     if fields.get("role") == "worker" and ceiling.role == "light":
         raise ValueError("role cannot exceed the controlled permission ceiling.")
     if fields.get("reuse", "").casefold() == "true" and not ceiling.reuse:
         raise ValueError("reuse cannot exceed the controlled permission ceiling.")
     parsed = replace(_identity(fields, body, ceiling), name=name)
+    if "all" in parsed.tools:
+        return replace(parsed, instructions=parsed.editable_body)
     if parsed.instructions.split("\n")[-1] != _EXPERT_BOUNDARY:
         instructions = (
             f"{parsed.instructions}\n{_EXPERT_BOUNDARY}"

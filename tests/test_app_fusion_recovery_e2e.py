@@ -59,7 +59,8 @@ def test_returning_a_queued_resume_does_not_continue_a_fusion_task(tmp_path):
     run(scenario())
 
 
-def test_expert_approval_is_answered_on_main_while_it_waits_for_the_order(tmp_path):
+@pytest.mark.parametrize("kind", ["permission", "question"])
+def test_expert_approval_is_answered_on_main_while_it_waits_for_the_order(tmp_path, kind):
     import json
     import os
     from pathlib import Path
@@ -79,6 +80,14 @@ def test_expert_approval_is_answered_on_main_while_it_waits_for_the_order(tmp_pa
                 LIGHT,
             )
             settings.fusion_preference = 25
+            if kind == "question":
+                await rig.core.call(
+                    "experts.update",
+                    {
+                        "stableId": "Coder",
+                        "markdown": "---\ntools: all\n---\nAsk about the fixture.",
+                    },
+                )
             (rig.project / "evidence.txt").write_text("fixture", encoding="utf-8")
             await rig.reload()
             await select_fusion(rig)
@@ -116,7 +125,13 @@ def test_expert_approval_is_answered_on_main_while_it_waits_for_the_order(tmp_pa
                     "task_budget", {"task_id": task(body), "is_newrun": 1}, call_id="budget"
                 ),
                 lambda body: call("task_push", {"task_id": task(body)}, call_id="push"),
-                call("create_file", {"file_path": "approved.txt", "content": "approved"}),
+                call("create_file", {"file_path": "approved.txt", "content": "approved"})
+                if kind == "permission"
+                else call(
+                    "ask_user",
+                    {"questions": [{"question": "Which fixture?", "options": ["Keep", "Change"]}]},
+                    call_id="question",
+                ),
                 call("work_order_notice", {}, call_id="waiting"),
                 say("The expert write completed."),
                 lambda body: call(
@@ -130,19 +145,27 @@ def test_expert_approval_is_answered_on_main_while_it_waits_for_the_order(tmp_pa
             assert main.autonomy == "ask"
             await wait_for(lambda: main.agent_prompts() or not main.busy)
             assert main.agent_prompts(), main.saved.items
-            await rig.wait_for(".prompt.perm")
+            card = ".prompt.perm" if kind == "permission" else ".prompt.ask"
+            await rig.wait_for(card)
             await wait_for(
                 lambda: "waiting" in main.transcript.active_turn.tools
                 and main.transcript.active_turn.tools["waiting"].status == "running"
             )
             assert not (rig.project / "approved.txt").exists()
-            await rig.shot(
-                ".prompt.perm", Path(os.environ["WITTYCODE_TEST_EVIDENCE"]) / "expert-approval.png"
-            )
-            await rig.click(".prompt.perm .btn.primary")
-            await rig.wait_for(".prompt.perm", 0)
+            await rig.shot(card, Path(os.environ["WITTYCODE_TEST_EVIDENCE"]) / f"expert-{kind}.png")
+            if kind == "question":
+                await rig.click_text(card + " .opt", "Keep")
+            await rig.click(card + " .btn.primary")
+            await rig.wait_for(card, 0)
             await rig.wait_text(".transcript", "Main checked the approved delivery.")
-            assert (rig.project / "approved.txt").read_text() == "approved"
+            await wait_for(lambda: not main.busy)
+            if kind == "permission":
+                assert (rig.project / "approved.txt").read_text() == "approved"
+            else:
+                from tests.test_fusion_identity_runtime import _output
+
+                child = next(view.controller for view in main.agents.values())
+                assert "Keep" in _output(child, "question")
             assert main.saved.turns[-1].status == "done"
         finally:
             await rig.finish()

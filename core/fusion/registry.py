@@ -27,7 +27,7 @@ from core.fusion.expert import Expert
 from core.fusion.errors import WittyFusionRestoreError
 from core.fusion.policy import FusionError, Policy, SEATS, SEAT_ROLES, valid_model
 from core.fusion import verification_case, router
-from core.fusion.identity import load
+from core.fusion.catalog.identity import load
 from core.fusion.metrics import RETAINED_TASKS, retained_tasks
 
 _IDENTITIES = load(None).names

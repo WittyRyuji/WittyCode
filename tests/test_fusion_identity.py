@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from core.fusion.identity import (
+from core.fusion.catalog.identity import (
     DECOMPOSITION,
     Identity,
     display_name,
@@ -60,54 +60,6 @@ def test_builtin_identity_fields(name, role, tools, reuse, instruction):
 
 def test_display_name():
     assert display_name("Coder", "Login flow") == "Coder-Login flow"
-
-
-def test_overrides_inherit_but_can_only_tighten_permissions(tmp_path):
-    coder_body = (
-        "Inspect the brief.\n\n    Preserve Markdown indentation.\n\n---\nCheck the result."
-    )
-    (tmp_path / "not-the-identity-name.md").write_bytes(
-        (
-            "---\nname: cOdEr\ndescription: Apply changes: focused work only.\nrole: light\nreasoning: high\n"
-            "tools: read, exec\ncompact_at: 75\nreuse: false\nunknown: ignored\n---\n" + coder_body
-        )
-        .replace("\n", "\r\n")
-        .encode("utf-8-sig")
-    )
-    (tmp_path / "runner.md").write_text(
-        "---\nname: RUNNER\ntools: read, edit, exec\nreuse: true\n---\nRun checks.",
-        encoding="utf-8",
-    )
-    (tmp_path / "observer.md").write_text(
-        "---\nname: Observer\ntools: exec, edit\n---\nObserve.", encoding="utf-8"
-    )
-    (tmp_path / "main.md").write_text(
-        "---\nname: MaIn\nrole: ignored\n---\nNew routing skill.", encoding="utf-8"
-    )
-    (tmp_path / "ignore.txt").write_text("Not a Markdown identity", encoding="utf-8")
-
-    identities = load(tmp_path)
-    assert identities.problems == ()
-    assert identities.names == load(None).names
-    assert identities.get("Coder") == Identity(
-        "Coder",
-        "Apply changes: focused work only.",
-        "light",
-        "high",
-        frozenset({"read", "exec"}),
-        75,
-        False,
-        coder_body,
-    )
-    runner = identities.get("Runner")
-    assert runner.tools == {"read", "exec"}
-    assert runner.reuse is False
-    assert runner.description == load(None).get("Runner").description
-    assert runner.instructions == "Run checks."
-    assert identities.get("Observer").tools == frozenset()
-    assert identities.get("QualitySampler") == load(None).get("QualitySampler")
-    assert identities.get("main") is None
-    assert identities.main == "New routing skill."
 
 
 @pytest.mark.parametrize("value, expected", [("", None), ("1", 1), ("100", 100)])
@@ -203,20 +155,6 @@ def test_controlled_identity_keeps_custom_name_and_tightened_permissions():
         False,
         "Inspect first.\nDo not delegate or write to long-term memory.",
     )
-
-
-@pytest.mark.parametrize(
-    "markdown, problem",
-    [
-        ("---\nname: Another\n---\nBody", "must match"),
-        ("---\ntools: read, edit\n---\nBody", "tools cannot exceed"),
-        ("---\nrole: worker\n---\nBody", "role cannot exceed"),
-        ("---\nreuse: true\n---\nBody", "reuse cannot exceed"),
-    ],
-)
-def test_controlled_identity_rejects_elevation_instead_of_widening(markdown, problem):
-    with pytest.raises(ValueError, match=problem):
-        parse_controlled(markdown, name="Read-only helper", ceiling=load(None).get("Runner"))
 
 
 def test_controlled_identity_accepts_legacy_document_without_catalog_duplicated_name():

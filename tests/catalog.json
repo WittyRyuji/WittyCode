@@ -103,8 +103,14 @@
       "cases": []
     },
     "F17": {
-      "state": "pending",
-      "cases": []
+      "state": "verified",
+      "cases": [
+        "tests/fusion/test_identity_tools.py",
+        "tests/test_archive_recall_tool.py::test_a_bound_session_recalls_the_archived_original",
+        "tests/test_app_expert_catalog_e2e.py::test_identity_tool_dropdown_writes_builtin_all_and_custom_categories",
+        "tests/test_app_fusion_recovery_e2e.py::test_expert_approval_is_answered_on_main_while_it_waits_for_the_order",
+        "desktop/frontend/check/expert-tools.test.mjs"
+      ]
     },
     "P1": {
       "state": "pending",
@@ -246,6 +252,9 @@
     "desktop/frontend/check/electron-transport.test.mjs": [
       "script"
     ],
+    "desktop/frontend/check/expert-tools.test.mjs": [
+      "script"
+    ],
     "desktop/frontend/check/factory.test.mjs": [
       "script"
     ],
@@ -372,6 +381,14 @@
       "test_truncated_stream_can_correct_and_exhausted_corrections_remain_unknown",
       "test_unsent_inference_request_releases_its_call_reservation",
       "test_zero_match_search_has_no_independent_file_count_limit"
+    ],
+    "tests/fusion/test_identity_tools.py": [
+      "test_a_new_all_worker_can_ask_main_write_and_use_its_own_recall_contract",
+      "test_all_exposes_the_full_session_manifest_and_runs_external_and_memory_writes",
+      "test_all_is_independent_of_the_work_type_and_survives_catalog_reopen",
+      "test_builtin_tools_are_versioned_and_can_be_changed_to_all",
+      "test_legacy_markdown_and_existing_work_type_changes_keep_user_selected_tools",
+      "test_non_all_maps_mcp_tools_to_their_configured_category"
     ],
     "tests/fusion/test_permission_passthrough.py": [
       "test_check_seats_use_their_identity_and_run_acceptance_commands",
@@ -616,7 +633,8 @@
       "test_you_can_type_and_send_while_the_session_is_still_connecting"
     ],
     "tests/test_app_expert_catalog_e2e.py": [
-      "test_builtin_expert_edits_text_without_replacing_identity"
+      "test_builtin_expert_edits_text_without_replacing_identity",
+      "test_identity_tool_dropdown_writes_builtin_all_and_custom_categories"
     ],
     "tests/test_app_files.py": [
       "test_a_file_is_read_from_the_project_with_its_line",
@@ -2214,11 +2232,9 @@
       "test_legacy_oversize_version_stays_readable_but_new_versions_are_rejected",
       "test_multibyte_body_uses_the_utf8_upper_bound_not_the_character_estimate",
       "test_namespace_collisions_are_rejected_and_deleted_names_can_be_reused",
-      "test_observer_is_reserved_and_custom_observation_cannot_be_widened",
       "test_stable_id_rejects_paths_whitespace_and_overlong_values",
       "test_unmatched_body_identity_never_publishes_bytes",
-      "test_update_enable_disable_and_delete_keep_frozen_versions_resolvable",
-      "test_update_revalidates_markdown_against_a_changed_work_type_ceiling"
+      "test_update_enable_disable_and_delete_keep_frozen_versions_resolvable"
     ],
     "tests/test_fusion_gates.py": [
       "test_default_and_independent_gate_overrides",
@@ -2233,16 +2249,12 @@
       "test_builtin_identity_fields",
       "test_controlled_identity_accepts_legacy_document_without_catalog_duplicated_name",
       "test_controlled_identity_keeps_custom_name_and_tightened_permissions",
-      "test_controlled_identity_rejects_elevation_instead_of_widening",
       "test_display_name",
       "test_missing_folder_is_the_usual_case_and_an_unreadable_one_is_a_problem",
-      "test_overrides_inherit_but_can_only_tighten_permissions",
       "test_unreadable_broken_and_oversized_files_do_not_block_good_overrides",
       "test_valid_compact_points_and_empty_tools"
     ],
-    "tests/test_fusion_identity_runtime.py": [
-      "test_current_profile_refreshes_text_but_preserves_legacy_limits"
-    ],
+    "tests/test_fusion_identity_runtime.py": [],
     "tests/test_fusion_inject.py": [
       "test_carry_table",
       "test_entry_request_and_count_limits",

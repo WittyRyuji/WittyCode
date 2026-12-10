@@ -182,18 +182,13 @@ class HarnessTools:
 
     def identity_refusal(self, name: str) -> str:
         kinds = self.identity_tools
-        if kinds is None:
+        if kinds is None or "all" in kinds:
             return ""
         spec = self.registry.get(name)
         mcp = self._mcp.get(name)
         if mcp is not None:
             _, tool = mcp
-            if tool.server == "wittycode-memory":
-                if tool.name not in ("memory_search", "memory_read"):
-                    return IDENTITY_REFUSAL
-                kind = "read"
-            else:
-                kind = "read" if tool.read_only else "edit"
+            kind = "read" if tool.read_only else "edit"
         elif spec is not None:
             kind = spec.kind
         elif (operation := self.turn_operations.get(name)) is not None:

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 
-from core.fusion.identity import WORK_ITEM_ROLES, load
+from core.fusion.catalog.identity import WORK_ITEM_ROLES, load
 
 _IDENTITIES = load(None)
 _MAX_WORKSTREAM = 160

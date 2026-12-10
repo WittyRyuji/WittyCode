@@ -396,7 +396,7 @@ export interface ExpertCatalogView {
   experts: ExpertSummary[];
   workTypes: { id: string; label: string }[];
 }
-export interface ExpertDetail { expert: ExpertSummary; markdown: string; description: string; body: string }
+export interface ExpertDetail { expert: ExpertSummary; markdown: string; description: string; body: string; tools: string[] }
 export interface ExpertDraft {
   stableId?: string;
   name: string;

@@ -14,9 +14,9 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Any
 
-from core.fusion import identity
+from core.fusion.catalog import identity
 from core.fusion.backends import native_model
-from core.fusion.identity import display_name
+from core.fusion.catalog.identity import display_name
 from core.fusion.policy import FusionError
 from core.fusion.reasoning import configured_effort
 from core.harness.binding import InstanceBinding
@@ -137,8 +137,8 @@ class ExpertDirectory:
         return loaded
 
     async def current_profile(self, name: str) -> identity.Identity:
-        # Legacy briefs use configs/agents for machine settings; catalog edits replace only the text.
-        from core.fusion.expert_catalog import ExpertCatalogError
+        # Legacy machine settings remain; catalog edits supply current text and tool selection.
+        from core.fusion.catalog.expert_catalog import ExpertCatalogError
 
         legacy = self.identities.get(name)
         if legacy is None:
@@ -151,6 +151,7 @@ class ExpertDirectory:
             return legacy
         return replace(
             legacy,
+            tools=resolved.identity.tools,
             description=resolved.identity.description,
             instructions=resolved.instructions,
             display_name=resolved.identity.display_name,

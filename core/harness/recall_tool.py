@@ -21,8 +21,8 @@ shared ledger (``<sid>/turn-budget.json`` survives a restart, a retry and a back
 margin the next request still has. ``tool_data`` (call arguments) can ask for an object but can never open the
 archive by itself: the gate still requires a concrete need.
 
-Fusion experts never get the parent session's archive: an expert's own context is never bound and
-``toolset.identity_refusal`` refuses the name outright for an expert identity.
+Fusion experts never get the parent session's archive. An identity with tools: all binds its own
+archive; other identities retain their existing tool selection.
 
 The result is session evidence delivered under the turn ledger, so it must not become retained output the ledger
 never charged — ``read_output`` would otherwise re-serve the archive past the budget (final design §6.5). Two

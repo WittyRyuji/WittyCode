@@ -12,7 +12,7 @@ from dataclasses import replace
 
 import pytest
 
-from core.fusion.identity import Identity
+from core.fusion.catalog.identity import Identity
 from core.fusion.first_pack import (
     FIRST_PACK_P9_ITEMS,
     FIRST_PACK_SECTION_TOKENS,

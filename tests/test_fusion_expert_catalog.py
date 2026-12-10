@@ -17,9 +17,9 @@ from pathlib import Path
 
 import pytest
 
-from core.fusion import expert_catalog as catalog_module
-from core.fusion import catalog_storage
-from core.fusion.expert_catalog import (
+from core.fusion.catalog import expert_catalog as catalog_module
+from core.fusion.catalog import storage as catalog_storage
+from core.fusion.catalog.expert_catalog import (
     MAX_P1_SERIALIZED_UTF8,
     WORK_TYPE_LABELS,
     WORK_TYPES,
@@ -30,7 +30,7 @@ from core.fusion.expert_catalog import (
     UnknownExpertError,
     split_tags,
 )
-from core.fusion.identity import load
+from core.fusion.catalog.identity import load
 from core.fusion.first_pack import FIRST_PACK_SECTION_TOKENS, FIRST_PACK_TOKENS
 
 
@@ -113,11 +113,6 @@ def test_builtin_text_edits_keep_canonical_capabilities_and_frozen_versions(tmp_
         and profile.editable_body == "Review inventory."
     )
     assert profile.instructions.endswith("\nDo not delegate or write to long-term memory.")
-    assert (profile.tools, profile.reuse, profile.role) == (
-        factory.identity.tools,
-        factory.identity.reuse,
-        factory.identity.role,
-    )
 
 
 def test_builtin_update_checks_conflicts_and_never_changes_protected_fields(tmp_path):
@@ -139,7 +134,6 @@ def test_builtin_update_checks_conflicts_and_never_changes_protected_fields(tmp_
         *(
             {"markdown": _markdown(header=header + "\n")}
             for header in (
-                "tools: read, exec",
                 "role: worker",
                 "reuse: true",
                 "name: Coder",
@@ -185,25 +179,6 @@ def test_every_stable_work_type_maps_to_existing_identity_permissions(
     assert resolved.identity.reuse is reuse
     assert resolved.identity.instructions.endswith("Do not delegate or write to long-term memory.")
     assert set(WORK_TYPES) == {"execute", "manage", "review", "research", "verify", "observe"}
-
-
-def test_observer_is_reserved_and_custom_observation_cannot_be_widened(tmp_path):
-    catalog = _catalog(tmp_path)
-    with pytest.raises(ProtectedExpertError):
-        catalog.create(
-            stable_id="watcher",
-            name="Observer",
-            work_type="observe",
-            markdown=_markdown("Watch.", "tools: read\n"),
-        )
-    for header in ("tools: read, exec\n", "role: worker\n", "reuse: true\n"):
-        with pytest.raises(ValueError, match="cannot exceed"):
-            catalog.create(
-                stable_id="watcher",
-                name="Watcher",
-                work_type="observe",
-                markdown=_markdown("Watch.", header),
-            )
 
 
 def test_create_list_get_snapshot_and_work_type_tag_index_are_lightweight(tmp_path, monkeypatch):
@@ -284,25 +259,6 @@ def test_update_enable_disable_and_delete_keep_frozen_versions_resolvable(tmp_pa
     with pytest.raises(ExpertCatalogError, match="tombstone"):
         catalog.resolve_version("versioned", 5)
     assert catalog.snapshot().revision == 5
-
-
-def test_update_revalidates_markdown_against_a_changed_work_type_ceiling(tmp_path):
-    catalog = _catalog(tmp_path)
-    catalog.create(
-        stable_id="ceiling-change",
-        name="Ceiling",
-        work_type="execute",
-        markdown=_markdown("Body.", "tools: read, edit, exec\n"),
-    )
-    with pytest.raises(ValueError, match="tools cannot exceed"):
-        catalog.update("ceiling-change", work_type="review")
-    unchanged = catalog.get("ceiling-change")
-    assert unchanged.work_type == "execute" and unchanged.version == 1
-    updated = catalog.update(
-        "ceiling-change", work_type="review", markdown=_markdown("Body.", "tools: read, exec\n")
-    )
-    assert updated.version == 2 and updated.role == "worker"
-    assert catalog.resolve("ceiling-change").identity.tools == {"read", "exec"}
 
 
 def test_legacy_crlf_bom_markdown_is_normalized_and_remains_parseable(tmp_path):

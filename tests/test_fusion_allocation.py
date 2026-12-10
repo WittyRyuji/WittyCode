@@ -23,7 +23,7 @@ from dataclasses import replace
 import pytest
 
 from core.fusion import router
-from core.fusion import identity
+from core.fusion.catalog import identity
 from core.fusion.tool_contract import ROUTE_DECLARATION
 from core.fusion.policy import FusionError, Policy
 from core.fusion.registry import FusionRegistry

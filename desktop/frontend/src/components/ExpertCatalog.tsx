@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
 import { messageOf } from "../lib/errors";
+import { defaultExpertTools, EXPERT_TOOLS, toolsFromMarkdown, withExpertTools } from "../lib/expertTools";
 import { useStore } from "../store";
 import type { ExpertCatalogView, ExpertDetail, ExpertDraft, ExpertSummary } from "../../protocol";
 import { Select, Stack, Switch } from "./formkit";
@@ -50,7 +51,7 @@ async function designCall(method: string, params: Record<string, unknown>): Prom
     if (!expert) throw new Error("没有找到这个专家。");
     const markdown = designCatalog.markdown[expert.stableId];
     const [, header, ...body] = markdown.split(/^---$/m);
-    return { expert: clone(expert), markdown, description: header?.match(/^description: *(.*)$/m)?.[1] ?? "", body: body.join("---").trim() };
+    return { expert: clone(expert), markdown, description: header?.match(/^description: *(.*)$/m)?.[1] ?? "", body: body.join("---").trim(), tools: toolsFromMarkdown(markdown, defaultExpertTools(expert.workType)) };
   }
   const id = String(params.stableId ?? "").trim();
   if (method === "experts.setEnabled") {
@@ -155,7 +156,19 @@ export function ExpertCatalog() {
 
   useEffect(() => { void load(); }, []);
 
-  const workItems = (view?.workTypes ?? DESIGN_WORK_TYPES).map((type) => ({ id: type.id, label: `${type.label} · ${type.id}`, checked: draft.workType === type.id, onSelect: () => setDraft((cur) => ({ ...cur, workType: type.id })) }));
+  const workItems = (view?.workTypes ?? DESIGN_WORK_TYPES).map((type) => ({ id: type.id, label: `${type.label} · ${type.id}`, checked: draft.workType === type.id, onSelect: () => setDraft((cur) => ({ ...cur, workType: type.id, ...(creating ? { markdown: withExpertTools(cur.markdown, defaultExpertTools(type.id)) } : {}) })) }));
+  const tools = toolsFromMarkdown(draft.markdown, detail?.tools ?? defaultExpertTools(draft.workType));
+  const toolItems = EXPERT_TOOLS.map((tool) => ({
+    ...tool,
+    checked: tools.includes(tool.id),
+    onSelect: () => setDraft((cur) => {
+      const current = toolsFromMarkdown(cur.markdown, detail?.tools ?? defaultExpertTools(cur.workType));
+      const selected = tool.id === "all" ? (current.includes("all") ? [] : ["all"])
+        : current.includes(tool.id) ? current.filter((id) => id !== tool.id)
+        : [...current.filter((id) => id !== "all"), tool.id];
+      return { ...cur, markdown: withExpertTools(cur.markdown, selected) };
+    }),
+  }));
   const selected = detail?.expert;
   const builtin = Boolean(selected?.builtin) && !creating;
   const textChanged = builtin && (description !== detail?.description || body !== detail?.body);
@@ -171,14 +184,14 @@ export function ExpertCatalog() {
   };
   const startCreate = () => {
     setCreating(true); setDetail(null); setError(""); setResult("");
-    setDraft({ stableId: "", name: "", workType: "execute", tags: "", enabled: true, markdown: "---\ndescription: \ntools: read\n---\n在这里写专家指令。" });
+    setDraft({ stableId: "", name: "", workType: "execute", tags: "", enabled: true, markdown: withExpertTools("---\ndescription: \n---\n在这里写专家指令。", defaultExpertTools("execute")) });
   };
   const save = async () => {
     setBusy(true); setError(""); setResult("");
     try {
       const method = creating ? "experts.create" : "experts.update";
       const edits = builtin ? { stableId: draft.stableId, name: draft.name,
-        ...(textChanged ? { markdown: `---\ndescription: ${description}\n---\n${body}` } : {}) } : draft;
+        ...(textChanged || draft.markdown !== detail?.markdown ? { markdown: withExpertTools(`---\ndescription: ${description}\n---\n${body}`, tools) } : {}) } : draft;
       const next = await expertCall(method, { ...edits, ...(!creating && { expectedVersion: selected?.version }) });
       setView(next); setCreating(false);
       await open(draft.stableId, true);
@@ -261,21 +274,24 @@ export function ExpertCatalog() {
         <div style={{ flex: "1 1 240px" }}><Stack label="稳定标识" hint="创建后不可改；运行时按它和版本哈希冻结引用。"><input className="textin mono selectable" value={draft.stableId} aria-label="专家稳定标识" placeholder="例如 review-security" disabled={busy || !creating} onChange={(e) => setDraft({ ...draft, stableId: e.target.value.trim() })} /></Stack></div>
         <div style={{ flex: "1 1 240px" }}><Stack label="显示名"><input className="textin selectable" value={draft.name} aria-label="专家显示名" disabled={busy} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Stack></div>
       </div>
+      <Stack label="工具" hint="勾选读取、编辑、执行；All 可使用会话提供的任意工具。执行仍按 Main 当前权限确认。">
+        <Select value={toolItems.filter((item) => item.checked).map((item) => item.label).join("、") || "未选择工具"} ariaLabel="专家工具" disabled={busy} items={toolItems} />
+      </Stack>
       {builtin ? <>
         <Stack label="描述"><input className="textin selectable" aria-label="专家描述" value={description} disabled={busy} onChange={(e) => setDescription(e.target.value)} /></Stack>
-        <Stack label="角色提示词" hint="写下专家的职责和工作方式。系统权限、派工范围和报告要求仍由 Fusion 控制。">
+        <Stack label="角色提示词" hint="写下专家的职责和工作方式。工具按你的选择提供，执行按 Main 当前权限确认。">
           <textarea className="rules-editor selectable" rows={6} aria-label="专家角色提示词" value={body} disabled={busy} spellCheck={false} onChange={(e) => setBody(e.target.value)} />
         </Stack>
       </> : <>
       <div className="pe-row">
-        <div style={{ flex: "1 1 240px" }}><Stack label="工作类型" hint="类型决定权限上限；Markdown 只能收紧，不能抬高。"><Select value={workItems.find((item) => item.checked)?.label ?? draft.workType} ariaLabel="专家工作类型" disabled={busy} items={workItems} /></Stack></div>
+        <div style={{ flex: "1 1 240px" }}><Stack label="工作类型" hint="用于分类；新建时提供默认工具，之后可独立选择。"><Select value={workItems.find((item) => item.checked)?.label ?? draft.workType} ariaLabel="专家工作类型" disabled={busy} items={workItems} /></Stack></div>
         <div style={{ flex: "0 0 auto" }}><Stack label="启用"><div className="pe-check"><Switch on={draft.enabled} disabled={busy} label="专家启用" onChange={(enabled) => setDraft({ ...draft, enabled })} /><span>{draft.enabled ? "启用" : "停用"}</span></div></Stack></div>
       </div>
       <Stack label="Tags" hint="用空格分隔；保存时去重，大小写不敏感但保留第一次的写法。">
         <input className="textin selectable" value={draft.tags} aria-label="专家 Tags" placeholder="security review api" disabled={busy} onChange={(e) => setDraft({ ...draft, tags: e.target.value })} />
         <div className="expert-tag-chips">{tags.map((tag) => <span key={tag} className="src-tag">{tag}</span>)}</div>
       </Stack>
-      <Stack label="Markdown 指令" hint="正文是运行时注入的专家说明；目录字段决定名称、工作类型和标签，front matter 只能收紧工具、角色或复用权限。">
+      <Stack label="Markdown 指令" hint="正文是运行时注入的专家说明；tools 可写 all 或读取、编辑、执行的类别。也可在上方直接勾选。">
         <textarea className="rules-editor selectable" rows={13} value={draft.markdown} aria-label="专家 Markdown 指令" disabled={busy} spellCheck={false} onChange={(e) => setDraft({ ...draft, markdown: e.target.value })} />
       </Stack>
       </>}
