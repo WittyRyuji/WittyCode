@@ -82,7 +82,7 @@
     "L6|core/harness/recall_tool.py|core/session/recall.py:_asks_verbatim",
     "L6|core/harness/recall_tool.py|core/session/recall.py:_content_terms",
     "L6|core/harness/recall_tool.py|core/session/recall.py:_declines_verbatim",
-    "L6|core/provider/grok.py|core/provider/api/entries.py:_NO_KEY",
+    "L6|core/provider/grok.py|core/provider/api/models.py:_NO_KEY",
     "L6|desktop/setting/official_skill.py|core/extension/skills.py:_read"
   ],
   "residue": [
@@ -348,8 +348,7 @@
     "path|core/provider/acp/rpc.py",
     "path|core/provider/acp/session_options.py",
     "path|core/provider/acp/wire_values.py",
-    "path|core/provider/api/entries.py",
-    "path|core/provider/api/model_specs.py",
+    "path|core/provider/api/models.py",
     "path|core/provider/api/store.py",
     "path|core/provider/api/transport.py",
     "path|core/provider/chatgpt/account.py",
@@ -818,7 +817,7 @@
     "reference|core/provider/acp/turn.py|core.session.turn",
     "reference|core/provider/api/discovery.py|core.provider.api.entries",
     "reference|core/provider/api/draft.py|core.provider.api.entries",
-    "reference|core/provider/api/entries.py|core.provider.api.aws",
+    "reference|core/provider/api/models.py|core.provider.api.aws",
     "reference|core/provider/api/store.py|core.provider.api.aws",
     "reference|core/provider/api/store.py|core.provider.api.entries",
     "reference|core/provider/api/store.py|core.provider.api.model_specs",

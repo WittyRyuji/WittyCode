@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 from core.error.base import WittyError
 from desktop.localization.messages import message
-from core.provider.api.entries import ProviderError
+from core.provider.api.models import ProviderError
 from core.provider.openai.errors import ChatGPTError, friendly_failure as plan_failure
 from core.provider.acp.errors import friendly_failure as native_failure
 from core.provider.process_errors import EngineError

@@ -35,7 +35,7 @@ from core.memory.launch import new_run
 from core.prompt.attachment import IMAGE, PDF, Attachment
 from core.prompt.handoff import Handoff
 from core.prompt.interaction import QuestionView
-from core.provider.api.model_specs import economic_window
+from core.provider.api.models import economic_window
 from core.provider.inference import Usage
 from core.provider.openai.errors import ChatGPTError
 from core.provider.common.responses import user_item
@@ -513,7 +513,7 @@ class HarnessSession(SessionHandle):
         self._context.supports_images = info is not None and info.supports_images
         names = getattr(providers, "secret_environment_names", None)
         if names is not None:
-            from core.provider.api.entries import ProviderError
+            from core.provider.api.models import ProviderError
 
             try:
                 self._context.secret_env = await asyncio.to_thread(names)

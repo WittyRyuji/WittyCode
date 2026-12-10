@@ -97,7 +97,7 @@ from core.provider.api.draft import (
     _Draft,
     _parse_draft,
 )
-from core.provider.api.entries import (
+from core.provider.api.models import (
     _ENV_ANY,
     _NO_KEY,
     BEDROCK,
@@ -138,7 +138,7 @@ from core.provider.api.keys import (
     endpoint,
     seal,
 )
-from core.provider.api.model_specs import known_window
+from core.provider.api.models import known_window
 
 log = logging.getLogger(__name__)
 

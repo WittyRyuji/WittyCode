@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from core.provider.api.entries import ProviderError
+from core.provider.api.models import ProviderError
 from desktop.setting.profile import AppSettings
 from desktop.setting.provider_panel import ProviderPanel
 from tests.test_providers import draft, make_store

@@ -20,7 +20,7 @@ from core.provider.api.transport import ApiTransport, route_of
 from core.provider.common.chat_completions import build_body as chat_build_body
 from core.provider.common.responses import build_body as responses_build_body
 from core.provider.common.route import Route
-from core.provider.api.entries import EFFORTS, ProviderError
+from core.provider.api.models import EFFORTS, ProviderError
 from tests.fake_responses import say
 from tests.llm_support import FakeApi
 from tests.test_llm_backend import ask, model_id_of, request_for, settings_with, spec_of, store_for

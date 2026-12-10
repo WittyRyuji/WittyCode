@@ -23,7 +23,7 @@ from core.provider.inference import Finished, TextDone
 from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 from core.provider.api.transport import ApiTransport
-from core.provider.api.entries import ProviderError
+from core.provider.api.models import ProviderError
 from core.provider.api.store import ProviderStore
 from tests.llm_support import FakeApi, event_frame, event_stream, http_error
 

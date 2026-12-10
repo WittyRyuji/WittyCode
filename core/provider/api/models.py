@@ -14,6 +14,10 @@ import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+from core.provider.model import ModelInfo
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -494,3 +498,81 @@ def _provider_view(group: _Group, entries: Sequence[dict]) -> dict[str, Any]:
         elif mappings[0]:
             view["reasoningArgs"] = json.dumps(mappings[0], ensure_ascii=False)
     return view
+
+
+@lru_cache(maxsize=1)
+def _models() -> dict[str, dict]:
+    return json.loads(Path(__file__).with_name("model_specs.json").read_text(encoding="utf-8"))[
+        "models"
+    ]
+
+
+def known_window(model_id: str) -> int | None:
+    return _models().get(model_id.strip(), {}).get("contextWindow")
+
+
+def long_context_threshold(model_id: str) -> int | None:
+    """Documented API pricing boundary for exact ids only; subscription usage is not subject to it."""
+    return _models().get(model_id.strip(), {}).get("longContextThreshold")
+
+
+def economic_window(spec, window: int | None) -> int | None:
+    """Only documented, direct API billing: do not impose an API surcharge policy on subscriptions/gateways."""
+    from urllib.parse import urlsplit
+
+    if spec is None or urlsplit(spec.base_url).hostname != "api.openai.com":
+        return window
+    threshold = long_context_threshold(spec.native)
+    return min(window, threshold) if window and threshold else window
+
+
+def model_of(spec: ApiModelSpec) -> ModelInfo:
+    """The model as the engine lists it."""
+    return ModelInfo(
+        spec.id,
+        spec.display,
+        spec.efforts,
+        spec.reasoning,
+        spec.window,
+        f"{spec.provider_name} · {spec.native}",
+        spec.images,
+    )
+
+
+class ApiModels:
+    def __init__(self, providers, *, excluded_prefixes: tuple[str, ...] = ()) -> None:
+        self.providers = providers
+        self.excluded_prefixes = excluded_prefixes
+        self._specs: tuple[tuple[int, int], list[ApiModelSpec]] | None = None
+
+    def specs(self) -> list[ApiModelSpec]:
+        stamp = self.providers.api_stamp()
+        if self._specs is None or self._specs[0] != stamp:
+            self._specs = (
+                stamp,
+                [
+                    spec
+                    for spec in self.providers.api_models()
+                    if not spec.id.startswith(self.excluded_prefixes)
+                ],
+            )
+        return self._specs[1]
+
+    def spec(self, model_id: str) -> ApiModelSpec | None:
+        return next((spec for spec in self.specs() if spec.id == model_id), None)
+
+    async def list_models(self, *, refresh: bool = False) -> list[ModelInfo]:
+        if refresh:
+            self.invalidate()
+        return [model_of(spec) for spec in self.specs()]
+
+    def model_info(self, model_id: str) -> ModelInfo | None:
+        spec = self.spec(model_id)
+        return model_of(spec) if spec is not None else None
+
+    def model_window(self, model_id: str) -> int | None:
+        spec = self.spec(model_id)
+        return spec.window if spec is not None else None
+
+    def invalidate(self) -> None:
+        self._specs = None

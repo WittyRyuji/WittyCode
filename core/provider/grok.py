@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from core import protection as secret_protection
 from core.provider.openai.errors import ChatGPTError, RequestNotSent
 from core.provider.common.http import HttpClient
-from core.provider.api.entries import ApiModelSpec, _NO_KEY
+from core.provider.api.models import ApiModelSpec, _NO_KEY
 from core.session.archive_io import atomic_write
 
 AUTH_ORIGIN = "https://auth.x.ai"

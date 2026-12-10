@@ -43,7 +43,14 @@ from core.provider.api import is_api_model
 from core.provider import grok
 from core.provider.common.route import ANTHROPIC, CHAT, RESPONSES, Route
 from core.provider.common.sse import sse_data
-from core.provider.api.entries import BEDROCK, ApiModelSpec, BedrockPlan, ProviderError
+from core.provider.api.models import (
+    BEDROCK,
+    ApiModels,
+    ApiModelSpec,
+    BedrockPlan,
+    ProviderError,
+    model_of,
+)
 
 log = logging.getLogger(__name__)
 
@@ -56,19 +63,6 @@ class Providers(Protocol):
     def api_key(self, spec: ApiModelSpec) -> str | None: ...
     def api_headers(self, spec: ApiModelSpec) -> dict[str, str]: ...
     def bedrock_plan(self, spec: ApiModelSpec) -> BedrockPlan: ...
-
-
-def model_of(spec: ApiModelSpec) -> ModelInfo:
-    """The model as the engine lists it."""
-    return ModelInfo(
-        spec.id,
-        spec.display,
-        spec.efforts,
-        spec.reasoning,
-        spec.window,
-        f"{spec.provider_name} · {spec.native}",
-        spec.images,
-    )
 
 
 def route_of(spec: ApiModelSpec, key: str | None, headers: Mapping[str, str]) -> Route:
@@ -288,21 +282,11 @@ class ApiTransport:
         self.providers = providers
         self.http = http or HttpClient()
         self.grok = grok_subscription
-        self._specs: tuple[tuple[int, int], list[ApiModelSpec]] | None = None
+        self.directory = ApiModels(providers, excluded_prefixes=(grok.PREFIX,))
 
     def specs(self) -> list[ApiModelSpec]:
-        """The providers' models, read again only when their files changed (the loop asks for a window many times a turn)."""
-        stamp = self.providers.api_stamp()
-        if self._specs is None or self._specs[0] != stamp:
-            self._specs = (
-                stamp,
-                [
-                    spec
-                    for spec in self.providers.api_models()
-                    if not spec.id.startswith(grok.PREFIX)
-                ],
-            )
-        return self._specs[1] + self.grok.specs() if self.grok is not None else self._specs[1]
+        specs = self.directory.specs()
+        return specs + self.grok.specs() if self.grok is not None else specs
 
     def models(self) -> list[ModelInfo]:
         return [model_of(spec) for spec in self.specs()]
@@ -310,11 +294,7 @@ class ApiTransport:
     def spec(self, model_id: str) -> ApiModelSpec | None:
         if model_id.startswith(grok.PREFIX):
             return self.grok.spec(model_id) if self.grok is not None else None
-        return (
-            next((spec for spec in self.specs() if spec.id == model_id), None)
-            if is_api_model(model_id)
-            else None
-        )
+        return self.directory.spec(model_id) if is_api_model(model_id) else None
 
     async def route(self, spec: ApiModelSpec) -> Route:
         """The route with the key read now (it may need a command or Windows DPAPI)."""

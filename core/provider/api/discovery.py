@@ -20,7 +20,7 @@ from typing import Any
 from core.provider.api.draft import (
     _Draft,
 )
-from core.provider.api.entries import (
+from core.provider.api.models import (
     _host,
     _positive_int,
 )

@@ -26,7 +26,7 @@ from core.prompt.input import user_message
 from core.provider.api.transport import ApiTransport, api_failure, route_of
 from core.provider.api import is_api_model
 from core.provider.common.route import ANTHROPIC, CHAT, RESPONSES
-from core.provider.api.entries import ApiModelSpec, ProviderError, _Key
+from core.provider.api.models import ApiModelSpec, ProviderError, _Key
 from core.provider.api.store import ProviderStore
 from tests.fake_responses import say
 from tests.llm_support import FakeApi, http_error, lines_of

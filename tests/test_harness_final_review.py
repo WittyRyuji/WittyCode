@@ -29,7 +29,7 @@ from core.extension.connections import ConnectionStore
 from core.extension.mcp import McpClient, McpError
 from core.harness.toolset import mcp_name
 from core.provider.common.chat_completions import chat_messages
-from core.provider.api.entries import ProviderError
+from core.provider.api.models import ProviderError
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, say
 from tests.test_harness_mcp import PRELUDE, stub

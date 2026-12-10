@@ -24,7 +24,7 @@ import pytest
 from core.provider.api.environment import _registry_environment
 from core.provider.api.discovery import BEDROCK_TEST_NOTE
 from core.provider.api.store import MODELS_FILE_ENV, ProviderStore
-from core.provider.api.entries import ProviderError, custom_model_id
+from core.provider.api.models import ProviderError, custom_model_id
 
 SECRET = "sk-" + "SENTINEL-0123456789-abcdef-7Qd2"
 MASKED = "sk-" + "\u2022" * 8 + "7Qd2"

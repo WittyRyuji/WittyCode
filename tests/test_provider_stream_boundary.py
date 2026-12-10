@@ -31,7 +31,7 @@ async def exercise():
     sys.meta_path.insert(0, Isolate())
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from core.provider.api.transport import ApiTransport
-    from core.provider.api.entries import ApiModelSpec
+    from core.provider.api.models import ApiModelSpec
     from core.provider.inference import Finished, TextDelta
     from core.provider.openai.errors import ChatGPTError
 

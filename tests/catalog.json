@@ -438,6 +438,7 @@
       "test_shared_reader_keeps_a_delta_but_never_completes_an_unconfirmed_stream"
     ],
     "tests/provider/test_contracts.py": [
+      "test_api_models_contract_owns_cache_refresh_and_neutral_capabilities",
       "test_contracts_import_without_a_backend_or_execution_runtime",
       "test_models_and_stream_contracts_use_the_production_plan_directory_and_transport",
       "test_plan_account_and_sign_in_execute_the_shared_contracts",

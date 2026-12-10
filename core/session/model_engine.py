@@ -27,7 +27,8 @@ from core.fusion.backends import GUARDED
 from core.fusion.catalog.expert_catalog import CatalogSource
 from core.prompt.handoff import Handoff
 from core.provider.api import is_api_model
-from core.provider.api.transport import ApiTransport, model_of
+from core.provider.api.transport import ApiTransport
+from core.provider.api.models import model_of
 from core.provider.inference import Event, Shape
 from core.provider.chatgpt.account import AccountStore, TokenProvider
 from core.provider.chatgpt.models import ChatGPTModels, TurnServiceTier

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import subprocess
 import sys
 
@@ -121,6 +122,35 @@ def test_plan_account_and_sign_in_execute_the_shared_contracts(tmp_path):
                 await engine.close_all()
 
     asyncio.run(run())
+
+
+def test_api_models_contract_owns_cache_refresh_and_neutral_capabilities(tmp_path, monkeypatch):
+    config = settings_with(tmp_path, "https://catalog.invalid/v1")
+    store = store_for(config)
+    reads = []
+    original = store.api_models
+
+    def read():
+        reads.append(True)
+        return original()
+
+    monkeypatch.setattr(store, "api_models", read)
+    monkeypatch.setattr(store, "api_stamp", lambda: (1, 1))
+    directory: Models = ApiTransport(store).directory
+    assert isinstance(directory, Models)
+    models = asyncio.run(directory.list_models())
+    assert len(models) == 1 and type(models[0]) is ModelInfo
+    model = models[0]
+    assert directory.model_info(model.id) == model
+    assert directory.model_window(model.id) == 64_000 and len(reads) == 1
+    data = json.loads(config.read_text(encoding="utf-8"))
+    data["customModels"][0]["maxContextLimit"] = 128_000
+    config.write_text(json.dumps(data), encoding="utf-8")
+    assert directory.model_window(model.id) == 64_000 and len(reads) == 1
+    directory.invalidate()
+    assert directory.model_window(model.id) == 128_000 and len(reads) == 2
+    assert asyncio.run(directory.list_models(refresh=True))[0].context_window == 128_000
+    assert len(reads) == 3 and directory.model_info("missing") is None
 
 
 def test_transport_contract_executes_api_responses_without_a_plan_account(tmp_path):

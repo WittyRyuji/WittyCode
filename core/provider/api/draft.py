@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from core.provider.api.entries import (
+from core.provider.api.models import (
     _HEADER_NAME,
     _NO_KEY,
     BEDROCK,
