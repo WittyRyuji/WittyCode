@@ -631,7 +631,7 @@ def test_two_runs_are_compared_task_by_task(tmp_path, capsys):
 
 
 def test_a_real_run_of_an_api_model_from_the_command_line(tmp_path, monkeypatch, capsys):
-    from core.provider.api.store import ProviderStore
+    from core.provider.api.account import ApiAccount
     from tests.llm_support import FakeApi
 
     monkeypatch.setenv("EVAL_TEST_KEY", "sk-" + "eval-test")
@@ -666,9 +666,7 @@ def test_a_real_run_of_an_api_model_from_the_command_line(tmp_path, monkeypatch,
         }
         models.write_text(json.dumps({"customModels": [entry]}), encoding="utf-8")
         model = (
-            ProviderStore(models_file=models, sidecar=tmp_path / "providers.json")
-            .api_models()[0]
-            .id
+            ApiAccount(models_file=models, sidecar=tmp_path / "providers.json").api_models()[0].id
         )
         # WittyCode's own folder (here the test's) names this provider otherwise: a run must not read it.
         from desktop.setting.profile import default_settings_path
@@ -688,7 +686,7 @@ def test_a_real_run_of_an_api_model_from_the_command_line(tmp_path, monkeypatch,
         default_settings_path().with_name("providers.json").write_text(
             json.dumps(named), encoding="utf-8"
         )
-        desktop = ProviderStore(models_file=models, profile_root=default_settings_path().parent)
+        desktop = ApiAccount(models_file=models, profile_root=default_settings_path().parent)
         assert desktop.api_models()[0].id.startswith("api:the-users-own:") and model.startswith(
             "api:auto-"
         )

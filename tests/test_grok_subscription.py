@@ -25,7 +25,7 @@ from core.provider.inference import Shape, TextDone
 from core.provider.common.responses import build_request
 from core.provider import grok
 from core.provider.api.transport import ApiTransport
-from core.provider.api.store import ProviderStore
+from core.provider.api.account import ApiAccount
 from tests.fake_responses import say
 
 ACCESS = "access-" + "demo-subscription-token"
@@ -103,8 +103,8 @@ class FakeGrok(HttpClient):
             yield ""
 
 
-def make_store(tmp_path: Path) -> ProviderStore:
-    return ProviderStore(models_file=tmp_path / "models.json", sidecar=tmp_path / "providers.json")
+def make_store(tmp_path: Path) -> ApiAccount:
+    return ApiAccount(models_file=tmp_path / "models.json", sidecar=tmp_path / "providers.json")
 
 
 @pytest.fixture(autouse=True)

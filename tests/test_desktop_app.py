@@ -1238,12 +1238,12 @@ def test_a_page_reinit_resends_every_open_conversation(tmp_path):
 
 
 def test_an_unreadable_providers_file_is_reported_and_the_app_still_starts(tmp_path):
-    from core.provider.api.store import ProviderStore
+    from core.provider.api.account import ApiAccount
 
     async def scenario():
         broken = tmp_path / "models.json"
         broken.write_text("{ not json", encoding="utf-8")
-        store = ProviderStore(
+        store = ApiAccount(
             models_file=broken,
             sidecar=tmp_path / "providers.json",
             environ={},

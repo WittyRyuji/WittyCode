@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 """API providers: the ``customModels`` list of WittyCode's own models file (``models.json``), as the settings page shows it.
 
-The page talks to ``ProviderStore`` through the bridge; every value that crosses is JSON-shaped
+The page talks to ``ApiAccount`` through the bridge; every value that crosses is JSON-shaped
 with the camelCase keys of ``desktop/frontend/types.ts`` (``ApiProvider``, ``ProviderDraft``, ``ApiModel``) and no returned
 value ever holds a secret (a legacy plaintext key is only visible as a masked tail).
 
@@ -165,7 +165,7 @@ class _State:
     groups: list[_Group]
 
 
-class ProviderStore:
+class ApiAccount:
     def __init__(
         self,
         models_file: Path | None = None,
@@ -181,7 +181,7 @@ class ProviderStore:
         if profile_root is None:
             supplied = models_file if models_file is not None else sidecar
             if supplied is None:
-                raise ValueError("ProviderStore needs a profile root or an explicit store path")
+                raise ValueError("ApiAccount needs a profile root or an explicit store path")
             profile_root = Path(supplied).parent
         if models_file is None:
             override = _text(self._environ.get(MODELS_FILE_ENV))

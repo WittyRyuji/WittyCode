@@ -74,7 +74,7 @@ async def build(profile: Path, work: Path, campaign, need: set[str], *, settings
     """(engine, devin, wire, pages, efforts, missing) for the backends in ``need``."""
     from core.provider.acp.engine import DevinEngine
     from core.provider.api.transport import ApiTransport
-    from core.provider.api.store import ProviderStore
+    from core.provider.api.account import ApiAccount
     from core.provider.grok import AUTH_ORIGIN, SUBSCRIPTION_URL, GrokSubscription
     from core.session.model_engine import ModelSessionEngine
     from desktop.setting.profile import AppSettings
@@ -82,7 +82,7 @@ async def build(profile: Path, work: Path, campaign, need: set[str], *, settings
     settings = settings or AppSettings(think_chinese=False)
     hosts = {urlparse(BASE_URL).netloc, urlparse(Endpoints.default().token).netloc}
     hosts |= {urlparse(AUTH_ORIGIN).netloc, urlparse(SUBSCRIPTION_URL).netloc}
-    providers = ProviderStore(profile / "models.json", profile / "providers.json")
+    providers = ApiAccount(profile / "models.json", profile / "providers.json")
     pages, efforts, missing = {}, {}, []
     if "api" in need:
         found = [s for s in providers.api_models() if s.native == API]

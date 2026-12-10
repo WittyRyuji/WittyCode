@@ -16,7 +16,7 @@ import sys
 
 import pytest
 
-from core.provider.api.store import ProviderStore
+from core.provider.api.account import ApiAccount
 from desktop.setting.profile import AppSettings, load_settings, save_settings
 from tests.llm_support import FakeApi
 
@@ -94,7 +94,7 @@ def test_source_launcher_displays_a_loopback_reply_and_exits_with_its_service(tm
             "maxContextLimit": 64000,
         }
         (profile.parent / "models.json").write_text(json.dumps({"customModels": [model]}), "utf-8")
-        store = ProviderStore(profile_root=profile.parent, environ=env, registry_env=dict)
+        store = ApiAccount(profile_root=profile.parent, environ=env, registry_env=dict)
         (spec,) = store.api_models()
         save_settings(
             AppSettings(

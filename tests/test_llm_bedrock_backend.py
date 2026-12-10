@@ -24,7 +24,7 @@ from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 from core.provider.api.transport import ApiTransport
 from core.provider.api.models import ProviderError
-from core.provider.api.store import ProviderStore
+from core.provider.api.account import ApiAccount
 from tests.llm_support import FakeApi, event_frame, event_stream, http_error
 
 CLAUDE = "anthropic.claude-sonnet-4-5-20250929-v1:0"
@@ -54,8 +54,8 @@ def entry(kind: str = "bedrock-converse", base: str = "", **bedrock: Any) -> dic
     }
 
 
-def store_for(path: Path, environ: dict[str, str] | None = None, **more: Any) -> ProviderStore:
-    return ProviderStore(
+def store_for(path: Path, environ: dict[str, str] | None = None, **more: Any) -> ApiAccount:
+    return ApiAccount(
         models_file=path,
         sidecar=path.with_name("providers.json"),
         environ=KEYS if environ is None else environ,
@@ -65,7 +65,7 @@ def store_for(path: Path, environ: dict[str, str] | None = None, **more: Any) ->
     )
 
 
-def request_for(store: ProviderStore, reasoning: str | None = None) -> dict:
+def request_for(store: ApiAccount, reasoning: str | None = None) -> dict:
     (spec,) = store.api_models()
     return build_request(
         model=spec.id,

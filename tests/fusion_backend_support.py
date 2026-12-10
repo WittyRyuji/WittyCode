@@ -25,7 +25,7 @@ from core.provider.common.http import HttpClient
 from core.provider.factory_engine import FactoryEngine
 from core.fusion.backends import BACKENDS
 from core.provider.api.transport import ApiTransport
-from core.provider.api.store import ProviderStore
+from core.provider.api.account import ApiAccount
 from tests.app_support import ready_core
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses
@@ -120,7 +120,7 @@ async def peers(tmp_path, monkeypatch):
             ),
             encoding="utf-8",
         )
-        providers = ProviderStore(
+        providers = ApiAccount(
             models_file=profile,
             sidecar=tmp_path / "providers.json",
             environ={"MATRIX_TEST_KEY": "test-fixture"},

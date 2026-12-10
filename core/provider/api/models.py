@@ -241,7 +241,7 @@ _NO_KEY = _Key("none", "")
 
 @dataclass(frozen=True)
 class ApiModelSpec:
-    """A model of an API provider as WittyCode's own agent loop needs it (``ProviderStore.api_models``)."""
+    """A model of an API provider as WittyCode's own agent loop needs it (``ApiAccount.api_models``)."""
 
     id: str
     """The application's id for it: ``api:<provider id>:<custom id>``."""
@@ -281,7 +281,7 @@ class ApiModelSpec:
 
 @dataclass(frozen=True)
 class BedrockPlan:
-    """Where and how one request to a Bedrock model goes (``ProviderStore.bedrock_plan``)."""
+    """Where and how one request to a Bedrock model goes (``ApiAccount.bedrock_plan``)."""
 
     region: str
     base_url: str

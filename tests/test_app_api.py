@@ -24,7 +24,7 @@ import pytest
 from desktop.ui.platform import AppError
 from core.provider.common.http import HttpClient
 from core.provider.api.transport import ApiTransport
-from core.provider.api.store import ProviderStore
+from core.provider.api.account import ApiAccount
 from tests.app_support import make_core, ready_core, without_numbered_reply
 from tests.chatgpt_support import make_engine
 from tests.fakes import until
@@ -92,7 +92,7 @@ async def api_core(tmp_path: Path, api: FakeApi, *, key: str | None = "sk-test-1
         "maxContextLimit": 64_000,
     }
     path.write_text(json.dumps({"customModels": [{**base, **entry}]}), encoding="utf-8")
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=path,
         sidecar=tmp_path / "providers.json",
         environ={"TEST_API_KEY": key} if key else {},

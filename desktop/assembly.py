@@ -397,12 +397,12 @@ def make_core(
 ) -> Desktop:
     """Build one core with the current backend's storage and desktop hooks, not new owners."""
 
-    from core.provider.api.store import ProviderStore
+    from core.provider.api.account import ApiAccount
 
     path = default_settings_path()
     root = path.parent
     storage = active_paths(root)
-    providers = ProviderStore(profile_root=root)
+    providers = ApiAccount(profile_root=root)
     memory = memory_launch(settings, storage.memories)
     core = assemble_desktop(
         settings,

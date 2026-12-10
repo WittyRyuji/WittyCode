@@ -31,13 +31,13 @@ class NoDesktop:
         if fullname.partition('.')[0] in {'desktop', 'workspace', 'tests'}:
             raise AssertionError(fullname)
 sys.meta_path.insert(0, NoDesktop())
-from core.provider.api.store import ProviderStore
+from core.provider.api.account import ApiAccount
 calls = []
 def open_request(request, timeout):
     calls.append((request.method, request.full_url))
     return io.BytesIO(b'{"data":[{"id":"sample-model"}]}')
 root = Path(sys.argv[2])
-store = ProviderStore(profile_root=root, environ={}, registry_env=dict, opener=open_request)
+store = ApiAccount(profile_root=root, environ={}, registry_env=dict, opener=open_request)
 spec = {'name':'Sample', 'kind':'openai', 'baseUrl':'https://api.example.invalid/v1', 'keyMode':'none'}
 assert asyncio.run(store.model_details(spec)) == [{'id':'sample-model'}]
 assert calls == [('GET','https://api.example.invalid/v1/models')]

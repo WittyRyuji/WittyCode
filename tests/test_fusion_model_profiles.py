@@ -24,7 +24,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.fusion import aa_catalog, cognition_benchmark, profiles
-from core.provider.api.store import ProviderStore
+from core.provider.api.account import ApiAccount
 from desktop.setting.profile import AppSettings, default_settings_path
 from tests.app_support import MODEL, OTHER_MODEL, make_core
 from tests.fakes import until
@@ -612,7 +612,7 @@ def test_adding_models_gets_one_fresh_batch_without_blocking_the_provider_save(
 ):
     async def go():
         root = default_settings_path().parent
-        store = ProviderStore(root / "models.json", sidecar=root / "providers.json")
+        store = ApiAccount(root / "models.json", sidecar=root / "providers.json")
         draft = {
             "id": "demo",
             "name": "Demo",

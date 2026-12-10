@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 
 from core.provider.api.transport import ApiTransport
-from core.provider.api.store import ProviderStore
+from core.provider.api.account import ApiAccount
 from core.provider.common.http import HttpClient
 from tests.app_support import ready_core
 from tests.chatgpt_support import make_engine
@@ -40,7 +40,7 @@ async def two_windows(tmp_path: Path, api: FakeApi):
         for name, window in (("wide-chat", WIDE), ("narrow-chat", NARROW))
     ]
     path.write_text(json.dumps({"customModels": entries}), encoding="utf-8")
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=path,
         sidecar=tmp_path / "providers.json",
         environ={"TEST_API_KEY": "sk-" + "test-1"},
@@ -122,7 +122,7 @@ def test_switching_backend_refreshes_shown_and_enforced_window_to_the_target_mod
                 "maxContextLimit": NARROW,
             }
             path.write_text(json.dumps({"customModels": [entry]}), encoding="utf-8")
-            store = ProviderStore(
+            store = ApiAccount(
                 models_file=path,
                 sidecar=tmp_path / "providers.json",
                 environ={"TEST_API_KEY": "sk-" + "test-1"},

@@ -12,7 +12,7 @@ import asyncio
 from collections.abc import Callable
 from typing import Any
 
-from core.provider.api.store import ProviderStore
+from core.provider.api.account import ApiAccount
 from desktop.setting.catalog import API_PREFIX
 from desktop.setting.profile import AppSettings
 from desktop.ui.platform import AppError
@@ -21,7 +21,7 @@ from desktop.ui.platform import AppError
 class ProviderPanel:
     def __init__(
         self,
-        store: ProviderStore | None,
+        store: ApiAccount | None,
         settings: AppSettings,
         *,
         offline: bool,
@@ -46,7 +46,7 @@ class ProviderPanel:
             "providers.envStatus": self.environment,
         }
 
-    def _require(self) -> ProviderStore:
+    def _require(self) -> ApiAccount:
         if self.store is None:
             raise AppError("API Provider 功能不可用。")
         return self.store

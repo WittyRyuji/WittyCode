@@ -22,7 +22,7 @@ from core.provider.openai.errors import ChatGPTError, RequestNotSent
 from core.provider.inference import Finished, TextDelta, TextDone
 from core.provider.api.transport import ApiTransport
 from core.provider.api.keys import PROTECTED_KEY_FIELD, PROTECTED_KEYS_FIELD, seal
-from core.provider.api.store import BACKUP_SUFFIX
+from core.provider.api.account import BACKUP_SUFFIX
 from core.provider.api.models import ProviderError
 from tests.fakes import until
 from tests.llm_support import FakeApi, http_error

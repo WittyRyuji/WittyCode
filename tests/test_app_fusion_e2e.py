@@ -716,7 +716,7 @@ def test_devin_fusion_main_through_the_real_page(tmp_path, monkeypatch, preview)
 
 def test_fusion_model_menus_respect_visibility_and_include_devin(tmp_path):
     import json
-    from core.provider.api.store import ProviderStore
+    from core.provider.api.account import ApiAccount
     from tests.devin_support import make_engine
 
     async def scenario():
@@ -738,7 +738,7 @@ def test_fusion_model_menus_respect_visibility_and_include_devin(tmp_path):
             ),
             encoding="utf-8",
         )
-        providers = ProviderStore(
+        providers = ApiAccount(
             models_file=path,
             sidecar=tmp_path / "providers.json",
             environ={},

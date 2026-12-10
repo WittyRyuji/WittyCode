@@ -23,7 +23,7 @@ import pytest
 
 from core.provider.api.environment import _registry_environment
 from core.provider.api.discovery import BEDROCK_TEST_NOTE
-from core.provider.api.store import MODELS_FILE_ENV, ProviderStore
+from core.provider.api.account import MODELS_FILE_ENV, ApiAccount
 from core.provider.api.models import ProviderError, custom_model_id
 
 SECRET = "sk-" + "SENTINEL-0123456789-abcdef-7Qd2"
@@ -66,8 +66,8 @@ class Opener:
         return {k.lower(): v for k, v in self.requests[-1].header_items()}
 
 
-def make_store(tmp_path: Path, *, environ=None, registry=None, opener=None) -> ProviderStore:
-    return ProviderStore(
+def make_store(tmp_path: Path, *, environ=None, registry=None, opener=None) -> ApiAccount:
+    return ApiAccount(
         models_file=tmp_path / "home" / ".factory" / "settings.json",
         sidecar=tmp_path / "app" / "providers.json",
         environ={} if environ is None else environ,
@@ -76,18 +76,18 @@ def make_store(tmp_path: Path, *, environ=None, registry=None, opener=None) -> P
     )
 
 
-def put_settings(store: ProviderStore, doc: object) -> None:
+def put_settings(store: ApiAccount, doc: object) -> None:
     store.models_file.parent.mkdir(parents=True, exist_ok=True)
     store.models_file.write_text(
         json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
 
 
-def get_settings(store: ProviderStore) -> dict:
+def get_settings(store: ApiAccount) -> dict:
     return json.loads(store.models_file.read_text(encoding="utf-8"))
 
 
-def entries_of(store: ProviderStore) -> list[dict]:
+def entries_of(store: ApiAccount) -> list[dict]:
     return get_settings(store)["customModels"]
 
 
@@ -361,7 +361,7 @@ def test_legacy_key_helper_is_never_run_and_is_removed_on_save(tmp_path, monkeyp
     def unexpected(*args, **kwargs):
         pytest.fail("legacy API key helper must not execute")
 
-    monkeypatch.setattr("core.provider.api.store.subprocess.Popen", unexpected)
+    monkeypatch.setattr("core.provider.api.account.subprocess.Popen", unexpected)
     opener = Opener({"data": []})
     store = make_store(tmp_path, opener=opener)
     saved = store.save(draft(keyMode="none"))
@@ -450,7 +450,7 @@ def test_bedrock_credentials_command_needs_an_export_command(tmp_path):
 # ------------------------------------------------------------------------------------------- legacy plaintext keys
 
 
-def legacy_settings(store: ProviderStore) -> None:
+def legacy_settings(store: ApiAccount) -> None:
     put_settings(
         store,
         {
@@ -1236,7 +1236,7 @@ def test_saved_models_get_the_ids_droid_will_use(tmp_path):
 
 
 def test_env_status():
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("unused.json"),
         sidecar=Path("unused-sidecar.json"),
         environ={"SET_VAR": "x", "EMPTY": ""},
@@ -1253,7 +1253,7 @@ def test_env_status():
 
 def test_env_status_reads_the_registry_only_when_needed():
     calls = []
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("unused.json"),
         sidecar=Path("unused-sidecar.json"),
         environ={"A": "1"},
@@ -1268,7 +1268,7 @@ def test_a_broken_registry_reads_as_unset():
     def boom():
         raise OSError("no registry")
 
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("unused.json"),
         sidecar=Path("unused-sidecar.json"),
         environ={},
@@ -1287,13 +1287,11 @@ def test_the_models_file_sits_next_to_the_settings_and_its_location_can_be_overr
     tmp_path, monkeypatch
 ):
     target = tmp_path / "elsewhere" / "models.json"
-    store = ProviderStore(
-        sidecar=tmp_path / "providers.json", environ={MODELS_FILE_ENV: str(target)}
-    )
+    store = ApiAccount(sidecar=tmp_path / "providers.json", environ={MODELS_FILE_ENV: str(target)})
     assert store.models_file == target
     monkeypatch.setenv("WITTYCODE_SETTINGS", str(tmp_path / "wc" / "settings.json"))
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    default = ProviderStore(
+    default = ApiAccount(
         sidecar=tmp_path / "providers.json", environ={}, profile_root=tmp_path / "wc"
     )
     assert default.models_file == tmp_path / "wc" / "models.json"
@@ -1311,7 +1309,7 @@ def test_another_programs_settings_are_never_read(tmp_path, monkeypatch):
     )
     monkeypatch.setenv("WITTYCODE_SETTINGS", str(tmp_path / "wc" / "settings.json"))
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    store = ProviderStore(
+    store = ApiAccount(
         sidecar=tmp_path / "providers.json", environ={}, profile_root=tmp_path / "wc"
     )
     assert store.list() == [] and not store.models_file.exists(), (
@@ -1321,7 +1319,7 @@ def test_another_programs_settings_are_never_read(tmp_path, monkeypatch):
 
 def test_default_sidecar_sits_next_to_the_app_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("WITTYCODE_SETTINGS", str(tmp_path / "wc" / "settings.json"))
-    store = ProviderStore(models_file=tmp_path / "f.json", environ={}, profile_root=tmp_path / "wc")
+    store = ApiAccount(models_file=tmp_path / "f.json", environ={}, profile_root=tmp_path / "wc")
     assert store.sidecar == tmp_path / "wc" / "providers.json"
 
 
@@ -1334,7 +1332,7 @@ def conn(**over) -> dict:
 
 def test_a_successful_test_lists_the_models():
     opener = Opener({"data": [{"id": "gpt-a"}, {"id": "gpt-b"}, {"id": "gpt-a"}, {"object": "x"}]})
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"),
         sidecar=Path("u2.json"),
         environ={"OPENROUTER_API_KEY": SECRET},
@@ -1355,7 +1353,7 @@ def test_a_successful_test_lists_the_models():
 
 
 def test_a_server_without_a_model_list_still_connects():
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"),
         sidecar=Path("u2.json"),
         environ={"OPENROUTER_API_KEY": "k"},
@@ -1375,7 +1373,7 @@ def test_other_list_shapes(tmp_path):
         ),
         ({"data": []}, []),
     ]:
-        store = ProviderStore(
+        store = ApiAccount(
             models_file=Path("u.json"),
             sidecar=Path("u2.json"),
             environ={"OPENROUTER_API_KEY": "k"},
@@ -1397,7 +1395,7 @@ def anthropic_draft(**over) -> dict:
 
 def test_anthropic_requests():
     opener = Opener({"data": [{"id": "claude-x"}]})
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"),
         sidecar=Path("u2.json"),
         environ={"ANTHROPIC_API_KEY": SECRET},
@@ -1420,7 +1418,7 @@ def test_anthropic_requests():
 
 def test_a_keyless_provider_sends_no_credentials():
     opener = Opener({"data": []})
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"), sidecar=Path("u2.json"), environ={}, opener=opener
     )
     result = run(store.test(conn(baseUrl="http://localhost:11434/v1", keyMode="none", keyHint="")))
@@ -1469,7 +1467,7 @@ def test_a_keyless_provider_sends_no_credentials():
     ],
 )
 def test_failures_are_one_line_chinese_reasons(error, text):
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"), sidecar=Path("u2.json"), environ={}, opener=Opener(error=error)
     )
     result = run(store.test(conn(baseUrl="http://localhost:11434/v1", keyMode="none", keyHint="")))
@@ -1483,7 +1481,7 @@ def test_failures_are_one_line_chinese_reasons(error, text):
 
 
 def test_an_unexpected_error_is_reported_without_its_message():
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"),
         sidecar=Path("u2.json"),
         environ={"OPENROUTER_API_KEY": SECRET},
@@ -1498,7 +1496,7 @@ def test_an_unexpected_error_is_reported_without_its_message():
 
 
 def test_garbage_drafts_never_raise():
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"), sidecar=Path("u2.json"), environ={}, opener=Opener({"data": []})
     )
     assert run(store.test("nope"))["ok"] is False
@@ -1525,7 +1523,7 @@ def test_bedrock_cannot_be_tested_here(tmp_path):
 
 def test_an_unset_variable_stops_the_test_before_any_request():
     opener = Opener({"data": []})
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"),
         sidecar=Path("u2.json"),
         environ={},
@@ -1542,7 +1540,7 @@ def test_an_unset_variable_stops_the_test_before_any_request():
 
 def test_a_variable_set_after_the_app_started_asks_for_a_restart():
     opener = Opener({"data": []})
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"),
         sidecar=Path("u2.json"),
         environ={},
@@ -1559,7 +1557,7 @@ def test_a_variable_set_after_the_app_started_asks_for_a_restart():
 
 def test_header_variables_are_expanded_or_reported():
     opener = Opener({"data": []})
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"), sidecar=Path("u2.json"), environ={"TEAM": "core"}, opener=opener
     )
     d = conn(keyMode="none", keyHint="", headers=[{"k": "X-Team", "v": "t-${TEAM}"}])
@@ -1750,7 +1748,7 @@ def test_the_page_gets_every_model_the_server_lists_with_the_figures_it_gave_for
             ]
         }
     )
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=tmp_path / "f.json",
         sidecar=tmp_path / "s.json",
         environ={"OPENROUTER_API_KEY": "k"},
@@ -1760,7 +1758,7 @@ def test_the_page_gets_every_model_the_server_lists_with_the_figures_it_gave_for
         {"id": "with", "contextWindow": 64_000, "contextSource": "server", "maxOutput": 4_096},
         {"id": "without"},
     ]
-    broken = ProviderStore(
+    broken = ApiAccount(
         models_file=tmp_path / "f.json",
         sidecar=tmp_path / "s.json",
         environ={"OPENROUTER_API_KEY": "k"},

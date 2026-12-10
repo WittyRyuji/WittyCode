@@ -1280,10 +1280,10 @@ def test_closing_the_window_during_a_turn_asks_first(tmp_path):
 
 
 def test_a_provider_is_added_through_the_settings_editor(tmp_path):
-    from core.provider.api.store import ProviderStore
+    from core.provider.api.account import ApiAccount
 
     async def scenario():
-        store = ProviderStore(
+        store = ApiAccount(
             models_file=tmp_path / "app" / "models.json",
             sidecar=tmp_path / "app" / "providers.json",
             environ={},

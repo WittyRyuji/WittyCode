@@ -340,11 +340,11 @@ def real_engine(
     from core.session.store import SessionStore
     from core.provider.api.transport import ApiTransport
     from core.provider.api import is_api_model
-    from core.provider.api.store import ProviderStore
+    from core.provider.api.account import ApiAccount
 
     # (the providers' names are kept beside the models file, as the application keeps them: never read from the user's folder)
     store = (
-        ProviderStore(models_file=models, sidecar=models.with_name("providers.json"))
+        ApiAccount(models_file=models, sidecar=models.with_name("providers.json"))
         if is_api_model(model) and models is not None
         else None
     )

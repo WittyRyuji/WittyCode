@@ -452,7 +452,7 @@ def test_api_title_failure_only_locks_a_finite_budget_if_it_could_have_spent_tok
                     nonlocal key_lookups
                     key_lookups += 1
                     if key_lookups == 2 and not sent:
-                        # Only the title's lookup finds the key missing, via the real ProviderStore error path.
+                        # Only the title's lookup finds the key missing, via the real ApiAccount error path.
                         with monkeypatch.context() as missing:
                             missing.setattr(store, "_environ", {})
                             return key(spec)

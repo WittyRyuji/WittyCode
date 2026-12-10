@@ -27,7 +27,7 @@ from core.provider.api.transport import ApiTransport, api_failure, route_of
 from core.provider.api import is_api_model
 from core.provider.common.route import ANTHROPIC, CHAT, RESPONSES
 from core.provider.api.models import ApiModelSpec, ProviderError, _Key
-from core.provider.api.store import ProviderStore
+from core.provider.api.account import ApiAccount
 from tests.fake_responses import say
 from tests.llm_support import FakeApi, http_error, lines_of
 
@@ -55,8 +55,8 @@ def settings_with(tmp_path: Path, base_url: str, **entry: Any) -> Path:
 
 def store_for(
     path: Path, environ: dict[str, str] | None = None, registry: dict[str, str] | None = None
-) -> ProviderStore:
-    return ProviderStore(
+) -> ApiAccount:
+    return ApiAccount(
         models_file=path,
         sidecar=path.with_name("providers.json"),
         environ={"TEST_API_KEY": "sk-test-1"} if environ is None else environ,
@@ -78,7 +78,7 @@ async def ask(backend: ApiTransport, request: dict) -> list:
     return [event async for event in backend.stream(request)]
 
 
-def model_id_of(store: ProviderStore) -> str:
+def model_id_of(store: ApiAccount) -> str:
     (spec,) = store.api_models()
     return spec.id
 
