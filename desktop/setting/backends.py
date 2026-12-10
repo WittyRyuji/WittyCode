@@ -41,7 +41,7 @@ def load_profile(projects: Sequence[str] = ()) -> AppSettings:
 def make_devin(settings: AppSettings, root: Path, open_url) -> Any:
     """Build the native ACP engine; a broken distribution is a startup error."""
 
-    from core.provider.acp.engine import DevinEngine
+    from core.provider.devin.engine import DevinEngine
 
     from core.fusion.summary import devin_advisory
 

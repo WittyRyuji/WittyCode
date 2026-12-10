@@ -20,7 +20,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from core.provider.acp.cli import DevinCli
+from core.provider.devin.locate import DevinCli
 from core.provider.acp.errors import (
     DevinError,
     DevinNotFoundError,
@@ -121,11 +121,11 @@ class DevinAccount:
         if self._login is not None:
             await self._stop(self._login)
 
-    def subscribe(self, callback: Callable[[dict[str, Any]], None]) -> None:
+    def add_listener(self, callback: Callable[[dict[str, Any]], None]) -> None:
         """``callback(account_json)`` after a sign-in or a sign-out."""
         self._account_listeners.append(callback)
 
-    def unsubscribe(self, callback: Callable[[dict[str, Any]], None]) -> None:
+    def remove_listener(self, callback: Callable[[dict[str, Any]], None]) -> None:
         if callback in self._account_listeners:
             self._account_listeners.remove(callback)
 
@@ -269,7 +269,7 @@ class DevinAccount:
         self._emit_account(account)
         return account
 
-    async def logout(self) -> dict[str, Any]:
+    async def sign_out(self, account_id: str | None = None) -> dict[str, Any]:
         await self.cli.run("auth", "logout")
         self._status = DevinStatus()
         account = await self.account()

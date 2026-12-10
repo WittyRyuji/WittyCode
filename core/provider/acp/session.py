@@ -57,7 +57,7 @@ from core.provider.acp.interaction import AcpInteraction
 from core.provider.acp.turn import NativeTurns, PromptDelivery
 from core.session.handle import SessionHandle
 from core.provider.acp.options import SessionOptions
-from core.provider.acp.connection import NativeLifecycle
+from core.provider.acp.connection import NativeLifecycle, WarmConnection
 from core.session.context import ContextState
 from core.session.input_receipt import InputReceipt
 from core.session.state import LiveSettings, SessionState, SteerOutcome
@@ -66,8 +66,7 @@ from core.session.transcript import Transcript
 from core.session.turn import Turn, UserBlock
 
 if TYPE_CHECKING:
-    from core.provider.acp.engine import WarmConnection
-    from core.provider.acp.engine import DevinEngine
+    from core.provider.acp.connection import SessionManager
 
 log = logging.getLogger("desktop.devin")
 
@@ -76,7 +75,7 @@ log = logging.getLogger("desktop.devin")
 class DevinController(DevinEvents, SessionHandle):
     """Owns one Devin session: its transcript, the running turn and the pending approvals."""
 
-    manager: DevinEngine
+    manager: SessionManager
     project: Path
     transcript: Transcript = field(default_factory=Transcript)
     state: SessionState = SessionState.OPENING
@@ -149,8 +148,6 @@ class DevinController(DevinEvents, SessionHandle):
         self.turns = NativeTurns(self)
         self.lifecycle = NativeLifecycle(self)
         self.delivery = PromptDelivery(self.manager._set_new_draft, lambda: self._notify("history"))
-        from core.provider.acp.engine import WarmConnection  # The engine parks and wakes.
-
         self.transport = WarmConnection(
             quiet=self._idle_ready,
             session_id=lambda: self.session_id,

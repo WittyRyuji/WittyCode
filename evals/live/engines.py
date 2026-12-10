@@ -72,7 +72,7 @@ class ActiveSignIn(AccountStore):
 
 async def build(profile: Path, work: Path, campaign, need: set[str], *, settings=None):
     """(engine, devin, wire, pages, efforts, missing) for the backends in ``need``."""
-    from core.provider.acp.engine import DevinEngine
+    from core.provider.devin.engine import DevinEngine
     from core.provider.api.transport import ApiTransport
     from core.provider.api.account import ApiAccount
     from core.provider.grok import AUTH_ORIGIN, SUBSCRIPTION_URL, GrokSubscription

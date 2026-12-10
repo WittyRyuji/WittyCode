@@ -14,8 +14,8 @@ import asyncio
 from pathlib import Path
 
 from desktop.setting.catalog import build_catalog
-from core.provider.acp.account import DevinStatus, account_json, parse_status
-from core.provider.acp.engine import DevinEngine, cwd_variants, saved_session
+from core.provider.devin.account import DevinStatus, account_json, parse_status
+from core.provider.devin.engine import DevinEngine, cwd_variants, saved_session
 from core.provider.acp.errors import (
     DevinNotFoundError,
     DevinProcessError,
@@ -23,7 +23,7 @@ from core.provider.acp.errors import (
     DevinSignedOutError,
     friendly_failure,
 )
-from core.provider.acp.locate import DevinBinary, devin_candidates, locate_devin, probe_version
+from core.provider.devin.locate import DevinBinary, devin_candidates, locate, probe_version
 from core.provider.acp.models import (
     FamilyInfo,
     build_models,
@@ -133,10 +133,51 @@ def test_locating_runs_the_candidate_and_keeps_the_one_that_answers(tmp_path):
         returncode = 0
         stdout = "devin 9.9.9 (abc)"
 
-    found = locate_devin(str(exe), run=lambda *a, **k: Done())
-    assert found == DevinBinary(path=exe, version="9.9.9", source="settings", command=(str(exe),))
-    assert found.argv("acp") == [str(exe), "acp"]
-    assert locate_devin(str(tmp_path / "nope.exe"), run=lambda *a, **k: Done()) is None
+    found = locate(str(exe), run=lambda *a, **k: Done())
+    assert found == exe.resolve()
+    assert locate(str(tmp_path / "nope.exe"), run=lambda *a, **k: Done()) is None
+
+
+def test_cli_default_locator_keeps_binary_metadata_and_runs_its_argv(tmp_path, monkeypatch):
+    from importlib import import_module
+    from tests.devin_support import fake_env
+
+    module = import_module("core.provider.devin.locate")
+    binary, choices = fake_binary(), []
+    monkeypatch.setattr(module, "_resolve", lambda configured: choices.append(configured) or binary)
+
+    async def scenario():
+        cli = module.DevinCli(lambda: "selected-native-cli", env=fake_env(tmp_path / "home"))
+        assert await cli.binary() is binary
+        assert await cli.binary() is binary
+        assert choices == ["selected-native-cli"]
+        code, text = await cli.run("--version")
+        assert code == 0 and binary.version in text
+        assert binary.argv("acp") == [*binary.command, "acp"]
+
+    run(scenario())
+
+
+def test_engine_public_client_factory_owns_an_actual_native_turn(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        ordinary, binaries = harness.engine.client, []
+
+        def client(binary, **handlers):
+            binaries.append(binary)
+            return ordinary(binary, **handlers)
+
+        harness.engine.client = client
+        controller = await harness.engine.open_new(tmp_path)
+        assert controller.state is SessionState.READY
+        turn = await finish_turn(controller, "Check the relocated native engine")
+        assert turn.status.value == "done"
+        assert binaries == [fake_binary()]
+        assert len(harness.requests("session/prompt")) == 1
+        await harness.engine.close_all()
+        assert all(not item.running for item in harness.clients)
+
+    run(scenario())
 
 
 def test_session_rows_are_read_from_the_list():
@@ -344,7 +385,7 @@ def test_signing_in_runs_the_cli_and_reports_the_account(tmp_path):
         account = await harness.engine.account_service.login()
         assert account["auth"] == "signed-in" and account["email"] == "me@example.com"
         assert [a["auth"] for a in harness.accounts] == ["signing-in", "signed-in"]
-        account = await harness.engine.account_service.logout()
+        account = await harness.engine.account_service.sign_out()
         assert account["auth"] == "signed-out" and harness.accounts[-1]["auth"] == "signed-out"
 
     run(scenario())

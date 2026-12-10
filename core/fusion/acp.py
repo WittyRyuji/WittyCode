@@ -636,7 +636,7 @@ class AcpRun:
         self.account = engine.account_service.snapshot().get("email")
         if getattr(engine, "_closing", False):
             raise ChatGPTError("应用正在退出，未启动 ACP。", code="fusion_acp")
-        client = self.client = engine._client_factory(
+        client = self.client = engine.client(
             binary,
             env=env,
             cwd=root,

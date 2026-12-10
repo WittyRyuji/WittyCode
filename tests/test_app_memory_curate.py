@@ -427,7 +427,7 @@ def test_devin_is_asked_through_its_own_side_channel(tmp_path, monkeypatch):
             devin_engine=SimpleNamespace(
                 marker="devin",
                 add_listener=quiet,
-                account_service=SimpleNamespace(subscribe=quiet, unsubscribe=quiet),
+                account_service=SimpleNamespace(add_listener=quiet, remove_listener=quiet),
                 close_all=close_all,
             ),
             memory=MemoryLaunch(tmp_path / "memory", python=sys.executable),

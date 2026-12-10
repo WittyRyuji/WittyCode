@@ -14,10 +14,33 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from core.provider.contracts import Account
 from core.provider.acp.errors import DevinError, DevinProcessError, DevinRpcError
 from core.provider.acp.turn import PromptDelivery
 from core.provider.acp.options import SessionOptions
-from core.provider.acp.engine import WarmConnection
+from core.provider.acp.connection import WarmConnection
+
+
+def test_devin_account_uses_the_neutral_contract_and_owns_its_listeners(tmp_path):
+    from tests.devin_support import make_engine, run
+
+    async def scenario():
+        harness = make_engine(tmp_path)
+        account = harness.engine.account_service
+        assert isinstance(account, Account)
+        changes = []
+        account.add_listener(changes.append)
+        await account.account()
+        result = await account.sign_out()
+        assert result["auth"] == account.snapshot()["auth"] == "signed-out"
+        assert changes == [result]
+        assert harness.state()["account"] == "signed-out"
+        account.remove_listener(changes.append)
+        await account.sign_out()
+        assert changes == [result]
+        assert harness.clients == []
+
+    run(scenario())
 
 
 def test_rejected_first_prompt_is_a_draft_but_unknown_delivery_never_is():

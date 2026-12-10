@@ -34,8 +34,8 @@ async def native():
     sys.meta_path.insert(0, Isolate())
     root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(root))
-    from core.provider.acp.engine import DevinEngine
-    from core.provider.acp.locate import DevinBinary
+    from core.provider.devin.engine import DevinEngine
+    from core.provider.devin.locate import DevinBinary
     from core.session.state import SessionState
     from core.session.turn import TurnStatus
 

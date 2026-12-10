@@ -19,7 +19,7 @@ from tests.devin_support import make_engine
 
 def make_guarded_engine(tmp_path, *, main_release=None, **options):
     harness = make_engine(tmp_path, **options)
-    ordinary = harness.engine._client_factory
+    ordinary = harness.engine.client
 
     def factory(binary, **handlers):
         env, cwd = handlers.pop("env", None), handlers.pop("cwd", None)
@@ -42,5 +42,5 @@ def make_guarded_engine(tmp_path, *, main_release=None, **options):
         harness.clients.append(client)
         return client
 
-    harness.engine._client_factory = factory
+    harness.engine.client = factory
     return harness

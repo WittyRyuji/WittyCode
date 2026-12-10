@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
-from core.provider.acp.account import DevinAccount
+from core.provider.devin.account import DevinAccount
 from core.provider.acp.errors import friendly_failure
 from desktop.setting.profile import AppSettings
 from desktop.ui.platform import AppError
@@ -34,15 +34,15 @@ class DevinPanel:
             "devin.account": self.account,
             "devin.login": lambda _: self._change("login"),
             "devin.cancelLogin": lambda _: self._change("cancel_login"),
-            "devin.logout": lambda _: self._change("logout"),
+            "devin.logout": lambda _: self._change("sign_out"),
             "devin.setEnabled": self.enable,
         }
         if account is not None:
-            account.subscribe(self._changed)
+            account.add_listener(self._changed)
 
     def close(self) -> None:
         if self.provider is not None:
-            self.provider.unsubscribe(self._changed)
+            self.provider.remove_listener(self._changed)
 
     def _view(self, data: dict) -> dict:
         return {**data, "enabled": self.settings.devin_enabled}

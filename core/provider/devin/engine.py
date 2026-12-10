@@ -30,7 +30,7 @@ import json
 import logging
 import tempfile
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -40,8 +40,8 @@ from typing import Any, Protocol
 
 from core.version import __version__
 from core.provider.acp import items
-from core.provider.acp.account import DevinAccount, LOGIN_TIMEOUT_SECONDS
-from core.provider.acp.cli import DevinCli, Locate
+from core.provider.devin.account import DevinAccount, LOGIN_TIMEOUT_SECONDS
+from core.provider.devin.locate import DevinCli, Locate
 from core.provider.acp.session import DevinController
 from core.provider.acp.errors import (
     DevinError,
@@ -49,8 +49,8 @@ from core.provider.acp.errors import (
     DevinProcessError,
     DevinRpcError,
 )
-from core.provider.acp.connection import CLOSE_SECONDS, ClientRoute, Endpoints
-from core.provider.acp.locate import DevinBinary
+from core.provider.acp.connection import ClientRoute, Endpoints
+from core.provider.devin.locate import DevinBinary
 from core.provider.acp.models import (
     DevinModel,
     build_models,
@@ -156,11 +156,11 @@ class DevinEngine:
         self.rating_stream: Callable[[dict[str, Any]], AsyncIterator[Event]] | None = None
         self.settings = settings
         self._draft_root = profile_root / "devin-drafts"
-        self._client_factory: ClientFactory = (
+        self.client: ClientFactory = (
             client_factory if client_factory is not None else default_client_factory
         )
         self.open_url = open_url
-        self.cli = DevinCli(lambda: self.settings.devin_path, locate=locate, env=cli_env)
+        self.cli = DevinCli(lambda: self.settings.devin_path, locator=locate, env=cli_env)
         self.account_service = DevinAccount(
             self.cli,
             invalidate_models=self.invalidate_models,
@@ -250,7 +250,7 @@ class DevinEngine:
             if binary is None:
                 raise DevinNotFoundError()
             route = ClientRoute(self.endpoints, self._lost)
-            client = self._client_factory(
+            client = self.client(
                 binary,
                 on_notification=route.notification,
                 on_request=route.request,
@@ -613,71 +613,3 @@ __all__ = [
     "default_client_factory",
     "saved_session",
 ]
-
-
-ACP_WARM_SECONDS = 300.0
-"""How long an idle Devin session keeps its process before it is parked."""
-
-
-class WarmConnection:
-    def __init__(
-        self,
-        *,
-        quiet: Callable[[], bool],
-        session_id: Callable[[], str | None],
-        schedule: Callable[[Coroutine[Any, Any, None]], object],
-        detach: Callable[[], None],
-        release: Callable[[], Awaitable[None]],
-    ) -> None:
-        self.client: Any = None
-        self.parked = False
-        self.gate = asyncio.Lock()
-        self._timer: asyncio.TimerHandle | None = None
-        self._quiet = quiet
-        self._session_id = session_id
-        self._schedule = schedule
-        self._detach = detach
-        self._release = release
-
-    def _idle(self) -> bool:
-        return not self.parked and self.client is not None and self._quiet()
-
-    def cancel_idle(self) -> None:
-        if self._timer is not None:
-            self._timer.cancel()
-            self._timer = None
-
-    def arm_idle(self) -> None:
-        if self._timer is None and self._idle():
-            self._timer = asyncio.get_running_loop().call_later(ACP_WARM_SECONDS, self._due)
-
-    def _due(self) -> None:
-        self._timer = None
-        if self._idle():
-            self._schedule(self.park())
-
-    async def park(self) -> None:
-        async with self.gate:
-            if not self._idle():
-                return
-            client, sid = self.client, self._session_id()
-            self.parked = True  # A send racing the close must wait before trying to reload.
-            try:
-                if client.running and sid:
-                    await client.request("session/close", {"sessionId": sid}, timeout=CLOSE_SECONDS)
-            except DevinError:
-                if client.running:
-                    log.warning("Devin did not confirm idle session close; keeping its connection")
-                    self.parked = False
-                    self.arm_idle()
-                    return
-            self.client = None
-            self._detach()
-        await self._release()
-
-    async def wake(self, restore: Callable[[], Awaitable[None]]) -> None:
-        if self.parked:
-            async with self.gate:
-                if self.parked:
-                    await restore()
-                    self.parked = False

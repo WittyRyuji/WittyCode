@@ -55,7 +55,7 @@ def test_missing_empty_session_is_recreated_without_replaying_any_prior_request(
         core, _, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
         try:
             main = await start(core, tmp_path)
-            factory = harness.engine._client_factory
+            factory = harness.engine.client
 
             def checked_factory(binary, **handlers):
                 client = factory(binary, **handlers)
@@ -70,7 +70,7 @@ def test_missing_empty_session_is_recreated_without_replaying_any_prior_request(
                 client.request = checked
                 return client
 
-            monkeypatch.setattr(harness.engine, "_client_factory", checked_factory)
+            monkeypatch.setattr(harness.engine, "client", checked_factory)
             monkeypatch.setattr("core.fusion.acp.GUARD_SECONDS", 0.2)
             assert main.send_prompt("Check Fusion")
             await finish_turn(main)

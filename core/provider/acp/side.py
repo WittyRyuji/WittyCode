@@ -41,7 +41,7 @@ from core.provider.acp.policy import mode_of, outcome_for
 from core.session import title as session_title
 
 if TYPE_CHECKING:
-    from core.provider.acp.engine import DevinEngine
+    from core.provider.acp.connection import SessionManager
     from core.provider.acp.ordered import OrderedRpcClient
 
 log = logging.getLogger("desktop.devin.side")
@@ -62,7 +62,7 @@ CANCEL_SECONDS = 3.0
 DELETE_SECONDS = 10.0
 
 
-def side_model(offered: Sequence[str], engine: DevinEngine) -> str | None:
+def side_model(offered: Sequence[str], engine: SessionManager) -> str | None:
     """The model of ``offered`` (the session's ``model`` select) a side question runs on: a free one, else one of the
     SWE-2 family, the cheapest kind first in either; ``None``: the session's default stays."""
     free = [
@@ -85,7 +85,7 @@ def _session_id(result: Any) -> str:
 class _Question:
     """The side session, in the shared ACP router, receiving traffic only for its own session and connection."""
 
-    def __init__(self, engine: DevinEngine, client: OrderedRpcClient) -> None:
+    def __init__(self, engine: SessionManager, client: OrderedRpcClient) -> None:
         self.engine = engine
         self.rpc_client = client
         self.session_id: str | None = None
@@ -213,7 +213,7 @@ class _Question:
 
 
 async def ask(
-    engine: DevinEngine,
+    engine: SessionManager,
     project: str,
     prompt: str,
     *,

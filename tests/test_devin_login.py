@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pytest
 
-from core.provider.acp.account import DevinStatus
+from core.provider.devin.account import DevinStatus
 from core.provider.acp.errors import DevinProcessError, DevinSignedOutError
-from core.provider.acp.locate import DevinBinary
+from core.provider.devin.locate import DevinBinary
 from tests.devin_support import make_engine, run, until
 
 

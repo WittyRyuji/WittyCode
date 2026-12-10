@@ -23,7 +23,7 @@ import pytest
 
 from core.provider.acp import side
 from core.provider.acp.errors import DevinRpcError
-from core.provider.acp.locate import DevinBinary
+from core.provider.devin.locate import DevinBinary
 from core.provider.acp.models import DevinModel
 from core.memory.launch import MemoryLaunch
 from core.session.state import SessionState
