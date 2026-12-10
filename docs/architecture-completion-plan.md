@@ -1,6 +1,6 @@
-# 架构迁移收尾：完整修复计划与验证方案（第七版）
+# 架构迁移收尾：完整修复计划与验证方案（第八版）
 
-基线：`dev · 33782ea`（`core/` 代码与 `5a5c5dc` 相同；期间 `306345f` 移除新建会话的独立 Goal 按钮，`c6b1f99` 新增 `dev-tool/architecture/`），2026-12-10。本文是实施计划，不是实施记录。第三版新增：Antigravity 后端（§1 第 10 条、§3.6、P7）、Factory 引导（§1 第 11 条、P8）、后端注册表（§3.7、P9）、Observer 接入、异常退出的证据对账与预算续派（§5.9–§5.11 的 F8、F10、F11）。它取代前六版，并整合下面三份材料：`docs/wittyharness-fusion-impact-assessment.md`（身份与错误契约）、`docs/provider-fusion-layout-assessment.md`（分层与逐文件分析），以及一份不进库的独立审查。三份材料里的事实仍然有效；凡与本文冲突，以本文为准。
+基线：`dev · 33782ea`（`core/` 代码与 `5a5c5dc` 相同；期间 `306345f` 移除新建会话的独立 Goal 按钮，`c6b1f99` 新增 `dev-tool/architecture/`），2026-12-10。本文是实施计划，不是实施记录。第三版新增：Antigravity 后端（§1 第 10 条、§3.6、P7）、Factory 引导（§1 第 11 条、P8）、后端注册表（§3.7、P9）、Observer 接入、异常退出的证据对账与预算续派（§5.9–§5.11 的 F8、F10、F11）。它取代前七版，并整合下面三份材料：`docs/wittyharness-fusion-impact-assessment.md`（身份与错误契约）、`docs/provider-fusion-layout-assessment.md`（分层与逐文件分析），以及一份不进库的独立审查。三份材料里的事实仍然有效；凡与本文冲突，以本文为准。
 
 第四版补充与修正：（1）Grok 订阅迁移到 Grok Build SDK 的官方授权路线（P10、§3.8），对话正文默认识别本地文件路径且不覆盖原有链接（U1、§5.12），以及专家龙头像偶发空白的合成像素排查与验收（U2、V6）；（2）取证席（`get_detail`）的结构化协议、同次步数内纠错、单项与整轮未决判定，以及“已核实无匹配／不存在”回执（F6）；（3）Fusion 权限透传：修复 `full` 下 Main 无法 `git push`、专家与 `~runner` 的 shell 被锁成只读、`ask` 档清空写授权、原生 ACP 席位权限脱节（F12、§5.13、V11）；（4）L2 席位按身份亲和绑定与专属锁定（F13、§5.14），不改动 AA Index 效用公式与 L1–L3 分档曲线；（5）合入对照 `dev@33782ea` 源码逐行核实的全部 9 项审查修正（`Policy` 旧版回读兼容哨兵与 V8 只读／续写拆分、V10 分别执行 `--part all` 与 `--part windows`、F10 观察证据／恢复账本写入边界与 `resume.py` 在途 `409` 条件、F8 `4 fact + 1 judgement` 与既有 `U08` 映射、F11 保留 `authorize.verify` 完整校验与 `prepare_order.py` 分支现状、目标路径静态导入投影与当前源码区分及 `target.py` 待同步旧描述、本地化不完整现状与 `sources.py` 三类语义区分、`build_release.py` 排除规则与 `JobStore` 全量 11 张表对称、§10 Factory 引导准确主语）。
 
@@ -10,6 +10,8 @@
 
 第七版修正（2026-12-10，按用户对第六版的回答）：（1）F14：`plan_init` 在 Complex 下是硬要求，不是按需能力；按需的只有 `get_detail` 与 `preview`。（2）计划阶段的 `source {path, line}` 与行号要求整体删除，不再保留为可选参考；`verified_sources` 与提交前的引文复查（`before_plan`）一并删除。（3）F12：沙箱先不接（接入是大工程）；现在放行全部围栏，只按工具级询问，`full` 下给所有权限；原生 ACP 席位的原生工具也按 Main 档位放行，不再只放行私有工具桥；Simple 计划下 Main 的直接编辑不再受计划文件清单限制。（4）测试：锁定围栏或拒绝路径的测试直接删除，不改写，也不新增这类测试（§6）；第六版计划新增的死锁回归等用例撤销。（5）§8.1 删除“版本号更高的库不写入”的保护：各版只做加法，旧代码本来就能写新库。（6）§11 第 2 阶段降为 8–13 工程日，合计 59–89。
 
+第八版修正（2026-12-10，按用户对第七版的回答）：（1）F14：`files`、`relations`、`acceptance` 与复杂度公式这条计算链是拆不拆任务的依据，保留；依赖与关联的计算不需要行号，`relations` 由主机从已有文件开头的 import 区粗略读出，再并入 Main 的声明（§5.16）。公式本计划不改，实测后再调整。（2）Simple 计划下 Main 用编辑工具改文件前也要先 `plan_init`（用户确认）；复杂度算出来决定拆不拆任务。（3）新增 F17（§5.19）：身份的工具在设置里用下拉框勾选，另有 All 选项可用任意工具；删除工作类型对工具的上限。（4）新增 F16（§5.18）：原生受控席（Factory、Devin，以及待接入的 Antigravity）每轮重发整份指令（含全局与项目 `AGENTS.md`）、MCP 规则和工具索引，Factory 受控席还每轮新起进程、重放全部历史；改为只在会话首轮或有变化时下发。（5）P8 补上 Fusion 受控原生席位的引导：现在受控席里没有代码取引导。（6）§11 重估为 64–96 工程日。
+
 **目标结构的唯一来源**是 `dev-tool/architecture/target.py`（迁移清单）。`dev-tool/architecture/build.py` 把它和当前代码一起渲染成审阅页 `outputs/architecture/target-architecture/WittyCode_Target_Architecture.html`，页面有目录、文件、每个文件的调用、功能分类、需改写的调用和平铺对比几个视图。重建命令：`.\.venv\Scripts\python.exe dev-tool\architecture\build.py`。后面的残留检查、分层检查和设计 HTML 都从同一份清单读取。
 
 **交付方式：** 一次完整交付。内部按 §7 的依赖顺序分批提交，每批都保持全量测试为绿；最后在同一个安装版 exe 候选上完成 §9 的全部验证才算结项。
@@ -17,7 +19,7 @@
 **设计红线（补充说明 §一，本计划各项不得改动其核心逻辑与公式）：**
 1. 核心底座与工具分派：`core/session/`（追加式归档、检查点、事件日志、按需召回）与 `core/harness/`（自有循环、`ToolDispatcher`、并发只读、`ShellWatch`）。F12 只改 `toolset.py` 的权限分支。
 2. Fusion V1.2 工单骨干与选席体系：SQLite `JobStore` 账本（§8.1 只做加法）、Drive 证据存储、`router.py` 光滑阈值曲线、`model_selection.py` 效用公式 $U = x \cdot \text{score}/5 - (1-x) \cdot \text{cost}/5$、`review_seat.py` 异构厂商盲审与作者不自审（F13 只在其上加身份亲和）。
-3. `plan_init` 的复杂度判定与依赖图：`core/fusion/plan_complexity.py:82–110` 用 `files`、`relations`、`acceptance` 计算 $H = N^{\log_2(1+|\text{relations}|)} + |\text{acceptance}|$ 与阈值 $T = 6 - 3q^2(3-2q)$，`complex = H >= T` 决定是否走工单；`core/fusion/plan_graph.py` 按产出／消费契约推导任务依赖、检测循环依赖、禁止并行写重叠。F14 只删除计划阶段的 `source`／行号要求，以及取证、preview 的前置门禁。
+3. `plan_init` 的复杂度判定与依赖图：`core/fusion/plan_complexity.py:82–110` 用 `files`、`relations`、`acceptance` 计算 $H = N^{\log_2(1+|\text{relations}|)} + |\text{acceptance}|$ 与阈值 $T = 6 - 3q^2(3-2q)$，`complex = H >= T` 决定是否走工单；`core/fusion/plan_graph.py` 按产出／消费契约推导任务依赖、检测循环依赖、禁止并行写重叠。F14 只删除计划阶段的 `source`／行号要求，以及取证、preview 的前置门禁；`files`、`relations`、`acceptance` 这条计算链是拆不拆任务的依据，保留。本计划不改公式，实测后再按用户决定调整。
 
 ## 1. 已确认的事实
 
@@ -89,7 +91,7 @@ core/provider/
 
 - 不单独设 `rpc/`：Factory 改走 ACP 后，stdio JSON-RPC 底座只有 ACP 在用，所以 `jsonrpc.py`、`ordered_rpc.py` 并入 `acp/`；`process_errors.py` 并入 `acp/errors.py`（`ACPError`）。
 - `acp/` 只放协议本身。现在的 `acp/` 其实就是 Devin 后端，账号、发现、模型、引擎、权限档这些 Devin 特有部分都移到 `devin/`。现在协议代码反向依赖 Devin 的 6 处（L4）改成由 `devin/`、`factory/`、`antigravity/` 注入配置。
-- Fusion 的受控原生执行（原 `fusion/acp.py`）改成通用的 `acp/guarded.py`，Devin、Factory、Antigravity 各用自己的 `guarded.py` 提供配置；不再访问 `engine._client_factory`。
+- Fusion 的受控原生执行（原 `fusion/acp.py`）改成通用的 `acp/guarded.py`，Devin、Factory、Antigravity 各用自己的 `guarded.py` 提供配置；不再访问 `engine._client_factory`。受控席的指令、MCP 规则与工具索引只在会话首轮或有变化时下发（F16，§5.18），回合中途的引导也在这里接上（P8）。
 - Antigravity 的薄兼容只放它和其他 ACP 后端的差异，见 §3.6。合规约束（§1 第 10 条）是这个后端的实现要求，写进代码评审和检查。
 - 引导（回合中途发消息）由 `acp/turn.py` 统一实现：回合进行中再发一个 `session/prompt`，并入当前回合。是否打开由各后端的 `<Backend>SessionProfile` 按 `initialize` 的声明判断，不再按后端写死（P8）。
 - Factory 现有的 `FactoryClient`、`factory_history.py` 删除，`factory_session.py`、`factory_engine.py` 改写成建在 `acp/` 之上的薄配置。`factory/index.py` 是不启动 CLI 就能列出会话的本地索引；ACP 已声明 `sessionCapabilities.list`，第 4 阶段比较两者列出的内容和启动开销后，决定是否删除。
@@ -144,7 +146,7 @@ core/provider/
 | 模型 | 模型和 thinking 档位从 ACP 实际返回的会话配置项读取，不写死名单。WittyCode 不假定提供第三方模型，官方可用范围见 §1 第 10 条。上下文窗口从 ACP 的用量通知或配置项取，第 4 阶段实测。 |
 | 引导 | 官方文档写明“回合进行中发送的 prompt 会引导这一回合，不另开新回合”，所以走 `acp/turn.py` 的通用引导。是否打开，以 `initialize` 的实际声明为准（P8）。 |
 | 权限 | 保留原生工具。沙箱实现之前不设写入围栏（§5.13）：收到 ACP 许可请求时，`policy.py` 按 Main 当前 `ask / code / full` 档位和 Main 已有的会话授权裁决，需询问时经 `answer_agent_permission` 转发到 Main 界面审批；身份文件的工具上限（如 QualitySampler 没有编辑工具）在许可回调里体现。官方指南说明，Antigravity 自己已允许或拒绝的操作不会再询问，这类操作 WittyCode 不另行拦截，作为已知限制写进设置页说明与 V9 记录。 |
-| MCP 与角色 | 会话挂 WittyCode 的 Fusion MCP 和共享记忆 MCP。席位职责和“优先用 WittyCode 工具”的规则随会话首包下发，不往用户的 Antigravity 配置目录写角色文件。`--agent` 只在能指向 WittyCode 自己目录里的文件时才用，第 4 阶段确认。 |
+| MCP 与角色 | 会话挂 WittyCode 的 Fusion MCP 和共享记忆 MCP。席位职责和“优先用 WittyCode 工具”的规则随会话首包下发（之后只在变化时补发，F16），不往用户的 Antigravity 配置目录写角色文件。`--agent` 只在能指向 WittyCode 自己目录里的文件时才用，第 4 阶段确认。 |
 | Fusion 席位 | Antigravity 的模型进入 L1、L2、L3 和检查席的候选池，由选席逻辑按参考数据与可选的身份亲和（§5.14）挑选，不在代码里给某个席位写死某个模型。检查席按所派身份的工具上限运行，其余权限同 Main。 |
 | 合规 | 不在启动参数里传凭据，不由 WittyCode 主动注入凭据；`agy` 可按官方方式使用用户已设置的 `GEMINI_API_KEY`。验证没有读取 Antigravity 的 OAuth 凭据、没有绕过 `agy acp` 直接调用模型、不修改 agy 安装和配置。 |
 
@@ -215,13 +217,15 @@ core/provider/
    - F13 L2 席位按身份亲和绑定与专属锁定（§5.14）：新增 Researcher 内置身份；亲和取值来自专家目录（5 个内置身份与用户新增身份）；工单、QS 检查与 L2 取证按亲和与厂商规则选席；不改动 AA Index 效用公式与 L1–L3 分档曲线。
    - F14 拆除 `5a5c5dc` 的过度门禁（§5.16）：讨论态不因未取证被标 `unverified`；`get_detail` 与 `plan_init(preview=true)` 改为按需，`plan_init` 本身在 Complex 下是硬要求；计划阶段的 `source {path, line}` 与行号要求整体删除，提交前的引文复查一并删除。复杂度公式、阈值曲线与依赖图不变（设计红线 3）。
    - F15 交付回执按文件指纹签发（§5.17）：派发前记录每个 output 的基线指纹，完成时内容有变化即签发回执，不论写入来自编辑工具、shell 还是脚本。
+   - F16 原生受控席的指令去重（§5.18）：Factory、Devin、Antigravity 受控席的指令、MCP 规则与工具索引只在会话首轮或有变化时下发；Factory 受控席改为持久会话，不再每轮新起进程、重放全部历史。
+   - F17 身份工具在设置里选择（§5.19）：专家目录里每个身份（含内置）的工具用下拉框勾选读取、编辑、执行，或选 All 使用任意工具；删除工作类型对工具的上限。
 2. **P：Provider**
    - P1 按 §3.2 和 §3.3 移动、拆分、改名；P2 中立的 `ModelInfo` 取代 `ChatGPTModel`；P3 API Key 路线进 `api/`。
    - P4 Factory 改走 ACP；Devin、Factory、Antigravity 共用 `acp/` 和 `acp/guarded.py`；改写 L3、L4 的 8 处调用。
    - P5 Factory 上下文窗口：在 ACP 会话里取（`usage_update` 或会话配置；第 4 阶段探测）。
    - P6 Droid CLI 的 ACP `initialize` 已声明会话列表、恢复、关闭、分叉、回合中途发消息、撤回和模型列表（§1 第 11 条）。第 4 阶段还要实测：受控席依赖的工具限制，用量和上下文窗口的上报，列出的会话内容，引导和撤回的线格式，登录状态能否改用 ACP 的 `auth/status`。结论写进测试。
    - P7 Antigravity 接入：按 §3.6 实现 `antigravity/` 薄兼容、设置面板 `desktop/setting/antigravity_panel.py` 和对应的前端设置页；在注册表里加一条（§3.7）。`tests/fake_agy.py` 假进程覆盖握手、会话、回合、引导、许可请求和 `-32000` 未登录分支；契约、命名、引导用例都跑 antigravity。真实 `agy` 的验收见 V9。
-   - P8 Factory 引导：删除 `factory_session.py` 里写死的拒绝。随 P4 改走 ACP 后，用 `acp/turn.py` 的通用引导：回合中途发 `session/prompt`，并入当前回合。`FactorySessionProfile` 按 `_meta.factory.promptWhileRunning` 打开引导，按 `messageRetraction` 支持撤回（线格式第 4 阶段确认）；Devin 按 `cognition.ai/midTurnPrompts` 打开。会话状态对外带 `can_steer`。`tests/fake_factory.py` 改写成 ACP 假进程，并声明这两项能力。用例对照 Devin 现有的“Enter 引导进入同一回合”（`tests/test_app_devin.py`），另加三种情况：引导被拒时文字放回输入框；回合恰好结束时按普通消息发出；不支持引导的后端不提供引导。
+   - P8 Factory 引导：删除 `factory_session.py` 里写死的拒绝。随 P4 改走 ACP 后，用 `acp/turn.py` 的通用引导：回合中途发 `session/prompt`，并入当前回合。`FactorySessionProfile` 按 `_meta.factory.promptWhileRunning` 打开引导，按 `messageRetraction` 支持撤回（线格式第 4 阶段确认）；Devin 按 `cognition.ai/midTurnPrompts` 打开。会话状态对外带 `can_steer`。`tests/fake_factory.py` 改写成 ACP 假进程，并声明这两项能力。用例对照 Devin 现有的“Enter 引导进入同一回合”（`tests/test_app_devin.py`），另加三种情况：引导被拒时文字放回输入框；回合恰好结束时按普通消息发出；不支持引导的后端不提供引导。P8 同样覆盖 Fusion 受控原生席位：现在 `core/fusion/` 里没有代码取引导（只有自有循环在 `core/harness/runtime.py:329, 382` 取），Main 或专家跑在 Factory、Devin 受控席上时，回合中途的引导不会被采纳，回合结束时由 `steering.release`（`core/session/turn_lifetime.py:28–30`）退回。随 P4 在 `acp/guarded.py` 里接上同一套 `acp/turn.py` 引导；后端不支持时 `can_steer` 为假，界面不提供引导。
    - P9 后端注册表（§3.7）：各处的后端清单改为从 `core/provider/sources.py` 派生，前端经启动数据拿到；`fusion/backends.py` 的移动在这一批完成；加 `tests/architecture/test_backend_registry.py`。
    - P10 Grok 订阅接入迁移（§3.8）：按已确认方案改走 Grok Build SDK 官方 OAuth，使用 Grok 订阅额度，保留 WittyHarness 和 Fusion 循环，不影响 Grok API Key。
 3. **E：错误与日志**：§4 全部内容，包括 `codes.json`、文档生成、多语种文案、`error.YYYYMMDD.N.log`，以及 `evals/runner.py`、受版本控制的 `sandbox/mutate_*.py` 里的匹配串。
@@ -380,11 +384,11 @@ core/provider/
 - **修改（尚未实施）。**
   1. 讨论态：`completion_problem` 不再要求取证就绪；讨论意图（不调 `get_detail`，或诚实报告 `unknown`）直接正常结束，不标 `unverified`，但仍不得把 `unknown` 说成已核实。计划与执行意图的完成判定只看本轮是否绑定了有效计划（`turn_flow.py:235` 起的既有检查），不看取证是否就绪。
   2. 按需与必需：`get_detail` 与 `plan_init(preview=true)` 改为按需：删除 `plan_init.py:123–124` 的检查与 `api.plan_previewed`（`protocol.py:53`、`turn_flow.py:54`）；删除 `turn_flow.py:132–137` 对取证就绪的要求；`turn_flow.py:212` 去掉 `and self.ready`，提交成功即绑定。`plan_init` 本身不是按需：执行意图下 Main 用编辑工具改项目文件之前，本轮必须已有它绑定的计划（§5.13 修复要求 2）；复杂度在这里算出，Complex 计划必须经工单实施。
-  3. 删除计划阶段的来源与行号：`files`、`relations`、`acceptance`、`inputs` 不再有 `source` 字段（`plan_complexity.py:44–73` 的 `source()` 与各行字段集，`plan_graph.py:24–29, 46–55, 113–114`）；`verified_sources` 整条链删除（`protocol.py:49`、`turn_flow.py:55, 70–73`、`plan_init.py:150, 157`，以及 `plan_complexity.calculate`、`plan_graph.derive` 的参数）。保留：`files` 是规范化的项目相对文件路径，task 的 `paths` 出现在 `files` 里（`plan_complexity.py:76–79`），`acceptance` 至少一项（`:74–75`，去掉“Evidence-backed”的说法）。`plan_graph` 里没有生产者的 input 视为已有文件：路径规范、合法，主机直接确认项目里有这个文件；既不存在又没有生产者时报出这条 input，因为依赖图算不出来。
+  3. 删除计划阶段的来源与行号，保留计算链：`files`、`relations`、`acceptance` 与复杂度公式是拆不拆任务的依据，保留；只删掉它们的 `source` 字段（`plan_complexity.py:44–73` 的 `source()` 与各行字段集，`plan_graph.py:24–29, 46–55, 113–114`）和整条 `verified_sources` 链（`protocol.py:49`、`turn_flow.py:55, 70–73`、`plan_init.py:150, 157`，以及 `plan_complexity.calculate`、`plan_graph.derive` 的参数）。依赖与关联的计算不需要行号：`relations`（跨模块调用关系，即公式里的 $x-1$）由主机粗略地从 `files` 里已有文件开头的 import 区读出（Python 的 `import`／`from … import`，TS／JS 的 `import … from`），按“文件所在模块 → 被导入的项目内模块”去重，只算跨模块的对；Main 声明的关系（例如新建文件的）并入后再去重；新建文件没有文件头可读，只用 Main 的声明。`files` 是规范化的项目相对文件路径，task 的 `paths` 出现在 `files` 里（`plan_complexity.py:76–79`），`acceptance` 至少一项（`:74–75`，去掉“Evidence-backed”的说法）。`plan_graph` 里没有生产者的 input 视为已有文件：路径规范、合法，主机打开文件确认存在即可；既不存在又没有生产者时报出这条 input，因为依赖图算不出来。这是粗略计算，计数口径与公式按实测再调整。
   4. 删除引文复查：`turn_flow.py:178–207` 的 `before_plan` 整段删除，`turn_tools.py:90–92` 不再调用它；提交计划前不再核对取证引文。
   5. 提示词同步：`work_order_tools.py:45–53` 删掉 `source` 与行号的说明；`:108–109`、`router.py:519–525`、`debate_bridge.py:165, 213` 改为“需要证据时用 Get Detail；preview 可以查看候选；执行前先 plan_init”，不再把取证与 preview 写成必经步骤。
   6. 不变：复杂度公式与阈值曲线；Complex 计划走工单；依赖图的推导、环检测与写重叠检测（设计红线 3）。
-- **测试。** 锁定旧门禁的测试直接删除，不改写：`tests/test_fusion_plan_candidates.py:32`（未 preview 提交必须 409）、`tests/test_fusion_plan_complexity.py:72`（未核实来源必须拒绝）、`tests/test_fusion_plan_graph.py:44`（已有 input 必须带已核实来源）、`tests/test_fusion_detail_flow.py:81–114, 164–181` 中取证前 `plan_init` 被拒、讨论态标 `unverified`、“Verified source changed”整批作废的断言，以及 `tests/test_fusion_detail_seat.py:55` 中点开头路径和后缀被拒的用例。`tests/test_fusion_contract_dispatch.py`、`tests/test_fusion_completion_gate.py`、`tests/test_fusion_plan_complexity.py`、`tests/test_fusion_detail_flow.py` 等夹具里的 `source` 与 `verified_sources` 一并去掉。不新增针对死锁或拒绝路径的测试，只补正向行为：讨论态不调 `get_detail` 正常结束；未取证、未 preview 直接 `plan_init` 成功绑定并按 $H \ge T$ 判定；Complex 计划经工单完成实施。
+- **测试。** 锁定旧门禁的测试直接删除，不改写：`tests/test_fusion_plan_candidates.py:32`（未 preview 提交必须 409）、`tests/test_fusion_plan_complexity.py:72`（未核实来源必须拒绝）、`tests/test_fusion_plan_graph.py:44`（已有 input 必须带已核实来源）、`tests/test_fusion_detail_flow.py:81–114, 164–181` 中取证前 `plan_init` 被拒、讨论态标 `unverified`、“Verified source changed”整批作废的断言，以及 `tests/test_fusion_detail_seat.py:55` 中点开头路径和后缀被拒的用例。`tests/test_fusion_contract_dispatch.py`、`tests/test_fusion_completion_gate.py`、`tests/test_fusion_plan_complexity.py`、`tests/test_fusion_detail_flow.py` 等夹具里的 `source` 与 `verified_sources` 一并去掉。不新增针对死锁或拒绝路径的测试，只补正向行为：讨论态不调 `get_detail` 正常结束；未取证、未 preview 直接 `plan_init` 成功绑定并按 $H \ge T$ 判定；`relations` 从已有文件开头的 import 区算出，并与 Main 的声明合并去重；Complex 计划经工单完成实施。
 ### 5.17 F15 交付回执按文件指纹签发，不看写入工具
 
 - **来源。** 补充说明 §二.5。
@@ -393,10 +397,35 @@ core/provider/
 - **边界说明。** 沙箱接入前不设写入围栏（§5.13），所以另一个专家越界改了这个 task 的 output，也会被算进本 task 的回执；F12 会把每个专家超出自己 task 路径的写入列进它的正式结果，由 Main 判断。`plan_graph` 已禁止两个 task 的写路径重叠（设计红线 3），正常计划里不会出现这种情况。
 - **测试。** `tests/test_fusion_contract_dispatch.py` 增加：shell 写出的 output 拿到回执；内容未变不签；下游按依赖放行。
 
+### 5.18 F16 原生受控席的指令只在首轮或变化时下发
+
+- **来源。** 用户观测 Factory 实际收到的消息后指出，每次对话都会重新带上 Agent 身份与 `AGENTS.md` 的内容；下面是对照 `dev@33782ea` 的核实。
+- **现状。**
+  1. 每轮指令：`core/session/turn_execution.py:156–173` 每轮用 `prepare_instructions` 生成完整指令：工作流、语言、环境、权限、技能、MCP 服务说明、WittyCode 全局 `AGENTS.md`（`core/prompt/instructions.py:340–344`）、项目 `AGENTS.md`（`:345–361`；Main 会话 `include_project_rules=True`，`turn_execution.py:171`）以及 Fusion 段落。自有循环用的是 `pack.cached`：前缀稳定，变化只按段追加（`core/prompt/turn_instructions.py:24–31`、`instructions.py:376` 的 `changed_context`）；原生受控席拿的却是每轮重建的整份 `pack.current`（`turn_execution.py:227–228`）。
+  2. Fusion 受控 Factory 席：`core/fusion/factory_seat.py:9` 写明“没有受控的原生恢复，每个 prompt 都带主机当前的压缩视图”；`:87–112` 每轮经 `_seat` 新起一个受控 droid 进程，prompt 是整份指令 + 全部历史（`history[:-1]`）+ 本轮请求。指令和历史每轮全量重发。
+  3. Fusion 受控 Devin 席：`core/fusion/acp.py:762–772` 复用同一 ACP 会话时，`:852–869` 每次 `session/prompt` 仍把整份指令、MCP 使用规则和完整的私有工具索引 JSON 拼在最前面；历史部分只发检查点 `upto` 之后的增量（`:803–821`），这部分是对的。
+  4. 重复只来自 WittyCode：受控席的 CLI 都在空目录里启动（Factory：`core/fusion/factory_guard.py:377–384` 的 scratch `workspace` 与隔离 `home`；Devin：`acp.py:642` 的 `root`），CLI 自己不会再读项目 `AGENTS.md`。普通单会话 Factory（`core/provider/factory_session.py:352–380`）只在首轮附记忆摘要，之后只发正文和 hook，没有这个问题。
+- **修改（尚未实施，随 P4 在 `core/provider/acp/guarded.py` 统一实现，Factory、Devin、Antigravity 共用）。**
+  1. 按 ACP `sessionId` 在会话存档里记下已下发的指令分段摘要（复用 `instruction_snapshot` 的分段）和工具索引摘要。会话的首个 prompt 发整份指令、MCP 使用规则和工具索引；之后每轮只发有变化的段落（与 `changed_context` 相同的“只追加替换段、删除的段落明确标出”规则）和变化后的工具索引；都没变时只发 `upto` 之后的增量历史和本轮请求。
+  2. 会话恢复：`session/load` 成功就沿用已下发记录，不重发；无法 load、只能新开会话时清空记录，首个 prompt 重新整份下发。
+  3. Factory 受控席随 P4 改为持久 ACP 会话：首次 `session/new`，之后复用，进程重启用 `session/load`；不再每轮新起进程、重放全部历史，和 Devin 一样只发增量。
+  4. 首包里的席位职责与“优先用 WittyCode 工具”的规则同样按此下发（§3.6）。
+- **测试。** 新增 `tests/provider/test_acp_guarded_prompt.py`，用假 ACP 进程记录每次 `session/prompt` 的正文：第二轮不含未变的指令段与工具索引；改一处 `AGENTS.md` 或技能后只出现该段；`session/load` 恢复后不重发；load 失败的新会话重发整份；Factory 受控席连续两轮只起一次进程。V9 真机对比首轮与后续轮次的输入 Token。
+
+### 5.19 F17 身份的工具在设置里选择（含 All）
+
+- **现状。** 身份文件头的 `tools:` 只认 `read`、`edit`、`exec`（`core/fusion/identity.py:76, 112–123`）。`core/harness/toolset.py:189–215` 按它过滤：非只读 MCP 工具算编辑，共享记忆只放行检索和读取，向用户提问、计划提交、历史召回对身份一律拒绝。设置里的专家目录（`desktop/frontend/src/components/ExpertCatalog.tsx`）只能在 Markdown 头里手写 `tools:`，并写明“类型决定权限上限；Markdown 只能收紧，不能抬高”（`:271`）；`identity.py:168–191` 的 `parse_controlled` 拒绝超过工作类型上限（`expert_catalog.py:84–91`）的工具。
+- **修改（尚未实施）。**
+  1. 专家目录里每个身份（含内置身份）增加“工具”下拉框，可勾选或取消读取、编辑、执行，另有 All 选项；选择写回身份文件的 `tools:`（`all`，或逗号分隔的种类），也仍可手改 Markdown。
+  2. All 表示该身份不做工具过滤：会话里提供的工具都能用，包括非只读 MCP、共享记忆写入、向用户提问和历史召回。专家向用户提问经已有的专家提问通道显示在 Main 界面（`conversation.py:316` → `agent_team.answer_agent_question`）。
+  3. 删除工作类型对工具的上限：`parse_controlled` 不再因工具超过上限而拒绝（`identity.py:183–186`），`ExpertCatalog.tsx:271` 的说明同步改掉；内置身份的工具也能在设置里改。工作类型只用于分类与新建时的默认工具。
+  4. 不选 All 时沿用现有映射（MCP 只读算读取、其余算编辑）。
+- **测试。** 删除锁定上限的测试：`tests/test_fusion_identity.py:217`（拒绝抬高）、`tests/test_fusion_expert_catalog.py:190`（Observer 不能放宽）、`:94` 中内置身份能力固定的断言。补正向用例：设置里勾选后写回 `tools:`；All 下各类工具可用；改内置身份的工具后，新开的专家按新工具运行。V6 实看设置页的下拉框。
+
 ## 6. 测试接入与用例库
 
 - **本地编译测试必须包含新检查：**
-  - `scripts/check_ci.py --part python` 增跑 `tests/architecture/`（分层、残留、命名合规、后端注册表）、`tests/provider/`（契约、引导、Grok 官方授权与传输）、`tests/fusion/`（含 `test_observer_wiring.py`、`test_budget_handoff.py`、`test_identity_affinity.py`、`test_permission_passthrough.py`、`test_detail_protocol.py`）、`tests/persistence/`（含 `test_job_store_schema.py`）、`tests/error/`；
+  - `scripts/check_ci.py --part python` 增跑 `tests/architecture/`（分层、残留、命名合规、后端注册表）、`tests/provider/`（契约、引导、Grok 官方授权与传输、受控席指令去重 `test_acp_guarded_prompt.py`）、`tests/fusion/`（含 `test_observer_wiring.py`、`test_budget_handoff.py`、`test_identity_affinity.py`、`test_permission_passthrough.py`、`test_detail_protocol.py`）、`tests/persistence/`（含 `test_job_store_schema.py`）、`tests/error/`；
   - 按 F8、F11、F12、F14 删除锁定围栏的测试与断言（清单见 §5.10、§5.11、§5.13、§5.16），并在 `tests/test_fusion_detail_flow.py`、`tests/test_fusion_contract_dispatch.py` 等现有文件里补正向用例；
   - `--part frontend` 增跑词表完整性、前端写死文案检查和本地路径链接的渲染回归；
   - `--part windows` 增跑进程级重开、错误日志和对话文件链接的整机用例；
@@ -410,9 +439,9 @@ core/provider/
 |---|---|---|---|
 | 0 安全网 | 迁移清单接入检查（`target.py` 已同步旧描述并登记第四、五版新增文件，此后以它为准）；残留检查、分层检查、命名检查（先登记现有违例，之后只许减少；残留检查覆盖 `core`、`desktop`、`workspace`、`tests`、`evals`、`sandbox`、`scripts`、`dev-tool`）；持久化读写对称测试框架；工单库结构版本框架（§8.1：只建版本号与迁移入口，不加表）；按原会话结构造的合成夹具（不含真实内容）；进程级重开测试；打包冒烟；用例库初版；全部接入 `check_ci.py` | 后面每一步都靠这些检查判断有没有改坏 | 检查能跑；L1 检查记录夹具按预期失败；空库与 0.4.0 结构的库都能打开并标为第 1 版 |
 | 1 错误、日志、错误码 | `core/error/`、`codes.json` 与生成文档、返回结构、日志轮转、Electron 日志写入、`error.*` 词表；先只新增，不迁移调用方 | 后续每批修改直接按新契约报错，迁移过程中也能查日志 | 单元测试通过；日志文件名、换块、保留期都已验证 |
-| 2 自举修复 | F1–F7；F6 含结构化协议、同次纠错、与 Main 一致的读取边界、递归查询边界（§5.15）与单项／整轮判定；F14 去门禁（§5.16）；F15 指纹回执（§5.17）；F12 修复要求 1–6、8、9（Main、自有循环专家、检查席、`ask` 档审批、切档、越界写记录，§5.13）；工单库第 2 版（`delivery_baseline`、`usage_ledger`，§8.1）。从 `core/fusion/summary.py` 拆出 `seat_stream`，直接在最终位置新建 `core/harness/side_stream.py`；F6 经它发请求，并在它的边界把现有 provider 异常转成第 1 阶段的原因码（第 6 阶段删除旧异常后这层转换随之消失） | 用户要求先恢复日常自举（补充说明 §三.3）：旧会话恢复、取证、过度门禁与权限断层先修；在目录移动前用测试把正确行为钉住。F6 依赖第 1 阶段的错误契约与提前拆出的 `side_stream`，第 5 阶段只移动 `summary.py` 的其余部分 | L1 检查记录夹具转绿；读写对称测试全绿；F6 假响应协议回归（含递归查询覆盖、清单复用与否定结论）通过，已读证据保留且伪引用不能通过；F14、F15 的正向用例通过、旧门禁测试已删除（V12）；V11 第 (1)–(5) 项通过 |
+| 2 自举修复 | F1–F7；F6 含结构化协议、同次纠错、与 Main 一致的读取边界、递归查询边界（§5.15）与单项／整轮判定；F14 去门禁（§5.16）；F15 指纹回执（§5.17）；F17 身份工具可选（§5.19）；F12 修复要求 1–6、8、9（Main、自有循环专家、检查席、`ask` 档审批、切档、越界写记录，§5.13）；工单库第 2 版（`delivery_baseline`、`usage_ledger`，§8.1）。从 `core/fusion/summary.py` 拆出 `seat_stream`，直接在最终位置新建 `core/harness/side_stream.py`；F6 经它发请求，并在它的边界把现有 provider 异常转成第 1 阶段的原因码（第 6 阶段删除旧异常后这层转换随之消失） | 用户要求先恢复日常自举（补充说明 §三.3）：旧会话恢复、取证、过度门禁与权限断层先修；在目录移动前用测试把正确行为钉住。F6 依赖第 1 阶段的错误契约与提前拆出的 `side_stream`，第 5 阶段只移动 `summary.py` 的其余部分 | L1 检查记录夹具转绿；读写对称测试全绿；F6 假响应协议回归（含递归查询覆盖、清单复用与否定结论）通过，已读证据保留且伪引用不能通过；F14、F15 的正向用例通过、旧门禁测试已删除（V12）；F17 设置里勾选的工具写回身份文件并生效；V11 第 (1)–(5) 项通过 |
 | 3 Provider 重排 | P1–P3、P9：纯移动和改名，不改行为；后端清单收进注册表（严格区分运行引擎、来源前缀与记忆／导入显示名三类语义）；所有引用方在同一批改完 | 收敛和错误迁移要在最终位置上做 | 残留为 0；全量测试通过 |
-| 4 ACP 收敛与 Grok 迁移 | P4–P8：Factory 改走 ACP，三个外部循环后端共用 `acp/` 与 `acp/guarded.py`，去掉私有属性访问，取到 Factory 窗口，接入 Antigravity，Factory 支持引导；P10：Grok 订阅切到 Grok Build SDK 官方 OAuth，自有循环不变 | 依赖第 3 阶段的结构和注册表；P10 可与 ACP 改造并行 | L3、L4、L6 清零；Devin、Factory 真实短回合通过（含 Factory 引导）；Antigravity 假进程用例全绿（真实 agy 未安装则记未验证）；Grok 通过假 SDK 契约，真实接入按 V9 验收 |
+| 4 ACP 收敛与 Grok 迁移 | P4–P8：Factory 改走 ACP，三个外部循环后端共用 `acp/` 与 `acp/guarded.py`，去掉私有属性访问，取到 Factory 窗口，接入 Antigravity，Factory 支持引导（含 Fusion 受控席）；F16：受控席的指令、MCP 规则与工具索引只在首轮或变化时下发（§5.18）；P10：Grok 订阅切到 Grok Build SDK 官方 OAuth，自有循环不变 | 依赖第 3 阶段的结构和注册表；P10 可与 ACP 改造并行 | L3、L4、L6 清零；F16 假 ACP 用例通过；Devin、Factory 真实短回合通过（含 Factory 引导）；Antigravity 假进程用例全绿（真实 agy 未安装则记未验证）；Grok 通过假 SDK 契约，真实接入按 V9 验收 |
 | 5 目录重排与原生权限 | R：Fusion、Session、desktop/ui 分组；Fusion 门面；`title`、`summary` 其余部分移出；F8–F11（含 Observer 身份与观测代码分名、工单库第 3 版）；F12 修复要求 7（原生 ACP 席位按 Main 档位裁决，§5.13） | 依赖第 4 阶段：`native/` 的边界、原生席位权限回调与收尾续派都要在 ACP 收敛后定型 | L1、L2、L5 达标；异常退出与预算续派的进程级用例通过；工单库迁到第 3 版且 0.4.0 结构夹具读写正常；V11 第 (6) 项通过；全量测试通过 |
 | 5b 身份亲和 | F13（§5.14）：Researcher 身份、目录联动的亲和取值、任务身份、工单／QS／Runner／取证选席、设置页与持久化链；工单库第 4 版（`task_identity`） | 新功能，与目录重排、权限改动分开提交，便于单独回退；依赖第 5 阶段 `routing/`、`check/`、`catalog/` 子包落位 | `test_identity_affinity.py` 全绿；V8 身份亲和回存核对；全量测试通过 |
 | 6 错误迁移完成 | E：旧错误类全部删除，抛出端与捕获端同批切换 | 文件都已在最终位置，每处只改一次 | 仓库里没有旧错误类 |
@@ -473,7 +502,7 @@ core/provider/
 | V10 | 分别运行 `scripts/check_ci.py --clean --part all` 与 `scripts/check_ci.py --clean --part windows`；校验 `tests/catalog.json` | 两条命令各自留存全绿结果（`--part all` 默认排除整机窗口用例，必须单独跑 `windows` 分组）；`tests/catalog.json` 没有缺用例的需求 |
 | V11 | F12 的未来验收，在托管隔离目录内、用本地 bare remote：（1）Main 在用户明确授权、执行意图且 `full` 下的普通 `git push` 与托管测试；（2）`full` 下同一 task 的专家经 shell 运行测试，并经编辑工具、shell 和脚本子孙进程写入 task 路径内外的文件；（3）`ask`／`code` 下专家的审批卡出现在 Main 界面，等待期间单轮时间不流逝；专家选 `proceed_always` 只对它自己生效，另一个专家照常询问，Main 已有的会话授权对专家生效；（4）中途切换 Main 档位后，专家的下一次调用按新档位裁决；（5）`~runner` 能跑验收命令；问答／计划意图与 Plan 模式下专家不获得执行授权；（6）Devin、Factory、Antigravity 假进程席位的许可请求（含原生工具）按 Main 档位裁决，`full` 下全部放行。仓库、remote、脚本和所有临时文件均用本次测试工作区，不触及真实远端、用户仓库或用户 Git 设置 | 核对 bare remote 的目标 ref／SHA 与本地待推送提交一致，不以命令已提交或文字回执代替推送结果；`full` 下测试与写入均生效，task 路径外的写入出现在正式结果的越界写清单里，不暂停、不判失败；审批等待不计入单轮时间；`proceed_always` 不跨专家；切档立即生效；非 `full` 不提权，问答／计划意图不获得执行授权。第 (1)–(5) 项随第 2 阶段、第 (6) 项随第 5 阶段验收。尚未运行，未验证 |
 | V12 | F14、F15 的未来验收：讨论态不调 `get_detail` 正常结束且不标 `unverified`；未取证、未 preview 直接 `plan_init` 成功绑定，并按 $H \ge T$ 判定复杂度；计划不带任何 `source`／行号字段；Complex 计划经工单完成实施；shell 与脚本生成的 outputs 拿到 `contract_receipts`，下游按依赖放行 | 删除旧门禁测试后，正向用例全绿；不新增锁定拒绝路径的测试。尚未运行，未验证 |
-
+| V13 | F16、F17 的未来验收：假 ACP 进程上，受控席第二轮的 `session/prompt` 不含未变的指令段与工具索引，改一处 `AGENTS.md` 只补该段，`session/load` 恢复后不重发，Factory 受控席两轮只起一次进程；V9 真机对比首轮与后续轮次的输入 Token。设置页勾选身份工具写回 `tools:`，All 下各类工具可用，改内置身份后新专家按新工具运行 | 用例全绿；V6 截图核对下拉框；Token 对比如实记录。尚未运行，未验证 |
 没跑的写“未验证”，不能用其他组的结果抵扣。
 
 ## 10. 覆盖核对表（本轮之前提出的所有问题）
@@ -517,6 +546,11 @@ core/provider/
 | 放行全部围栏：只按工具级询问，`full` 下给所有权限；原生工具也按档位放行；Simple 计划下 Main 直接编辑不受文件清单限制 | F12、§5.13 |
 | 锁定围栏或拒绝路径的测试（含死锁相关）直接删除，不改写、不新增 | §6、§5.10、§5.11、§5.13、§5.16 |
 | 工单库“更高版本不写入”的自设保护 | §8.1（已删除） |
+| `files`、`relations`、`acceptance` 计算链保留；`relations` 从文件头 import 粗算，不要行号；公式实测后再调 | F14、§5.16、设计红线 3 |
+| Simple 计划下 Main 用编辑工具改文件前也先 `plan_init` | F14、§5.13 修复要求 2 |
+| 原生受控席每轮重发整份指令（含 `AGENTS.md`）、MCP 规则与工具索引；Factory 受控席每轮新起进程、重放全部历史 | F16、§5.18、第 4 阶段、V13、V9 |
+| 身份工具只能在 Markdown 里手写且受工作类型上限约束；要下拉框与 All | F17、§5.19、第 2 阶段、V13、V6 |
+| Fusion 受控原生席位不取引导，回合中途的引导被退回 | P8、第 4 阶段、V2、V9 |
 | 工单库没有结构版本与迁移 | §8.1、第 0／5／5b 阶段、V3、V8 |
 | 0.4.0 回存丢失身份亲和 | V8 |
 | Fusion、Session、desktop/ui 平铺 | R |
@@ -541,22 +575,22 @@ core/provider/
 
 ## 11. 工作量（估算，不是承诺）
 
-单位为工程日，不含真实模型的等待时间。第四版以前的估算（38–58 日）不含 P10、U1、U2、F6 扩展、F12、F13；第五版一并折算，并计入 §8.1 与 Observer 身份整理；第六版再计入 F14、F15，并把 F12 的 Main／自有循环部分从第 5 阶段移到第 2 阶段；第七版把围栏测试由改写改为删除，并删除计划阶段的来源与行号，第 2 阶段略降。
+单位为工程日，不含真实模型的等待时间。第四版以前的估算（38–58 日）不含 P10、U1、U2、F6 扩展、F12、F13；第五版一并折算，并计入 §8.1 与 Observer 身份整理；第六版再计入 F14、F15，并把 F12 的 Main／自有循环部分从第 5 阶段移到第 2 阶段；第七版把围栏测试由改写改为删除，并删除计划阶段的来源与行号，第 2 阶段略降；第八版计入 F16、F17、受控席引导与 `relations` 粗算。
 
-| 阶段 | 原估算 | 第七版 | 增加或移动的内容 |
+| 阶段 | 原估算 | 第八版 | 增加或移动的内容 |
 |---|---|---|---|
 | 0 安全网 | 2–3 | 3–4 | 工单库版本框架；残留检查扩到 tests、evals、sandbox、scripts、dev-tool |
 | 1 错误、日志、错误码 | 2–3 | 2–3 | — |
-| 2 自举修复 | 1–2 | 8–13 | F6 结构化协议、同次纠错、读取边界、递归查询与覆盖账本；提前拆出 `side_stream`；F14 去门禁与删除围栏测试；F15 指纹回执；F12 的 Main／自有循环部分与审批计时；工单库第 2 版 |
+| 2 自举修复 | 1–2 | 10–16 | F6 结构化协议、同次纠错、读取边界、递归查询与覆盖账本；提前拆出 `side_stream`；F14 去门禁与删除围栏测试；F15 指纹回执；F17 身份工具设置；`relations` 从文件头粗算；F12 的 Main／自有循环部分与审批计时；工单库第 2 版 |
 | 3 Provider 重排 | 3–4 | 3–4 | — |
-| 4 ACP 收敛与 Grok 迁移 | 5–7 | 8–12 | P10 Grok Build SDK 官方 OAuth、传输与假 SDK |
+| 4 ACP 收敛与 Grok 迁移 | 5–7 | 11–16 | P10 Grok Build SDK 官方 OAuth、传输与假 SDK；F16 受控席指令去重与 Factory 持久会话；受控席引导 |
 | 5 目录重排与原生权限 | 12–16 | 14–19 | F12 原生 ACP 部分、工单库第 3 版、Observer 身份与观测代码分名 |
 | 5b 身份亲和 | — | 4–6 | F13：Researcher 身份、目录联动、四步 QS 选席、设置页与持久化链、工单库第 4 版 |
 | 6 错误迁移完成 | 3–5 | 3–5 | — |
 | 7 本地化 | 5–8 | 5–8 | — |
 | 8 身份与显示 | 2–4 | 5–8 | U1 路径链接、U2 合成像素排查与验收 |
 | 9 文档与设计 | 1–2 | 1–2 | — |
-| 10 总验收 | 2–4 | 3–5 | V8 第 (3)(4) 项、V11、V12 |
-| 合计 | 38–58 | 59–89 | |
+| 10 总验收 | 2–4 | 3–5 | V8 第 (3)(4) 项、V11–V13 |
+| 合计 | 38–58 | 64–96 | |
 
 最大的不确定项是 P10（依赖 Grok Build SDK 的实际接口）和 U2（尚未复现）。F12 按“沙箱接入前不设写入围栏”估算；把 `desktop/sandbox/` 接成写入边界属于另一项工作（前提见 §5.13），不在本表内。

@@ -373,7 +373,7 @@ split(
 rewrite(
     f"{F}/acp.py",
     f"{P}/acp/guarded.py",
-    "通用的 ACP 受控执行（Devin、Factory、Antigravity 共用）改用 acp/ 客户端，不再访问 engine._client_factory；Fusion 侧守卫移到 fusion/native/guard.py。",
+    "通用的 ACP 受控执行（Devin、Factory、Antigravity 共用）改用 acp/ 客户端，不再访问 engine._client_factory；Fusion 侧守卫移到 fusion/native/guard.py。按 sessionId 记已下发的指令分段与工具索引摘要，只在首轮或变化时下发（F16）；回合中途引导走 acp/turn.py（P8）。",
 )
 new(f"{P}/devin/__init__.py", "Devin 后端包。")
 new(f"{P}/devin/session.py", "Devin 的 ACP 会话配置：模式、权限、模型选项。")
@@ -604,7 +604,11 @@ new(
     "原生席位的报告与路由提交守卫（来自 acp.py、factory_guard.py 的 Fusion 部分）；不再按工具白名单拒绝原生工具，许可请求按 Main 档位裁决（F12）。",
 )
 merge(f"{F}/native_seat.py", f"{F}/native/seat.py", "席位绑定到 provider 的 GuardedRunner。")
-merge(f"{F}/factory_seat.py", f"{F}/native/seat.py", "Factory 席位与通用席位合并。")
+merge(
+    f"{F}/factory_seat.py",
+    f"{F}/native/seat.py",
+    "Factory 席位与通用席位合并；改为持久 ACP 会话，不再每轮新起进程、重放全部历史（F16）。",
+)
 for d in [
     "team",
     "catalog",
@@ -806,6 +810,10 @@ new(
 new(
     "tests/persistence/test_symmetry.py",
     "持久化读写对称：经真实写入接口生成所有可写状态，必须能读回并往返一致；读写共用同一取值定义。",
+)
+new(
+    "tests/provider/test_acp_guarded_prompt.py",
+    "受控席指令去重（F16）：假 ACP 进程记录每次 session/prompt；第二轮不含未变的指令段与工具索引；改一处 AGENTS.md 只补该段；session/load 恢复不重发；新会话重发整份；Factory 受控席两轮只起一次进程。",
 )
 new(
     "tests/provider/test_steering.py",
