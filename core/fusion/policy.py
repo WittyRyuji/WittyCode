@@ -14,7 +14,8 @@ from typing import Any, Mapping
 from core.fusion.backends import backend_for
 from core.fusion.reasoning import reasoning_map
 
-SEATS = ("L1", "L2", "L3")
+SEAT_ROLES = {"L1": "main", "L2": "worker", "L3": "light"}
+SEATS = tuple(SEAT_ROLES)
 
 
 class FusionError(ValueError):
@@ -91,13 +92,8 @@ class Policy:
 
     def allows_order(self, model: str, role: str, seat: str) -> bool:
         """Work orders bind one exact member of a configured pool, not just its first member."""
-        return (
-            (seat == "L2" and role == "worker" and model in self.workers)
-            or (seat == "L3" and role == "light" and model in self.lights)
-            or (
-                seat == "L1" and role == "main" and model == self.main
-            )  # (a check, on Main's model)
-        )
+        pools = {"L1": (self.main,), "L2": self.workers, "L3": self.lights}
+        return role == SEAT_ROLES.get(seat) and model in pools.get(seat, ())
 
     def allowed(self, model: str, role: str, seat: str = "") -> bool:
         """A seated expert may only run its seat's policy model; tool permissions stay with the role."""

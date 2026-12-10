@@ -24,7 +24,7 @@ from typing import Any, Mapping, Sequence
 
 from core.fusion.write_scope import canonical as canonical_scope, logical as logical_scope
 from core.fusion.expert import Expert
-from core.fusion.policy import FusionError, Policy, SEATS, valid_model
+from core.fusion.policy import FusionError, Policy, SEATS, SEAT_ROLES, valid_model
 from core.fusion import verification_case, router
 from core.fusion.identity import load
 from core.fusion.metrics import RETAINED_TASKS, retained_tasks
@@ -729,7 +729,7 @@ class FusionRegistry:
                 not isinstance(ident, str)
                 or len(ident) != 32
                 or any(c not in "0123456789abcdef" for c in ident)
-                or role not in ("worker", "light")
+                or role not in SEAT_ROLES.values()
                 or not valid_model(model)
                 or seat not in ("", *SEATS)
                 or not isinstance(plan, str)
@@ -796,7 +796,9 @@ class FusionRegistry:
             canonical = canonical_scope(result.project, scope)
             if canonical != logical_scope(scope):
                 raise FusionError("The saved module path changed its resolved target.")
-            aliases_raw = item.get("aliases") or [scope]
+            aliases_raw = item.get("aliases")
+            if aliases_raw is None:
+                aliases_raw = [scope]
             if not isinstance(aliases_raw, list) or len(aliases_raw) > 128:
                 raise FusionError("The expert scope aliases are invalid.")
             aliases = tuple(logical_scope(alias) for alias in aliases_raw)

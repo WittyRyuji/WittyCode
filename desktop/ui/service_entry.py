@@ -20,7 +20,8 @@ from typing import BinaryIO
 from desktop.ui.errors import error_text
 from desktop.assembly import make_core
 from desktop.setting.backends import load_profile
-from desktop.setting.profile import SETTINGS_ENV
+from desktop.setting.profile import SETTINGS_ENV, default_settings_path
+from core.error.log import ErrorLog, ErrorLogHandler
 from desktop.ui.electron_platform import ElectronPlatform
 from desktop.ui.service import Service
 
@@ -30,17 +31,27 @@ async def run(options: argparse.Namespace, source: BinaryIO, output: BinaryIO) -
 
     if options.settings:
         os.environ[SETTINGS_ENV] = options.settings
-    settings = load_profile(options.project)
-    wire = Service(output)
-    platform = ElectronPlatform(wire)
-    core = make_core(settings, platform, emit=wire.emit)
+    handler = ErrorLogHandler(ErrorLog(default_settings_path().parent))
+    logger = logging.getLogger()
+    logger.addHandler(handler)
     try:
-        await wire.serve(source, platform.with_media_reads(core.call), error_text)
-    finally:
+        settings = load_profile(options.project)
+        wire = Service(output)
+        platform = ElectronPlatform(wire)
+        core = make_core(settings, platform, emit=wire.emit)
         try:
-            await core.shutdown()
+            await wire.serve(source, platform.with_media_reads(core.call), error_text)
         finally:
-            platform.close()
+            try:
+                await core.shutdown()
+            finally:
+                platform.close()
+    except Exception:
+        logging.getLogger(__name__).exception("Desktop service failed")
+        raise
+    finally:
+        logger.removeHandler(handler)
+        handler.close()
 
 
 def main() -> int:

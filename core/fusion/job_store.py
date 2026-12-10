@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from core.fusion.task.job_schema import migrate
+
 if TYPE_CHECKING:
     from core.fusion.task_push import Delivery
 
@@ -85,11 +87,12 @@ BEGIN SELECT RAISE(ABORT, 'formal result is immutable'); END;
 class DomainError(Exception):
     """Return a protocol error without exposing local storage paths or transport details."""
 
-    def __init__(self, code: int, message: str) -> None:
+    def __init__(self, code: int, message: str, *, reason: str = "") -> None:
         """Retain the nonzero code and concrete failure cause."""
 
         super().__init__(message)
         self.code = code
+        self.reason = reason
 
 
 def encode(value: object) -> str:
@@ -213,8 +216,17 @@ class JobStore:
         if self.path.resolve() != self.path:
             raise DomainError(500, "Fusion ledger path is not a local file")
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(self._connect()) as db:
-            db.executescript(_SQL)
+        try:
+            with closing(self._connect()) as db:
+                try:
+                    migrate(db, _SQL)
+                finally:
+                    db.end_statements()
+        except sqlite3.Error as error:
+            _LOG.warning("Fusion task store migration failed", exc_info=True)
+            raise DomainError(
+                507, "Failed to migrate Fusion task state", reason="fusion.store.migration_failed"
+            ) from error
 
     def _connect(self) -> _Connection:
         """Apply the same foreign-key and durability settings on every connection."""

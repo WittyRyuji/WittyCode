@@ -179,12 +179,13 @@ def test_a_parent_file_that_finds_no_room_is_left_out_and_said(tmp_path, monkeyp
     assert any("放不下" in note and str(repo / "AGENTS.md") in note for note in notes)
 
 
-def test_this_repositorys_own_rules_reach_the_prompt():
-    from pathlib import Path
-
-    project = Path(__file__).resolve().parent.parent
-    if not (project / "AGENTS.md").is_file():
-        return
+def test_project_rules_after_a_long_introduction_reach_the_prompt(tmp_path):
+    project = tmp_path / "repo"
+    (project / ".git").mkdir(parents=True)
+    (project / "AGENTS.md").write_text(
+        "# Project\n\n" + "Background detail. " * 3000 + "\n\n## 规则\n\n不推送。\n",
+        encoding="utf-8",
+    )
     _, kept = read_agents(project)
     assert "## 规则" in kept and "不推送" in kept, "the rules section is the one the old cut lost"
 

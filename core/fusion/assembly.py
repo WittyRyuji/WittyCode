@@ -148,7 +148,7 @@ class FusionTeam:
 
     def _retain_task(self, record: dict) -> None:
         self.registry.record_task(record)
-        self.parent.saved.fusion = self.registry.to_json()
+        self._capture()
 
     @cached_property
     def drive(self) -> Drive:

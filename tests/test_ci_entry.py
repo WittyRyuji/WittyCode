@@ -62,6 +62,7 @@ def test_check_list_checks_and_builds_apart_and_checks_both_real_pages():
         ("desktop/ui", ["npm", "run", "build"]),
     ]
     assert [args[-1] for _, args in frontend[6:]] == [
+        "desktop/ui/build/tests/errorLog.test.js",
         "check/check-page-readiness.mjs",
         "check/check.mjs",
         "check/check-live.mjs",
@@ -71,13 +72,17 @@ def test_check_list_checks_and_builds_apart_and_checks_both_real_pages():
         (".", ["python", "-m", "ruff", "check", "."]),
         (".", ["python", "-m", "ruff", "format", "--check", "."]),
     ]
-    assert "--ignore-glob=tests/test_app*e2e*.py" in python[2][1]
-    assert {arg for arg in python[2][1] if arg.startswith("--ignore=")} == {
+    assert python[2:4] == [
+        (".", ["python", "dev-tool/architecture/checks.py"]),
+        (".", ["python", "dev-tool/architecture/catalog.py"]),
+    ]
+    assert "--ignore-glob=tests/test_app*e2e*.py" in python[-1][1]
+    assert {arg for arg in python[-1][1] if arg.startswith("--ignore=")} == {
         "--ignore=tests/test_shell.py",
         "--ignore=tests/test_winframe.py",
         "--ignore=tests/test_videoview.py",
     }
-    assert not any("basetemp" in arg for arg in python[2][1])
+    assert not any("basetemp" in arg for arg in python[-1][1])
     assert commands("all", "python") == frontend + python
 
 
@@ -91,7 +96,7 @@ def test_local_windows_entry_builds_and_runs_every_module_excluded_by_ci():
     selected = set(rows[-1][1][3:-3])
     explicit = {
         arg.split("=", 1)[1]
-        for arg in commands("python", "python")[2][1]
+        for arg in commands("python", "python")[-1][1]
         if arg.startswith("--ignore=")
     }
     expected = {

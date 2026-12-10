@@ -56,7 +56,7 @@ type ServiceProcess = ServicePipe & {
   pid?: number; exitCode: number | null; signalCode: NodeJS.Signals | null; kill(): boolean;
 };
 
-export function desktopWindow(pageFile: string, preload: string, child: ServiceProcess, boundsFile?: string) {
+export function desktopWindow(pageFile: string, preload: string, child: ServiceProcess, boundsFile?: string, onDisconnect?: () => void) {
   // The production window stays a live page even if its preload fails. Only previewWindow opens the demo.
   const page = `${pathToFileURL(pageFile).href}?live=1`;
   const win = createWindow(preload, page);
@@ -64,7 +64,10 @@ export function desktopWindow(pageFile: string, preload: string, child: ServiceP
   const publish = (name: string, payload: unknown) => {
     if (!contents.isDestroyed() && contents.getURL() === page) contents.send("witty:event", name, payload);
   };
-  const service = new ServiceClient(child, publish, text => publish("host.disconnected", { text }), nativeActions(win, publish));
+  const service = new ServiceClient(child, publish, text => {
+    onDisconnect?.();
+    publish("host.disconnected", { text });
+  }, nativeActions(win, publish));
   const removeVideo = installVideoProtocol(contents.session, service);
   const grantHtml = installWebPreview(contents, page);
   let closed = false;

@@ -5,6 +5,14 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { desktopWindow, previewWindow } from "./main";
+import { writeHostError, type HostErrorReason } from "./host/errorLog";
+
+let errorLog: ((reason: HostErrorReason) => Promise<void>) | undefined;
+
+async function report(reason: HostErrorReason): Promise<void> {
+  try { await errorLog?.(reason); }
+  catch { console.error("WittyCode could not write its host error log."); }
+}
 
 async function run(): Promise<void> {
   const { values } = parseArgs({
@@ -21,6 +29,7 @@ async function run(): Promise<void> {
   const settings = resolve(override ?? resolve(process.env.APPDATA?.trim() || app.getPath("appData"),
     "WittyCode", "settings.json"));
   const python = values.python ?? (app.isPackaged ? resolve(install, "python", "python.exe") : undefined);
+  if (python) errorLog = reason => writeHostError(resolve(python), settings, reason);
   const pageFile = values.page ?? (app.isPackaged
     ? resolve(install, "app", "desktop", "ui_dist", "index.html") : undefined);
   if (!pageFile || (!values.preview && !python)) throw new Error("Missing desktop runtime paths");
@@ -44,12 +53,14 @@ async function run(): Promise<void> {
     "-B", "-m", "desktop.ui.service_entry", ...settingsArg, ...projects, ...(values["service-debug"] ? ["--debug"] : []),
   ], { stdio: "pipe", windowsHide: true });
   if (values["service-debug"]) child.stderr.pipe(process.stderr);
-  const { loaded, finished } = desktopWindow(page, resolve(__dirname, "preload.js"), child, resolve(profile, "window.json"));
+  const { loaded, finished } = desktopWindow(page, resolve(__dirname, "preload.js"), child,
+    resolve(profile, "window.json"), () => { void report("app.host.disconnected"); });
   void finished.then(() => app.quit());
   await loaded;
 }
 
-void run().catch(() => {
+void run().catch(async () => {
+  await report("app.host.start_failed");
   console.error("WittyCode could not start. Check the supplied build, profile, and Python executable.");
   app.exit(1);
 });

@@ -83,6 +83,17 @@ def smoke(folder: Path, profile: Path) -> None:
     from desktop.ui.service import read_frame, write_frame
 
     read_build_info(folder)
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path(__file__).resolve().parents[1] / "dev-tool" / "architecture" / "checks.py"),
+            "--root",
+            str(folder / "app"),
+            "--package",
+        ],
+        check=True,
+        timeout=120,
+    )
     host = folder / "resources" / "app"
     python = folder / "python" / "python.exe"
     for expected in (

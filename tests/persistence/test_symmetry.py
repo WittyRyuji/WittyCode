@@ -1,0 +1,127 @@
+# --------------------------------------------------------------------------
+# Info      :   Exercise persistence pairs through their actual writers and readers.
+# Author    :   WittyCode contributors
+# Date      :   2026-12-10
+# Guide     :   Synthetic records contain no user history and make no model calls.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Writer-generated policy and expert records must survive archive hydration."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from core.fusion.agent_team import TeamSettings
+from core.fusion.policy import Policy
+from core.fusion.registry import FusionRegistry
+
+
+@pytest.mark.parametrize(
+    "seat,role,model",
+    [
+        ("L1", "main", "chatgpt:main"),
+        ("L2", "worker", "chatgpt:worker"),
+        ("L3", "light", "chatgpt:light"),
+    ],
+)
+@pytest.mark.parametrize("status", ["idle", "running", "done", "failed", "interrupted"])
+def test_work_order_expert_writer_reader_symmetry(tmp_path, seat, role, model, status):
+    """Use the production assignment and completion path for every writable work-order seat."""
+
+    registry = FusionRegistry(
+        tmp_path, Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:light", 0)
+    )
+    expert = registry.assign_workstream(
+        "Synthetic check", (), model, role, seat=seat, stage="work_order"
+    )
+    if status != "idle":
+        registry.begin(expert.id)
+    if status not in ("idle", "running"):
+        registry.finish(expert.id, status=status, tokens=17)
+    raw = registry.to_json()
+    restored = FusionRegistry.from_json(tmp_path, json.loads(json.dumps(raw)))
+    if status == "running":
+        assert restored.agents[expert.id].status == "interrupted"
+        assert restored.unmetered and restored.had_unknown
+    else:
+        assert restored.to_json() == raw
+    assert restored.agents[expert.id].role == role
+
+
+def test_retired_l1_check_survives_main_model_change(tmp_path):
+    """Generate retirement through the actual policy-edit writer, not a hand-edited archive."""
+
+    registry = FusionRegistry(
+        tmp_path, Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:light", 0)
+    )
+    expert = registry.assign_workstream(
+        "Historical check", (), "chatgpt:main", "main", seat="L1", stage="work_order"
+    )
+    registry.begin(expert.id)
+    registry.finish(expert.id, status="done", tokens=0)
+    prepared = TeamSettings(SimpleNamespace(registry=registry)).prepare_policy(
+        replace(registry.policy, main="chatgpt:next")
+    )
+    assert prepared.agents[expert.id].status == "retired"
+    raw = prepared.to_json()
+    assert FusionRegistry.from_json(tmp_path, json.loads(json.dumps(raw))).to_json() == raw
+
+
+def test_l1_check_archive_opens_in_a_fresh_process_without_writing(tmp_path):
+    """Reopen a writer-generated session with a Main-model check, preserving its exact bytes."""
+
+    from core.session.record import SavedSession
+    from core.session.store import SessionStore
+
+    registry = FusionRegistry(
+        tmp_path, Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:light", 0)
+    )
+    registry.assign_workstream(
+        "Synthetic check", (), "chatgpt:main", "main", seat="L1", stage="work_order"
+    )
+    store = SessionStore(tmp_path)
+    ident = "a" * 32
+    store.save(
+        SavedSession(id=ident, project=str(tmp_path), model="main", fusion=registry.to_json())
+    )
+    archive = tmp_path / "sessions" / f"{ident}.json"
+    before, stamp = archive.read_bytes(), archive.stat().st_mtime_ns
+    code = """
+import json, sys
+from pathlib import Path
+from core.fusion.registry import FusionRegistry
+from core.session.store import SessionStore
+root = Path(sys.argv[1])
+saved = SessionStore(root).load(sys.argv[2])
+restored = FusionRegistry.from_json(root, saved.fusion)
+print(json.dumps([(agent.role, agent.seat) for agent in restored.agents.values()]))
+"""
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", code, str(tmp_path), ident],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    assert json.loads(result.stdout) == [["main", "L1"]]
+    assert archive.read_bytes() == before and archive.stat().st_mtime_ns == stamp
+
+
+def test_policy_writer_reader_symmetry():
+    """Cover scalar legacy and explicit multi-model pools through the public codec."""
+
+    policy = Policy(
+        "chatgpt:main",
+        ("chatgpt:worker", "api:demo:worker"),
+        "chatgpt:light",
+        0,
+        lights=("chatgpt:light", "devin:small"),
+    )
+    assert Policy.from_json(json.loads(json.dumps(policy.to_json()))) == policy

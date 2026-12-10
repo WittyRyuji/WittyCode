@@ -257,8 +257,13 @@ def copy_electron(target: Path) -> None:
     (app / "package.json").write_text(
         json.dumps({"name": "WittyCode", "main": "entry.js"}), encoding="utf-8"
     )
-    for path in compiled.glob("*.js"):
-        shutil.copy2(path, app / path.name)
+    for path in compiled.rglob("*.js"):
+        relative = path.relative_to(compiled)
+        if "tests" in relative.parts:
+            continue
+        destination = app / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, destination)
     subprocess.run(
         [
             str(build_venv_python()),
