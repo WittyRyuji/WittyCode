@@ -5,14 +5,15 @@ import { bridge } from "../bridge-instance";
 import { messageOf } from "../lib/errors";
 import { formatRelative } from "../lib/time";
 import { KINDS, changeVerb, engineName, isUnseen, kindLabel, parseTags, samePath, scopeLabel, sourceLine, whoConversation, whoName } from "../lib/memory";
-import type { Engine, MemoryChange, MemoryEntry, MemoryKind, MemoryReview, MemoryReviewItem, MemoryReviewSummary, MemoryScope, MemoryState } from "../../types";
+import type { MemoryChange, MemoryEntry, MemoryKind, MemoryReview, MemoryReviewItem, MemoryReviewSummary, MemoryScope, MemoryState } from "../../types";
+import { memoryEngines, ownEngine } from "../lib/sources";
 import type { MemoryFilter, ReviewEdit } from "../../protocol";
 import { Field, Select, Seg, Stack, Switch, TextInput } from "./formkit";
 import { ImportWizard } from "./ImportWizard";
 import { MemoryStarMap } from "./MemoryStarMap";
 import type { MenuItem } from "./ui";
 
-const ENGINES: Engine[] = ["chatgpt", "devin", "factory"];
+const engineChoices = () => memoryEngines().sort((a, b) => Number(b === ownEngine()) - Number(a === ownEngine()));
 const MAX_TITLE = 80;
 const MAX_TEXT = 2000;
 const RECENT_SHOWN = 5;
@@ -67,9 +68,9 @@ function Switches() {
       {enabled && (
         <Field label="给哪些引擎" hint="只对新开的和重新连接的会话生效，已经在跑的会话不变。">
           <div className="mem-engines">
-            {ENGINES.map((engine) => (
+            {engineChoices().map((engine) => (
               <label key={engine} className="mem-engine">
-                <Switch on={engines.includes(engine)} onChange={(on) => setEngines(ENGINES.filter((e) => (e === engine ? on : engines.includes(e))))} label={`给 ${engineName(engine)}`} />
+                <Switch on={engines.includes(engine)} onChange={(on) => setEngines(engineChoices().filter((e) => (e === engine ? on : engines.includes(e))))} label={`给 ${engineName(engine)}`} />
                 {engineName(engine)}
               </label>
             ))}
@@ -609,9 +610,9 @@ function Notes({ onImport }: { onImport: () => void }) {
     { id: "all", label: "所有来源" },
     { id: "user", label: "我" },
     { id: "app", label: "应用整理" },
-    ...ENGINES.map((e) => ({ id: e as string, label: engineName(e) })),
+    ...engineChoices().map((e) => ({ id: e as string, label: engineName(e) })),
     // (what an import brought in: whatever other application the files came from)
-    ...[...present].filter((id) => id !== "user" && id !== "app" && !ENGINES.some((known) => known === id)).sort().map((id) => ({ id, label: engineName(id) })),
+    ...[...present].filter((id) => id !== "user" && id !== "app" && !engineChoices().some((known) => known === id)).sort().map((id) => ({ id, label: engineName(id) })),
   ];
   const sourceItems: MenuItem[] = sources.map((s) => ({ id: s.id, label: s.label, checked: engine === s.id, onSelect: () => setEngine(s.id) }));
   const active = data?.counts.active ?? 0;

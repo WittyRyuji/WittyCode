@@ -22,6 +22,7 @@ import { readFiles } from "./attachments";
 import { cancelRun, runTurn, settlePrompt } from "./simulator";
 import { engineLabel, engineOfSource, findModel } from "../lib/models";
 import { fusionEffort } from "../lib/fusionReasoning";
+import { memoryEngines, sourceOf } from "../lib/sources";
 import { handoffOf } from "../lib/handoff";
 import { frontOfPartition, pinnedOrder, sameSessionPartition } from "../../page/sessionOrder";
 import { moveBefore, orderProjects } from "../lib/projectOrder";
@@ -36,7 +37,7 @@ const DEMO_SKILLS: SkillItem[] = [
 
 /** The ChatGPT plan's models, Devin's, and those of the user's API providers: the one list the model menu and the settings use. */
 export function buildModels(providers: ApiProvider[]): ModelChoice[] {
-  return [...CHATGPT_MODELS, ...DEVIN_MODELS, ...providers.flatMap(modelsOfProvider)].map((m) => ({ ...m, fusionBackend: m.source === "chatgpt" ? "plan" : m.source.split(":")[0] }));
+  return [...CHATGPT_MODELS, ...DEVIN_MODELS, ...providers.flatMap(modelsOfProvider)].map((m) => ({ ...m, fusionBackend: sourceOf(m.source)?.fusionBackend }));
 }
 let sessionCounter = 0;
 let projectCounter = 0;
@@ -88,7 +89,7 @@ export function mockData(): LiveData {
     memoryRecall: true,
     memoryCapture: true,
     memoryCurate: true,
-    memoryEngines: ["devin", "chatgpt", "factory"],
+    memoryEngines: memoryEngines(),
     compactAuto: true,
     compactAt: COMPACT_AT_DEFAULT,
     maskAuto: true,

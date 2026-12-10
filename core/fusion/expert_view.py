@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from core.fusion.backends import native_model
+from core.provider.sources import native_model
 from core.fusion.expert import Expert
 from core.session.transcript import Transcript
 

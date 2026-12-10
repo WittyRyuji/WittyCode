@@ -22,6 +22,40 @@ from tests.fusion_backend_support import PROFILES, RUNNERS, configure, factory_t
 from tests.test_app_api import says
 
 
+@pytest.mark.parametrize("runner", [name for name in RUNNERS if name != "plan"])
+def test_registered_backend_can_become_main_without_a_second_engine_whitelist(
+    tmp_path, monkeypatch, runner
+):
+    async def scenario():
+        async with peers(tmp_path, monkeypatch) as (core, models, plan, api):
+            await configure(core, models, "plan", runner, "api")
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
+            main = core.sessions[cid].controller
+            native = main.session_id
+            assert (await core.call("fusion.changeMain", {"id": cid, "model": models[runner]}))[
+                "ok"
+            ]
+            assert (
+                main.session_id == native
+                and main.active_team.registry.policy.main == models[runner]
+            )
+            if runner == "api":
+                api.script(says("Answer from the selected source."))
+            assert (
+                await core.call("session.send", {"id": cid, "text": "Inspect the switched source"})
+            )["ok"]
+            await finish_turn(main)
+            assert main.saved.turns[-1].status == "done"
+            if runner == "factory":
+                assert any("switched source" in turn["prompt"] for turn in factory_turns(tmp_path))
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("runner", RUNNERS)
 def test_single_backend_lifecycle(tmp_path, monkeypatch, runner):
     async def scenario():

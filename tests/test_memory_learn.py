@@ -287,7 +287,7 @@ def test_kind_scope_and_engine_read_as_words(tmp_path):
     learner.learn(note("t", "z", kind="pitfall", engine="chatgpt", tags=["部署"]), True)
     assert set(
         learner.explain(note("x", "y", kind="pitfall", scope="", engine="chatgpt", tags=["部署"]))
-    ) == {"坑", "ChatGPT Plan", "部署"}
+    ) == {"坑", "WittyHarness", "部署"}
 
 
 # ----------------------------------------------------------------------------- examples for the model

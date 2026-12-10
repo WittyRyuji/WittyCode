@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
-from core.fusion.backends import native_model
+from core.provider.sources import NATIVE_ENGINES, native_model
 from core.fusion.policy import FusionError
 from core.fusion.reasoning import configured_effort
 from core.provider.chatgpt.models import split_speed_model
@@ -111,7 +111,7 @@ class BindingModels:
             return {"ok": True}
         if (
             target.engine != session.engine
-            or target.engine in ("devin", "factory")
+            or target.engine in NATIVE_ENGINES
             and source.transcript.turns
         ):
             return await self._handoff.change(session, page_model, carry_ids, over_ok)

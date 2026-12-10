@@ -29,7 +29,7 @@ from functools import cmp_to_key
 import math
 
 from core.provider.chatgpt.models import split_speed_model
-from core.fusion.backends import backend_for
+from core.provider.sources import backend_for
 
 SEATS = ("L1", "L2", "L3")
 _VERSION = 1
@@ -93,7 +93,7 @@ def actual_model_id(page_id: object, native: object = None) -> str:
     backend = backend_for(model)
     if backend is None:
         raise ValueError("A model id must use a configured Fusion backend prefix.")
-    if backend.name == "api":
+    if backend.fusion_backend == "api":
         raise ValueError("An API page model id is an alias; pass the provider-native model id.")
     speed = split_speed_model(model)
     return speed[0] if speed is not None else model[len(backend.prefix) :].strip()
@@ -122,7 +122,7 @@ def _model_and_actual(item: Mapping[str, object], owner: str) -> tuple[str, str]
         if _explicit_actual(item) is not None
         else None
     )
-    if backend.name == "api":
+    if backend.fusion_backend == "api":
         if actual is None:
             raise ValueError(
                 f"A {owner} API page model id is an alias; pass the provider-native model id."

@@ -30,7 +30,7 @@ from core.provider.inference import CallBegun, CallDone, Finished, Started, Text
 from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 from core.fusion import profiles, review_seat
-from core.fusion.backends import GUARDED, native_model
+from core.provider.sources import GUARDED, native_model
 from core.fusion.debate import (
     SEAT_L1,
     SEAT_L2,

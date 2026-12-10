@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from core.provider.sources import snapshot as backend_registry
 from desktop.ui.platform import AppError
 
 
@@ -78,6 +79,7 @@ class PageBootstrap:
         self.ensure_open()
         return {
             "version": 1,
+            "backendRegistry": backend_registry(),
             "memory": memory,
             **self.sidebar.snapshot(),
             "tabs": list(self.sessions),

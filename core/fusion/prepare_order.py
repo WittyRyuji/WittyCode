@@ -159,7 +159,7 @@ async def prepare_order(
     Task paths describe planned writes; each tool uses Main's live permission and approval policy."""
 
     from core.fusion.router import SEAT_ROLE
-    from core.fusion.backends import native_model
+    from core.provider.sources import native_model
     from core.fusion.policy import FusionError
     from core.fusion.task_push import StartRefused
     from core.provider.chatgpt.models import split_speed_model

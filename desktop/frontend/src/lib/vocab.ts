@@ -2,6 +2,8 @@
 // presets. Shared by the design mock and the live app; the values are the ones Python uses.
 
 import type { ApiKind, ApiProvider, Effort, Engine, ModelChoice } from "../../types";
+import { runtimeSource } from "./sources.ts";
+import { t } from "./locale.ts";
 
 /** Every level an engine may name, with the wording of the menu. A model offers some of them. */
 export const REASONING: { value: Effort; label: string; hint: string }[] = [
@@ -29,33 +31,17 @@ export function reasoningChoices(model: ModelChoice | undefined): { value: strin
   return model.efforts.map((value) => REASONING.find((r) => r.value === value) ?? { value, label: capitalised(value) });
 }
 
-/** The session's permission level: how much the agent may do without asking. Each engine has its own scale: the own
- *  loop's (Python's CHATGPT_PERMISSIONS), and for Devin its modes (DEVIN_PERMISSIONS). Least to most: the first entry is the engine's starting level, except where `START_LEVELS`
- *  says otherwise. */
-export const PERMISSIONS: Record<Engine, { value: string; label: string; hint: string }[]> = {
-  factory: [
-    { value: "off", label: "询问", hint: "Factory 每个操作前请求确认" },
-    { value: "low", label: "低自主", hint: "Factory 自动修改文件和执行只读命令" },
-    { value: "medium", label: "中自主", hint: "Factory 自动执行可撤销的命令" },
-    { value: "high", label: "高自主", hint: "Factory 自动执行命令，仅在可信项目中使用" },
-  ],
-  devin: [
-    { value: "ask", label: "问答", hint: "只回答问题，不改代码" },
-    { value: "plan", label: "计划", hint: "先出方案，批准后再动手" },
-    { value: "code", label: "写代码", hint: "可以改文件；运行有风险的命令前先问我" },
-    { value: "smart", label: "智能", hint: "模型判断为安全的操作自动放行，其余先问我" },
-    { value: "full", label: "完全访问", hint: "所有操作自动放行（组织策略要求审批的除外），请只在可信的项目里使用" },
-  ],
-  chatgpt: [
-    { value: "ask", label: "询问", hint: "只读操作直接做；改文件和运行命令都先问我" },
-    { value: "code", label: "写代码", hint: "项目里改文件直接做；运行命令（简单的只读命令除外）和越出项目的操作先问我" },
-    { value: "full", label: "完全访问", hint: "什么都不问，也没有沙箱，请只在可信的项目里使用" },
-  ],
-};
-export const permissionsFor = (engine: Engine) => PERMISSIONS[engine];
-/** Where a new session of an engine starts when it is not the first of the scale (Devin's own default is "Code"). */
-const START_LEVELS: Partial<Record<Engine, string>> = { devin: "code", chatgpt: "code" };
-export const startingLevel = (engine: Engine) => START_LEVELS[engine] ?? PERMISSIONS[engine][0]!.value;
+/** The registry supplies runtime scales and defaults; the catalogs supply their wording. */
+export function permissionsFor(engine: Engine): { value: string; label: string; hint: string }[] {
+  const source = runtimeSource(engine);
+  const profile = source?.permissionProfile;
+  return (source?.permissions ?? []).map((value) => ({
+    value,
+    label: t(`permission.${profile}.${value}.label`),
+    hint: t(`permission.${profile}.${value}.hint`),
+  }));
+}
+export const startingLevel = (engine: Engine) => runtimeSource(engine)?.defaultPermission ?? "";
 
 /** `spec` is the value the engines use for what the page calls Plan. */
 export const MODES = [

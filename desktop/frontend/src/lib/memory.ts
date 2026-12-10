@@ -1,6 +1,7 @@
 // How the shared memory's notes and changes read on the page. Pure functions (the unit script runs them as they are).
 
 import type { MemoryChange, MemoryEntry, MemoryKind, MemoryWho } from "../../types";
+import { memoryAuthor } from "./sources.ts";
 
 export const KINDS: { id: MemoryKind; label: string; hint: string }[] = [
   { id: "preference", label: "偏好", hint: "你喜欢怎样的回答、工具和风格" },
@@ -11,9 +12,7 @@ export const KINDS: { id: MemoryKind; label: string; hint: string }[] = [
 
 export const kindLabel = (kind: string) => KINDS.find((k) => k.id === kind)?.label ?? kind;
 
-const ENGINE_NAMES: Record<string, string> = { droid: "Droid", codex: "Codex", devin: "Devin", chatgpt: "WittyHarness", claude: "Claude Code", factory: "Factory" };
-
-export const engineName = (engine: string) => ENGINE_NAMES[engine] ?? (engine || "代理");
+export const engineName = (engine: string) => memoryAuthor(engine) || "代理";
 
 /** "我" / "Devin" / "应用整理" / "未知": who wrote or changed a note ("应用整理": WittyCode itself, after a turn). */
 export function whoName(who: MemoryWho): string {

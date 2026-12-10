@@ -20,7 +20,7 @@ import asyncio
 import secrets
 from pathlib import Path
 
-from core.fusion.backends import native_model
+from core.provider.sources import native_model
 
 BACKENDS = ("plan", "devin", "api", "grok", "switch")
 NEEDS = {"switch": ("api", "plan")}

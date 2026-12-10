@@ -14,7 +14,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from core.fusion import gates, order_checkpoint, profiles
-from core.fusion.backends import native_model
+from core.provider.sources import native_model
 from core.fusion.checks import Checks
 from core.fusion.task.job_store import DomainError, JobStore
 from core.fusion.main_turn import MainTurnProtocol

@@ -2,12 +2,11 @@ import { useState } from "react";
 import { AlertTriangle, HelpCircle } from "lucide-react";
 import type { PermissionPrompt, QuestionPrompt } from "../../../types";
 import { useStore } from "../../store";
-import { engineLabel, engineOfSession, findModel } from "../../lib/models";
+import { engineLabel, engineOfSession, findModel, runtimeEngineLabel } from "../../lib/models";
 import { CodeBlock } from "./Markdown";
 import { Diff } from "./Diff";
 
 const IMPACT: Record<string, string> = { low: "低", medium: "中", high: "高" };
-const WHO = { devin: "Devin", chatgpt: "ChatGPT Plan", factory: "Factory" } as const;
 
 export function PermissionCard({ sessionId, prompt }: { sessionId: string; prompt: PermissionPrompt }) {
   const answer = useStore((s) => s.answerPermission);
@@ -55,7 +54,7 @@ export function QuestionCard({ sessionId, prompt }: { sessionId: string; prompt:
     const session = s.sessions[sessionId];
     if (!session) return "模型";
     const model = findModel(s.models, session.settings.model);
-    const label = model ? engineLabel(model.source) : WHO[engineOfSession(s.models, session)];
+    const label = model ? engineLabel(model.source) : runtimeEngineLabel(engineOfSession(s.models, session));
     return label === "API" ? "API 模型" : label;
   });
   const [picked, setPicked] = useState<Record<number, string[]>>({});

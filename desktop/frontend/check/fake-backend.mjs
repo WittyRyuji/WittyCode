@@ -1,7 +1,11 @@
 // A scripted renderer-facing preload facade for browser checks. It is never bundled into the live app.
 // The actual Electron host and Python private pipe are tested separately.
+import { readBackendRegistry } from "../build/backend-sources.mjs";
+
+const backendRegistry = readBackendRegistry();
+
 export function fakeBackendScripts(config = {}) {
-  return { client: "scripted Electron preload facade", scripts: [`(${fakeBackend.toString()})(${JSON.stringify(config)});`] };
+  return { client: "scripted Electron preload facade", scripts: [`(${fakeBackend.toString()})(${JSON.stringify({ backendRegistry, ...config })});`] };
 }
 
 function fakeBackend(config) {
@@ -517,6 +521,7 @@ function fakeBackend(config) {
       });
       return {
         version: 1,
+        backendRegistry: clone(config.backendRegistry),
         memory: memoryState(),
         projects: projectRows(),
         sessions: {},

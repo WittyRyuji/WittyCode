@@ -8,6 +8,7 @@ import type {
   AgentPrompt,
   ApiProvider,
   AttachmentView,
+  BackendRegistry,
   ChatGPTAccount,
   ContextState,
   DevinAccount,
@@ -251,6 +252,7 @@ export interface ConversationMeta {
  *  `sessions` is empty, `models` may be, and Devin is auth "checking". */
 export interface InitResult {
   version: number;
+  backendRegistry: BackendRegistry;
   /** the shared memory's state; null where the application has none */
   memory: MemoryState | null;
   projects: Project[];

@@ -26,12 +26,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from core.provider.sources import IMPORT_LABELS
 from core.importer import zstd
 from core.sensitive_text import find_secret
 from core.memory.note_policy import MAX_TITLE
 
-APPS = ("claude", "codex", "devin", "factory")
-LABELS = {"claude": "Claude Code", "codex": "Codex", "devin": "Devin", "factory": "Factory Droid"}
+APPS = tuple(IMPORT_LABELS)
+LABELS = IMPORT_LABELS
 KINDS = ("preference", "convention", "pitfall", "fact")
 TOOL_PREFIX = "[工具]"
 TOOL_SUBJECT = 120

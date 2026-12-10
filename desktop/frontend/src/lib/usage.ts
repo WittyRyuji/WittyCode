@@ -1,4 +1,6 @@
 import type { ModelChoice } from "../../types";
+import { engineLabel } from "./models.ts";
+import { sourceOf } from "./sources.ts";
 
 export interface UsageSlice {
   id: string;
@@ -60,11 +62,14 @@ export function usageSlices(total: number, byModel: Record<string, number> = {},
   const rest = total - (counted > total ? 0 : counted);
   if (rest > 0) parts.push(["", rest]);
   const colors = modelColors(parts.map(([id]) => id).filter(Boolean));
-  const labelOf = (id: string) => id ? models.find((m) => m.id === id)?.label ?? id.replace(/^(chatgpt|devin):/, "") : "未归属";
+  const labelOf = (id: string) => {
+    const source = sourceOf(id);
+    return id ? models.find((m) => m.id === id)?.label ?? (source?.billing === "subscription" ? id.slice(source.prefix.length) : id) : "未归属";
+  };
   const label = (id: string) => {
     const name = labelOf(id);
     if (!id || parts.filter(([other]) => labelOf(other) === name).length < 2) return name;
-    const source = id.startsWith("devin:") ? "Devin" : id.startsWith("chatgpt:") ? "ChatGPT Plan" : id;
+    const source = sourceOf(id) ? engineLabel(id) : id;
     return `${name} · ${source}`;
   };
   return parts.sort((a, b) => Number(!a[0]) - Number(!b[0]) || b[1] - a[1] || a[0].localeCompare(b[0])).map(([id, tokens]) => ({

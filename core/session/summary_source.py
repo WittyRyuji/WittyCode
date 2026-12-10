@@ -19,7 +19,7 @@ from typing import Any
 from core.provider.openai.errors import ChatGPTError
 from core.provider.common.responses import build_request
 from core.provider.inference import Finished, Usage
-from core.fusion.backends import GUARDED
+from core.provider.sources import GUARDED
 from core.harness import compact
 from core.harness.diagnostics import MAX_RECORDS
 from core.session.turn import Turn

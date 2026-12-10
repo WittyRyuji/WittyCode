@@ -1,4 +1,6 @@
 import type { ApiProvider, ChatGPTAccount, DevinAccount, Engine, ModelChoice } from "../../types";
+import { backendRegistry, sourceOf } from "../lib/sources.ts";
+import { t } from "../lib/locale.ts";
 import { baseModelForChoice, engineLabel, engineOfSource, GROK_SUBSCRIPTION_SOURCE, savedPlanSpeed } from "../lib/models.ts"; // (with the extension: check/unit.mjs runs this file in Node)
 import type { MenuItem } from "./ui";
 
@@ -143,10 +145,12 @@ export function buildModelMenu(i: ModelMenuInput): MenuItem[] {
       });
   }
 
-  if (available.some((m) => m.source === "factory")) {
-    items.push({ id: "h-factory", heading: true, label: "FACTORY", description: "可选 CLI · Factory 账号" });
-    items.push(...usable.filter((m) => m.source === "factory").map(modelItem));
-    if (allHidden("factory")) items.push(noneShown("factory"));
+  for (const source of backendRegistry().sources.filter((source) => source.guarded && source.id !== "devin")) {
+    if (!available.some((model) => sourceOf(model.source)?.id === source.id)) continue;
+    const label = engineLabel(source.id);
+    items.push({ id: `h-${source.id}`, heading: true, label: label.toUpperCase(), description: t("source.native.description", { name: label }) });
+    items.push(...usable.filter((model) => sourceOf(model.source)?.id === source.id).map(modelItem));
+    if (allHidden(source.id)) items.push(noneShown(source.id));
   }
 
   if (available.some((m) => m.source === GROK_SUBSCRIPTION_SOURCE)) {

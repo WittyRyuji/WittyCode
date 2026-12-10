@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from core.provider.chatgpt.models import split_speed_model
-from core.fusion.backends import backend_for
+from core.provider.sources import backend_for
 
 
 ROLES = ("main", "worker", "light")

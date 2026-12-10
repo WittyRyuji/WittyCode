@@ -20,7 +20,7 @@ import json
 from pathlib import Path
 from urllib.parse import urlparse
 
-from core.fusion.backends import native_model
+from core.provider.sources import native_model
 from core.provider.chatgpt.account import AccountStore
 from core.provider.common.http import HttpClient
 from core.provider.chatgpt.models import models_from_result

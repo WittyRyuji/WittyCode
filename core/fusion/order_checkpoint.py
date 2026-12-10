@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from hashlib import sha256
 
-from core.fusion.backends import GUARDED, native_model
+from core.provider.sources import GUARDED, native_model
 from core.fusion.task.job_store import encode
 from workspace.project import same_folder
 

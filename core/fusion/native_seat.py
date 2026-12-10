@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import TYPE_CHECKING
 
-from core.fusion.backends import GUARDED
+from core.provider.sources import GUARDED
 from core.harness.result import TurnEnd
 from core.provider.openai.errors import ChatGPTError
 

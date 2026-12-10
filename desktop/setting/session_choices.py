@@ -12,6 +12,7 @@ import asyncio
 
 from core.fusion.reasoning import configured_effort
 from core.provider.chatgpt.models import split_speed_model
+from core.provider.sources import NATIVE_ENGINES
 from core.session.state import SessionState
 from desktop.setting.catalog import OWN_ENGINE, SPEED_PREFIX
 from desktop.setting.binding_models import BindingModels
@@ -64,7 +65,7 @@ class SessionChoices:
         if not chosen or chosen.get("disabled"):
             raise AppError("所选模型当前不可用，原模型和待切换选择保持不变。")
         target = catalog.target(destination)
-        if target.engine != session.engine or target.engine in ("devin", "factory"):
+        if target.engine != session.engine or target.engine in NATIVE_ENGINES:
             carry = self._carry(session, destination, carry_ids, over_ok)
             if isinstance(carry, dict):
                 return carry

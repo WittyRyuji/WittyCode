@@ -24,6 +24,7 @@ import type {
 } from "../types";
 import type { Events, FollowUp, InitResult, SavedRow, SettingsView } from "../protocol";
 import { pinnedOrder } from "./sessionOrder.ts"; // (with the extension: check/unit.mjs runs this file in Node)
+import { memoryEngines } from "../src/lib/sources.ts";
 
 /** The part of the store that Python owns in the live app. */
 export interface LiveData {
@@ -119,7 +120,6 @@ export interface Applied {
 }
 
 const NO_SETTINGS: SessionSettings = { model: "", reasoning: "", autonomy: "", mode: "auto" };
-export const ALL_ENGINES: Engine[] = ["devin", "chatgpt", "factory"];
 /** The percent of a model's window at which a ChatGPT Plan conversation is summarised: what the bridge accepts, and the default. */
 export const COMPACT_AT_MIN = 50;
 export const COMPACT_AT_MAX = 95;
@@ -179,7 +179,7 @@ export function emptyLiveData(theme: ThemeChoice = "system", fontScale: FontScal
     memoryRecall: true,
     memoryCapture: true,
     memoryCurate: true,
-    memoryEngines: [...ALL_ENGINES],
+    memoryEngines: memoryEngines(),
     compactAuto: true,
     compactAt: COMPACT_AT_DEFAULT,
     maskAuto: true,
@@ -290,7 +290,7 @@ export function settingsFields(v: SettingsView): Partial<LiveData> {
     memoryRecall: v.memoryRecall ?? true,
     memoryCapture: v.memoryCapture ?? true,
     memoryCurate: v.memoryCurate ?? true,
-    memoryEngines: v.memoryEngines ?? [...ALL_ENGINES],
+    memoryEngines: v.memoryEngines ?? memoryEngines(),
     compactAuto: v.compactAuto ?? true,
     compactAt: v.compactAt ?? COMPACT_AT_DEFAULT,
     maskAuto: v.maskAuto ?? true,

@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from core.extension.hooks import Hooks
-from core.fusion.backends import GUARDED
+from core.provider.sources import GUARDED
 from core.fusion.catalog.expert_catalog import CatalogSource
 from core.prompt.handoff import Handoff
 from core.provider.api import is_api_model

@@ -10,8 +10,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 
-CHATGPT_ROW_PREFIX = "cg:"
-ROW_PREFIXES = {"devin": "dv:", "chatgpt": CHATGPT_ROW_PREFIX, "factory": "fy:"}
+from core.provider.sources import OWN_ENGINE, ROW_PREFIXES
+
+CHATGPT_ROW_PREFIX = ROW_PREFIXES[OWN_ENGINE]
 
 
 def row_id(engine: str, native: str) -> str:

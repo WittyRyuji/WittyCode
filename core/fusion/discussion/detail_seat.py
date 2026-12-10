@@ -13,7 +13,7 @@ import json
 import logging
 
 from core.error.base import WittyError
-from core.fusion.backends import GUARDED, native_model
+from core.provider.sources import GUARDED, native_model
 from core.fusion.discussion.detail_evidence import ReadEvidence
 from core.fusion.discussion.detail_query import DECLARATION, REPLY_CHARS, DetailQuery, decode
 from core.harness import compact

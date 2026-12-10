@@ -41,6 +41,7 @@ import "./agent-team.test.mjs";
 import "./dragon-sprites.test.mjs";
 import "./turn-navigation.test.mjs";
 import "./factory.test.mjs";
+import "./backend-registry.test.mjs";
 import "./fusion.test.mjs";
 import "./expert-tools.test.mjs";
 import "./reasoning-args.test.mjs";

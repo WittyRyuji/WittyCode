@@ -23,7 +23,7 @@ from pip._vendor import distlib
 from core.fusion import factory_guard
 from core.provider.common.http import HttpClient
 from core.provider.factory_engine import FactoryEngine
-from core.fusion.backends import BACKENDS
+from core.provider.sources import BACKENDS
 from core.provider.api.transport import ApiTransport
 from core.provider.api.account import ApiAccount
 from tests.app_support import ready_core
@@ -35,7 +35,7 @@ from tests.llm_support import FakeApi
 from tests.test_app_api import chunk
 from tests.test_factory_guard import site_policy
 
-RUNNERS = tuple(b.name for b in BACKENDS)
+RUNNERS = tuple(b.fusion_backend for b in BACKENDS)
 PROFILES = {
     "plan": ("gpt-6.1-terra", "low"),
     "api": ("deepseek-v4.1-flash", "low"),
@@ -142,18 +142,18 @@ async def peers(tmp_path, monkeypatch):
             await until(lambda: core.catalog.find("devin:" + PROFILES["devin"][0]), timeout=20)
             models = {}
             for backend in BACKENDS:
-                native, _ = PROFILES[backend.name]
+                native, _ = PROFILES[backend.fusion_backend]
                 (row,) = [
                     r
                     for r in core.catalog.models
-                    if r.get("fusionBackend") == backend.name
+                    if r.get("fusionBackend") == backend.fusion_backend
                     and (
                         r["id"] == backend.prefix + native
-                        or backend.name == "api"
+                        or backend.fusion_backend == "api"
                         and r["label"] == "DS 4.1 Flash"
                     )
                 ]
-                models[backend.name] = row["id"]
+                models[backend.fusion_backend] = row["id"]
             yield core, models, plan, api
         finally:
             await core.shutdown()

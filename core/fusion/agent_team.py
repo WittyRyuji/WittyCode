@@ -16,7 +16,7 @@ from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from core.fusion.backends import native_model
+from core.provider.sources import native_model
 from core.fusion.expert import Expert
 from core.fusion.expert_view import ExpertView
 from core.fusion.policy import FusionError, Policy
@@ -27,7 +27,7 @@ from core.fusion.team_edits import TeamEdits
 from core.fusion.recovery import restore_registry
 from core.fusion.manual_resume import ManualResume
 from core.fusion.title_job import TitleJob
-from core.fusion.backends import GUARDED
+from core.provider.sources import GUARDED
 from core.fusion.continuity import RetainedTeam, snapshot as team_snapshot
 from core.session.state import SessionState
 

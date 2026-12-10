@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
 
-from core.fusion.backends import PREFIXES
+from core.provider.sources import PREFIXES
 from core.fusion.expert import Expert
 from core.fusion.policy import FusionError
 from core.fusion.registry import FusionRegistry

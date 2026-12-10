@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from core.fusion import profiles
-from core.fusion.backends import native_model
+from core.provider.sources import native_model
 from core.fusion.policy import Policy
 from evals.live.evidence import Faults
 

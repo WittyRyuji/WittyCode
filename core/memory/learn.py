@@ -44,6 +44,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from core.provider.sources import MEMORY_AUTHOR_NAMES
 from core.memory.note_policy import normalize_title, same_subject
 from core.memory.store import (
     KINDS,
@@ -84,7 +85,6 @@ STOP_PAIRS = frozenset(
 )
 _KIND_WORDS = {"preference": "偏好", "convention": "约定", "pitfall": "坑", "fact": "事实"}
 _SCOPE_WORDS = {"global": "全局", "project": "项目"}
-_ENGINE_NAMES = {"droid": "Droid", "codex": "Codex", "devin": "Devin", "chatgpt": "ChatGPT Plan"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,7 +193,7 @@ def _label(term: str) -> str:
     if prefix == "scope":
         return _SCOPE_WORDS.get(rest, rest)
     if prefix == "engine":
-        return _ENGINE_NAMES.get(rest, rest)
+        return MEMORY_AUTHOR_NAMES.get(rest, rest)
     return rest
 
 

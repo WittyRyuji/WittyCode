@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.fusion.agent_model_selection import change_main
-from core.fusion.backends import native_model
+from core.provider.sources import backend_for, native_model
 from core.fusion.policy import FusionError
 from core.provider.chatgpt.models import split_speed_model
 from core.session.registry import SessionRegistry
@@ -113,7 +113,7 @@ class FusionPanel:
             or not chosen
             or chosen.get("disabled")
             or model.startswith(SPEED_PREFIX)
-            or catalog.target(model).engine not in ("chatgpt", "devin")
+            or backend_for(model) is None
         ):
             raise AppError("主模型当前不可用；未自动更换其他模型。")
         session = team.session

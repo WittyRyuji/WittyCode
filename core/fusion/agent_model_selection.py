@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from core.fusion.backends import PREFIXES, native_model
+from core.provider.sources import PREFIXES, native_model
 from core.fusion.policy import FusionError
 from core.session.state import SessionState
 

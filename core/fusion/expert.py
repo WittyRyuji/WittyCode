@@ -15,7 +15,7 @@ from functools import cached_property
 from typing import Any
 
 from core.fusion.catalog import identity
-from core.fusion.backends import native_model
+from core.provider.sources import native_model
 from core.fusion.catalog.identity import display_name
 from core.fusion.policy import FusionError
 from core.fusion.reasoning import configured_effort

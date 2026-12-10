@@ -11,6 +11,16 @@ import pytest
 from core.session.identity import aliases, relink, resolve, row_id
 
 
+def test_registered_engines_keep_the_existing_archive_row_keys():
+    from core.provider.sources import MEMORY_ENGINES
+
+    assert {row_id(engine, "saved") for engine in MEMORY_ENGINES} == {
+        "dv:saved",
+        "cg:saved",
+        "fy:saved",
+    }
+
+
 def test_reentering_a_segment_has_one_head_and_does_not_change_the_old_index():
     original = {"cg:first": "dv:second", "dv:second": "fy:third", "cg:else": "dv:other"}
     updated = relink(original, "fy:third", row_id("chatgpt", "first"))

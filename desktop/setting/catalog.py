@@ -26,7 +26,7 @@ from core.provider.chatgpt.models import (
     speed_model_id,
     split_speed_model,
 )
-from core.fusion.backends import GUARDED, backend_for
+from core.provider.sources import ENGINE_PREFIXES, GUARDED, OWN_ENGINE, SOURCE_BY_ID, backend_for
 from core.session.state import SessionState
 
 
@@ -38,12 +38,9 @@ def speed_choice_id(model: str, speed: tuple[str, str]) -> str:
     return f"{SPEED_PREFIX}{scope}:{tier}:{model}"
 
 
-DEVIN_PREFIX = "devin:"
-CHATGPT_PREFIX = "chatgpt:"
-API_PREFIX = "api:"
-OWN_ENGINE = "chatgpt"
-ENGINE_PREFIXES = {"devin": DEVIN_PREFIX, "chatgpt": CHATGPT_PREFIX, "factory": "factory:"}
-"""The page-id prefix of each engine's own models."""
+DEVIN_PREFIX = SOURCE_BY_ID["devin"].prefix
+CHATGPT_PREFIX = SOURCE_BY_ID["chatgpt"].prefix
+API_PREFIX = SOURCE_BY_ID["api"].prefix
 
 
 def _split_api_id(page_id: str) -> tuple[str, str] | None:
@@ -138,7 +135,7 @@ class Catalog:
                 continue
             if backend := backend_for(item["id"]):
                 item["fusionBackend"] = (
-                    backend.name
+                    backend.fusion_backend
                 )  # Older cached rows predate seat capability metadata.
             catalog.models.append(item)
             catalog._targets[item["id"]] = target
@@ -216,7 +213,7 @@ def build_catalog(
 
     def add(item: dict[str, Any], target: Target, native: str) -> None:
         if backend := backend_for(item["id"]):
-            item["fusionBackend"] = backend.name
+            item["fusionBackend"] = backend.fusion_backend
         catalog.models.append(item)
         catalog._targets[item["id"]] = target
         catalog._page_ids[(target.engine, native)] = item["id"]

@@ -407,7 +407,31 @@ export interface Project {
  *  can read the other's context. A conversation can still change engine: WittyCode starts a fresh native session on the
  *  other side and puts the earlier conversation's text (not its tool calls) in front of the next message, see
  *  `lib/handoff.ts`. */
-export type Engine = "devin" | "chatgpt" | "factory";
+export interface BackendSource {
+  id: string;
+  engine: string;
+  prefix: string;
+  rowPrefix: string;
+  labelKey: string;
+  engineLabelKey: string;
+  memoryAuthor: string;
+  fusionBackend: string;
+  guarded: boolean;
+  billing: string;
+  permissionProfile: string;
+  permissions: string[];
+  defaultPermission: string;
+}
+
+export interface BackendRegistry {
+  ownEngine: string;
+  sources: BackendSource[];
+  memoryAuthors: Record<string, string>;
+  importLabels: Record<string, string>;
+}
+
+/** Runtime engine ids come from the provider registry, not a second handwritten union. */
+export type Engine = BackendSource["engine"];
 
 /** Where a model comes from: "chatgpt" (the ChatGPT plan through WittyCode's own loop), "devin" (a Devin account) or
  *  "api:<providerId>" (one of the user's API providers, also run by the own loop). */

@@ -163,8 +163,14 @@
       "cases": []
     },
     "P9": {
-      "state": "pending",
-      "cases": []
+      "state": "partial",
+      "cases": [
+        "tests/architecture/test_backend_registry.py",
+        "tests/test_session_identity.py::test_registered_engines_keep_the_existing_archive_row_keys",
+        "tests/test_desktop_app.py::test_init_returns_the_projects_defaults_and_does_not_wait_for_the_slow_parts",
+        "tests/test_fusion_backend_contract.py::test_registered_backend_can_become_main_without_a_second_engine_whitelist",
+        "desktop/frontend/check/backend-registry.test.mjs"
+      ]
     },
     "P10": {
       "state": "pending",
@@ -215,6 +221,9 @@
       "script"
     ],
     "desktop/frontend/check/agent-team.test.mjs": [
+      "script"
+    ],
+    "desktop/frontend/check/backend-registry.test.mjs": [
       "script"
     ],
     "desktop/frontend/check/check-agents-team.mjs": [
@@ -348,6 +357,14 @@
     ],
     "scripts/check_no_qt.py": [
       "script"
+    ],
+    "tests/architecture/test_backend_registry.py": [
+      "test_archive_and_settings_keep_their_runtime_engine_identity",
+      "test_backend_metadata_lists_are_not_redeclared_outside_the_registry",
+      "test_each_registered_source_has_a_display_entry_in_every_catalog",
+      "test_grok_is_a_distinct_source_on_the_same_harness_without_changing_fusion_routing",
+      "test_import_names_do_not_replace_runtime_or_memory_names",
+      "test_memory_labels_keep_historical_authors_and_unknown_author_features"
     ],
     "tests/architecture/test_catalog.py": [
       "test_catalog_distinguishes_inventory_from_complete_acceptance",
@@ -2093,6 +2110,7 @@
     "tests/test_fusion_backend_contract.py": [
       "test_factory_disconnect_is_not_a_local_refusal_or_replay",
       "test_factory_guard_refuses_title_without_dispatch_or_fallback",
+      "test_registered_backend_can_become_main_without_a_second_engine_whitelist",
       "test_single_backend_lifecycle",
       "test_working_factory_debate_seat_uses_its_own_tool_free_connection"
     ],
@@ -4396,7 +4414,8 @@
       "test_start_context_survives_rejected_prompt_but_is_consumed_only_once"
     ],
     "tests/test_session_identity.py": [
-      "test_reentering_a_segment_has_one_head_and_does_not_change_the_old_index"
+      "test_reentering_a_segment_has_one_head_and_does_not_change_the_old_index",
+      "test_registered_engines_keep_the_existing_archive_row_keys"
     ],
     "tests/test_session_lifetime.py": [
       "test_a_delayed_stop_applies_only_to_the_observed_execution",

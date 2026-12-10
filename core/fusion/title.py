@@ -23,7 +23,7 @@ from core.provider.openai.errors import ChatGPTError, RequestNotSent, friendly_f
 from core.provider.inference import CallBegun, CallDone, Finished, Started, TextDelta, TextDone
 from core.provider.common.responses import build_request
 from core.prompt.input import user_message
-from core.fusion.backends import GUARDED
+from core.provider.sources import GUARDED
 from core.fusion.recovery import TITLE_ATTEMPT as ATTEMPT
 from core.fusion.summary import native_stream
 from core.harness.side_stream import seat_stream

@@ -3,11 +3,12 @@
 // the notes themselves as stars on rows of arcs outside them. Pure and deterministic: no clock and no Math.random (the
 // small scatter of the stars comes from a hash of the note's id), so check/starmap.test.mjs runs it in Node as it is.
 
-import type { MemoryEntry, MemoryWho } from "../../types";
+import type { Engine, MemoryEntry, MemoryWho } from "../../types";
 import { KINDS, engineName, kindLabel } from "./memory.ts";
+import { memoryEngines, ownEngine } from "./sources.ts";
 
 export type ColorBy = "kind" | "source";
-export type SourceKey = "user" | "chatgpt" | "devin" | "factory" | "other" | "unknown";
+export type SourceKey = Engine | "user" | "other" | "unknown";
 export type StarType = "root" | "scope" | "kind" | "note" | "cluster";
 export type Direction = "left" | "right" | "up" | "down";
 
@@ -195,32 +196,28 @@ export const KIND_COLORS: Record<string, string> = {
   fact: "#8fe3a0",
 };
 export const OTHER_KIND_COLOR = "#c7cfe2";
+const ENGINE_COLORS = ["#b99dff", "#ff8fae", "#84dcb7"];
+const MEMORY_ENGINES = memoryEngines().sort((a, b) => Number(b === ownEngine()) - Number(a === ownEngine()));
 export const SOURCE_COLORS: Record<SourceKey, string> = {
   user: "#ffd66b",
-  chatgpt: "#b99dff",
-  devin: "#ff8fae",
-  factory: "#84dcb7",
+  ...Object.fromEntries(MEMORY_ENGINES.map((engine, index) => [engine, ENGINE_COLORS[index % ENGINE_COLORS.length]])),
   other: "#86b4ff",
   unknown: "#a9b2c6",
 };
 export const BRANCH_COLOR = "#e4eaf7";
 export const SOURCES: { id: SourceKey; label: string }[] = [
   { id: "user", label: "我" },
-  { id: "chatgpt", label: engineName("chatgpt") },
-  { id: "devin", label: engineName("devin") },
-  { id: "factory", label: engineName("factory") },
+  ...MEMORY_ENGINES.map((id) => ({ id, label: engineName(id) })),
   { id: "other", label: "其他代理" },
   { id: "unknown", label: "未知" },
 ];
-
-const AGENTS = new Set<string>(["devin", "chatgpt", "factory"]);
 
 /** Who wrote a note, as a colour of the chart: the user, one of the engines, another agent (a note brought in by an import,
  *  or written by an engine of an earlier version), or unknown. */
 export function sourceKey(who: MemoryWho | null | undefined): SourceKey {
   if (!who) return "unknown";
   if (who.kind === "user") return "user";
-  if (who.kind === "agent") return AGENTS.has(who.engine) ? (who.engine as SourceKey) : "other";
+  if (who.kind === "agent") return memoryEngines().includes(who.engine) ? who.engine : "other";
   return "unknown";
 }
 

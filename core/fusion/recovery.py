@@ -164,7 +164,7 @@ def resume_targets(
 
 def restore_registry(saved: SavedSession, project, model: str, *, expert: bool):
     """Validate a saved team before consuming an uncertain title attempt or binding a runtime."""
-    from core.fusion.backends import native_model
+    from core.provider.sources import native_model
     from core.fusion.errors import WittyFusionRestoreError
     from core.fusion.registry import FusionRegistry
 

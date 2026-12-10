@@ -1,0 +1,139 @@
+# --------------------------------------------------------------------------
+# Info      :   Source identity and metadata shared by model, session and memory views.
+# Author    :   WittyCode contributors
+# Date      :   2026-12-11
+# Guide     :   Source ids, runtime engines and historical memory authors are distinct.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Metadata for the connected sources, independent of live account state."""
+
+from dataclasses import dataclass
+
+from core.provider.chatgpt.models import split_speed_model
+
+OWN_ENGINE = "chatgpt"
+
+
+@dataclass(frozen=True, slots=True)
+class Source:
+    id: str
+    engine: str
+    prefix: str
+    row_prefix: str
+    label_key: str
+    memory_author: str
+    fusion_backend: str = ""
+    guarded: bool = False
+    billing: str = "subscription"
+    permission_profile: str = "harness"
+    permissions: tuple[str, ...] = ("ask", "code", "full")
+    default_permission: str = "code"
+    import_label: str = ""
+
+
+SOURCES = (
+    Source(
+        "devin",
+        "devin",
+        "devin:",
+        "dv:",
+        "source.devin",
+        "Devin",
+        "devin",
+        True,
+        permission_profile="acp",
+        permissions=("ask", "plan", "code", "smart", "full"),
+        import_label="Devin",
+    ),
+    Source("chatgpt", OWN_ENGINE, "chatgpt:", "cg:", "source.chatgpt", "WittyHarness", "plan"),
+    Source(
+        "factory",
+        "factory",
+        "factory:",
+        "fy:",
+        "source.factory",
+        "Factory",
+        "factory",
+        True,
+        permission_profile="autonomy",
+        permissions=("off", "low", "medium", "high"),
+        default_permission="off",
+        import_label="Factory Droid",
+    ),
+    Source("api", OWN_ENGINE, "api:", "cg:", "source.api", "WittyHarness", "api", billing="api"),
+    Source("grok", OWN_ENGINE, "api:grok-subscription:", "cg:", "source.grok", "WittyHarness"),
+)
+SOURCE_BY_ID = {source.id: source for source in SOURCES}
+ROW_PREFIXES = {source.engine: source.row_prefix for source in SOURCES}
+ENGINE_PREFIXES = {source.engine: source.prefix for source in SOURCES if source.engine == source.id}
+MEMORY_ENGINES = tuple(dict.fromkeys(source.engine for source in SOURCES))
+HISTORICAL_IMPORT_LABELS = {"claude": "Claude Code", "codex": "Codex"}
+IMPORT_LABELS = {
+    **HISTORICAL_IMPORT_LABELS,
+    **{source.id: source.import_label for source in SOURCES if source.import_label},
+}
+MEMORY_AUTHOR_NAMES = {
+    "droid": "Droid",
+    **HISTORICAL_IMPORT_LABELS,
+    **{source.engine: source.memory_author for source in SOURCES},
+}
+NATIVE_ENGINES = tuple(dict.fromkeys(source.engine for source in SOURCES if source.guarded))
+BACKENDS = tuple(source for source in SOURCES if source.fusion_backend)
+PREFIXES = tuple(source.prefix for source in BACKENDS)
+GUARDED = tuple(source.prefix for source in BACKENDS if source.guarded)
+
+
+def source_for(model_id: str) -> Source | None:
+    matches = (source for source in SOURCES if model_id.startswith(source.prefix))
+    return max(matches, key=lambda source: len(source.prefix), default=None)
+
+
+def backend_for(page_id: str) -> Source | None:
+    return next(
+        (
+            source
+            for source in BACKENDS
+            if page_id.startswith(source.prefix) and page_id[len(source.prefix) :].strip()
+        ),
+        None,
+    )
+
+
+def native_model(page_id: str) -> str:
+    speed = split_speed_model(page_id)
+    return speed[0] if speed is not None else page_id.removeprefix(SOURCE_BY_ID["chatgpt"].prefix)
+
+
+def snapshot() -> dict:
+    return {
+        "ownEngine": OWN_ENGINE,
+        "sources": [
+            {
+                "id": source.id,
+                "engine": source.engine,
+                "prefix": source.prefix,
+                "rowPrefix": source.row_prefix,
+                "labelKey": source.label_key,
+                "engineLabelKey": "engine.wittyharness"
+                if source.engine == OWN_ENGINE
+                else source.label_key,
+                "memoryAuthor": source.memory_author,
+                "fusionBackend": source.fusion_backend,
+                "guarded": source.guarded,
+                "billing": source.billing,
+                "permissionProfile": source.permission_profile,
+                "permissions": list(source.permissions),
+                "defaultPermission": source.default_permission,
+            }
+            for source in SOURCES
+        ],
+        "memoryAuthors": dict(MEMORY_AUTHOR_NAMES),
+        "importLabels": dict(IMPORT_LABELS),
+    }
+
+
+if __name__ == "__main__":
+    import json
+
+    print(json.dumps(snapshot(), ensure_ascii=False))

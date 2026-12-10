@@ -134,6 +134,9 @@ def test_init_returns_the_projects_defaults_and_does_not_wait_for_the_slow_parts
         core, _, events, _, _ = await ready_core(tmp_path, projects=True)
         init = await core.call("app.init")
         assert init["version"] == 1 and init["tabs"] == []
+        from core.provider.sources import snapshot
+
+        assert init["backendRegistry"] == snapshot()
         (project,) = init["projects"]
         assert project["path"] == str((tmp_path / "proj").resolve()) and project["name"] == "proj"
         assert init["defaults"] == {

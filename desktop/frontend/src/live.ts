@@ -9,6 +9,7 @@ import { ElectronTransport, type Transport } from "./transport";
 import { messageOf } from "./lib/errors";
 import { webAddress } from "./lib/pathref";
 import { baseModelForChoice, savedPlanSpeed } from "./lib/models";
+import { installBackendRegistry } from "./lib/sources";
 import type { ApiProvider, AttachmentView, ProviderDraft } from "../types";
 import type { AttachmentsResult, FileUpload, HandoffChoice, SendOver, SettingKey, SettingValue, VideoUpdate } from "../protocol";
 
@@ -50,7 +51,10 @@ export function desktopPage(store: StoreApi<Store<File>>) {
     await initializePage({
       listen: receive => transport.onEvent(receive),
       load: () => liveCall("app.init", {}),
-      snapshot: init => set(s => applyInit(s, init)),
+      snapshot: init => {
+        installBackendRegistry(init.backendRegistry);
+        set(s => applyInit(s, init));
+      },
       deliver: onEvent,
       ready: () => set({ ready: true, bootError: null }),
       failed: error => set({ bootError: messageOf(error) }),

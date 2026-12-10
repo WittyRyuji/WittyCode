@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from core.provider.sources import MEMORY_ENGINES, SOURCE_BY_ID
 from core.session import storage_policy
 from core.fusion.gates import GATES
 from core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT
@@ -43,9 +44,9 @@ SETTINGS_FILE = "settings.json"
 SETTINGS_VERSION = 2
 """2: the ChatGPT Plan engine joined the shared memory (``MEMORY_ENGINES``); a file written before that, with every engine
 then known switched on, gets it switched on too (``settings_from_dict``)."""
-DEVIN_PERMISSIONS = ("ask", "plan", "code", "smart", "full")
+DEVIN_PERMISSIONS = SOURCE_BY_ID["devin"].permissions
 """The permission scale of Devin sessions: its modes (Ask / Plan / Code / Smart / Bypass), see ``core/devin/policy``."""
-CHATGPT_PERMISSIONS = ("ask", "code", "full")
+CHATGPT_PERMISSIONS = SOURCE_BY_ID["chatgpt"].permissions
 """The permission scale of ChatGPT Plan sessions (the application's own harness): see ``core/harness/permissions``."""
 MODES = ("auto", "spec")
 THEMES = ("system", "light", "dark")
@@ -83,7 +84,6 @@ DEFAULT_MASK_KEEP = 1
 MASK_AT_RANGE = (5, 90)
 DEFAULT_MASK_AT = 50
 """Percent of the window the old tool results must reach before they are masked at once (``harness/mask``)."""
-MEMORY_ENGINES = ("devin", "chatgpt", "factory")
 
 
 @dataclass

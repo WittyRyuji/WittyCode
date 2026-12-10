@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from core.fusion.backends import backend_for
+from core.provider.sources import backend_for
 from core.fusion.reasoning import reasoning_map
 
 SEAT_ROLES = {"L1": "main", "L2": "worker", "L3": "light"}

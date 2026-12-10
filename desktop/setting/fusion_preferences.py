@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from core.fusion.backends import PREFIXES
+from core.provider.sources import PREFIXES
 from core.fusion.continuity import RetainedTeam
 from core.fusion.policy import FusionError, Policy
 from core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT, fusion_light_pool
