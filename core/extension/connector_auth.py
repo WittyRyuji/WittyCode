@@ -25,7 +25,7 @@ import time
 import urllib.parse
 
 from core.extension import connector_clients
-from core.provider import protection as secret_protection
+from core import protection as secret_protection
 from core.extension.plugin_http import PluginError, PluginHttp, checked_json
 from core.extension.plugin_lock import lock_file as _credential_lock
 

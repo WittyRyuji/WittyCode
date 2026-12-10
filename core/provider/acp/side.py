@@ -31,7 +31,7 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from core.provider.acp.side_policy import cheapness, finish, lowest_effort, reason, settle
+from core.session.side_policy import cheapness, finish, lowest_effort, reason, settle
 from core.provider.acp.session_options import CONFIG_SECONDS
 from core.provider.acp.rpc import NEW_SESSION_SECONDS
 from core.provider.acp.errors import DevinError, DevinRpcError

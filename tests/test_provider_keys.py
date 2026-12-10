@@ -17,7 +17,7 @@ from urllib.error import HTTPError
 
 import pytest
 
-from core.provider import protection as secret_protection
+from core import protection as secret_protection
 from core.provider.openai.errors import ChatGPTError, RequestNotSent
 from core.provider.inference import Finished, TextDelta, TextDone
 from core.provider.api.backend import ApiBackend

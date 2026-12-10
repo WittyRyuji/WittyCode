@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from core.provider import protection as secret_protection
+from core import protection as secret_protection
 from core.provider.openai.errors import ChatGPTError, RequestNotSent
 from core.provider.openai.http import HttpClient
 from core.provider.api.entries import ApiModelSpec, _NO_KEY

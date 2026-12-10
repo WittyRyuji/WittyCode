@@ -113,9 +113,12 @@
       ]
     },
     "P1": {
-      "state": "pending",
+      "state": "partial",
       "cases": [
-        "tests/architecture/test_naming.py"
+        "tests/architecture/test_naming.py",
+        "tests/provider/test_model_info.py",
+        "tests/test_provider_keys.py",
+        "tests/test_devin_side.py"
       ]
     },
     "P2": {
