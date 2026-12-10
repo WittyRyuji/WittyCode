@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 from core.provider.openai.errors import ChatGPTError, RequestNotSent
 from core.provider.openai.http import HttpClient, stream_idle_timeout
-from core.provider.openai.models import ChatGPTModel
+from core.provider.model import ModelInfo
 from core.provider.inference import (
     CallBegun,
     CallDone,
@@ -57,9 +57,9 @@ class Providers(Protocol):
     def bedrock_plan(self, spec: ApiModelSpec) -> BedrockPlan: ...
 
 
-def model_of(spec: ApiModelSpec) -> ChatGPTModel:
+def model_of(spec: ApiModelSpec) -> ModelInfo:
     """The model as the engine lists it."""
-    return ChatGPTModel(
+    return ModelInfo(
         spec.id,
         spec.display,
         spec.efforts,
@@ -303,7 +303,7 @@ class ApiBackend:
             )
         return self._specs[1] + self.grok.specs() if self.grok is not None else self._specs[1]
 
-    def models(self) -> list[ChatGPTModel]:
+    def models(self) -> list[ModelInfo]:
         return [model_of(spec) for spec in self.specs()]
 
     def spec(self, model_id: str) -> ApiModelSpec | None:

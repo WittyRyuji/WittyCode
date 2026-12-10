@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from core.provider.grok import PREFIX
-from core.provider.openai.models import speed_model_id
+from core.provider.chatgpt.models import speed_model_id
 from desktop.ui.platform import AppError
 from core.provider.model_discovery import ModelSources
 from desktop.setting.model_menu import ModelMenu

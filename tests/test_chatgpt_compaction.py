@@ -303,7 +303,7 @@ def test_compaction_goes_by_the_window_the_page_shows_while_the_list_has_none(tm
             fill(controller)
             window = engine.plan_directory.windows[SOL] = await roomy(controller)
             controller.refresh_context()
-            engine.plan_directory.invalidate_models()  # (another account signed in; its list is not read yet)
+            engine.plan_directory.invalidate()  # (another account signed in; its list is not read yet)
             assert engine.model_window(SOL) is None and controller.context.window == window
             controller.send_prompt("next question")
             await finish_turn(controller)
@@ -356,7 +356,7 @@ def test_compaction_goes_by_the_window_the_page_shows_while_the_list_has_none(tm
             fill(controller)
             window = engine.plan_directory.windows[SOL] = await roomy(controller)
             controller.refresh_context()
-            engine.plan_directory.invalidate_models()  # (another account signed in; its list is not read yet)
+            engine.plan_directory.invalidate()  # (another account signed in; its list is not read yet)
             assert engine.model_window(SOL) is None and controller.context.window == window
             controller.send_prompt("next question")
             await finish_turn(controller)

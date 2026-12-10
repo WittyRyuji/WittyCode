@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from core.provider.openai.models import (
+from core.provider.chatgpt.models import (
     SERVICE_TIER_LABELS,
     speed_model_id,
     split_speed_model,

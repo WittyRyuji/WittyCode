@@ -30,10 +30,10 @@ from core.provider.api import is_api_model
 from core.provider.api.backend import ApiBackend, model_of
 from core.provider.inference import Event, Shape
 from core.provider.openai.accounts import AccountStore, TokenProvider
-from core.provider.openai.directory import PlanDirectory, TurnServiceTier
+from core.provider.chatgpt.models import ChatGPTModels, TurnServiceTier
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.http import HttpClient
-from core.provider.openai.models import ChatGPTModel
+from core.provider.model import ModelInfo
 from core.provider.openai.oauth import Endpoints
 from core.provider.openai.plan_transport import PlanTransport, shape_from_env
 from core.provider.openai.responses import BASE_URL
@@ -126,7 +126,7 @@ class ModelSessionEngine:
             base_url=self.base_url,
             originator=APP_NAME.lower(),
         )
-        self.plan_directory = PlanDirectory(
+        self.plan_directory = ChatGPTModels(
             self.accounts,
             load=self.plan_transport.models,
             enabled=lambda: self.settings.chatgpt_enabled,
@@ -142,7 +142,7 @@ class ModelSessionEngine:
             app_name=APP_NAME,
             open_browser=open_browser or webbrowser.open,
             timeout=login_timeout,
-            changed=self.plan_directory.invalidate_models,
+            changed=self.plan_directory.invalidate,
         )
         self._tasks: set[asyncio.Task[Any]] = set()
 
@@ -210,10 +210,10 @@ class ModelSessionEngine:
             async for event in events:
                 yield event
 
-    async def list_models(self, *, refresh: bool = False) -> list[ChatGPTModel]:
+    async def list_models(self, *, refresh: bool = False) -> list[ModelInfo]:
         return await self.plan_directory.list_models(refresh=refresh)
 
-    def model_info(self, model_id: str) -> ChatGPTModel | None:
+    def model_info(self, model_id: str) -> ModelInfo | None:
         if model_id.startswith("factory:"):
             raw = (
                 self.factory.model_info(model_id[8:])
@@ -222,7 +222,7 @@ class ModelSessionEngine:
             )
             if not raw:
                 return None
-            return ChatGPTModel(
+            return ModelInfo(
                 model_id,
                 raw.get("displayName") or model_id[8:],
                 tuple(raw.get("supportedReasoningEfforts") or ()),
@@ -231,10 +231,23 @@ class ModelSessionEngine:
                 supports_images=False,
             )
         if model_id.startswith("devin:"):
-            return (
+            raw = (
                 self.devin.model_info(model_id[6:])
                 if self.devin is not None and self.settings.devin_enabled
                 else None
+            )
+            return (
+                None
+                if raw is None
+                else ModelInfo(
+                    raw.id,
+                    raw.display_name,
+                    raw.efforts,
+                    raw.default_effort,
+                    raw.context_window,
+                    raw.note,
+                    raw.supports_images,
+                )
             )
         if self.api is not None and is_api_model(model_id):
             spec = self.api.spec(model_id)
@@ -249,7 +262,7 @@ class ModelSessionEngine:
         if self.api is not None and is_api_model(model_id):
             spec = self.api.spec(model_id)
             return None if spec is None else spec.window
-        return self.plan_directory.windows.get(model_id)
+        return self.plan_directory.model_window(model_id)
 
     # ------------------------------------------------------------------ conversations
 

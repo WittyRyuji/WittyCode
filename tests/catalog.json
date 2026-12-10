@@ -119,8 +119,13 @@
       ]
     },
     "P2": {
-      "state": "pending",
-      "cases": []
+      "state": "verified",
+      "cases": [
+        "tests/provider/test_model_info.py",
+        "tests/test_chatgpt_models.py",
+        "tests/test_speed.py",
+        "tests/test_chatgpt_engine.py::test_invalidating_directory_discards_old_windows_and_inflight_capabilities"
+      ]
     },
     "P3": {
       "state": "pending",
@@ -415,6 +420,10 @@
       "test_restore_reports_the_failed_stage_without_rewriting_the_archive",
       "test_retired_l1_check_survives_main_model_change",
       "test_work_order_expert_writer_reader_symmetry"
+    ],
+    "tests/provider/test_model_info.py": [
+      "test_engine_model_producers_return_the_same_neutral_capabilities",
+      "test_model_info_is_backend_independent_and_preserves_descriptor_fields"
     ],
     "tests/test_about.py": [
       "test_about_page"
@@ -1609,6 +1618,7 @@
       "test_unsafe_tool_arguments_and_errors_do_not_escape_into_transcripts"
     ],
     "tests/test_conversation_history.py": [
+      "test_history_reader_and_atomic_writer_share_the_same_io_boundary",
       "test_history_round_trips_tools_plans_attachments_and_handoff_without_id_collisions",
       "test_title_and_segment_link_settings_round_trip_and_reject_cycles",
       "test_unknown_history_types_are_rejected_without_importing_or_constructing_them"

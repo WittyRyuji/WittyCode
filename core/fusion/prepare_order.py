@@ -162,7 +162,7 @@ async def prepare_order(
     from core.fusion.backends import native_model
     from core.fusion.policy import FusionError
     from core.fusion.task_push import StartRefused
-    from core.provider.openai.models import split_speed_model
+    from core.provider.chatgpt.models import split_speed_model
     from core.fusion.expert_view import ExpertView
 
     parent = runtime.parent

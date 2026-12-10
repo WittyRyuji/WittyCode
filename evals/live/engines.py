@@ -23,7 +23,7 @@ from urllib.parse import urlparse
 from core.fusion.backends import native_model
 from core.provider.openai.accounts import AccountStore
 from core.provider.openai.http import HttpClient
-from core.provider.openai.models import models_from_result
+from core.provider.chatgpt.models import models_from_result
 from core.provider.openai.oauth import Endpoints
 from core.provider.openai.responses import BASE_URL
 from evals.live.ledger import MeterBlocked

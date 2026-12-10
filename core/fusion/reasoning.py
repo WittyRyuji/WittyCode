@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from core.provider.openai.models import split_speed_model
+from core.provider.chatgpt.models import split_speed_model
 from core.fusion.backends import backend_for
 
 

@@ -10,7 +10,7 @@
 
 from dataclasses import dataclass
 
-from core.provider.openai.models import split_speed_model
+from core.provider.chatgpt.models import split_speed_model
 
 
 @dataclass(frozen=True)

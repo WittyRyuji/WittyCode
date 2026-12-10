@@ -21,7 +21,7 @@ import random
 import string
 from typing import Any
 
-from core.provider.openai.models import ChatGPTModel
+from core.provider.model import ModelInfo
 from core.provider.inference import Usage
 from core.prompt.input import user_message
 from core.harness import compact
@@ -280,8 +280,8 @@ def test_the_summary_is_asked_at_the_lowest_level_of_the_model_the_turn_runs_in(
         engine, ctl = await opened(tmp_path, None)
         try:
             engine.plan_directory._models = [
-                ChatGPTModel(SOL, "Sol", ("medium", "high"), "medium"),
-                ChatGPTModel(ASTRA, "Astra", ("low",), "low"),
+                ModelInfo(SOL, "Sol", ("medium", "high"), "medium"),
+                ModelInfo(ASTRA, "Astra", ("low",), "low"),
             ]
             ctl.requested_model = ASTRA  # (chosen meanwhile)
             ctl.slot.model = SOL  # (the turn that is running started with Sol)

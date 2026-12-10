@@ -16,7 +16,7 @@ from typing import Any
 from weakref import WeakKeyDictionary
 
 from core.prompt.attachment import Attachment, Thumbnail
-from core.provider.openai.models import split_speed_model
+from core.provider.chatgpt.models import split_speed_model
 from core.session.goal import mark_of
 from core.session.identity import row_id
 from core.session.state import SessionState

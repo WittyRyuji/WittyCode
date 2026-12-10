@@ -19,11 +19,8 @@ from dataclasses import fields
 from core.provider.inference import Event, Shape
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.http import stream_idle_timeout
-from core.provider.openai.models import (
-    FALLBACK_MODELS,
-    ChatGPTModel,
-    models_from_result,
-)
+from core.provider.model import ModelInfo
+from core.provider.chatgpt.models import FALLBACK_MODELS, models_from_result
 from core.provider.openai.responses import for_responses, read_events
 
 log = logging.getLogger(__name__)
@@ -107,7 +104,7 @@ class PlanTransport:
                 return
             token = await self.tokens.access_token(client_id, rejected=token)
 
-    async def models(self, client_id: str | None) -> list[ChatGPTModel]:
+    async def models(self, client_id: str | None) -> list[ModelInfo]:
         if client_id is None:
             return list(FALLBACK_MODELS)
         try:

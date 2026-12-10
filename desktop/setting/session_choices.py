@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 
 from core.fusion.reasoning import configured_effort
-from core.provider.openai.models import split_speed_model
+from core.provider.chatgpt.models import split_speed_model
 from core.session.state import SessionState
 from desktop.setting.catalog import OWN_ENGINE, SPEED_PREFIX
 from desktop.setting.binding_models import BindingModels

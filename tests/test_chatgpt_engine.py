@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from core.provider.openai.errors import AuthError, ChatGPTError
-from core.provider.openai.models import FALLBACK_MODELS
+from core.provider.chatgpt.models import FALLBACK_MODELS
 from core.provider.inference import Finished, TextDone
 from core.provider.openai.responses import build_request
 from core.prompt.input import user_message
@@ -181,8 +181,8 @@ def test_the_model_list_of_another_account_is_not_served_to_this_one(tmp_path):
 
 def test_invalidating_directory_discards_old_windows_and_inflight_capabilities():
     from types import SimpleNamespace
-    from core.provider.openai.directory import PlanDirectory
-    from core.provider.openai.models import ChatGPTModel
+    from core.provider.chatgpt.models import ChatGPTModels
+    from core.provider.model import ModelInfo
 
     async def go():
         refreshing, release = asyncio.Event(), asyncio.Event()
@@ -192,9 +192,9 @@ def test_invalidating_directory_discards_old_windows_and_inflight_capabilities()
             if directory.windows:
                 refreshing.set()
                 await release.wait()
-            return [ChatGPTModel(account, "Example", context_window=8000)]
+            return [ModelInfo(account, "Example", context_window=8000)]
 
-        directory = PlanDirectory(
+        directory = ChatGPTModels(
             SimpleNamespace(active_id=lambda: active),
             load=load,
             enabled=lambda: True,
@@ -207,7 +207,7 @@ def test_invalidating_directory_discards_old_windows_and_inflight_capabilities()
         refresh = asyncio.create_task(directory.list_models(refresh=True))
         await asyncio.wait_for(refreshing.wait(), 3)
         active = "next"
-        directory.invalidate_models()
+        directory.invalidate()
         release.set()
         assert await refresh == [] and directory.windows == {}
         assert [m.id for m in await directory.list_models()] == ["next"]

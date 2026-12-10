@@ -309,7 +309,7 @@ def assemble_desktop(
         emit=lambda view: core.emit("accounts", {"chatgpt": view}),
         save=preferences.save,
         catalog=menu.schedule,
-        invalidate=plan_directory.invalidate_models if plan_directory is not None else lambda: None,
+        invalidate=plan_directory.invalidate if plan_directory is not None else lambda: None,
         prune=menu.prune,
         reload_projects=lambda: core.reload_projects(),
     )

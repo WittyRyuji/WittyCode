@@ -14,7 +14,7 @@ from typing import Any
 from core.fusion.agent_model_selection import change_main
 from core.fusion.backends import native_model
 from core.fusion.policy import FusionError
-from core.provider.openai.models import split_speed_model
+from core.provider.chatgpt.models import split_speed_model
 from core.session.registry import SessionRegistry
 from core.session.state import SessionState
 from desktop.setting.catalog import SPEED_PREFIX, settings_for_model

@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from core.fusion.backends import native_model
 from core.fusion.policy import FusionError
 from core.fusion.reasoning import configured_effort
-from core.provider.openai.models import split_speed_model
+from core.provider.chatgpt.models import split_speed_model
 from core.session.registry import SessionRegistry
 from core.session.state import SessionState
 from desktop.setting.catalog import OWN_ENGINE, settings_for_model

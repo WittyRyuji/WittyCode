@@ -28,7 +28,7 @@ from fractions import Fraction
 from functools import cmp_to_key
 import math
 
-from core.provider.openai.models import split_speed_model
+from core.provider.chatgpt.models import split_speed_model
 from core.fusion.backends import backend_for
 
 SEATS = ("L1", "L2", "L3")

@@ -12,6 +12,10 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -72,6 +76,43 @@ def test_unknown_history_types_are_rejected_without_importing_or_constructing_th
     path.write_text(json.dumps(raw), encoding="utf-8")
     with pytest.raises((ValueError, KeyError)):
         history.load("cg:segment")
+
+
+@pytest.mark.parametrize("row", ["cg:segment", "pending-switch:cg:segment"])
+def test_history_reader_and_atomic_writer_share_the_same_io_boundary(tmp_path, monkeypatch, row):
+    history = ConversationHistory(tmp_path)
+    before, after = {"turns": [], "revision": 1}, {"turns": [], "revision": 2}
+    history.save(row, before)
+    path = history._path(row)
+    opened, release, writing = Event(), Event(), Event()
+    original_open = Path.open
+
+    @contextmanager
+    def slow_open(target, mode="r", *args, **kwargs):
+        with original_open(target, mode, *args, **kwargs) as stream:
+            if target == path and mode == "rb":
+                opened.set()
+                assert release.wait(5)
+            yield stream
+
+    def write():
+        writing.set()
+        history.save(row, after)
+
+    monkeypatch.setattr(Path, "open", slow_open)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        reading = pool.submit(history.load, row)
+        try:
+            assert opened.wait(5)
+            writer = pool.submit(write)
+            assert writing.wait(5)
+            with pytest.raises(TimeoutError):
+                writer.result(timeout=0.1)
+        finally:
+            release.set()
+        assert reading.result(timeout=5) == before
+        writer.result(timeout=5)
+    assert history.load(row) == after
 
 
 def test_title_and_segment_link_settings_round_trip_and_reject_cycles():

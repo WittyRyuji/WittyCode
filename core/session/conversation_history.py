@@ -20,6 +20,7 @@ import hashlib
 import json
 from enum import Enum
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from core.session import turn as tr
@@ -129,6 +130,7 @@ class HistoryUnavailable(RuntimeError):
 class ConversationHistory:
     def __init__(self, folder: Path, *, archive_root: Path | None = None) -> None:
         self.folder, self._archive_root = folder, archive_root
+        self._io_lock = Lock()
 
     def require_linked(self, row: str, project: str) -> dict:
         """Validate the durable prefix before connecting for execution or explicit native import."""
@@ -151,12 +153,13 @@ class ConversationHistory:
         text = json.dumps({"version": 1, "row": row, "data": _pack(data)}, ensure_ascii=False)
         if row.startswith("pending-switch:") and len(text.encode("utf-8")) > _INTENT_LIMIT:
             raise ValueError("Model selection is too large")
-        self.folder.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(self._path(row), text)
+        with self._io_lock:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(self._path(row), text)
 
     def load(self, row: str) -> dict[str, Any] | None:
         try:
-            with self._path(row).open("rb") as stream:
+            with self._io_lock, self._path(row).open("rb") as stream:
                 if row.startswith("pending-switch:"):
                     body = stream.read(_INTENT_LIMIT + 1)
                     if len(body) > _INTENT_LIMIT:

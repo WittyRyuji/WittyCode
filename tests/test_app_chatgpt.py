@@ -20,7 +20,7 @@ import pytest
 from desktop.ui.platform import AppError
 from desktop.ui.cache import Cache
 from desktop.setting.catalog import Catalog
-from core.provider.openai.directory import MODELS_FRESH_SECONDS
+from core.provider.chatgpt.models import MODELS_FRESH_SECONDS
 from core.session.state import SessionState
 from tests.app_support import make_core, ready_core
 from tests.chatgpt_support import ACCESS_TOKEN, make_engine, record
