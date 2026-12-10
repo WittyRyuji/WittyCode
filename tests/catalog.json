@@ -125,7 +125,9 @@
         "tests/test_model_discovery.py",
         "tests/test_acp_session_contract.py::test_devin_account_uses_the_neutral_contract_and_owns_its_listeners",
         "tests/test_devin_engine.py::test_cli_default_locator_keeps_binary_metadata_and_runs_its_argv",
-        "tests/test_devin_engine.py::test_engine_public_client_factory_owns_an_actual_native_turn"
+        "tests/test_devin_engine.py::test_engine_public_client_factory_owns_an_actual_native_turn",
+        "tests/test_acp_session_contract.py::test_native_permission_modes_are_injected_for_configuration_restore_and_changes",
+        "tests/test_acp_session_contract.py::test_shared_permission_values_preserve_foreign_ids_names_and_native_kinds"
       ]
     },
     "P2": {
@@ -478,8 +480,10 @@
     ],
     "tests/test_acp_session_contract.py": [
       "test_devin_account_uses_the_neutral_contract_and_owns_its_listeners",
+      "test_native_permission_modes_are_injected_for_configuration_restore_and_changes",
       "test_park_racing_two_wakes_restores_once_after_detaching_the_old_client",
       "test_rejected_first_prompt_is_a_draft_but_unknown_delivery_never_is",
+      "test_shared_permission_values_preserve_foreign_ids_names_and_native_kinds",
       "test_unconfirmed_model_or_effort_refuses_restore_before_the_prompt"
     ],
     "tests/test_acp_warm.py": [

@@ -59,7 +59,8 @@ from core.provider.acp.models import (
     thought_levels,
 )
 from core.provider.acp.options import SessionOptions
-from core.provider.acp.policy import DEFAULT_LEVEL, normalize_level
+from core.provider.devin import policy
+from core.provider.devin.policy import DEFAULT_LEVEL, normalize_level
 from core.provider.acp.ordered import OrderedRpcClient
 from core.prompt.handoff import Handoff
 from core.extension.hooks import Hooks
@@ -155,6 +156,7 @@ class DevinEngine:
     ) -> None:
         self.rating_stream: Callable[[dict[str, Any]], AsyncIterator[Event]] | None = None
         self.settings = settings
+        self.session_policy = policy
         self._draft_root = profile_root / "devin-drafts"
         self.client: ClientFactory = (
             client_factory if client_factory is not None else default_client_factory
@@ -511,6 +513,7 @@ class DevinEngine:
             manager=self,
             project=Path(normalize_folder(project)),
             selection=SessionOptions(
+                self.session_policy,
                 requested=str(model or ""),
                 reasoning=str(getattr(reasoning, "value", reasoning) or ""),
                 autonomy=normalize_level(autonomy)
@@ -553,6 +556,7 @@ class DevinEngine:
         controller = DevinController(
             manager=self,
             project=Path(normalize_folder(project)),
+            selection=SessionOptions(self.session_policy),
             session_id=session_id,
             saved_title=title or None,
         )

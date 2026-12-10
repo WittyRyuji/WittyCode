@@ -13,11 +13,20 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from core.provider.acp.errors import DevinError, DevinRpcError
 from core.provider.acp.models import current_value, thought_levels
-from core.provider.acp.policy import DEFAULT_LEVEL, level_of, mode_of, normalize_level
+
+
+class PermissionModes(Protocol):
+    DEFAULT_LEVEL: str
+
+    def normalize_level(self, value: Any) -> str | None: ...
+    def to_native(self, level: Any) -> str: ...
+    def level_of(self, mode: Any) -> str | None: ...
+    def option_label(self, option_id: str, name: str) -> str: ...
+
 
 CONFIG_SECONDS = 20.0
 
@@ -40,10 +49,15 @@ async def _mode(client: Any, sid: str, mode: str) -> None:
 
 @dataclass(slots=True)
 class SessionOptions:
+    policy: PermissionModes
     requested: str = ""
     model: str = ""
     reasoning: str = ""
-    autonomy: str = DEFAULT_LEVEL
+    autonomy: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.autonomy:
+            self.autonomy = self.policy.DEFAULT_LEVEL
 
     def observe(self, options: Any, *, adopt: bool = False) -> str:
         """Return the reported model so a running turn can disown ambiguous usage."""
@@ -54,7 +68,7 @@ class SessionOptions:
             if adopt:
                 self.requested = model
             self.reasoning = thought_levels(options)[1]
-        if mode := level_of(current_value(options, "mode")):
+        if mode := self.policy.level_of(current_value(options, "mode")):
             self.autonomy = mode
         return model
 
@@ -62,7 +76,7 @@ class SessionOptions:
         self, client: Any, sid: str, options: Any, notice: Callable[[str], None]
     ) -> Any:
         # Keep the requested selection even if a native options notification arrives between RPCs.
-        wanted, effort, mode = self.requested, self.reasoning, mode_of(self.autonomy)
+        wanted, effort, mode = self.requested, self.reasoning, self.policy.to_native(self.autonomy)
         if wanted and current_value(options, "model") != wanted:
             try:
                 options = await _option(client, sid, "model", wanted, options)
@@ -80,7 +94,7 @@ class SessionOptions:
                 await _mode(client, sid, mode)
             except DevinRpcError as error:
                 notice(
-                    f"Devin 不接受权限档位「{level_of(mode) or mode}」（{error.message.strip() or error.code}）。"
+                    f"Devin 不接受权限档位「{self.policy.level_of(mode) or mode}」（{error.message.strip() or error.code}）。"
                 )
             else:
                 options = [
@@ -102,8 +116,8 @@ class SessionOptions:
             options = await _option(client, sid, "thought_level", self.reasoning, options)
             if thought_levels(options)[1] != self.reasoning:
                 raise DevinError("Devin 未确认原推理档位，未发送消息。")
-        if current_value(options, "mode") != mode_of(self.autonomy):
-            await _mode(client, sid, mode_of(self.autonomy))
+        if current_value(options, "mode") != self.policy.to_native(self.autonomy):
+            await _mode(client, sid, self.policy.to_native(self.autonomy))
 
     async def change(
         self,
@@ -119,10 +133,10 @@ class SessionOptions:
 
         if autonomy is not None:
             name = str(getattr(autonomy, "value", autonomy) or "")
-            level = normalize_level(name)
+            level = self.policy.normalize_level(name)
             if level is None:
                 raise ValueError(f"Devin 没有「{name}」这个权限档位。")
-            await _mode(client, sid, mode_of(level))
+            await _mode(client, sid, self.policy.to_native(level))
             self.autonomy = level
         if model:
             options = await _option(client, sid, "model", model)

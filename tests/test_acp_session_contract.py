@@ -15,10 +15,66 @@ from unittest.mock import AsyncMock
 import pytest
 
 from core.provider.contracts import Account
+from core.provider.devin import policy as devin_policy
 from core.provider.acp.errors import DevinError, DevinProcessError, DevinRpcError
 from core.provider.acp.turn import PromptDelivery
 from core.provider.acp.options import SessionOptions
 from core.provider.acp.connection import WarmConnection
+from core.provider.acp.values import option_views, outcome_for
+
+
+def test_native_permission_modes_are_injected_for_configuration_restore_and_changes():
+    policy = SimpleNamespace(
+        DEFAULT_LEVEL="review",
+        normalize_level=lambda value: {"review": "review", "edit": "edit"}.get(value),
+        to_native=lambda value: {"review": "inspect-native", "edit": "change-native"}[value],
+        level_of=lambda value: {"inspect-native": "review", "change-native": "edit"}.get(value),
+        option_label=lambda _id, name: name,
+    )
+
+    async def scenario():
+        selection = SessionOptions(policy, requested="kept", model="kept")
+        assert selection.autonomy == "review"
+        current = [
+            {"id": "model", "currentValue": "kept"},
+            {"id": "mode", "currentValue": "inspect-native"},
+        ]
+        selection.observe([{"id": "mode", "currentValue": "change-native"}])
+        assert selection.autonomy == "edit"
+        client = SimpleNamespace(request=AsyncMock(return_value={}))
+        notices = []
+        configured = await selection.configure(client, "native", current, notices.append)
+        assert configured[1]["currentValue"] == "change-native" and notices == []
+        await selection.restore(client, "native", current)
+        await selection.change(
+            client, "native", model=None, reasoning=None, autonomy="review", on_model=lambda _: None
+        )
+        assert [item.args[1]["modeId"] for item in client.request.await_args_list] == [
+            "change-native",
+            "change-native",
+            "inspect-native",
+        ]
+        assert selection.autonomy == "review"
+
+    asyncio.run(scenario())
+
+
+def test_shared_permission_values_preserve_foreign_ids_names_and_native_kinds():
+    options = [
+        {"optionId": "one-operation", "kind": "allow_once", "name": "Allow this operation"},
+        {"optionId": "decline-native", "kind": "reject_once", "name": "Decline this operation"},
+        {"optionId": "trust-scope", "kind": "allow_always", "name": "Trust this scope"},
+    ]
+    plain = option_views(options)
+    assert [(item.value, item.label, item.tone) for item in plain] == [
+        ("one-operation", "Allow this operation", "primary"),
+        ("cancel", "Decline this operation", "danger"),
+        ("trust-scope", "Trust this scope", "normal"),
+    ]
+    localized = option_views(options, label=lambda key, name: f"{key}: {name}")
+    assert localized[1].label == "decline-native: Decline this operation"
+    assert outcome_for("cancel", options)["outcome"]["optionId"] == "decline-native"
+    assert outcome_for("trust-scope", options)["outcome"]["optionId"] == "trust-scope"
 
 
 def test_devin_account_uses_the_neutral_contract_and_owns_its_listeners(tmp_path):
@@ -105,7 +161,7 @@ def test_park_racing_two_wakes_restores_once_after_detaching_the_old_client():
 
 def test_unconfirmed_model_or_effort_refuses_restore_before_the_prompt():
     async def scenario():
-        selection = SessionOptions(model="kept", reasoning="high")
+        selection = SessionOptions(devin_policy, model="kept", reasoning="high")
         current = [{"id": "model", "currentValue": "other"}]
         client = SimpleNamespace(request=AsyncMock(return_value={}))
         with pytest.raises(DevinError, match="未确认原模型"):

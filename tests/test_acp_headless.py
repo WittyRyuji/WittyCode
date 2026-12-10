@@ -69,7 +69,7 @@ async def native():
 
 def test_native_permission_can_be_answered_synchronously_but_not_after_a_rebind():
     from core.provider.acp.interaction import AcpInteraction
-    from core.provider.acp.policy import CANCELLED
+    from core.provider.acp.values import CANCELLED
     from core.session.transcript import Transcript
 
     async def exercise():
@@ -112,7 +112,7 @@ def test_native_permission_can_be_answered_synchronously_but_not_after_a_rebind(
 
 
 def test_router_never_releases_a_grant_from_a_retired_binding():
-    from core.provider.acp.policy import CANCELLED, selected
+    from core.provider.acp.values import CANCELLED, selected
     from core.provider.acp.connection import Endpoints
 
     async def exercise():

@@ -18,10 +18,10 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from contextlib import AbstractAsyncContextManager
 from core.provider.acp.errors import DevinRpcError
-from core.provider.acp.policy import CANCELLED
+from core.provider.acp.values import CANCELLED
 from core.provider.acp.ordered import OrderedRpcClient
 import contextlib
 import logging
@@ -31,6 +31,9 @@ from core.provider.acp.values import _text
 from core.session.lifecycle import HandleLifecycle
 from core.session.state import SessionState
 from core.session.transcript import Transcript
+
+if TYPE_CHECKING:
+    from core.provider.acp.options import PermissionModes
 
 
 class SessionEndpoint(Protocol):
@@ -109,6 +112,7 @@ class SessionManager(Protocol):
     memory: Any
     hooks: Any
     settings: Any
+    session_policy: PermissionModes
     account_service: Any
     open_url: Callable[[str], Any] | None
     rating_stream: Any

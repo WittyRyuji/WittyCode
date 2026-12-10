@@ -16,7 +16,7 @@ from typing import Any
 from core.prompt.elicitation import plan_of, reply_for
 from core.provider.acp import items
 from core.provider.acp.errors import DevinRpcError
-from core.provider.acp.policy import CANCELLED, option_views, outcome_for
+from core.provider.acp.values import CANCELLED, option_views, outcome_for
 from core.prompt.interaction import ActionView
 from core.prompt.interaction import answer_text
 from core.session.turn import PromptStatus, ToolItem, ToolStatus
@@ -26,9 +26,10 @@ from core.provider.acp.values import METHOD_NOT_FOUND, _text
 class AcpInteraction:
     """Map native questions and permits to Session prompts."""
 
-    def __init__(self, transcript, *, live, quiet, open_url, changed):
+    def __init__(self, transcript, *, live, quiet, open_url, changed, option_label=None):
         self._current, self._live, self._quiet = transcript, live, quiet
         self._open_url, self._changed = open_url, changed
+        self._option_label = option_label
         self._pending = {}
 
     @property
@@ -150,7 +151,9 @@ class AcpInteraction:
             if not tool.input_final and data:
                 self.transcript.set_tool_input(turn, tool, data, final=False)
         prompt = self.transcript.add_permission_prompt(
-            [call_id], [self._action(call_id, call, tool)], option_views(options)
+            [call_id],
+            [self._action(call_id, call, tool)],
+            option_views(options, label=self._option_label),
         )
         if prompt is None or prompt.status is not PromptStatus.PENDING:
             return CANCELLED

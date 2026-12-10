@@ -77,6 +77,7 @@ class DevinController(DevinEvents, SessionHandle):
 
     manager: SessionManager
     project: Path
+    selection: SessionOptions
     transcript: Transcript = field(default_factory=Transcript)
     state: SessionState = SessionState.OPENING
     session_id: str | None = None
@@ -91,7 +92,6 @@ class DevinController(DevinEvents, SessionHandle):
     eviction_notice: str = ""
     context: ContextState = field(default_factory=ContextState)
     handoff: Handoff | None = None
-    selection: SessionOptions = field(default_factory=SessionOptions)
     engine: ClassVar[str] = "devin"
     run: str = field(default_factory=new_run)
     """Tells the shared memory which conversation a note comes from (it is in the command of the memory server)."""
@@ -144,6 +144,7 @@ class DevinController(DevinEvents, SessionHandle):
             quiet=lambda: getattr(self, "_switch_summary", False),
             open_url=self.manager.open_url,
             changed=self._changed,
+            option_label=self.selection.policy.option_label,
         )
         self.turns = NativeTurns(self)
         self.lifecycle = NativeLifecycle(self)

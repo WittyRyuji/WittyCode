@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.provider.acp.policy import CANCELLED
+from core.provider.acp.values import CANCELLED
 from core.fusion.acp import AcpRun, guard_config
 from core.fusion.acp_server import MCP_CALL, MCP_LIST, MCP_WRAPPERS, PREFIX, SERVER, hook
 from tests.app_support import ready_core

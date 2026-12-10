@@ -2,7 +2,7 @@
   "layers": [
     "L1|core/fusion/acp.py|core/provider/acp/items.py",
     "L1|core/fusion/acp.py|core/provider/acp/models.py",
-    "L1|core/fusion/acp.py|core/provider/acp/policy.py",
+    "L1|core/fusion/acp.py|core/provider/acp/values.py",
     "L1|core/fusion/acp.py|core/provider/openai/errors.py",
     "L1|core/fusion/acp.py|core/provider/process_errors.py",
     "L1|core/provider/sources.py|core/provider/chatgpt/models.py",
@@ -19,7 +19,7 @@
     "L1|core/fusion/router.py|core/provider/openai/errors.py",
     "L1|core/fusion/summary.py|core/provider/acp/items.py",
     "L1|core/fusion/summary.py|core/provider/acp/models.py",
-    "L1|core/fusion/summary.py|core/provider/acp/policy.py",
+    "L1|core/fusion/summary.py|core/provider/acp/values.py",
     "L1|core/fusion/summary.py|core/provider/openai/errors.py",
     "L1|core/fusion/title.py|core/provider/common/responses.py",
     "L1|core/fusion/title.py|core/provider/openai/errors.py",

@@ -17,7 +17,6 @@ from typing import Any
 from core.prompt.output import command_result
 from core.session.context import ContextState
 from core.provider.acp import items
-from core.provider.acp.policy import level_of
 from core.session.turn import PromptStatus, ToolStatus, Turn, TurnStatus
 from core.provider.acp.values import OUTPUT_KEEP_CHARS, _text
 
@@ -102,7 +101,7 @@ class DevinEvents:
                 self._changed()
                 self._notify("settings")
         elif kind == "current_mode_update":
-            level = level_of(update.get("currentModeId"))
+            level = self.selection.policy.level_of(update.get("currentModeId"))
             if level and level != self.autonomy:
                 self.selection.autonomy = level
                 self._changed()

@@ -17,17 +17,16 @@ import pytest
 from core.prompt.attachment import image_attachment, pdf_attachment, text_attachment
 from core.provider.acp import items
 from core.provider.acp.history import Replay
-from core.provider.acp.policy import (
-    CANCELLED,
+from core.provider.devin.policy import (
     LEVEL_OF_MODE,
     MODE_OF_LEVEL,
     level_of,
-    mode_of,
+    levels,
+    to_native,
     normalize_level,
-    option_views,
-    outcome_for,
-    reject_option,
+    option_label,
 )
+from core.provider.acp.values import CANCELLED, option_views, outcome_for, reject_option
 from desktop.setting.profile import DEVIN_PERMISSIONS
 from core.session.turn import ActivityBlock, TextBlockView, ToolStatus, TurnStatus, UserBlock
 from core.session.transcript import Transcript
@@ -310,7 +309,7 @@ def test_a_saved_message_gives_back_the_typed_text_and_its_attachments():
 
 def test_the_levels_are_devins_modes_and_nothing_else_is_a_level():
     assert (
-        set(DEVIN_PERMISSIONS) == set(MODE_OF_LEVEL)
+        set(DEVIN_PERMISSIONS) == set(MODE_OF_LEVEL) == set(levels())
         and LEVEL_OF_MODE["accept-edits"] == "code"
         and LEVEL_OF_MODE["bypass"] == "full"
     )
@@ -319,8 +318,8 @@ def test_the_levels_are_devins_modes_and_nothing_else_is_a_level():
         for v in ("code", "accept-edits", " bypass ", "full", "readonly", "", None, 3)
     ] == ["code", "code", "full", "full", None, None, None, None]
     assert (
-        mode_of("smart") == "smart"
-        and mode_of("nonsense") == "accept-edits"
+        to_native("smart") == "smart"
+        and to_native("nonsense") == "accept-edits"
         and level_of("plan") == "plan"
         and level_of("x") is None
         and level_of(None) is None
@@ -350,7 +349,7 @@ def offered():
 
 
 def test_the_buttons_keep_every_choice_devin_gave_with_a_chinese_label_and_its_scope():
-    views = option_views(offered())
+    views = option_views(offered(), label=option_label)
     assert [(v.value, v.tone) for v in views] == [
         ("allow_once", "primary"),
         ("allow_session", "normal"),

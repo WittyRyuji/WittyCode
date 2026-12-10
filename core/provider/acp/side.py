@@ -37,7 +37,7 @@ from core.provider.acp.connection import NEW_SESSION_SECONDS
 from core.provider.acp.errors import DevinError, DevinRpcError
 from core.provider.acp.items import prompt_blocks
 from core.provider.acp.models import current_value, model_entries, thought_levels
-from core.provider.acp.policy import mode_of, outcome_for
+from core.provider.acp.values import outcome_for
 from core.session import title as session_title
 
 if TYPE_CHECKING:
@@ -127,7 +127,7 @@ class _Question:
         if lowest and lowest != level:
             with contextlib.suppress(DevinRpcError):
                 options = await self._set("thought_level", lowest, options)
-        mode = mode_of(LEVEL)
+        mode = engine.session_policy.to_native(LEVEL)
         if current_value(options, "mode") != mode:
             await client.request(
                 "session/set_mode",
