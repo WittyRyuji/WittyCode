@@ -46,7 +46,7 @@ GROUPS: dict[str, tuple[str, str]] = {
     ),
     "core/provider/grok": (
         "后端 · Grok 订阅",
-        "Grok 订阅（自有循环）：设备码登录、账号、模型目录、传输、专属错误 GrokPlanError。",
+        "Grok 订阅（自有循环）：Grok Build SDK 官方 OAuth 登录、账号、模型目录、传输、专属错误 GrokPlanError。",
     ),
     "core/provider/devin": (
         "后端 · Devin",
@@ -429,10 +429,13 @@ new(
     f"{P}/antigravity/session.py",
     "agy 的 ACP 会话配置：cwd 用真实项目根、--add-dir、挂 HTTP MCP 时加 --process-per-session、按权限档加 --sandbox；不用 --dangerously-skip-permissions；引导能力按 initialize 声明。",
 )
-new(f"{P}/antigravity/policy.py", "Antigravity 权限档到 ACP 模式的映射；只读席位的许可回调策略。")
+new(
+    f"{P}/antigravity/policy.py",
+    "Antigravity 许可请求按 Main 当前权限档裁决（full 允许、ask 转 Main 界面、code 按调用类别），身份的工具上限在许可回调里体现；沙箱前不设写入围栏（F12）。",
+)
 new(
     f"{P}/antigravity/guarded.py",
-    "Antigravity 受控执行的配置，建在 acp/guarded.py 之上：cwd 用真实项目根、保留原生工具，只读与写入范围由 ACP 许可回调守住（条款不允许剥空原生工具当裸模型用）。",
+    "Antigravity 受控执行的配置，建在 acp/guarded.py 之上：cwd 用真实项目根、保留原生工具（条款不允许剥空原生工具当裸模型用）；权限按 Main 透传，agy 自行放行的操作不另行拦截（F12）。",
 )
 new(
     "desktop/setting/antigravity_panel.py",
@@ -453,7 +456,7 @@ split(
 )
 new(
     "core/harness/side_stream.py",
-    "一次无工具的侧请求流：标题、讨论、取证、摘要共用，按模型来源经 provider 分派。",
+    "一次无工具的侧请求流：标题、讨论、取证、摘要共用，按模型来源经 provider 分派。第 2 阶段先从 summary.py 拆出，供取证（F6）使用，并在边界把旧 provider 异常转成原因码。",
 )
 
 # ---------------------------------------------------------------- fusion: subpackages
@@ -480,10 +483,18 @@ for src, dst in [
     ("identity", "identity"),
 ]:
     move(f"{F}/{src}.py", f"{F}/catalog/{dst}.py")
+new(
+    "config/agents/professors/researcher.md",
+    "第 5 个内置身份 Researcher（F13）：role worker、tools read, exec，用实验和证据回答研究与算法问题，不交付生产代码；专家目录的 research 工作类型改以它为上限；安装时随其他内置身份复制到用户目录。",
+)
 for name in ["inject", "first_pack", "map"]:
     move(f"{F}/{name}.py", f"{F}/context/{name}.py")
 for name in ["router", "model_selection", "review_seat"]:
     move(f"{F}/{name}.py", f"{F}/routing/{name}.py")
+new(
+    f"{F}/routing/affinity.py",
+    "身份亲和分层（F13）：剔除专属于其他身份的 L2 模型，按“身份相符 → 无亲和 → 其余非专属”给出候选子池，子池内仍由 model_selection 与 review_seat 原样排序；QS 检查按“L2 异厂商（先 QS 亲和）→ 全同厂商的 QS 亲和 → 按质量滑条转 L1／L3、异厂商优先”的顺序。不改效用公式与分档曲线。",
+)
 for src, dst in [
     ("profiles", "profiles"),
     ("profile_refresh", "refresh"),
@@ -520,6 +531,10 @@ for name in [
 ]:
     move(f"{F}/{name}.py", f"{F}/task/{name}.py")
 new(f"{F}/task/types.py", "protocol 与 task_* 共用的回执和类型，拆掉 6 组互相 import。")
+new(
+    f"{F}/task/job_schema.py",
+    "工单库结构版本与迁移（§8.1）：PRAGMA user_version，0.4.0 的库视为第 1 版；第 2 版只新增 task_identity、user_limits、usage_ledger、handoffs、observations、watch_reports，不改 11 张旧表，0.4.0 照常读写；迁移在一个事务里完成，失败回滚。",
+)
 for src, dst in [
     ("checks", "checks"),
     ("check_verdict", "verdict"),
@@ -546,8 +561,8 @@ for src, dst in [("step_budget", "step"), ("case_budget", "case"), ("metrics", "
     move(f"{F}/{src}.py", f"{F}/budget/{dst}.py")
 move(
     f"{F}/observer.py",
-    f"{F}/budget/observer.py",
-    "专家观测（F8，已定接入）：只保留重复调用与卡住判定，作为预算续派的刹车；自有循环经 command_call、原生席位经 acp/events 喂入；报告后在两次工具调用之间暂停，记 fusion.observer.*，冻结计划产生 U08；不自动续派。",
+    f"{F}/budget/watch.py",
+    "专家观测代码（F8，已定接入；类名 Watch，与 Observer 身份 config/agents/professors/observer.md 分开命名）：只保留重复调用与卡住判定，作为预算续派的刹车；自有循环经 command_call、原生席位经 acp/events 喂入；卡住判定的两次模型请求用 Observer 身份的说明；报告后在两次工具调用之间暂停，记 fusion.observer.*，冻结计划产生 U08；不自动续派。",
 )
 for src, dst in [
     ("recovery", "restore"),
@@ -568,14 +583,18 @@ new(
 )
 new(
     f"{F}/task/handoff.py",
-    "预算收尾的固定格式（F11）：额度用完后主机给一次固定兜底（一次请求、固定 120 秒、只允许这个工具，不计入预算），专家调用 budget_handoff，提交已完成、未完成、下一步、证据引用和还需要的步数；主机校验后写进 Drive 与正式结果（paused，budget.steps / seconds / tokens），Main 据此重算并自动派回同一 task id 的同一专家。默认没有硬上限，只认用户在对话里显式指定的上限。",
+    "预算收尾的固定格式（F11）：额度用完后主机先打断子代理，再发收尾提示词并强制只能调用 budget_handoff（固定兜底，上限 600 秒，不计入预算），专家在其中提交已完成、未完成、下一步、证据引用和还需要的步数；主机校验后写进 Drive 与正式结果（paused，budget.steps / seconds / tokens），Main 据此重算并自动派回同一 task id 的同一专家。默认没有硬上限，只认用户在对话里显式指定的上限。",
 )
 for name in ["debate", "debate_bridge", "detail_dispatch", "detail_seat", "detail_evidence"]:
     move(f"{F}/{name}.py", f"{F}/discussion/{name}.py")
+new(
+    f"{F}/discussion/detail_query.py",
+    "取证查询（F6）：结构化查询 list、read、search、tree、search_under 的执行；读取边界与 Main 一致（项目内、受保护路径除外）；文件清单每个 Get Detail 回合只建一次（来源同 core/tool/file_inventory.py），内容按回合缓存，递归查询必须给出目录；每次递归搜索记覆盖记录，否定结论须引用完整覆盖。",
+)
 move(
     f"{F}/acp_server.py",
     f"{F}/native/tool_bridge.py",
-    "给原生进程用的私有 MCP 工具桥（Devin、Factory 共用）。",
+    "给原生进程用的私有 MCP 工具桥（Devin、Factory、Antigravity 共用）；调用按 Main 当前权限档裁决（F12）。",
 )
 new(
     f"{F}/native/guard.py",
@@ -795,7 +814,7 @@ new(
 )
 new(
     "tests/fusion/test_budget_handoff.py",
-    "预算续派：步数、时间、Token 三种暂停；兜底收尾不计入预算；固定格式返回的校验与回退；旧上限字段的兼容读取；Main 重算后自动派回同一 task id 的同一专家和会话；默认续到完成，用户上限（核对原话来源）到了就停；刹车时不续派；原生席位经 ACP 续派。",
+    "预算续派：步数、时间、Token 三种暂停；打断后收尾、四种协议的强制工具、600 秒到期回退，兜底收尾不计入预算；每轮额度不扣累计用量；固定格式返回的校验与回退；旧上限字段的兼容读取；Main 重算后自动派回同一 task id 的同一专家和会话；默认续到完成，用户上限（核对原话来源）到了就停；刹车时不续派；原生席位经 ACP 续派。",
 )
 new(
     "tests/fusion/test_observer_wiring.py",
@@ -804,6 +823,22 @@ new(
 new(
     "tests/architecture/test_backend_registry.py",
     "后端注册表单一来源：注册表以外不再出现后端 id 的字面量清单（行前缀、显示名、引擎列表）。",
+)
+new(
+    "tests/fusion/test_detail_protocol.py",
+    "取证协议（F6）：代码围栏、截断 JSON、坏回复后同次纠错并保留已读证据、供应商异常、点开头与无后缀文件、tree 与 search_under 的清单复用和截断续查、受保护路径不出现、完整覆盖下的否定结论与不完整覆盖仍记未决、伪引用不能通过。",
+)
+new(
+    "tests/fusion/test_permission_passthrough.py",
+    "权限透传（F12）：专家、~runner、~qs 与原生席位按 Main 当前档位裁决；full 下 shell 可跑测试与写入，task 路径外的写入只记录不拦截；ask 档出现审批卡且等待不计入单轮时间；proceed_always 不跨专家；切档立即生效；问答／计划意图与 Plan 模式不提权。",
+)
+new(
+    "tests/fusion/test_identity_affinity.py",
+    "身份亲和（F13）：未配置等价；身份相符优先；同身份按 AA Index 决胜；QS 四步顺序与转 L1／L3；作者不自审；专属锁定不跨身份兜底；用户新增身份可选可命中；身份删除按无亲和；detail_seat 优先 Researcher；Policy 读写对称与 0.4.0 兼容。",
+)
+new(
+    "tests/persistence/test_job_store_schema.py",
+    "工单库结构迁移（§8.1）：空库建到第 2 版；0.4.0 结构的库迁移后旧表行不变；迁移失败回滚；更高版本不写入；0.4.0 读写代码在新库上照常工作，新版读回 0.4.0 后写入的任务取默认值。",
 )
 new("tests/error/test_codes.py", "错误码定义、文档同步、返回结构、每个原因码在所有语种都有文案。")
 new("tests/error/test_log.py", "错误日志：文件名与换块、5 MB 上限、保留 7 天、并发追加、脱敏。")
