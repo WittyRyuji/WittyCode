@@ -36,7 +36,7 @@ from core.provider.acp.options import CONFIG_SECONDS
 from core.provider.acp.connection import NEW_SESSION_SECONDS
 from core.provider.acp.errors import DevinError, DevinRpcError
 from core.provider.acp.items import prompt_blocks
-from core.provider.acp.models import current_value, model_entries, thought_levels
+from core.provider.acp.options import current_value, thought_levels
 from core.provider.acp.values import outcome_for
 from core.session import title as session_title
 
@@ -112,7 +112,7 @@ class _Question:
             raise DevinError("session/new returned no session id")
         engine.endpoints.attach(self)
         options = created.get("configOptions")
-        model = side_model([entry[0] for entry in model_entries(options)], engine)
+        model = side_model([entry[0] for entry in engine.models.entries(options)], engine)
         if model and model != current_value(options, "model"):
             try:
                 options = await self._set("model", model, options)

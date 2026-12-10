@@ -18,9 +18,45 @@ from core.provider.contracts import Account
 from core.provider.devin import policy as devin_policy
 from core.provider.acp.errors import DevinError, DevinProcessError, DevinRpcError
 from core.provider.acp.turn import PromptDelivery
-from core.provider.acp.options import SessionOptions
+from core.provider.acp.options import (
+    SessionOptions,
+    current_value,
+    model_entries,
+    option_of,
+    option_values,
+    thought_levels,
+)
 from core.provider.acp.connection import WarmConnection
 from core.provider.acp.values import option_views, outcome_for
+
+
+def test_shared_option_readers_keep_other_backend_keys_and_model_names():
+    options = [
+        {
+            "id": "native-model-picker",
+            "currentValue": "fusion-valid-model",
+            "options": [
+                {
+                    "value": "fusion-valid-model",
+                    "name": "Native model",
+                    "_meta": {"vendor/images": False},
+                },
+                {"value": "another-native-model", "name": "Another model"},
+            ],
+        },
+        {
+            "id": "native-effort",
+            "currentValue": "careful",
+            "options": [{"value": "quick"}, {"value": "careful"}],
+        },
+    ]
+    assert current_value(options, "native-model-picker") == "fusion-valid-model"
+    assert option_values(option_of(options, "native-effort")) == ["quick", "careful"]
+    assert thought_levels(options, "native-effort") == (("quick", "careful"), "careful")
+    assert model_entries(options, "native-model-picker", images_meta="vendor/images") == [
+        ("fusion-valid-model", "Native model", False),
+        ("another-native-model", "Another model", True),
+    ]
 
 
 def test_native_permission_modes_are_injected_for_configuration_restore_and_changes():

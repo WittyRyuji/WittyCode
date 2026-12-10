@@ -237,7 +237,7 @@ class DevinEvents:
         if tokens is not None and self._turn is not None:
             self._calls.append(tokens)
         if size:
-            self.manager._learn_window(self.model, size)
+            self.manager.models.learn_window(self.model, size)
         context = self.context
         self._publish_context(
             replace(

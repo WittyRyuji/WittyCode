@@ -26,13 +26,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
 import tempfile
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -43,21 +42,11 @@ from core.provider.acp import items
 from core.provider.devin.account import DevinAccount, LOGIN_TIMEOUT_SECONDS
 from core.provider.devin.locate import DevinCli, Locate
 from core.provider.acp.session import DevinController
-from core.provider.acp.errors import (
-    DevinError,
-    DevinNotFoundError,
-    DevinProcessError,
-    DevinRpcError,
-)
+from core.provider.acp.errors import DevinNotFoundError, DevinProcessError
 from core.provider.acp.connection import ClientRoute, Endpoints
 from core.provider.devin.locate import DevinBinary
-from core.provider.acp.models import (
-    DevinModel,
-    build_models,
-    cli_info,
-    model_entries,
-    thought_levels,
-)
+from core.provider.devin.models import DevinModel, DevinModels
+from core.provider.model import ModelInfo
 from core.provider.acp.options import SessionOptions
 from core.provider.devin import policy
 from core.provider.devin.policy import DEFAULT_LEVEL, normalize_level
@@ -75,7 +64,6 @@ log = logging.getLogger("desktop.devin")
 CLIENT_INFO = {"name": "wittycode", "title": "WittyCode", "version": __version__}
 INITIALIZE_SECONDS = 60.0
 REQUEST_SECONDS = 30.0
-NEW_SESSION_SECONDS = 120.0
 SESSION_LIST_LIMIT = 50
 ClientFactory = Callable[..., OrderedRpcClient]
 
@@ -165,10 +153,16 @@ class DevinEngine:
         self.cli = DevinCli(lambda: self.settings.devin_path, locator=locate, env=cli_env)
         self.account_service = DevinAccount(
             self.cli,
-            invalidate_models=self.invalidate_models,
+            invalidate_models=lambda: self.models.invalidate(),
             release_idle=self.release_idle,
             clock=clock,
             login_timeout=login_timeout,
+        )
+        self.models = DevinModels(
+            authorize=self.account_service.ensure_signed_in,
+            connect=self._metadata_connection,
+            scratch=self._scratch,
+            cli=self.cli,
         )
         self.controllers: list[DevinController] = []
         self.memory: MemoryLaunch | None = None
@@ -183,9 +177,6 @@ class DevinEngine:
         self._client_lock = asyncio.Lock()
         self._connection_users = 0
         self.can_park = False
-        self._models: list[DevinModel] | None = None
-        self._models_lock = asyncio.Lock()
-        self._windows: dict[str, int] = {}
         self._closing = False
         self._tasks: set[asyncio.Task[Any]] = set()
 
@@ -207,9 +198,6 @@ class DevinEngine:
             except Exception:
                 log.exception("devin listener failed")
 
-    def invalidate_models(self) -> None:
-        self._models = None
-
     def _spawn(self, coroutine: Any) -> asyncio.Task[Any]:
         task = asyncio.ensure_future(coroutine)
         self._tasks.add(task)
@@ -227,9 +215,8 @@ class DevinEngine:
         is its process: it is stopped when no session uses it, so that the next request starts the new program.
 
         ``False``: sessions are open and keep the old process until they are closed (stopping it would end them)."""
-        self._models = None
+        self.models.invalidate(clear_windows=True)
         self.account_service.reset()
-        self._windows.clear()
         if self.open_controllers():
             return False
         async with self._client_lock:
@@ -342,59 +329,14 @@ class DevinEngine:
         folder.mkdir(parents=True, exist_ok=True)
         return str(folder)
 
-    async def list_models(self, *, refresh: bool = False) -> list[DevinModel]:
-        """The account's models, with the thought levels each offers (cached; ``refresh`` asks again).
+    async def list_models(self, *, refresh: bool = False) -> list[ModelInfo]:
+        return await self.models.list_models(refresh=refresh)
 
-        They come from a scratch session (made and deleted again): its ``model`` select lists them, and choosing each one
-        in turn shows that model's ``thought_level`` select (about 60 ms each)."""
-        async with self._models_lock:
-            await self.account_service.ensure_signed_in()
-            if self._models is None or refresh:
-                async with self._metadata_connection() as client:
-                    created = await client.request(
-                        "session/new",
-                        {"cwd": self._scratch(), "mcpServers": []},
-                        timeout=NEW_SESSION_SECONDS,
-                    )
-                    created = created if isinstance(created, Mapping) else {}
-                    session_id = str(created.get("sessionId") or "")
-                    entries = model_entries(created.get("configOptions"))
-                    levels: dict[str, tuple[tuple[str, ...], str]] = {}
-                    try:
-                        for model_id, _, _ in entries:
-                            try:
-                                after = await client.request(
-                                    "session/set_config_option",
-                                    {
-                                        "sessionId": session_id,
-                                        "configId": "model",
-                                        "value": model_id,
-                                    },
-                                    timeout=REQUEST_SECONDS,
-                                )
-                            except DevinRpcError:
-                                continue
-                            levels[model_id] = thought_levels(
-                                after.get("configOptions") if isinstance(after, Mapping) else None
-                            )
-                    finally:
-                        if session_id:
-                            with contextlib.suppress(DevinError):
-                                await client.request(
-                                    "session/delete",
-                                    {"sessionId": session_id},
-                                    timeout=REQUEST_SECONDS,
-                                )
-                    self._models = build_models(entries, levels, await self._cli_models())
-            return [self._with_window(model) for model in self._models]
+    def model_info(self, model_id: str) -> DevinModel | None:
+        return self.models.model_info(model_id)
 
-    async def _cli_models(self) -> dict[str, Any]:
-        """Context windows and cost tiers from ``devin models list --format json`` (best effort)."""
-        try:
-            code, text = await self.cli.run("models", "list", "--format", "json")
-            return cli_info(json.loads(text)) if code == 0 else {}
-        except (DevinError, ValueError):
-            return {}
+    def model_window(self, model_id: str) -> int | None:
+        return self.models.model_window(model_id)
 
     def memory_servers(self, controller: DevinController) -> list[dict[str, Any]]:
         """``mcpServers`` of ``session/new`` and ``session/load``: the shared memory's server (ACP's stdio form; the
@@ -417,26 +359,6 @@ class DevinEngine:
             }
             for c in commands
         ]
-
-    def _with_window(self, model: DevinModel) -> DevinModel:
-        window = self._windows.get(model.id)
-        return (
-            replace(model, context_window=window) if window and not model.context_window else model
-        )
-
-    def model_info(self, model_id: str) -> DevinModel | None:
-        model = next((model for model in self._models or () if model.id == model_id), None)
-        return self._with_window(model) if model is not None else None
-
-    def model_window(self, model_id: str) -> int | None:
-        if not model_id:
-            return None
-        info = self.model_info(model_id)
-        return self._windows.get(model_id) or (info.context_window if info is not None else None)
-
-    def _learn_window(self, model_id: str, window: int) -> None:
-        if model_id and window > 0:
-            self._windows[model_id] = window
 
     # ------------------------------------------------------------------ sessions
 

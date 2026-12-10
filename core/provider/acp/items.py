@@ -32,7 +32,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timezone
 from typing import Any
 
-from core.provider.acp.models import DevinModel
+from core.provider.model import ModelInfo
 from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, sniff_image
 from core.prompt.input import attachment_block, split_handoff, user_message_parts
 from core.prompt.output import APPLY_PATCH, CREATE, EDIT, EXECUTE
@@ -293,7 +293,7 @@ def parse_time(value: Any) -> float | None:
 # ---------------------------------------------------------------------------------------------- what the user sent
 
 
-def attachment_problem(attachments: Sequence[Attachment], model: DevinModel | None) -> str | None:
+def attachment_problem(attachments: Sequence[Attachment], model: ModelInfo | None) -> str | None:
     """Validate native image capability and require extracted text for PDFs."""
 
     if (

@@ -185,7 +185,7 @@ def test_an_engine_change_preserves_model_shares_and_caches_them_with_the_total(
         )
         harness2.engine.settings = again.settings
         try:
-            await until(lambda: harness2.engine._models is not None)
+            await until(lambda: harness2.engine.models._models is not None)
             reopened = (
                 await again.call(
                     "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": key}

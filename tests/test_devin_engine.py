@@ -24,14 +24,17 @@ from core.provider.acp.errors import (
     friendly_failure,
 )
 from core.provider.devin.locate import DevinBinary, devin_candidates, locate, probe_version
-from core.provider.acp.models import (
+from core.provider.devin.models import (
     FamilyInfo,
+    FUSION_PREFIX,
+    SUPPORTS_IMAGES,
     build_models,
     cli_info,
     known_about,
-    model_entries,
-    thought_levels,
 )
+from core.provider.acp.options import model_entries, thought_levels
+from core.provider.contracts import Models
+from core.provider.model import ModelInfo
 from core.session.state import SessionState
 from desktop.setting.profile import AppSettings
 from tests.devin_support import FAKE, fake_binary, finish_turn, make_engine, run, until
@@ -180,6 +183,31 @@ def test_engine_public_client_factory_owns_an_actual_native_turn(tmp_path):
     run(scenario())
 
 
+def test_native_models_contract_owns_discovery_invalidation_and_reported_windows(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        directory = harness.engine.models
+        assert isinstance(directory, Models)
+        models = await directory.list_models()
+        assert models and all(isinstance(item, ModelInfo) for item in models)
+        created = len(harness.requests("session/new"))
+        assert await directory.list_models() == models
+        assert len(harness.requests("session/new")) == created
+        directory.invalidate()
+        assert await directory.list_models() == models
+        assert len(harness.requests("session/new")) == created + 1
+        assert await directory.list_models(refresh=True) == models
+        assert len(harness.requests("session/new")) == created + 2
+        assert len(harness.requests("session/delete")) == created + 2
+        assert not harness.requests("session/prompt")
+        directory.learn_window("reported-model", 123456)
+        assert directory.model_window("reported-model") == 123456
+        directory.invalidate(clear_windows=True)
+        assert directory.model_window("reported-model") is None
+
+    run(scenario())
+
+
 def test_session_rows_are_read_from_the_list():
     saved = saved_session(
         {
@@ -216,7 +244,10 @@ def test_models_are_read_from_the_config_options():
             "options": [{"value": "medium"}, {"value": "high"}],
         },
     ]
-    assert model_entries(options) == [("a", "A", True), ("b-high", "B", False), ("c", "C", True)]
+    entries = model_entries(
+        options, images_meta=SUPPORTS_IMAGES, excluded_prefixes=(FUSION_PREFIX,)
+    )
+    assert entries == [("a", "A", True), ("b-high", "B", False), ("c", "C", True)]
     assert thought_levels(options) == (("medium", "high"), "high")
     assert thought_levels([{"id": "model", "options": []}]) == ((), "")
     info = cli_info(
@@ -239,7 +270,7 @@ def test_models_are_read_from_the_config_options():
         and known_about("b-low", info).window == 100
         and known_about("zzz", info) == FamilyInfo()
     )
-    models = build_models(model_entries(options), {"a": (("medium", "high"), "high")}, info)
+    models = build_models(entries, {"a": (("medium", "high"), "high")}, info)
     assert [
         (m.id, m.efforts, m.default_effort, m.supports_images, m.context_window, m.note)
         for m in models
@@ -476,7 +507,7 @@ def test_the_models_are_listed_without_the_cli_table(tmp_path):
         models = await harness.engine.list_models()
         assert len(models) == 4 and all(m.context_window is None and m.note == "" for m in models)
         # the window a session reports is learned
-        harness.engine._learn_window("swe-2-high", 123456)
+        harness.engine.models.learn_window("swe-2-high", 123456)
         assert (
             harness.engine.model_window("swe-2-high") == 123456
             and harness.engine.model_info("swe-2-high").context_window == 123456

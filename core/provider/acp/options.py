@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from core.provider.acp.errors import DevinError, DevinRpcError
-from core.provider.acp.models import current_value, thought_levels
+from core.provider.acp.values import _text
 
 
 class PermissionModes(Protocol):
@@ -150,3 +150,58 @@ class SessionOptions:
                 self.reasoning = wanted
                 if seen := self.observe(options):
                     on_model(seen)
+
+
+def option_of(options: Any, option_id: str) -> Mapping[str, Any] | None:
+    for option in options or ():
+        if isinstance(option, Mapping) and option.get("id") == option_id:
+            return option
+    return None
+
+
+def option_values(option: Mapping[str, Any] | None) -> list[str]:
+    values = []
+    for item in (option.get("options") if option else None) or ():
+        if isinstance(item, Mapping) and _text(item.get("value")):
+            values.append(item["value"])
+    return values
+
+
+def current_value(options: Any, option_id: str) -> str:
+    option = option_of(options, option_id)
+    return _text(option.get("currentValue")) if option else ""
+
+
+def thought_levels(options: Any, option_id: str = "thought_level") -> tuple[tuple[str, ...], str]:
+    """``(the levels offered, the current one)`` for whichever model is selected in ``options``."""
+    option = option_of(options, option_id)
+    if option is None:
+        return (), ""
+    return tuple(option_values(option)), _text(option.get("currentValue"))
+
+
+def model_entries(
+    options: Any,
+    option_id: str = "model",
+    *,
+    images_meta: str = "",
+    excluded_prefixes: tuple[str, ...] = (),
+) -> list[tuple[str, str, bool]]:
+    """``(id, name, supports images)`` of a model select, in the agent's order."""
+    entries = []
+    for item in (option_of(options, option_id) or {}).get("options") or ():
+        if (
+            not isinstance(item, Mapping)
+            or not _text(item.get("value"))
+            or item["value"].startswith(excluded_prefixes)
+        ):
+            continue
+        meta = item.get("_meta") if isinstance(item.get("_meta"), Mapping) else {}
+        entries.append(
+            (
+                item["value"],
+                _text(item.get("name")) or item["value"],
+                not images_meta or meta.get(images_meta) is not False,
+            )
+        )
+    return entries

@@ -22,7 +22,7 @@ from desktop.ui.platform import AppError
 from desktop.ui.cache import Cache
 from core.provider.acp.options import SessionOptions
 from core.provider.acp.errors import DevinError
-from core.provider.acp.models import DevinModel
+from core.provider.devin.models import DevinModel
 from core.session.state import SessionState
 from tests.app_support import make_core, ready_core, without_numbered_reply
 from tests.devin_support import make_engine
@@ -130,7 +130,7 @@ def test_startup_refreshes_devin_even_with_a_warm_model_cache(tmp_path):
             engine.account_service.account()
         )  # warm credentials too, so the account check does not invalidate the old list
         account = engine.account_service.account = AsyncMock(wraps=engine.account_service.account)
-        engine._models = [DevinModel("swe-2-high", "SWE-2")]
+        engine.models._models = [DevinModel("swe-2-high", "SWE-2")]
         cache = Cache(tmp_path / "catalog-cache")
         cache.save_index(
             {"models": [{"id": "devin:swe-2-high", "label": "SWE-2", "source": "devin"}]}
@@ -256,7 +256,7 @@ def test_the_program_path_is_a_setting_that_makes_the_engine_look_again(tmp_path
             and core.settings.devin_path == "D:\\tools\\devin.exe"
         )
         await until(
-            lambda: harness.engine._models is None
+            lambda: harness.engine.models._models is None
         )  # (what was read from the old program is dropped)
         assert events.last("settings")["settings"]["devinPath"] == "D:\\tools\\devin.exe"
         await core.shutdown()

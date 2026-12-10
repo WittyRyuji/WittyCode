@@ -1,7 +1,7 @@
 {
   "layers": [
     "L1|core/fusion/acp.py|core/provider/acp/items.py",
-    "L1|core/fusion/acp.py|core/provider/acp/models.py",
+    "L1|core/fusion/acp.py|core/provider/acp/options.py",
     "L1|core/fusion/acp.py|core/provider/acp/values.py",
     "L1|core/fusion/acp.py|core/provider/openai/errors.py",
     "L1|core/fusion/acp.py|core/provider/process_errors.py",
@@ -18,7 +18,7 @@
     "L1|core/fusion/reasoning.py|core/provider/chatgpt/models.py",
     "L1|core/fusion/router.py|core/provider/openai/errors.py",
     "L1|core/fusion/summary.py|core/provider/acp/items.py",
-    "L1|core/fusion/summary.py|core/provider/acp/models.py",
+    "L1|core/fusion/summary.py|core/provider/acp/options.py",
     "L1|core/fusion/summary.py|core/provider/acp/values.py",
     "L1|core/fusion/summary.py|core/provider/openai/errors.py",
     "L1|core/fusion/title.py|core/provider/common/responses.py",
@@ -116,7 +116,7 @@
     "error|core/harness/runtime.py|InferenceError",
     "error|core/harness/summary_run.py|InferenceError",
     "error|core/provider/devin/account.py|DevinError",
-    "error|core/provider/devin/engine.py|DevinError",
+    "error|core/provider/devin/models.py|DevinError",
     "error|core/provider/acp/errors.py|DevinError",
     "error|core/provider/acp/errors.py|EngineError",
     "error|core/provider/acp/connection.py|DevinError",

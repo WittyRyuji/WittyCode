@@ -110,6 +110,7 @@ class SessionManager(Protocol):
     """The process owner operations consumed by native sessions and side queries."""
 
     memory: Any
+    models: Any
     hooks: Any
     settings: Any
     session_policy: PermissionModes
@@ -132,7 +133,6 @@ class SessionManager(Protocol):
     def _notify(self, controller: Any, kind: str) -> None: ...
     def _forget(self, controller: Any) -> None: ...
     def _set_new_draft(self, session_id: str, draft: bool) -> None: ...
-    def _learn_window(self, model: str, window: int) -> None: ...
 
 
 class ClientRoute:

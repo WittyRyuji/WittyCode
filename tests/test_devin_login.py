@@ -139,7 +139,7 @@ def test_signed_out_account_cannot_cache_guest_models(tmp_path):
         harness = make_engine(tmp_path, account="signed-out")
         with pytest.raises(DevinSignedOutError):
             await harness.engine.list_models()
-        assert harness.engine._models is None
+        assert harness.engine.models._models is None
         assert not harness.requests("session/new")
 
     run(go())
@@ -150,14 +150,14 @@ def test_account_transition_invalidates_the_model_catalog(tmp_path, monkeypatch)
         harness = make_engine(tmp_path)
         await harness.engine.account_service.account()
         await harness.engine.list_models()
-        assert harness.engine._models
+        assert harness.engine.models._models
 
         async def signed_out(*args, **kwargs):
             return 0, "Not logged in."
 
         monkeypatch.setattr(harness.engine.cli, "run", signed_out)
         assert (await harness.engine.account_service.account())["auth"] == "signed-out"
-        assert harness.engine._models is None
+        assert harness.engine.models._models is None
 
     run(go())
 

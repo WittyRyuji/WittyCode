@@ -17,9 +17,19 @@ scratch session. ``devin models list --format json`` adds the context windows an
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+import asyncio
+import contextlib
+import json
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass, replace
 from typing import Any
+
+from core.provider.model import ModelInfo
+from core.provider.acp.options import model_entries, thought_levels
+from core.provider.acp.errors import DevinError, DevinRpcError
+from core.provider.acp.ordered import OrderedRpcClient
+from core.provider.devin.locate import DevinCli
 
 SUPPORTS_IMAGES = "cognition.ai/supportsImages"
 FUSION_PREFIX = "fusion-"
@@ -40,15 +50,8 @@ GROUPS: tuple[tuple[str, str], ...] = (
 
 
 @dataclass(frozen=True, slots=True)
-class DevinModel:
-    id: str
-    """The value ``session/set_config_option`` takes (``claude-opus-5-5-medium``)."""
+class DevinModel(ModelInfo):
     display_name: str = ""
-    efforts: tuple[str, ...] = ()
-    """The ``thought_level`` values this model offers (empty: it has none)."""
-    default_effort: str = ""
-    supports_images: bool = True
-    context_window: int | None = None
     note: str = ""
     """``Free`` for the models that cost nothing on the account."""
 
@@ -60,55 +63,6 @@ class DevinModel:
 
 def _text(value: Any) -> str:
     return value if isinstance(value, str) else ""
-
-
-def option_of(options: Any, option_id: str) -> Mapping[str, Any] | None:
-    for option in options or ():
-        if isinstance(option, Mapping) and option.get("id") == option_id:
-            return option
-    return None
-
-
-def option_values(option: Mapping[str, Any] | None) -> list[str]:
-    values = []
-    for item in (option.get("options") if option else None) or ():
-        if isinstance(item, Mapping) and _text(item.get("value")):
-            values.append(item["value"])
-    return values
-
-
-def current_value(options: Any, option_id: str) -> str:
-    option = option_of(options, option_id)
-    return _text(option.get("currentValue")) if option else ""
-
-
-def thought_levels(options: Any) -> tuple[tuple[str, ...], str]:
-    """``(the levels offered, the current one)`` for whichever model is selected in ``options``."""
-    option = option_of(options, "thought_level")
-    if option is None:
-        return (), ""
-    return tuple(option_values(option)), _text(option.get("currentValue"))
-
-
-def model_entries(options: Any) -> list[tuple[str, str, bool]]:
-    """``(id, name, supports images)`` of the ``model`` select, fusion pairings left out, in the account's order."""
-    entries = []
-    for item in (option_of(options, "model") or {}).get("options") or ():
-        if (
-            not isinstance(item, Mapping)
-            or not _text(item.get("value"))
-            or item["value"].startswith(FUSION_PREFIX)
-        ):
-            continue
-        meta = item.get("_meta") if isinstance(item.get("_meta"), Mapping) else {}
-        entries.append(
-            (
-                item["value"],
-                _text(item.get("name")) or item["value"],
-                meta.get(SUPPORTS_IMAGES) is not False,
-            )
-        )
-    return entries
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,3 +177,106 @@ def build_models(
 
 def window_of(models: Iterable[DevinModel], model_id: str) -> int | None:
     return next((m.context_window for m in models if m.id == model_id), None)
+
+
+NEW_SESSION_SECONDS = 120.0
+REQUEST_SECONDS = 30.0
+
+
+class DevinModels:
+    def __init__(
+        self,
+        *,
+        authorize: Callable[[], Awaitable[None]],
+        connect: Callable[[], AbstractAsyncContextManager[OrderedRpcClient]],
+        scratch: Callable[[], str],
+        cli: DevinCli,
+    ) -> None:
+        self._authorize, self._connect, self._scratch, self.cli = authorize, connect, scratch, cli
+        self._models: list[DevinModel] | None = None
+        self._lock = asyncio.Lock()
+        self._windows: dict[str, int] = {}
+
+    def invalidate(self, *, clear_windows: bool = False) -> None:
+        self._models = None
+        if clear_windows:
+            self._windows.clear()
+
+    def entries(self, options: Any) -> list[tuple[str, str, bool]]:
+        return model_entries(
+            options, images_meta=SUPPORTS_IMAGES, excluded_prefixes=(FUSION_PREFIX,)
+        )
+
+    async def list_models(self, *, refresh: bool = False) -> list[ModelInfo]:
+        """The account's models, with the thought levels each offers (cached; ``refresh`` asks again).
+
+        They come from a scratch session (made and deleted again): its ``model`` select lists them, and choosing each one
+        in turn shows that model's ``thought_level`` select (about 60 ms each)."""
+        async with self._lock:
+            await self._authorize()
+            if self._models is None or refresh:
+                async with self._connect() as client:
+                    created = await client.request(
+                        "session/new",
+                        {"cwd": self._scratch(), "mcpServers": []},
+                        timeout=NEW_SESSION_SECONDS,
+                    )
+                    created = created if isinstance(created, Mapping) else {}
+                    session_id = str(created.get("sessionId") or "")
+                    entries = self.entries(created.get("configOptions"))
+                    levels: dict[str, tuple[tuple[str, ...], str]] = {}
+                    try:
+                        for model_id, _, _ in entries:
+                            try:
+                                after = await client.request(
+                                    "session/set_config_option",
+                                    {
+                                        "sessionId": session_id,
+                                        "configId": "model",
+                                        "value": model_id,
+                                    },
+                                    timeout=REQUEST_SECONDS,
+                                )
+                            except DevinRpcError:
+                                continue
+                            levels[model_id] = thought_levels(
+                                after.get("configOptions") if isinstance(after, Mapping) else None
+                            )
+                    finally:
+                        if session_id:
+                            with contextlib.suppress(DevinError):
+                                await client.request(
+                                    "session/delete",
+                                    {"sessionId": session_id},
+                                    timeout=REQUEST_SECONDS,
+                                )
+                    self._models = build_models(entries, levels, await self._cli_models())
+            return [self._with_window(model) for model in self._models]
+
+    async def _cli_models(self) -> dict[str, Any]:
+        """Context windows and cost tiers from ``devin models list --format json`` (best effort)."""
+        try:
+            code, text = await self.cli.run("models", "list", "--format", "json")
+            return cli_info(json.loads(text)) if code == 0 else {}
+        except (DevinError, ValueError):
+            return {}
+
+    def _with_window(self, model: DevinModel) -> DevinModel:
+        window = self._windows.get(model.id)
+        return (
+            replace(model, context_window=window) if window and not model.context_window else model
+        )
+
+    def model_info(self, model_id: str) -> DevinModel | None:
+        model = next((model for model in self._models or () if model.id == model_id), None)
+        return self._with_window(model) if model is not None else None
+
+    def model_window(self, model_id: str) -> int | None:
+        if not model_id:
+            return None
+        info = self.model_info(model_id)
+        return self._windows.get(model_id) or (info.context_window if info is not None else None)
+
+    def learn_window(self, model_id: str, window: int) -> None:
+        if model_id and window > 0:
+            self._windows[model_id] = window

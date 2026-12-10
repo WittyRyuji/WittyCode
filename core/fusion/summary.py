@@ -16,7 +16,7 @@ import uuid
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import Finished, Started, TextDone, Usage
 from core.provider.acp.items import prompt_blocks, stats_tokens
-from core.provider.acp.models import current_value
+from core.provider.acp.options import current_value
 from core.provider.acp.values import CANCELLED
 from core.fusion.acp import AcpRun
 from core.harness.compact import render_parts
