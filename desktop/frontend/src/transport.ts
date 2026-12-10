@@ -4,15 +4,24 @@ export interface Transport {
   onEvent(cb: (name: string, payload: unknown) => void): void;
 }
 
+export type ErrorPayload = { ErrorCode: number; ErrorMsg: string; ErrorDetail: string };
+export type DesktopReply = { ok: true; value: unknown } | { ok: false; error: string | ErrorPayload };
+
 /** A call the host or service refused, or that did not return a reply before its deadline. */
 export class CallError extends Error {
   override name = "CallError";
+  readonly payload?: ErrorPayload;
+
+  constructor(error: string | ErrorPayload) {
+    super(typeof error === "string" ? error : `[${error.ErrorCode}] ${error.ErrorMsg}`);
+    if (typeof error !== "string") this.payload = error;
+  }
 }
 
 /** A plain design preview has no desktop host. */
 export interface DesktopBridge {
   readonly buildId?: string;
-  commands: Readonly<Record<string, (params: object) => Promise<unknown>>>;
+  commands: Readonly<Record<string, (params: object) => Promise<DesktopReply>>>;
   onEvent(listener: (name: string, payload: unknown) => void): () => void;
 }
 
@@ -36,7 +45,10 @@ export class ElectronTransport implements Transport {
 
   async call<T>(method: string, params: object = {}): Promise<T> {
     if (!Object.hasOwn(this.desktop.commands, method)) throw new CallError(`没有这个桌面操作：${method}`);
-    const reply = this.desktop.commands[method](params) as Promise<T>;
+    const reply = this.desktop.commands[method](params).then(response => {
+      if (!response.ok) throw new CallError(response.error);
+      return response.value as T;
+    });
     // Sending or switching an open model can compact first; sign-ins and dialogs wait for the user.
     if (WAITS_FOR_USER.has(method) || method === "session.send" || method === "fusion.changeMain"
         || (method === "session.choose" && "id" in params && "field" in params && params.field === "model")) {

@@ -9,6 +9,22 @@ const utf8 = new TextDecoder("utf-8", { fatal: true });
 type EventSink = (name: string, payload: unknown) => void;
 type HostAction = (method: string, params: unknown) => Promise<unknown>;
 type Pending = { resolve: (value: unknown) => void; reject: (reason: Error) => void };
+type ErrorPayload = { ErrorCode: number; ErrorMsg: string; ErrorDetail: string };
+
+function errorPayload(value: unknown): value is ErrorPayload {
+  return value !== null && typeof value === "object" && "ErrorCode" in value && Number.isInteger(value.ErrorCode)
+    && "ErrorMsg" in value && typeof value.ErrorMsg === "string"
+    && "ErrorDetail" in value && typeof value.ErrorDetail === "string";
+}
+
+export class ServiceError extends Error {
+  readonly payload: ErrorPayload;
+
+  constructor(payload: ErrorPayload) {
+    super(`[${payload.ErrorCode}] ${payload.ErrorMsg}`);
+    this.payload = payload;
+  }
+}
 
 export type ServicePipe = Pick<EventEmitter, "on" | "once"> & {
   stdin: Writable; stdout: Readable; stderr: Readable;
@@ -112,12 +128,12 @@ export class ServiceClient {
         if (msg.kind === "event" && typeof msg.name === "string" && Object.hasOwn(msg, "payload")) {
           this.publish(msg.name, msg.payload);
         } else if (msg.kind === "reply" && Number.isSafeInteger(msg.id) && typeof msg.ok === "boolean"
-            && Object.hasOwn(msg, "payload") && (msg.ok || typeof msg.payload === "string")) {
+            && Object.hasOwn(msg, "payload") && (msg.ok || typeof msg.payload === "string" || errorPayload(msg.payload))) {
           const waiter = this.pending.get(msg.id);
           if (!waiter) throw new Error("Unknown reply");
           this.pending.delete(msg.id);
           if (msg.ok) waiter.resolve(msg.payload);
-          else waiter.reject(new Error(msg.payload));
+          else waiter.reject(errorPayload(msg.payload) ? new ServiceError(msg.payload) : new Error(msg.payload));
         } else if (msg.kind === "hostNotify" && typeof msg.method === "string") {
           void this.hostAction(msg.method, msg.params).catch(() => this.publish("notice", { text: "系统操作未能完成。" }));
         } else if (msg.kind === "hostCall" && typeof msg.method === "string" && Number.isSafeInteger(msg.id) && msg.id > this.hostSequence) {

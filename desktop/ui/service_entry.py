@@ -17,7 +17,7 @@ import os
 import sys
 from typing import BinaryIO
 
-from desktop.ui.errors import error_text
+from desktop.ui.errors import error_payload
 from desktop.assembly import make_core
 from desktop.setting.backends import load_profile
 from desktop.setting.profile import SETTINGS_ENV, default_settings_path
@@ -40,7 +40,7 @@ async def run(options: argparse.Namespace, source: BinaryIO, output: BinaryIO) -
         platform = ElectronPlatform(wire)
         core = make_core(settings, platform, emit=wire.emit)
         try:
-            await wire.serve(source, platform.with_media_reads(core.call), error_text)
+            await wire.serve(source, platform.with_media_reads(core.call), error_payload)
         finally:
             try:
                 await core.shutdown()

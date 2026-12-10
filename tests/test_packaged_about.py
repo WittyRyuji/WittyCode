@@ -91,7 +91,7 @@ async function evaluate(expression) {
 try {
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await waitFor(() => evaluate(`!!document.querySelector('.titlebar') && !document.querySelector('.boot')`), 'desktop app.init');
-  const projects = await evaluate(`wittycode.commands['app.init']().then(({ projects }) => projects.map(p => p.name))`);
+  const projects = await evaluate(`wittycode.commands['app.init']().then(({ value }) => value.projects.map(p => p.name))`);
   assert.deepEqual(projects, [project]);
   if (chart) {
     await waitFor(() => evaluate(`(() => {

@@ -1100,7 +1100,10 @@ function fakeBackend(config) {
   };
   // Model only what the renderer sees. The real host and pipe are covered by Electron window tests.
   window.wittycode = Object.freeze({
-    commands: Object.freeze(Object.fromEntries(Object.keys(H).map((method) => [method, (params) => call(method, params)]))),
+    commands: Object.freeze(Object.fromEntries(Object.keys(H).map((method) => [method, async (params) => {
+      try { return { ok: true, value: await call(method, params) }; }
+      catch (error) { return { ok: false, error: error.message }; }
+    }]))),
     onEvent(listener) {
       wire.push(["page", "subscribe"]);
       listeners.add(listener);

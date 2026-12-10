@@ -136,7 +136,7 @@ class Service:
         self,
         source: BinaryIO,
         call: Callable[[str, dict[str, Any]], Awaitable[Any]],
-        error_text: Callable[[Exception], str],
+        error_text: Callable[[Exception], str | dict[str, object]],
     ) -> None:
         """Read frames from the owned stdio connection."""
 
@@ -146,7 +146,7 @@ class Service:
         self,
         receive: Callable[[], Awaitable[dict[str, Any] | None]],
         call: Callable[[str, dict[str, Any]], Awaitable[Any]],
-        error_text: Callable[[Exception], str],
+        error_text: Callable[[Exception], str | dict[str, object]],
     ) -> None:
         """Allow independent commands (e.g. stop during send); never dispatch a stale ID."""
 

@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { getBuildId } from "./buildinfo";
 import { commands } from "./commands";
 import { nativeActions } from "./nativeActions";
-import { ServiceClient, type ServicePipe } from "./serviceClient";
+import { ServiceClient, ServiceError, type ServicePipe } from "./serviceClient";
 import { installVideoProtocol } from "./videoProtocol";
 import { installWebPreview, pageScheme } from "./webPreview";
 import { installWindowBounds, MIN_HEIGHT, MIN_WIDTH } from "./windowBounds";
@@ -104,7 +104,7 @@ export function desktopWindow(pageFile: string, preload: string, child: ServiceP
         }
         return { ok: true, value };
       } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : "桌面操作失败。" };
+        return { ok: false, error: error instanceof ServiceError ? error.payload : error instanceof Error ? error.message : "桌面操作失败。" };
       }
     });
   }

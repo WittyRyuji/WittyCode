@@ -39,9 +39,12 @@
       "cases": []
     },
     "F7": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
-        "tests/persistence/test_symmetry.py::test_restore_reports_the_failed_stage_without_rewriting_the_archive"
+        "tests/persistence/test_symmetry.py::test_restore_reports_the_failed_stage_without_rewriting_the_archive",
+        "tests/test_electron_service.py::test_structured_restore_error_crosses_the_service_frame",
+        "tests/test_app_fusion_recovery_e2e.py::test_restore_error_payload_reaches_the_real_preload_and_renderer",
+        "desktop/frontend/check/electron-transport.test.mjs"
       ]
     },
     "F8": {
@@ -655,6 +658,7 @@
       "test_worker_is_one_fixed_selector_and_preserves_independent_role_efforts"
     ],
     "tests/test_app_fusion_recovery_e2e.py": [
+      "test_restore_error_payload_reaches_the_real_preload_and_renderer",
       "test_returning_a_queued_resume_does_not_continue_a_fusion_task"
     ],
     "tests/test_app_fusion_titles_e2e.py": [
@@ -1811,7 +1815,8 @@
       "test_duplicate_request_id_closes_the_connection_without_dispatching_again",
       "test_frames_round_trip_unicode_with_short_reads_and_clean_eof",
       "test_invalid_or_truncated_frame_is_rejected",
-      "test_stop_can_complete_while_send_is_pending_and_replies_keep_their_ids"
+      "test_stop_can_complete_while_send_is_pending_and_replies_keep_their_ids",
+      "test_structured_restore_error_crosses_the_service_frame"
     ],
     "tests/test_electron_video_files.py": [
       "test_inline_reads_the_verified_descriptor_not_its_display_path",

@@ -19,7 +19,7 @@ from pathlib import Path
 from shutil import copyfile
 from typing import Any
 
-from desktop.ui.errors import error_text
+from desktop.ui.errors import error_payload
 from core.provider.openai.input import user_item
 from core.session.record import SavedTurn
 from desktop.setting.profile import SETTINGS_ENV
@@ -119,7 +119,7 @@ async def _run(root: Path, *, review: bool = False) -> None:
 
     core.emit = emit
     try:
-        await wire.serve(source, platform.with_media_reads(dispatch), error_text)
+        await wire.serve(source, platform.with_media_reads(dispatch), error_payload)
     finally:
         if release_task is not None:
             release_task.cancel()

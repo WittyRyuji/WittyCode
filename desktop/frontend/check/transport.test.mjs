@@ -21,9 +21,9 @@ test("model handoffs can outlive the RPC timeout, while ordinary settings retain
   t.mock.timers.tick(CALL_TIMEOUT_MS + 1);
   assert(await defaults instanceof CallError);
   assert(await reasoning instanceof CallError);
-  sent[0].resolve({ ok: true });
+  sent[0].resolve({ ok: true, value: { ok: true } });
   sent[1].reject(new Error("原模型压缩已停止，未切换。"));
-  sent[4].resolve({ ok: true });
+  sent[4].resolve({ ok: true, value: { ok: true } });
   assert.deepEqual(await model, { ok: true });
   assert.deepEqual(await sending, { ok: true });
   await rejected;

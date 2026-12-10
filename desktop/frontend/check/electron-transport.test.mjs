@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { commands } from "../../ui/commands.ts";
-import { ElectronTransport } from "../src/transport.ts";
+import { CallError, ElectronTransport } from "../src/transport.ts";
+import { ServiceClient, ServiceError } from "../../ui/serviceClient.ts";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 
 test("every renderer contract method has an explicit desktop validator and no extra method is exposed", () => {
   const source = readFileSync(new URL("../protocol.ts", import.meta.url), "utf8");
@@ -23,7 +26,7 @@ test("Electron transport forwards named commands and delivered events without a 
   const events = [];
   let deliver;
   const transport = new ElectronTransport({
-    commands: { "session.send": async (params) => { calls.push(params); return { ok: true }; } },
+    commands: { "session.send": async (params) => { calls.push(params); return { ok: true, value: { ok: true } }; } },
     onEvent: (callback) => { deliver = callback; return () => {}; },
   });
   transport.onEvent((...args) => events.push(args));
@@ -44,4 +47,31 @@ test("Electron transport does not retry a request rejected by a lost service", a
   });
   await assert.rejects(transport.call("session.send", { id: "c1", text: "hello" }), /后台已断开/);
   assert.equal(attempted, 1);
+});
+
+test("structured service errors retain their code, localized message and safe detail through the renderer transport", async () => {
+  const payload = { ErrorCode: 422, ErrorMsg: "Fusion 存档结构无效。", ErrorDetail: '{"line":7}' };
+  const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+  const notices = [];
+  const service = new ServiceClient(child, () => {}, text => notices.push(text), async () => null);
+  const transport = new ElectronTransport({
+    commands: { "session.send": async params => {
+      try { return { ok: true, value: await service.call("session.send", params) }; }
+      catch (error) { assert(error instanceof ServiceError); return { ok: false, error: error.payload }; }
+    } },
+    onEvent: () => () => {},
+  });
+  const result = transport.call("session.send", { id: "synthetic", text: "Continue" });
+  const data = Buffer.from(JSON.stringify({ kind: "reply", id: 1, ok: false, payload }));
+  const header = Buffer.alloc(4);
+  header.writeUInt32BE(data.length);
+  child.stdout.write(Buffer.concat([header, data]));
+  await assert.rejects(result, error => {
+    assert(error instanceof CallError);
+    assert.equal(error.message, "[422] Fusion 存档结构无效。");
+    assert.deepEqual(error.payload, payload);
+    return true;
+  });
+  assert.deepEqual(notices, []);
+  service.close();
 });

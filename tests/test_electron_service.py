@@ -141,3 +141,36 @@ def test_duplicate_request_id_closes_the_connection_without_dispatching_again() 
         assert output.getvalue() == before
 
     asyncio.run(scenario())
+
+
+def test_structured_restore_error_crosses_the_service_frame():
+    from core.fusion.errors import WittyFusionRestoreError
+    from tests.electron_support import error_payload
+
+    async def scenario():
+        output = io.BytesIO()
+        finished = asyncio.Event()
+        received = False
+        error = WittyFusionRestoreError("fusion.restore.state", detail={"line": 7})
+
+        async def receive():
+            nonlocal received
+            if not received:
+                received = True
+                return _call(1, "session.send")
+            await finished.wait()
+            return None
+
+        async def dispatch(method, params):
+            finished.set()
+            raise error
+
+        await Service(output).serve_frames(receive, dispatch, error_payload)
+        output.seek(0)
+        reply = read_frame(output)
+        assert reply["kind"] == "reply" and reply["id"] == 1 and reply["ok"] is False
+        assert reply["payload"] == error_payload(error)
+        assert reply["payload"]["ErrorCode"] == 422
+        assert reply["payload"]["ErrorDetail"] == '{"line": 7}'
+
+    asyncio.run(scenario())

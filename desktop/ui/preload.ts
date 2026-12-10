@@ -7,9 +7,7 @@ if (process.isMainFrame) {
   const names = (argument("--wittycode-commands=") ?? "").split(",")
     .filter(name => /^[a-z][a-zA-Z0-9]*\.[a-z][a-zA-Z0-9]*$/.test(name));
   const commands = Object.fromEntries(names.map(name => [name, async (params: object = {}) => {
-    const response = await ipcRenderer.invoke(`witty:${name}`, params);
-    if (!response.ok) throw new Error(response.error);
-    return response.value;
+    return await ipcRenderer.invoke(`witty:${name}`, params);
   }]));
   contextBridge.exposeInMainWorld("wittycode", {
     buildId: argument("--wittycode-build-id="),

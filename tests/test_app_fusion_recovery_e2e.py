@@ -57,3 +57,41 @@ def test_returning_a_queued_resume_does_not_continue_a_fusion_task(tmp_path):
             await rig.finish()
 
     run(scenario())
+
+
+def test_restore_error_payload_reaches_the_real_preload_and_renderer(tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+
+    from core.fusion.errors import WittyFusionRestoreError
+
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        original = rig.core.call
+        error = WittyFusionRestoreError("fusion.restore.state", detail={"line": 7})
+
+        async def dispatch(method, params=None):
+            if method == "session.new":
+                raise error
+            return await original(method, params)
+
+        monkeypatch.setattr(rig.core, "call", dispatch)
+        try:
+            response = await rig.js("wittycode.commands['session.new']({})")
+            assert response["ok"] is False
+            assert response["error"]["ErrorCode"] == 422
+            assert response["error"]["ErrorDetail"] == '{"line": 7}'
+            await rig.send("Check synthetic inventory")
+            await wait_for(
+                lambda: rig.js(
+                    "document.querySelector('.notice-text')?.textContent.includes('[422]')"
+                )
+            )
+            assert not rig.plan.requests
+            await rig.shot(
+                ".statusbar", Path(os.environ["WITTYCODE_TEST_EVIDENCE"]) / "restore-error.png"
+            )
+        finally:
+            await rig.finish()
+
+    run(scenario())

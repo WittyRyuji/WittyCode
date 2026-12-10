@@ -59,7 +59,10 @@ async function send(win: BrowserWindow, value: string) {
 }
 
 function invoke<T>(win: BrowserWindow, name: string, params: object = {}) {
-  return runJS<T>(win, `window.wittycode.commands[${JSON.stringify(name)}](${JSON.stringify(params)})`);
+  return runJS<T>(win, `window.wittycode.commands[${JSON.stringify(name)}](${JSON.stringify(params)}).then(reply => {
+    if (!reply.ok) throw new Error(typeof reply.error === 'string' ? reply.error : '[' + reply.error.ErrorCode + '] ' + reply.error.ErrorMsg);
+    return reply.value;
+  })`);
 }
 
 // Query the OS handle instead of inspecting the favicon or the drawing inside the page.

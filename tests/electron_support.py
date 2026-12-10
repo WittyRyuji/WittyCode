@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from desktop.assembly import Desktop
-from desktop.ui.errors import error_text
+from desktop.ui.errors import error_payload
 from desktop.ui.electron_platform import ElectronPlatform
 from desktop.ui.service import MAX_FRAME, Service, write_frame
 from tests.app_support import Plan, make_core, save_conversation
@@ -147,7 +147,7 @@ class Rig:
                 return await self.core.call(method, params)
 
             await service.serve_frames(
-                self._incoming.get, self.platform.with_media_reads(dispatch), error_text
+                self._incoming.get, self.platform.with_media_reads(dispatch), error_payload
             )
         finally:
             try:

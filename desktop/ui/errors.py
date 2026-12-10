@@ -16,6 +16,12 @@ from core.session.state import SessionLimitError
 from desktop.ui.platform import AppError
 
 
+def error_payload(error: BaseException) -> dict[str, object] | str:
+    if isinstance(error, WittyError):
+        return error.to_payload(message)
+    return error_text(error)
+
+
 def error_text(error: BaseException) -> str:
     if isinstance(error, WittyError):
         payload = error.to_payload(message)
