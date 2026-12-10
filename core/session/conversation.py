@@ -137,7 +137,6 @@ class HarnessSession(SessionHandle):
     team: AgentTeam = field(init=False)
     _fusion_parent: Any = None
     _fusion_identity: Identity | None = None
-    _fusion_read_only: bool = False
     native_seat: NativeSeat = field(default_factory=NativeSeat, init=False)
     _unsent_prompt: str = ""
     archive_mirror: ArchiveMirror = field(init=False)
@@ -543,7 +542,6 @@ class HarnessSession(SessionHandle):
         # after reopening (its contract is cached), rather than invalidating every previous request's cache prefix.
         self._tools.level = self.autonomy
         self._tools.strict_context = self.active_team is not None or self._fusion_parent is not None
-        self._tools.read_only_brief = self._fusion_read_only
         self._tools.turn_operations = (
             self.active_team.orders.tools_for(self.slot.turn.id if self.slot.turn else "idle")
             if self.active_team is not None and self._fusion_parent is None
@@ -582,14 +580,6 @@ class HarnessSession(SessionHandle):
             self.transcript.add_notice("Fusion 主模型只能通过「更换主模型」明确确认。")
             self._changed()
             return False
-        if (
-            self.active_team is not None
-            and autonomy is not None
-            and any(view.record.status == "running" for view in self.agents.values())
-        ):
-            self.transcript.add_notice("专家任务运行时不能改变权限；请先停止或等待它结束。")
-            self._changed()
-            return False
         if autonomy is not None:
             level = normalize_level(autonomy)
             if level is None:
@@ -615,6 +605,8 @@ class HarnessSession(SessionHandle):
                 self._changed()
                 return False
             self.mode = chosen
+            if self._tools is not None:
+                self._tools.plan = self.slot.mode == PLAN or self.mode == PLAN
         if model:
             if str(model) != self.model:
                 self.speed = None

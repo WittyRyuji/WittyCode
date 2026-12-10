@@ -112,6 +112,9 @@ async def compact_turn(
         request: dict[str, Any], response: Finished | None, seconds: float, failed: bool
     ) -> None:
         if source._turn is owner:
+            execution = source.execution
+            if execution is not None and not execution.done():
+                execution.record_usage(response is not None and response.usage is not None)
             if fusion is not None:
                 fusion.metrics.summary_request(
                     source.session_id, response is not None and response.usage is not None

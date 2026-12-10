@@ -308,17 +308,14 @@ class GuardedFake(Fake):
                     )
                     from tests.fusion_verified_support import detail_question, native_constraints
 
-                    detail = json.loads(await text_of("get_detail", detail_question()))
-                    if detail["ready"]:
-                        await invoke("plan_init", {"goal": goal, "preview": True})
-                        receipt = json.loads(
-                            await text_of(
-                                "plan_init",
-                                {"goal": goal, "constraints": native_constraints(current, goal)},
-                            )
+                    await text_of("get_detail", detail_question())
+                    await invoke("plan_init", {"goal": goal, "preview": True})
+                    receipt = json.loads(
+                        await text_of(
+                            "plan_init",
+                            {"goal": goal, "constraints": native_constraints(current, goal)},
                         )
-                    else:
-                        receipt = [409, detail]
+                    )
                     if receipt[0] != 0:
                         answer = "Planning refused: " + json.dumps(receipt)
                     else:

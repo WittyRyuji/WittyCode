@@ -30,8 +30,6 @@ class Launch:
     binding: Binding
     project: Path
     proposed: tuple[Path, ...]
-    write_paths: tuple[str, ...]
-    writes: tuple[Path, ...]
     current: Callable[[], bool]
     submit: Callable[[int | None, Callable[[], None]], RunHandle[None]]
     formal: Callable[[RunHandle[None], Status], Mapping[str, Any]]
@@ -152,13 +150,10 @@ class SessionDriver:
                 )
             project = launch.project
             proposed = resolve_write_paths(project, requested)
-            writes = resolve_write_paths(project, launch.write_paths)
-            if proposed != launch.proposed or writes != launch.writes:
+            if proposed != launch.proposed:
                 raise StartRefused(409, "The work-order paths changed during preparation")
-            if any(not any(path.is_relative_to(root) for root in proposed) for path in writes):
-                raise StartRefused(409, "The authorized write paths exceed the proposed task scope")
             binding = launch.binding
-            budget = delivery.begin(binding, writes=writes, root=project)
+            budget = delivery.begin(binding, writes=proposed, root=project)
         except BaseException:
             await work.release()  # Refused before the expert's prompt went out.
             raise
@@ -211,8 +206,7 @@ class SessionDriver:
         try:
             timed_out = False
             try:
-                async with asyncio.timeout_at(deadline):
-                    status = await handle.wait()
+                status = await handle.wait(deadline=deadline)
             except TimeoutError:
                 timed_out = True
                 handle.cancel()
@@ -225,7 +219,12 @@ class SessionDriver:
             if delivery.accepted_run is not None:
                 elapsed = asyncio.get_running_loop().time() - started
                 report = dict(launch.formal(handle, status))
-                report["usage"] = {**report["usage"], "seconds": ceil(elapsed)}
+                approval = handle.approval_seconds
+                report["usage"] = {
+                    **report["usage"],
+                    "seconds": ceil(elapsed - approval),
+                    "approval_seconds": ceil(approval),
+                }
                 if timed_out:
                     report.pop("checkpoint", None)
                     report.update(

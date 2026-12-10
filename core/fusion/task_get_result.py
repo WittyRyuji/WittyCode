@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from core.fusion.job_store import DomainError, Ticket, dispatch_of, encode, key, task_of
@@ -33,12 +34,13 @@ def latest_result(db: sqlite3.Connection, task_id: str) -> dict[str, Any] | None
 
 
 def total_usage(db: sqlite3.Connection, task_id: str) -> dict[str, int]:
-    """Accumulate all settled turns; a new estimate or binding cannot reset usage."""
+    """Accumulate settled allowances, not approval time or measurement flags."""
 
     total: dict[str, int] = {}
     for (data,) in db.execute("SELECT facts FROM results WHERE task=?", (task_id,)):
         for dimension, amount in json.loads(data)["usage"].items():
-            total[dimension] = total.get(dimension, 0) + amount
+            if dimension not in ("approval_seconds", "tokens_known"):
+                total[dimension] = total.get(dimension, 0) + amount
     return total
 
 
@@ -89,6 +91,7 @@ def settle(
         "artifacts",
         "checkpoint",
         "review",
+        "out_of_scope",
     }:
         raise DomainError(400, "Formal result has unsupported fields")
     judged = data.get("review")
@@ -110,7 +113,11 @@ def settle(
         not isinstance(k, str) or type(v) is not int or v < 0 for k, v in usage.items()
     ):
         raise DomainError(400, "Formal result usage must have nonnegative integer amounts")
-    for field in ("completed", "remaining", *(("refused",) if "refused" in data else ())):
+    for field in (
+        "completed",
+        "remaining",
+        *(field for field in ("refused", "out_of_scope") if field in data),
+    ):
         if not isinstance(data.get(field), list) or not all(
             isinstance(v, str) for v in data[field]
         ):
@@ -148,6 +155,29 @@ def record_result(api: FusionProtocol, ticket: Ticket, facts: Mapping[str, Any])
             from core.fusion.contract_receipts import attest
 
             attest(db, api, task, turn, facts)
+            usage = facts["usage"]
+            known = usage.get("tokens_known") == 1
+            db.execute(
+                "INSERT INTO usage_ledger(task,run_turn,kind,steps,seconds,tokens,tokens_known,approval_seconds) VALUES(?,?,?,?,?,?,?,?)",
+                (
+                    ticket.task,
+                    turn,
+                    "round",
+                    usage.get("steps"),
+                    usage.get("seconds"),
+                    usage.get("tokens") if known else None,
+                    int(known),
+                    usage.get("approval_seconds", 0),
+                ),
+            )
+            if api.project is not None:
+                db.executemany(
+                    "INSERT OR IGNORE INTO delivery_writes(task,generation,path) VALUES(?,?,?)",
+                    (
+                        (ticket.task, ticket.generation, str((Path(api.project) / path).resolve()))
+                        for path in facts.get("out_of_scope", [])
+                    ),
+                )
     if changed:
         api._notice("turn_ended", task["plan"], ticket.task, turn, facts["outcome"])
     return turn

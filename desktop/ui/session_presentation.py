@@ -25,7 +25,7 @@ from desktop.setting.catalog import Catalog, OWN_ENGINE, SPEED_PREFIX, speed_cho
 from core.session.speed import speed_of
 from desktop.ui.timefmt import format_relative
 from desktop.ui.toolinfo import working_label
-from desktop.ui.viewmodel import attachment_json, context_json, turn_json, usage_json
+from desktop.ui.viewmodel import attachment_json, context_json, prompt_json, turn_json, usage_json
 from desktop.ui.browse_session import BrowseSession, history_page
 from desktop.ui.display_cache import DisplayIndex
 from desktop.ui.expert_roster import ExpertRoster
@@ -54,7 +54,9 @@ def status_label(controller) -> str:
     turn = controller.transcript.active_turn
     if turn is not None and turn.stopping:
         return working_label(None, stopping=True)
-    if turn is not None and turn.pending_prompts():
+    if turn is not None and (
+        turn.pending_prompts() or getattr(controller, "agent_prompts", lambda: [])()
+    ):
         return working_label("waiting_for_tool_confirmation")
     return working_label(turn.working_state if turn is not None else None)
 
@@ -416,6 +418,12 @@ class SessionPresentation:
                 else None
             ),
             "agents": self.agents(conv),
+            "agentPrompts": [
+                {"agentId": agent, "name": view.name, "prompt": prompt_json(prompt)}
+                for agent, view in getattr(controller, "agents", {}).items()
+                if view.controller is not None
+                for prompt in view.controller.transcript.pending_prompts()
+            ],
             "fusion": self.shows_fusion(conv),
             "fusionPolicy": (
                 {

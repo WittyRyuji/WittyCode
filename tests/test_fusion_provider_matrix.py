@@ -155,16 +155,13 @@ def test_v12_work_order_across_backends(tmp_path, monkeypatch, main_runner, work
             prompt = GOAL if main_runner in LOCAL else "[fusion-v12-matrix] " + GOAL
             assert (await core.call("session.send", {"id": cid, "text": prompt}))["ok"]
             await finish_turn(main, timeout=35)
-            assert [t.status for t in main.saved.turns] == [
-                "done" if has_evidence_seat else "interrupted"
-            ], [t.error for t in main.saved.turns]
+            assert [t.status for t in main.saved.turns] == ["done"], [
+                t.error for t in main.saved.turns
+            ]
             experts = [c for c in main.manager.controllers if c.saved.origin.get("app") == "fusion"]
             ledger = (
                 main.manager.sessions.outputs(main.session_id).root.parent / "work_orders.sqlite"
             )
-            if not has_evidence_seat:
-                assert not experts and "No directly controlled L3" in str(main.saved.items)
-                return
             with sqlite3.connect(ledger) as db:
                 assert [row[0] for row in db.execute("SELECT state FROM tasks")] == ["completed"]
             (expert,) = experts
@@ -175,7 +172,9 @@ def test_v12_work_order_across_backends(tmp_path, monkeypatch, main_runner, work
             assert EVIDENCE in str(expert.saved.items)
             requests = [*plan.requests, *(b for _, _, b in api.posts)]
             assert not any("Answer with one JSON object" in json.dumps(r) for r in requests)
-            assert sum('"name": "detail_query"' in json.dumps(r) for r in requests) == 2
+            assert sum('"name": "detail_query"' in json.dumps(r) for r in requests) == (
+                2 if has_evidence_seat else 0
+            )
 
     asyncio.run(scenario())
 

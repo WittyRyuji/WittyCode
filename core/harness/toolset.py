@@ -56,9 +56,6 @@ PLAN_REFUSAL = (
     "your answer; the user switches to Auto to let you carry it out."
 )
 
-READ_ONLY_REFUSAL = (
-    "This Fusion brief is read-only: no edits or non-read-only commands are allowed."
-)
 IDENTITY_REFUSAL = "This tool is not available to the expert's Fusion identity."
 
 Asker = Callable[[Call, tuple[QuestionView, ...]], Awaitable["list[str | list[str]] | None"]]
@@ -111,9 +108,6 @@ class HarnessTools:
         self.plan_submitter: Callable[[str], None] | None = None
         self.turn_operations = TurnOperations()
         self.identity_tools: frozenset[str] | None = None
-        self.read_only_brief = False
-        self.frozen_paths: tuple[str, ...] | None = None
-        self.read_only_commands = False
         self.strict_context = False
         self.runner_shell = (
             False  # Enabled only by the Fusion delegation that owns the hard deadline.
@@ -210,8 +204,6 @@ class HarnessTools:
             return IDENTITY_REFUSAL
         else:
             return ""  # Unknown names still go through the usual unknown-tool handling.
-        if kind == "edit" and self.read_only_brief:
-            return READ_ONLY_REFUSAL
         return "" if kind in kinds else IDENTITY_REFUSAL
 
     def known(self, name: str) -> bool:
@@ -223,45 +215,6 @@ class HarnessTools:
             or self.turn_operations.get(name) is not None
             or (name == recall_tool.NAME and self._history_declared())
         )
-
-    def _identity_check(self, call: Call) -> Verdict | None:
-        reason = self.identity_refusal(call.name)
-        if reason:
-            return Verdict(DENY, reason)
-        if self.frozen_paths is not None:
-            spec = self.registry.get(call.name)
-            if spec is not None and spec.kind == "edit":
-                raw = call.args.get("file_path")
-                if not isinstance(raw, str):
-                    return Verdict(DENY, "An unscoped write is outside the frozen unit.")
-                try:
-                    root = self.context.project
-                    target = (root / raw).resolve()
-                    if not any(target.is_relative_to(root / path) for path in self.frozen_paths):
-                        return Verdict(DENY, "Write outside frozen unit paths.")
-                except (OSError, ValueError, RuntimeError):
-                    return Verdict(DENY, "Invalid frozen unit path.")
-            mcp = self._mcp.get(call.name)
-            if mcp and not (getattr(mcp[0], "trusted_annotations", False) and mcp[1].read_only):
-                return Verdict(DENY, "This server tool cannot establish the frozen write scope.")
-        if self.read_only_brief or self.read_only_commands:
-            spec = self.registry.get(call.name)
-            if spec is not None and spec.kind == "exec":
-                verdict = self._planned(spec, call)
-                if verdict.verdict != ALLOW:
-                    reason = READ_ONLY_REFUSAL
-                    if self.read_only_commands and not self.read_only_brief:
-                        reason = "This work order only allows read-only shell commands. " + (
-                            "Use create_file/edit_file within the granted paths; leave commands that need wider access to Main."
-                            if self.frozen_paths
-                            else "No file writes are granted to this work order."
-                        )
-                    if verdict.reason != PLAN_REFUSAL:
-                        reason += f" {verdict.reason}"
-                    return Verdict(DENY, reason)
-                if not self.read_only_commands:
-                    return verdict  # Work orders still check live grants.
-        return None
 
     def _intent_check(self, call: Call) -> str:
         guard = self.turn_operations.guard
@@ -289,9 +242,8 @@ class HarnessTools:
     def check(self, call: Call) -> Verdict:
         if self.turn_operations.get(call.name) is not None and self._reserved(call.name):
             return Verdict(DENY, "Turn operations cannot replace built-in or server tools.")
-        identity = self._identity_check(call)
-        if identity is not None:
-            return identity
+        if reason := self.identity_refusal(call.name):
+            return Verdict(DENY, reason)
         if refusal := self._intent_check(call):
             return Verdict(DENY, refusal)
         parent = self.permission_parent

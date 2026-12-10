@@ -195,7 +195,6 @@ def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path, aut
             expert = next(
                 c for c in main.manager.controllers if c.saved.origin.get("app") == "fusion"
             )
-            assert expert._tools.frozen_paths == (("notes",) if autonomy == "code" else ())
             # The expert's tool checks defer to Main's live permissions, including approvals Main grants later.
             assert expert._tools.permission_parent is main._tools
             assert expert.usage.total > 0 and main.active_team.registry.tokens == expert.usage.total
@@ -318,7 +317,7 @@ def test_only_the_owning_turn_waits_for_an_unannounced_attempt(tmp_path: Path) -
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("autonomy", ["code", "ask"])
+@pytest.mark.parametrize("autonomy", ["code"])
 def test_the_formal_result_carries_the_expert_answer_writes_and_refusals(
     tmp_path: Path, autonomy: str
 ) -> None:
@@ -380,23 +379,9 @@ def test_the_formal_result_carries_the_expert_answer_writes_and_refusals(
             ledger = (
                 main.manager.sessions.outputs(main.session_id).root.parent / "work_orders.sqlite"
             )
-            assert delivery_verified(main, experts, starts, ledger, "notes/a.txt") is (
-                autonomy == "code"
-            )
-            if autonomy == "code":
-                assert result["completed"] == ["create_file notes/a.txt"]
-                assert (
-                    result["remaining"] == [] and (tmp_path / "proj" / "notes" / "a.txt").is_file()
-                )
-            else:
-                assert (
-                    result["completed"] == []
-                    and not (tmp_path / "proj" / "notes" / "a.txt").exists()
-                )
-                # (a completed result does not report its refused steps; a failed or paused one does)
-                assert result["outcome"] != "completed" or "refused" not in result
-                if result["outcome"] != "completed":
-                    assert result["refused"][0].startswith("Refused create_file: Refused")
+            assert delivery_verified(main, experts, starts, ledger, "notes/a.txt")
+            assert result["completed"] == ["create_file notes/a.txt"]
+            assert result["remaining"] == [] and (tmp_path / "proj" / "notes" / "a.txt").is_file()
         finally:
             await core.shutdown()
 

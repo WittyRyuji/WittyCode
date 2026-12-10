@@ -374,6 +374,14 @@ export function Transcript({ session, positions }: { session: Session; positions
               {session.turns.map((t) => (
                 <TurnView key={t.id} turn={t} sessionId={session.id} workingLabel={t.status === "running" ? session.workingLabel : undefined} inlineMedia={!!session.mark} fusionMain={session.fusion} onCopyMenu={openCopyMenu} />
               ))}
+              {session.agentPrompts?.map(({ agentId, name, prompt }) => (
+                <section className="turn" key={`${agentId}:${prompt.id}`}>
+                  <div className="who">{name}</div>
+                  {prompt.kind === "permission"
+                    ? <PermissionCard sessionId={`${session.id}::${agentId}`} prompt={prompt} />
+                    : <QuestionCard sessionId={`${session.id}::${agentId}`} prompt={prompt} />}
+                </section>
+              ))}
               {preparing && (
                 <section className="turn preparing-turn">
                   <UserView block={{ kind: "user", ...preparing, pending: true }} onCopyMenu={openCopyMenu} />

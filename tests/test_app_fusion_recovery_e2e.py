@@ -59,6 +59,97 @@ def test_returning_a_queued_resume_does_not_continue_a_fusion_task(tmp_path):
     run(scenario())
 
 
+def test_expert_approval_is_answered_on_main_while_it_waits_for_the_order(tmp_path):
+    import json
+    import os
+    from pathlib import Path
+
+    from tests.fake_responses import say
+    from tests.fusion_verified_support import read_constraints
+    from tests.test_app_fusion_e2e import build_page, select_fusion
+
+    async def scenario():
+        rig = await open_rig(tmp_path, page_file=build_page(tmp_path))
+        try:
+            settings = rig.core.settings
+            settings.fusion_gates = _gates("v3")
+            settings.fusion_main, settings.fusion_workers, settings.fusion_light = (
+                MAIN,
+                [WORKER],
+                LIGHT,
+            )
+            settings.fusion_preference = 25
+            (rig.project / "evidence.txt").write_text("fixture", encoding="utf-8")
+            await rig.reload()
+            await select_fusion(rig)
+            await rig.click(".chip-permission")
+            await rig.click_text(".menu-item", "询问")
+
+            def task(body):
+                output = next(
+                    i["output"]
+                    for i in body["input"]
+                    if i.get("type") == "function_call_output" and i.get("call_id") == "plan"
+                )
+                assert output.startswith("["), output
+                receipt = json.loads(output)
+                assert receipt[0] == 0, receipt
+                return receipt[1]["tasks"][0]["task_id"]
+
+            def plan_reply(body):
+                outputs = [i for i in body["input"] if i.get("type") == "function_call_output"]
+                assert outputs and "skipped" in outputs[-1]["output"], outputs
+                return call(
+                    "plan_init",
+                    {"goal": "Check a fixture", "constraints": read_constraints("Check a fixture")},
+                    call_id="plan",
+                )
+
+            rig.plan.script(
+                call(
+                    "declare_topic",
+                    {"intent": "execute", "topic": "Permission fixture", "discussion": False},
+                ),
+                plan_reply,
+                lambda body: call("task_join", {"task_id": task(body)}, call_id="join"),
+                lambda body: call(
+                    "task_budget", {"task_id": task(body), "is_newrun": 1}, call_id="budget"
+                ),
+                lambda body: call("task_push", {"task_id": task(body)}, call_id="push"),
+                call("create_file", {"file_path": "approved.txt", "content": "approved"}),
+                call("work_order_notice", {}, call_id="waiting"),
+                say("The expert write completed."),
+                lambda body: call(
+                    "task_get_result", {"task_id": task(body), "run_turn": 0}, call_id="result"
+                ),
+                say("Main checked the approved delivery."),
+            )
+            await rig.send("Check the permission fixture")
+            await wait_for(lambda: bool(rig.plan.requests))
+            main = rig.core.order[0].controller
+            assert main.autonomy == "ask"
+            await wait_for(lambda: main.agent_prompts() or not main.busy)
+            assert main.agent_prompts(), main.saved.items
+            await rig.wait_for(".prompt.perm")
+            await wait_for(
+                lambda: "waiting" in main.transcript.active_turn.tools
+                and main.transcript.active_turn.tools["waiting"].status == "running"
+            )
+            assert not (rig.project / "approved.txt").exists()
+            await rig.shot(
+                ".prompt.perm", Path(os.environ["WITTYCODE_TEST_EVIDENCE"]) / "expert-approval.png"
+            )
+            await rig.click(".prompt.perm .btn.primary")
+            await rig.wait_for(".prompt.perm", 0)
+            await rig.wait_text(".transcript", "Main checked the approved delivery.")
+            assert (rig.project / "approved.txt").read_text() == "approved"
+            assert main.saved.turns[-1].status == "done"
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
 def test_restore_error_payload_reaches_the_real_preload_and_renderer(tmp_path, monkeypatch):
     import os
     from pathlib import Path

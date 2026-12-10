@@ -202,7 +202,10 @@ class TurnObserver(Observer):
             answer = self.tools.recovery_ask(call, verdict)
             if answer is not None:
                 return answer
-        return await self.ctl.approvals.permission(call, self.tools)
+        if self.execution is None:
+            return await self.ctl.approvals.permission(call, self.tools)
+        with self.execution.approval_wait():
+            return await self.ctl.approvals.permission(call, self.tools)
 
     async def call_running(self, call: Call) -> None:
         if not self.current:
@@ -284,6 +287,8 @@ class TurnObserver(Observer):
         self, request: dict[str, Any], finished: Finished | None, seconds: float, failed: bool
     ) -> None:
         if self.current:
+            if self.execution is not None:
+                self.execution.record_usage(finished is not None and finished.usage is not None)
             if self._staging is not None:
                 if failed:
                     self._staging.drop()

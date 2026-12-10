@@ -145,36 +145,6 @@ def test_fallback_is_only_before_plan_freeze(tmp_path, monkeypatch):
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("review", [False, True])
-def test_review_withholds_a_refused_delivery_without_retry(tmp_path, review):
-    async def scenario():
-        async with _fusion(tmp_path, active=("order_review",) if review else ()) as (main, fake):
-            main.autonomy = "ask"
-            api, task, _ = await _order(main, fake, paths=("stock.txt",))
-            fake.script(
-                call("create_file", {"file_path": "stock.txt", "content": "4\n"}),
-                say("The file was written.", used=usage(10, 4)),
-            )
-            assert await api.task_push(task) == 0
-            result = await _result(api, task)
-            assert result["outcome"] == ("failed" if review else "completed")
-            assert not result["completed"]
-            # (a completed result does not report its refused steps; a failed one says what was refused)
-            assert (
-                result["refused"][0].startswith("Refused create_file")
-                if review
-                else "refused" not in result
-            )
-            assert not (main.project / "stock.txt").exists()
-            if review:  # The refused write left nothing delivered: the result, not the step, fails.
-                assert "refused step left no confirmed write" in result["reason"]
-                assert (await api.resume(1, task))[0] == 409
-            assert await api.task_push(task) == 0
-            assert len(fake.requests) == 3
-
-    asyncio.run(scenario())
-
-
 @pytest.mark.parametrize("variant", ["adaptive", "manual", "stale"])
 def test_adaptive_resumes_one_archived_boundary_without_resetting_usage(tmp_path, variant):
     manual = variant == "manual"
@@ -381,28 +351,6 @@ def test_disjoint_writers_and_a_read_only_check_run_at_the_same_time(tmp_path):
                 ended.add(note["task_id"])
                 assert api.task_get_result(note["task_id"], 0)[1]["outcome"] == "completed"
             assert ended == set(tasks)
-
-    asyncio.run(scenario())
-
-
-def test_a_refused_step_is_the_steps_failure_and_the_result_is_judged_by_its_delivery(tmp_path):
-    """What a live DeepSeek expert did: a shell write refused as not read-only, then the file
-    written with create_file. The refusal is listed; the delivered file decides the outcome."""
-
-    async def scenario():
-        async with _fusion(tmp_path, active=("order_review",)) as (main, fake):
-            api, task, _ = await _order(main, fake, paths=("stock.txt",))
-            fake.script(
-                call("shell", {"command": "echo 4 > stock.txt"}, call_id="sh"),
-                call("create_file", {"file_path": "stock.txt", "content": "4\n"}),
-                say("Wrote stock.txt.", used=usage(10, 4)),
-            )
-            assert await api.task_push(task) == 0
-            result = await _result(api, task)
-            assert result["outcome"] == "completed", result
-            assert result["completed"] == ["create_file stock.txt"] and result["remaining"] == []
-            assert "refused" not in result, "a completed result does not report the refused step"
-            assert (main.project / "stock.txt").read_text(encoding="utf-8") == "4\n"
 
     asyncio.run(scenario())
 

@@ -5,6 +5,7 @@
 
 import type {
   AgentInfo,
+  AgentPrompt,
   ApiProvider,
   AttachmentView,
   ChatGPTAccount,
@@ -236,6 +237,7 @@ export interface ConversationMeta {
   queued: QueuedMessage[];
   preparing?: QueuedMessage | null;
   agents: AgentInfo[];
+  agentPrompts?: AgentPrompt[];
   fusion?: boolean;
   fusionPolicy?: FusionSessionPolicy | null;
   pendingPlan?: { id: string; text: string; warning?: string } | null;

@@ -302,6 +302,12 @@ export interface TurnHistory {
   olderPlan?: Turn["plan"] | null;
 }
 
+export interface AgentPrompt {
+  agentId: string;
+  name: string;
+  prompt: Prompt;
+}
+
 export interface Session {
   id: string;
   projectId: string;
@@ -311,6 +317,7 @@ export interface Session {
   handoff?: PendingHandoff;
   /** the sub-agents of an open conversation, oldest first */
   agents?: AgentInfo[];
+  agentPrompts?: AgentPrompt[];
   /** Fixed own-harness multi-agent session. */
   fusion?: boolean;
   fusionPolicy?: FusionSessionPolicy | null;

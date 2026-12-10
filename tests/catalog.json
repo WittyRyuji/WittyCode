@@ -72,7 +72,9 @@
     "F12": {
       "state": "partial",
       "cases": [
-        "tests/test_fusion_detail_flow.py::test_simple_plan_binds_without_detail_or_preview_and_allows_direct_edits"
+        "tests/test_fusion_detail_flow.py::test_simple_plan_binds_without_detail_or_preview_and_allows_direct_edits",
+        "tests/fusion/test_permission_passthrough.py",
+        "tests/test_app_fusion_recovery_e2e.py::test_expert_approval_is_answered_on_main_while_it_waits_for_the_order"
       ]
     },
     "F13": {
@@ -370,6 +372,14 @@
       "test_truncated_stream_can_correct_and_exhausted_corrections_remain_unknown",
       "test_unsent_inference_request_releases_its_call_reservation",
       "test_zero_match_search_has_no_independent_file_count_limit"
+    ],
+    "tests/fusion/test_permission_passthrough.py": [
+      "test_check_seats_use_their_identity_and_run_acceptance_commands",
+      "test_expert_approval_wait_does_not_spend_its_time_allowance_or_grant_main",
+      "test_expert_full_runs_shell_and_records_in_scope_and_extra_writes",
+      "test_main_full_runs_git_push_and_a_check_without_an_extra_work_order",
+      "test_running_expert_uses_live_main_permissions_and_inherited_grants",
+      "test_unmeasured_expert_usage_is_retained_as_unknown_in_the_round_ledger"
     ],
     "tests/persistence/test_job_store_schema.py": [
       "test_empty_store_and_legacy_store_open_at_the_latest_version",
@@ -678,6 +688,7 @@
       "test_worker_is_one_fixed_selector_and_preserves_independent_role_efforts"
     ],
     "tests/test_app_fusion_recovery_e2e.py": [
+      "test_expert_approval_is_answered_on_main_while_it_waits_for_the_order",
       "test_restore_error_payload_reaches_the_real_preload_and_renderer",
       "test_returning_a_queued_resume_does_not_continue_a_fusion_task"
     ],
@@ -2327,7 +2338,6 @@
       "test_only_a_current_plan_or_permission_can_end_an_observation_early"
     ],
     "tests/test_fusion_order_strategies.py": [
-      "test_a_refused_step_is_the_steps_failure_and_the_result_is_judged_by_its_delivery",
       "test_adaptive_resumes_one_archived_boundary_without_resetting_usage",
       "test_an_expert_refused_before_its_provider_accepted_ends_as_a_formal_failure",
       "test_an_overlapping_second_push_is_refused_and_the_task_runs_once_the_first_ends",
@@ -2335,8 +2345,7 @@
       "test_deadline_cancels_only_the_owned_work_order",
       "test_disjoint_writers_and_a_read_only_check_run_at_the_same_time",
       "test_fallback_is_only_before_plan_freeze",
-      "test_main_records_its_own_plan_and_no_planner_request_is_sent",
-      "test_review_withholds_a_refused_delivery_without_retry"
+      "test_main_records_its_own_plan_and_no_planner_request_is_sent"
     ],
     "tests/test_fusion_parallel.py": [
       "test_acp_main_pushes_two_independent_work_orders_that_run_together",
@@ -2469,8 +2478,7 @@
       "test_stopped_inbox_refuses_delayed_dispatch_without_retiring_the_team",
       "test_work_order_accepts_and_commits_a_real_harness_attempt_through_the_ledger",
       "test_work_order_packets_use_exact_drive_keys_and_project_paths",
-      "test_work_order_steps_bind_only_the_accepted_attempt",
-      "test_work_order_uses_only_trusted_write_paths"
+      "test_work_order_steps_bind_only_the_accepted_attempt"
     ],
     "tests/test_fusion_settings_refresh.py": [
       "test_changed_settings_survive_reopen_without_starting_work",

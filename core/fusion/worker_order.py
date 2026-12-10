@@ -38,8 +38,6 @@ class PreparedOrder:
     session: HarnessSession
     packet: str
     formal: Callable[[ExecutionFacts, Status], Mapping[str, Any]]
-    # Derived by trusted preparation from an existing grant, never copied from a plan proposal.
-    write_paths: tuple[str, ...] = ()
     # Frees the expert again when its attempt is refused before its prompt goes out.
     release: Callable[[], Awaitable[None]] = _kept
 
@@ -63,17 +61,8 @@ class PreparedOrder:
         if not current():
             raise StartRefused(409, "The expert's Main session changed during setup")
         proposed = resolve_write_paths(project, requested)
-        writes = resolve_write_paths(project, self.write_paths)
         paths = tuple(path.relative_to(project).as_posix() for path in proposed)
-        packet = (
-            self.packet
-            + "\nShell is restricted to approved read-only commands. "
-            + (
-                "Use read_file, create_file and edit_file for scoped changes; report remaining tests to Main if their commands are refused."
-                if writes
-                else "This order has no write grant."
-            )
-        )
+        packet = self.packet
         if runtime is not None:
             packet = await runtime.packet.annotate(task, paths, packet, child._outputs)
         else:
@@ -81,9 +70,7 @@ class PreparedOrder:
 
         def submit(steps, accept):
             tools.permission_parent = parent_tools
-            tools.frozen_paths = tuple(path.relative_to(project).as_posix() for path in writes)
-            tools.read_only_commands = True
-            tools.runner_shell = False
+            tools.runner_shell = True
             if not child.send_prompt(
                 packet,
                 packed_context=True,
@@ -105,8 +92,6 @@ class PreparedOrder:
             binding,
             project,
             proposed,
-            self.write_paths,
-            writes,
             current,
             submit,
             lambda handle, status: self.formal(child.execution_facts(handle), status),

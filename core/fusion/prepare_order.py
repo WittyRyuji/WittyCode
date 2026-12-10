@@ -14,6 +14,7 @@ import asyncio
 import time
 from collections.abc import Mapping
 from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from core.fusion import check_verdict, gates, order_checkpoint
@@ -47,6 +48,7 @@ def _formal(
     facts: ExecutionFacts,
     status: Status,
     *,
+    paths: tuple[str, ...],
     check: Mapping[str, Any] | None = None,
 ) -> Mapping[str, Any]:
     """Settle one attempt into the protocol's formal result; nothing is inferred beyond the facts.
@@ -64,9 +66,18 @@ def _formal(
     done = code == 0 and facts.committed
     used = getattr(child, "usage", None)
     steps = facts.end.steps if facts.end is not None else 0
-    answer, wrote, remaining, refused = evidence(
+    answer, wrote, remaining, refused, written_paths = evidence(
         child.saved, child.execution_log_start, child._tools.registry
     )
+    root = Path(child.project).resolve()
+    planned = tuple((root / path).resolve() for path in paths)
+    outside = []
+    for path in written_paths:
+        target = (root / path).resolve()
+        if not any(target.is_relative_to(scope) for scope in planned):
+            outside.append(
+                target.relative_to(root).as_posix() if target.is_relative_to(root) else str(target)
+            )
     review = (
         review_order(answer, wrote, remaining, refused, writes=writes)
         if done and gates.enabled(runtime.parent.manager.settings, "order_review")
@@ -127,10 +138,12 @@ def _formal(
         ),
         "usage": {
             "tokens": max(int(getattr(used, "total", 0) or 0) - spent, 0),
+            "tokens_known": int(used is not None and child.execution.usage_known),
             "steps": int(steps or 0),
         },
         "completed": wrote,
         "remaining": remaining,
+        **({"out_of_scope": list(dict.fromkeys(outside))} if outside else {}),
         # (a refused step is that step's failure: a completed result does not report it, a failed or paused one does)
         **({"refused": refused} if refused and outcome != "completed" else {}),
         **({"checkpoint": checkpoint} if checkpoint is not None else {}),
@@ -138,17 +151,12 @@ def _formal(
     }
 
 
-WRITING_LEVELS = ("code", "full")
-"""Main permission levels that edit without asking; an expert cannot ask the user, so "ask" grants it nothing."""
-
-
 async def prepare_order(
     runtime: FusionTeam, task: Mapping[str, Any], previous: Mapping[str, Any] | None
 ) -> PreparedOrder:
     """Open one private worker session for the task.
 
-    The plan's paths are not a grant by themselves: the expert may write them only when Main itself
-    may edit without asking; otherwise it reads."""
+    Task paths describe planned writes; each tool uses Main's live permission and approval policy."""
 
     from core.fusion.router import SEAT_ROLE
     from core.fusion.backends import native_model
@@ -158,8 +166,6 @@ async def prepare_order(
     from core.fusion.expert_view import ExpertView
 
     parent = runtime.parent
-    level = (await parent._ensure_tools()).level
-    writes = tuple(task.get("paths") or ()) if level in WRITING_LEVELS else ()
     placement = task.get("placement")
     if not placement:
         raise StartRefused(409, "This work order has no frozen seat; create a new plan")
@@ -214,7 +220,10 @@ async def prepare_order(
     runtime.checkpoint()
     view = runtime.agents.setdefault(expert.id, ExpertView(expert))
     shown = view.controller
+    identity_name = {"runner": "Runner", "qs": "QualitySampler"}.get(task.get("check"), "Coder")
     try:
+        catalog = await asyncio.to_thread(parent.manager.professors.open)
+        identity = (await asyncio.to_thread(catalog.resolve, identity_name)).identity
         child = await parent.manager.owned.worker(
             parent,
             session_id=expert.session_id,
@@ -224,6 +233,7 @@ async def prepare_order(
             reasoning=effort or "",
             speed=model if split_speed_model(model) else None,
             autonomy=parent.autonomy,
+            _fusion_identity=identity,
             expert_usage=runtime.budget.record_expert_usage,
         )
     except BaseException as error:
@@ -238,7 +248,7 @@ async def prepare_order(
     return PreparedOrder(
         expert.id,
         child,
-        task_packet(task, previous),
+        identity.instructions + "\n\n" + task_packet(task, previous),
         partial(
             _formal,
             runtime,
@@ -246,6 +256,7 @@ async def prepare_order(
             child,
             spent,
             bool(task.get("paths")),
+            paths=tuple(task.get("paths") or ()),
             check={
                 "kind": str(task["check"]),
                 "files": [o["artifact"] for o in task.get("subject", {}).get("contracts", [])],
@@ -255,6 +266,5 @@ async def prepare_order(
             if task.get("check")
             else None,
         ),
-        write_paths=writes,
         release=release,
     )

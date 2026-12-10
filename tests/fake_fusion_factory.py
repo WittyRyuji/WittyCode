@@ -207,17 +207,14 @@ def serve():
                     )
                     from tests.fusion_verified_support import detail_question, native_constraints
 
-                    detail = json.loads(invoke("get_detail", detail_question()))
-                    if detail["ready"]:
-                        invoke("plan_init", {"goal": goal, "preview": True})
-                        receipt = json.loads(
-                            invoke(
-                                "plan_init",
-                                {"goal": goal, "constraints": native_constraints(current, goal)},
-                            )
+                    invoke("get_detail", detail_question())
+                    invoke("plan_init", {"goal": goal, "preview": True})
+                    receipt = json.loads(
+                        invoke(
+                            "plan_init",
+                            {"goal": goal, "constraints": native_constraints(current, goal)},
                         )
-                    else:
-                        receipt = [409, detail]
+                    )
                     if receipt[0] != 0:
                         answer = "Planning refused: " + json.dumps(receipt)
                     else:

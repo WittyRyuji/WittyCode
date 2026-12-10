@@ -14,6 +14,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextvars import ContextVar
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Generic, TypeVar
 
@@ -55,6 +56,47 @@ class RunHandle(Generic[_Result]):
         self._acceptance: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._completion: asyncio.Future[Status] = asyncio.get_running_loop().create_future()
         self._subscribers: set[asyncio.Queue[TurnEvent]] = set()
+        self._approval_waits = 0
+        self._approval_since: float | None = None
+        self._approval_seconds = 0.0
+        self._deadlines: dict[asyncio.Timeout, float] = {}
+        self.usage_known = True
+
+    def record_usage(self, known: bool) -> None:
+        """An unmeasured request cannot be made known by a later measured response."""
+        self.usage_known = self.usage_known and known
+
+    @property
+    def approval_seconds(self) -> float:
+        return self._approval_seconds + (
+            asyncio.get_running_loop().time() - self._approval_since
+            if self._approval_since is not None
+            else 0
+        )
+
+    @contextmanager
+    def approval_wait(self):
+        """Exclude the union of approval waits from this attempt's active-time deadlines."""
+        if not self._approval_waits:
+            self._approval_since = asyncio.get_running_loop().time()
+        self._approval_waits += 1
+        self._reschedule_deadlines()
+        try:
+            yield
+        finally:
+            self._approval_waits -= 1
+            if not self._approval_waits:
+                self._approval_seconds = self.approval_seconds
+                self._approval_since = None
+            self._reschedule_deadlines()
+
+    def _reschedule_deadlines(self) -> None:
+        for timeout, deadline in self._deadlines.items():
+            # asyncio cannot reschedule a timer after its expiry has begun.
+            if not timeout.expired():
+                timeout.reschedule(
+                    None if self._approval_waits else deadline + self.approval_seconds
+                )
 
     @property
     def step_ceiling(self) -> int | None:
@@ -108,10 +150,18 @@ class RunHandle(Generic[_Result]):
 
         return await asyncio.shield(self._acceptance)
 
-    async def wait(self) -> Status:
-        """Read the settled status without cancelling the provider if the waiter is cancelled."""
-
-        return await asyncio.shield(self._completion)
+    async def wait(self, *, deadline: float | None = None) -> Status:
+        """Wait without cancelling the provider; an active-time deadline excludes approval waits."""
+        if deadline is None:
+            return await asyncio.shield(self._completion)
+        async with asyncio.timeout_at(
+            None if self._approval_waits else deadline + self.approval_seconds
+        ) as timeout:
+            self._deadlines[timeout] = deadline
+            try:
+                return await asyncio.shield(self._completion)
+            finally:
+                del self._deadlines[timeout]
 
     async def events(self) -> AsyncIterator[TurnEvent]:
         """Read live observations; if too slow, re-read the session instead of blocking it."""

@@ -166,7 +166,7 @@ class TurnFlow:
         intent = declaration.get("intent")
         if not intent:
             return ""
-        if intent == "discussion":
+        if intent == "discussion" or intent == "execute" and self.plan is None:
             return ""
         with self.api.store.transaction() as db:
             if not self.current(db):

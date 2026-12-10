@@ -183,9 +183,7 @@ def test_acp_main_pushes_two_independent_work_orders_that_run_together(tmp_path)
             )
             await finish_turn(main, timeout=45)
             experts = [c for c in main.manager.controllers if c.saved.origin.get("app") == "fusion"]
-            assert len(experts) == 2 and all(
-                e._tools.frozen_paths in (("login.txt",), ("icons.txt",)) for e in experts
-            )
+            assert len(experts) == 2
             for name in names:
                 assert (main.project / f"{name}.txt").read_text() == name
             ledger = (

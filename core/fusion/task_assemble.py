@@ -48,7 +48,7 @@ def check_packet(task: Mapping[str, Any]) -> str:
         if runner
         else "Check task: review another expert's delivery against its goal and acceptance, for "
         "correctness and quality.",
-        "Do not create, edit or delete any file; read, run read-only commands and report.",
+        "Use the tools configured for your identity; run acceptance commands under Main's current permission policy and report their actual results.",
         "Delivered task: " + str(subject.get("goal", "")),
     ]
     if subject.get("acceptance"):

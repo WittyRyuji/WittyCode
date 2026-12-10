@@ -38,15 +38,15 @@ def confirmed_reads(saved: SavedSession, start: int) -> set[str]:
 
 def evidence(
     saved: SavedSession, start: int, registry
-) -> tuple[str, list[str], list[str], list[str]]:
+) -> tuple[str, list[str], list[str], list[str], list[str]]:
     """The answer, confirmed writes, unconfirmed edits, and refused steps (a refused step is the step's
     failure, not the result's: the result is judged by what was delivered)."""
     if start < 0 or start >= len(saved.items):
-        return "", [], [], []
+        return "", [], [], [], []
     counts = Counter(
         item.get("call_id") for item in saved.items if item.get("type") == "function_call"
     )
-    pending, wrote, remaining, refused = {}, [], [], []
+    pending, wrote, remaining, refused, paths = {}, [], [], [], []
     answer = ""
     for item in saved.items[start:]:
         kind, ident = item.get("type"), item.get("call_id")
@@ -75,7 +75,13 @@ def evidence(
                     args = None
                 path = args.get("file_path") if isinstance(args, dict) else None
                 wrote.append(f"{name} {path}" if path else str(name))
+                confirmed = [
+                    diff["path"]
+                    for diff in saved.tools.get(ident, {}).get("diffs", [])
+                    if isinstance(diff.get("path"), str)
+                ]
+                paths.extend(confirmed or ([path] if isinstance(path, str) else []))
     for call in pending.values():
         if registry and (spec := registry.get(call.get("name"))) and spec.kind == "edit":
             remaining.append(f"Unconfirmed {call.get('name')}: missing receipt")
-    return answer, wrote, remaining, refused
+    return answer, wrote, remaining, refused, list(dict.fromkeys(paths))
