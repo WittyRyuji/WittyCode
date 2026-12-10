@@ -21,10 +21,10 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from core.fusion.backends import native_model
-from core.provider.openai.accounts import AccountStore
+from core.provider.chatgpt.account import AccountStore
 from core.provider.common.http import HttpClient
 from core.provider.chatgpt.models import models_from_result
-from core.provider.openai.oauth import Endpoints
+from core.provider.chatgpt.auth import Endpoints
 from core.provider.common.responses import BASE_URL
 from evals.live.ledger import MeterBlocked
 from evals.live.wire import MeteredWire

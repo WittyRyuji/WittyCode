@@ -418,7 +418,7 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
       rewriting the account;
     - ``model`` and ``reasoning`` are frozen into the transport guard: a request carrying anything
       else never reaches the wire."""
-    from core.provider.openai.accounts import AccountStore, TokenProvider
+    from core.provider.chatgpt.account import AccountStore, TokenProvider
     from core.session.model_engine import ModelSessionEngine
     from core.provider.openai.errors import AuthError
     from core.provider.common.http import HttpClient
@@ -448,7 +448,7 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
         def clear_tokens(self, client_id: str, **kwargs: Any) -> None:
             raise MeterBlocked("plan_meter: the account store is read-only")
 
-    from core.provider.openai.oauth import Endpoints
+    from core.provider.chatgpt.auth import Endpoints
 
     root = Path(root)
     http = _MeteredHttp(HttpClient(), BudgetLedger(budget), model=model, effort=reasoning)

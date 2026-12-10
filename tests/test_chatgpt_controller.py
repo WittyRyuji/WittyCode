@@ -862,7 +862,7 @@ def test_a_sign_in_that_is_gone_is_told_to_the_page_when_a_message_meets_it(tmp_
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             engine, controller = await opened(tmp_path, fake)
             seen: list[dict[str, Any]] = []
-            engine.subscription.subscribe(seen.append)
+            engine.subscription.add_listener(seen.append)
             engine.accounts.clear_tokens(
                 engine.accounts.active_id(), keep_id_token=False
             )  # (signed out in another window)

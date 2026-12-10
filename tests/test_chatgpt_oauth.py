@@ -22,7 +22,7 @@ from dataclasses import replace
 
 import pytest
 
-from core.provider.openai.accounts import AccountRecord, AccountStore, TokenProvider
+from core.provider.chatgpt.account import AccountRecord, AccountStore, TokenProvider
 from core.provider.openai.errors import (
     REFRESH_TERMINAL_CODES,
     AuthError,
@@ -30,11 +30,11 @@ from core.provider.openai.errors import (
     PlanNotEnabled,
     friendly_failure,
 )
-from core.provider.openai.oauth import (
+from core.provider.chatgpt.auth import (
     PLAN_SCOPE,
     SCOPES,
     Endpoints,
-    SignIn,
+    ChatGPTSignIn,
     authorize_url,
     pkce_challenge,
     pkce_verifier,
@@ -62,8 +62,8 @@ def auth():
         yield fake
 
 
-def attempt(auth: FakeOpenAIAuth, open_browser, **options) -> SignIn:
-    return SignIn(
+def attempt(auth: FakeOpenAIAuth, open_browser, **options) -> ChatGPTSignIn:
+    return ChatGPTSignIn(
         no_proxy_client(),
         auth.endpoints,
         host_id=HOST_ID,
@@ -73,17 +73,22 @@ def attempt(auth: FakeOpenAIAuth, open_browser, **options) -> SignIn:
     )
 
 
-def run(sign_in: SignIn, timeout: float = 20.0) -> AccountRecord:
-    return asyncio.run(sign_in.run(timeout))
+async def result(sign_in: ChatGPTSignIn, timeout: float = 20.0) -> AccountRecord:
+    sign_in.start(timeout)
+    return await sign_in.result()
 
 
-def refused(sign_in: SignIn, timeout: float = 20.0) -> AuthError:
+def run(sign_in: ChatGPTSignIn, timeout: float = 20.0) -> AccountRecord:
+    return asyncio.run(result(sign_in, timeout))
+
+
+def refused(sign_in: ChatGPTSignIn, timeout: float = 20.0) -> AuthError:
     with pytest.raises(AuthError) as caught:
         run(sign_in, timeout)
     return caught.value
 
 
-def port_of(sign_in: SignIn) -> int:
+def port_of(sign_in: ChatGPTSignIn) -> int:
     port = urllib.parse.urlsplit(sign_in.redirect_uri or "").port
     assert port
     return port
@@ -221,9 +226,13 @@ def test_a_sign_in_checks_what_it_is_given(auth):
     with pytest.raises(ValueError):
         attempt(auth, print, client_id="dynamic_agent_client")
     with pytest.raises(ValueError):
-        SignIn(no_proxy_client(), auth.endpoints, host_id="", app_name=APP_NAME, open_browser=print)
+        ChatGPTSignIn(
+            no_proxy_client(), auth.endpoints, host_id="", app_name=APP_NAME, open_browser=print
+        )
     with pytest.raises(ValueError):
-        SignIn(no_proxy_client(), auth.endpoints, host_id=HOST_ID, app_name="", open_browser=print)
+        ChatGPTSignIn(
+            no_proxy_client(), auth.endpoints, host_id=HOST_ID, app_name="", open_browser=print
+        )
 
 
 # ---------------------------------------------------------------------------------------------- signing in
@@ -466,12 +475,12 @@ def test_a_sign_in_without_the_plan_scope_is_kept_but_cannot_pay(auth, tmp_path)
     assert auth.forms("token", "refresh_token") == []
 
 
-def ended(sign_in: SignIn, timeout: float = 20.0, *, during=None) -> tuple[AuthError, bool]:
+def ended(sign_in: ChatGPTSignIn, timeout: float = 20.0, *, during=None) -> tuple[AuthError, bool]:
     """The error that ends ``sign_in``, and whether its port was free right after it (checked while the event loop still
     runs: closing the loop would close a forgotten listener as well). ``during(sign_in)`` runs once it listens."""
 
     async def scenario() -> tuple[AuthError, bool]:
-        task = asyncio.create_task(sign_in.run(timeout))
+        task = asyncio.create_task(result(sign_in, timeout))
         if during is not None:
             while sign_in.url is None and not task.done():
                 await asyncio.sleep(0.01)
@@ -496,7 +505,7 @@ def test_a_browser_that_never_comes_back_times_out_and_frees_the_port(auth):
 def test_cancel_ends_the_attempt_and_frees_the_port(auth):
     listening: list[bool] = []
 
-    def cancel(sign_in: SignIn) -> None:
+    def cancel(sign_in: ChatGPTSignIn) -> None:
         listening.append(not port_is_free(port_of(sign_in)))
         sign_in.cancel()
 
@@ -603,16 +612,16 @@ def test_unreadable_signing_keys_or_token_answers_fail_the_sign_in(auth):
     assert error.code == "invalid_token_response" and "refresh_token, id_token" in error.message
 
 
-def test_a_sign_in_runs_once(auth):
+def test_a_sign_in_reuses_its_result_without_registering_or_exchanging_twice(auth):
     sign_in = attempt(auth, FakeBrowser(auth))
-    run(sign_in)
-    with pytest.raises(RuntimeError):
-        run(sign_in)
+    first = run(sign_in)
+    assert run(sign_in) is first
+    assert len(auth.forms("token")) == 1
 
 
 def test_signing_in_works_on_the_qt_event_loop(auth, loop):
     browser = FakeBrowser(auth)
-    record = loop.run_until_complete(attempt(auth, browser).run(20))
+    record = loop.run_until_complete(result(attempt(auth, browser), 20))
     browser.wait()
     assert record.signed_in and browser.pages[0][0] == 200
 

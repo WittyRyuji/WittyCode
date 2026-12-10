@@ -158,14 +158,13 @@ def test_a_stop_between_two_replace_attempts_leaves_the_target_alone(
     def locked_once(source, destination):
         attempts.append(1)
         if len(attempts) == 1:
+            ctx.abort.set()
             raise PermissionError(
                 13, "The process cannot access the file because it is being used by another process"
             )
         return real(source, destination)
 
     monkeypatch.setattr(os, "replace", locked_once)
-    monkeypatch.setattr(file_write, "REPLACE_RETRY_SECONDS", 0.05)
-    threading.Timer(0.01, ctx.abort.set).start()
     result = asyncio.run(
         registry.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx)
     )

@@ -15,7 +15,7 @@ import time
 
 import pytest
 
-from core.provider.openai import jwt
+from core.provider.chatgpt import jwt
 from core.provider.openai.errors import AuthError
 from tests.fake_openai_auth import (
     RsaKey,

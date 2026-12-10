@@ -13,11 +13,11 @@ import threading
 
 import pytest
 
-from core.provider.openai.accounts import AccountStore, TokenProvider
+from core.provider.chatgpt.account import AccountStore, TokenProvider
 from core.provider.openai.errors import AuthError, ChatGPTError
 from core.provider.common.http import HttpClient
-from core.provider.openai.oauth import Endpoints
-from core.provider.openai.subscription import PlanSubscription
+from core.provider.chatgpt.auth import Endpoints
+from core.provider.chatgpt.account import ChatGPTAccount
 
 
 def test_cancel_during_host_preparation_preserves_the_selected_account(tmp_path, monkeypatch):
@@ -26,7 +26,7 @@ def test_cancel_during_host_preparation_preserves_the_selected_account(tmp_path,
         http, endpoints = HttpClient(), Endpoints.for_issuer("http://127.0.0.1:9")
         loop, entered, resume = asyncio.get_running_loop(), asyncio.Event(), threading.Event()
         opened, changed, views = [], [], []
-        plan = PlanSubscription(
+        plan = ChatGPTAccount(
             store,
             TokenProvider(store, http, endpoints),
             http,
@@ -43,13 +43,13 @@ def test_cancel_during_host_preparation_preserves_the_selected_account(tmp_path,
             return "synthetic-host"
 
         monkeypatch.setattr(store, "host_id", hold_host)
-        plan.subscribe(views.append)
+        plan.add_listener(views.append)
         assert not store.root.exists() and plan.snapshot()["auth"] == "signed-out"
         login = asyncio.create_task(plan.login())
         try:
             await asyncio.wait_for(entered.wait(), 5)
             assert views[-1]["signingIn"] and plan.snapshot()["accounts"] == []
-            for change in (plan.login, plan.logout):
+            for change in (plan.login, plan.sign_out):
                 with pytest.raises(ChatGPTError) as error:
                     await change()
                 assert error.value.code == "busy"

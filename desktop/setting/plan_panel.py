@@ -13,7 +13,7 @@ import logging
 from collections.abc import Awaitable, Callable
 
 from core.provider.openai.errors import ChatGPTError, friendly_failure
-from core.provider.openai.subscription import PlanSubscription
+from core.provider.chatgpt.account import ChatGPTAccount
 from desktop.setting.profile import AppSettings
 from desktop.ui.platform import AppError
 
@@ -21,7 +21,7 @@ from desktop.ui.platform import AppError
 class PlanPanel:
     def __init__(
         self,
-        plan: PlanSubscription | None,
+        plan: ChatGPTAccount | None,
         settings: AppSettings,
         *,
         emit: Callable[[dict], None],
@@ -44,11 +44,11 @@ class PlanPanel:
             "chatgpt.welcomed": self.welcomed,
         }
         if plan is not None:
-            plan.subscribe(self._changed)
+            plan.add_listener(self._changed)
 
     def close(self) -> None:
         if self.plan is not None:
-            self.plan.unsubscribe(self._changed)
+            self.plan.remove_listener(self._changed)
 
     def _view(self, data: dict) -> dict:
         return {
@@ -79,7 +79,7 @@ class PlanPanel:
             return self.snapshot()
         return {**self._view(await asyncio.to_thread(self._data)), "available": True}
 
-    def _require(self) -> PlanSubscription:
+    def _require(self) -> ChatGPTAccount:
         if self.plan is None:
             raise AppError("ChatGPT Plan 在这个版本里不可用。")
         return self.plan
@@ -106,7 +106,7 @@ class PlanPanel:
         return await self._change(self._require().cancel_login())
 
     async def logout(self, params: dict) -> dict:
-        return await self._change(self._require().logout(params.get("clientId") or None))
+        return await self._change(self._require().sign_out(params.get("clientId") or None))
 
     async def use(self, params: dict) -> dict:
         return await self._change(self._require().use_account(str(params["clientId"])))

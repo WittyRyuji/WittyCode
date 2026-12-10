@@ -48,17 +48,18 @@ def shape_from_env(env: dict[str, str] | None = None) -> Shape:
     return Shape(**values)
 
 
-class PlanTransport:
-    def __init__(self, *, accounts, tokens, http, base_url, originator):
+class ChatGPTTransport:
+    def __init__(self, *, accounts, tokens, http, base_url, originator, model_info):
         self.accounts, self.tokens, self.http = accounts, tokens, http
         self.base_url, self.originator = base_url, originator
+        self.model_info = model_info
 
-    async def stream(self, request, *, speed, model_info) -> AsyncIterator[Event]:
+    async def stream(self, request, *, speed=None) -> AsyncIterator[Event]:
         model = str(request.get("model") or "")
         speed = speed if speed is not None and speed.model == model else None
         client_id = speed.client_id if speed is not None else self.accounts.active_id()
         token = await self.tokens.access_token(client_id)
-        info = model_info(model)
+        info = self.model_info(model)
         session_id = request.get("wc_session")
         body = {
             key: value

@@ -44,16 +44,16 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from core.provider.openai.accounts import AccountRecord
+from core.provider.chatgpt.account import AccountRecord
 from core.provider.common.http import HttpClient
-from core.provider.openai.oauth import (
+from core.provider.chatgpt.auth import (
     CALLBACK_HOST,
     CALLBACK_PATH,
     REGISTRATION_CLIENT_ID,
     RESOURCE,
     SCOPES,
     Endpoints,
-    SignIn,
+    ChatGPTSignIn,
 )
 
 APP_NAME = "WittyCode"
@@ -615,7 +615,7 @@ _AUTHORIZE_PARAMS = {
 
 
 class FakeBrowser:
-    """``open_browser`` for ``SignIn``. ``client_id`` None expects a first registration; otherwise a re-authorization
+    """``open_browser`` for ``ChatGPTSignIn``. ``client_id`` None expects a first registration; otherwise a re-authorization
     of that client with these hints. ``answer(callback) -> callback`` changes what the server sends back; ``favicon``
     asks the listener for ``/favicon.ico`` first, as browsers do."""
 
@@ -733,7 +733,7 @@ def _get(opener: urllib.request.OpenerDirector, url: str) -> tuple[int, str]:
 
 
 def signed_in(auth: FakeOpenAIAuth, store: Any = None, **options: Any) -> AccountRecord:
-    """A finished sign-in through ``SignIn`` and ``FakeBrowser``: a first registration, or (``client_id`` and the
+    """A finished sign-in through ``ChatGPTSignIn`` and ``FakeBrowser``: a first registration, or (``client_id`` and the
     hints in ``options``) a re-authorization."""
     browser = FakeBrowser(
         auth,
@@ -742,7 +742,7 @@ def signed_in(auth: FakeOpenAIAuth, store: Any = None, **options: Any) -> Accoun
         login_hint=options.get("login_hint"),
         consent=options.get("force_consent", False),
     )
-    attempt = SignIn(
+    attempt = ChatGPTSignIn(
         no_proxy_client(),
         auth.endpoints,
         host_id=HOST_ID,
@@ -751,6 +751,11 @@ def signed_in(auth: FakeOpenAIAuth, store: Any = None, **options: Any) -> Accoun
         store=store,
         **options,
     )
-    record = asyncio.run(attempt.run(20.0))
+
+    async def result():
+        attempt.start(20.0)
+        return await attempt.result()
+
+    record = asyncio.run(result())
     browser.wait()
     return record

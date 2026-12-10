@@ -48,7 +48,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, TypeVar
 
-from core.provider.openai import jwt
+from core.provider.chatgpt import jwt
 from core.provider.openai.errors import (
     REFRESH_TERMINAL_CODES,
     AuthError,
@@ -59,7 +59,7 @@ from core.provider.common.http import HttpClient
 from core.http_response import HttpResponse
 
 if TYPE_CHECKING:
-    from core.provider.openai.accounts import AccountRecord, AccountStore
+    from core.provider.chatgpt.account import AccountRecord, AccountStore
 
 log = logging.getLogger("desktop.chatgpt")
 
@@ -192,16 +192,16 @@ class _Callback:
     scopes: tuple[str, ...]
 
 
-class SignIn:
+class ChatGPTSignIn:
     """One attempt to sign in, from opening the browser to a verified ``AccountRecord``.
 
     ``client_id`` None registers a new client (a new account, or another registration of one); otherwise it is the
     saved client id of the account to authorize again (with its last ID token as ``id_token_hint`` and its email as
     ``login_hint``, when known). ``open_browser(url)`` opens the system browser; it may be a coroutine function.
-    ``store``, when given, gets the verified record (saved, then made the active account) before ``run`` returns, and
+    ``store``, when given, gets the verified record (saved, then made the active account) before ``result`` returns, and
     tells which account (``sub``) a re-authorization must come back with. ``port`` 0 takes any free port.
 
-    While ``run`` waits for the browser, ``redirect_uri`` and ``url`` are set (``url`` is for a "copy this link"
+    While the attempt waits for the browser, ``redirect_uri`` and ``url`` are set (``url`` is for a "copy this link"
     fallback; it can carry the ID token, so it is never logged). ``issued_client_id`` is set as soon as a callback is
     accepted: a registration whose code exchange then fails is retried with that id, not registered again.
     """
@@ -249,7 +249,7 @@ class SignIn:
         self.redirect_uri: str | None = None
         self.url: str | None = None
         self.issued_client_id: str | None = client_id
-        self._started = False
+        self._task: asyncio.Task[AccountRecord] | None = None
         self._cancel_requested = False
         self._callback: asyncio.Future[_Callback] | None = None
         self._outcome: asyncio.Future[bool] | None = None
@@ -258,7 +258,7 @@ class SignIn:
         self._answering: set[asyncio.Task[Any]] = set()
 
     def cancel(self) -> None:
-        """End the attempt: ``run`` raises ``AuthError(code="cancelled")``. Any time, from any thread."""
+        """End the attempt: ``result`` raises ``AuthError(code="cancelled")``. Any time, from any thread."""
         self._cancel_requested = True
         stop = self._stop
         if stop is None or stop.done():
@@ -276,13 +276,21 @@ class SignIn:
             ):  # (the loop is closed: nothing is waiting any more)
                 loop.call_soon_threadsafe(_resolve, stop)
 
-    async def run(self, timeout: float = SIGN_IN_SECONDS) -> AccountRecord:
-        """Listen on the loopback, open the browser, wait for the callback (at most ``timeout`` seconds), exchange the
-        code and verify the ID token. Raises ``AuthError`` (``timeout``, ``cancelled``, ``access_denied``, ...) or a
-        ``ChatGPTError`` of the network; the listener is closed in every case."""
-        if self._started:
-            raise RuntimeError("a SignIn runs once; make a new one for another attempt")
-        self._started = True
+    def start(self, timeout: float = SIGN_IN_SECONDS) -> None:
+        """Start this attempt once; repeated starts share its existing operation and result."""
+        if self._task is None:
+            self._task = asyncio.create_task(self._run(timeout))
+            self._task.add_done_callback(
+                lambda task: None if task.cancelled() else task.exception()
+            )
+
+    async def result(self) -> AccountRecord:
+        self.start()
+        assert self._task is not None
+        return await self._task
+
+    async def _run(self, timeout: float) -> AccountRecord:
+        """Listen, open the browser, verify the callback and close the listener in every outcome."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
         self._callback = loop.create_future()
@@ -479,7 +487,7 @@ class SignIn:
         return _Callback(code=code, client_id=client_id, scopes=_scopes(params.get("scope")))
 
     async def _exchange(self, callback: _Callback, redirect_uri: str) -> AccountRecord:
-        from core.provider.openai.accounts import AccountRecord
+        from core.provider.chatgpt.account import AccountRecord
 
         endpoints = self._endpoints
         started = self._clock()

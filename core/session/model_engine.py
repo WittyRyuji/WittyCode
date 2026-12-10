@@ -29,15 +29,15 @@ from core.prompt.handoff import Handoff
 from core.provider.api import is_api_model
 from core.provider.api.transport import ApiTransport, model_of
 from core.provider.inference import Event, Shape
-from core.provider.openai.accounts import AccountStore, TokenProvider
+from core.provider.chatgpt.account import AccountStore, TokenProvider
 from core.provider.chatgpt.models import ChatGPTModels, TurnServiceTier
 from core.provider.openai.errors import ChatGPTError
 from core.provider.common.http import HttpClient
 from core.provider.model import ModelInfo
-from core.provider.openai.oauth import Endpoints
-from core.provider.openai.plan_transport import PlanTransport, shape_from_env
+from core.provider.chatgpt.auth import Endpoints
+from core.provider.chatgpt.transport import ChatGPTTransport, shape_from_env
 from core.provider.common.responses import BASE_URL
-from core.provider.openai.subscription import PlanSubscription
+from core.provider.chatgpt.account import ChatGPTAccount
 from core.session.indexed_store import IndexedSessionStore
 from core.session.owned_sessions import OwnedSessions, SessionScopeError
 from core.session.record import SavedRow
@@ -119,12 +119,13 @@ class ModelSessionEngine:
         """The shared memory, when there is one: every conversation is given its MCP server."""
         self.hooks = Hooks()
         self._listeners: list[Callable[[HarnessSession, str], None]] = []
-        self.plan_transport = PlanTransport(
+        self.plan_transport = ChatGPTTransport(
             accounts=self.accounts,
             tokens=self.tokens,
             http=self.http,
             base_url=self.base_url,
             originator=APP_NAME.lower(),
+            model_info=lambda model: self.plan_directory.model_info(model),
         )
         self.plan_directory = ChatGPTModels(
             self.accounts,
@@ -134,7 +135,7 @@ class ModelSessionEngine:
             publish=lambda: self.subscription.publish(),
             clock=clock,
         )
-        self.subscription = PlanSubscription(
+        self.subscription = ChatGPTAccount(
             self.accounts,
             self.tokens,
             self.http,
@@ -202,11 +203,7 @@ class ModelSessionEngine:
                 async for event in events:
                     yield event
             return
-        async with contextlib.aclosing(
-            self.plan_transport.stream(
-                request, speed=speed, model_info=self.plan_directory.model_info
-            )
-        ) as events:
+        async with contextlib.aclosing(self.plan_transport.stream(request, speed=speed)) as events:
             async for event in events:
                 yield event
 

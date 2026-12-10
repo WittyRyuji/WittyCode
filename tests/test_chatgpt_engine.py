@@ -112,7 +112,7 @@ def test_a_second_sign_in_while_one_is_open_is_refused_and_the_open_one_is_shown
     async def go() -> None:
         engine = make_engine(tmp_path, None, signed_in=False, endpoints=auth.endpoints)
         seen: list[dict[str, Any]] = []
-        engine.subscription.subscribe(seen.append)
+        engine.subscription.add_listener(seen.append)
         engine.subscription.open_browser = lambda url: None  # (the user is still at the browser)
         first = asyncio.ensure_future(engine.subscription.login())
         await until(lambda: engine.subscription.snapshot().get("signingIn"))

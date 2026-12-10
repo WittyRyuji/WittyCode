@@ -16,7 +16,7 @@ import json
 
 import pytest
 
-from core.provider.openai.plan_transport import SHAPE_ENV, shape_from_env
+from core.provider.chatgpt.transport import SHAPE_ENV, shape_from_env
 from core.provider.inference import Shape, developer_message
 from core.provider.common.responses import build_request, can_cache_developer_instructions
 from core.prompt.input import user_message

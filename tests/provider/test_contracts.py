@@ -14,7 +14,9 @@ import asyncio
 import subprocess
 import sys
 
-from core.provider.contracts import Models, Stream, Transport
+from core.provider.contracts import Account, Models, SignIn, Stream, Transport
+from core.provider.chatgpt.auth import ChatGPTSignIn
+from tests.fake_openai_auth import FakeBrowser, FakeOpenAIAuth
 from core.provider.inference import Finished, TextDelta
 from core.provider.model import ModelInfo
 from core.provider.common.responses import build_request
@@ -54,7 +56,7 @@ def test_models_and_stream_contracts_use_the_production_plan_directory_and_trans
             engine = make_engine(tmp_path, peer)
             try:
                 models: Models = engine.plan_directory
-                transport: Transport = engine
+                transport: Transport = engine.plan_transport
                 stream: Stream = transport.stream
                 assert isinstance(models, Models) and isinstance(transport, Transport)
                 assert isinstance(stream, Stream)
@@ -76,6 +78,45 @@ def test_models_and_stream_contracts_use_the_production_plan_directory_and_trans
                 assert len(peer.requests) == 1 and peer.requests[0]["model"] == model.id
                 models.invalidate()
                 assert models.model_window(model.id) is None
+            finally:
+                await engine.close_all()
+
+    asyncio.run(run())
+
+
+def test_plan_account_and_sign_in_execute_the_shared_contracts(tmp_path):
+    async def run():
+        with FakeOpenAIAuth() as auth:
+            engine = make_engine(tmp_path, None, signed_in=False, endpoints=auth.endpoints)
+            try:
+                account: Account = engine.subscription
+                assert isinstance(account, Account) and account.snapshot()["auth"] == "signed-out"
+                host = engine.accounts.host_id()
+                browser = FakeBrowser(auth, host_id=host, app_name="Contract")
+                flow: SignIn = ChatGPTSignIn(
+                    engine.http,
+                    auth.endpoints,
+                    host_id=host,
+                    app_name="Contract",
+                    open_browser=browser,
+                    store=engine.accounts,
+                )
+                assert isinstance(flow, SignIn)
+                flow.start()
+                flow.start()
+                record = await flow.result()
+                assert await flow.result() is record and len(auth.forms("token")) == 1
+                browser.wait()
+                assert account.snapshot()["auth"] == "signed-in"
+                views = []
+                account.add_listener(views.append)
+                signed_out = await account.sign_out(record.client_id)
+                assert signed_out["auth"] == "signed-out" and views[-1] == signed_out
+                assert len(auth.forms("revoke")) == 1
+                account.remove_listener(views.append)
+                before = list(views)
+                await account.sign_out()
+                assert views == before
             finally:
                 await engine.close_all()
 

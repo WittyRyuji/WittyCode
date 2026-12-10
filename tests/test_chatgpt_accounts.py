@@ -23,15 +23,15 @@ from datetime import datetime, timezone
 
 import pytest
 
-from core.provider.openai import accounts as accounts_module
-from core.provider.openai.accounts import (
+from core.provider.chatgpt import account as accounts_module
+from core.provider.chatgpt.account import (
     AccountRecord,
     AccountStore,
     TokenProvider,
     sign_out,
 )
 from core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
-from core.provider.openai.oauth import SCOPES
+from core.provider.chatgpt.auth import SCOPES
 from tests.fake_openai_auth import HOST_ID, FakeOpenAIAuth, no_proxy_client, signed_in
 
 

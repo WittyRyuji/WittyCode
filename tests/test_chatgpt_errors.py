@@ -32,10 +32,11 @@ def test_the_codes_the_oauth_module_raises_are_all_worded():
     import re
     from pathlib import Path
 
-    folder = Path(errors.__file__).parent
+    from core.provider.chatgpt import auth
+
+    folder = Path(auth.__file__).parent
     source = "\n".join(
-        (folder / name).read_text(encoding="utf-8")
-        for name in ("oauth.py", "accounts.py", "subscription.py")
+        (folder / name).read_text(encoding="utf-8") for name in ("auth.py", "account.py")
     )
     raised = set(re.findall(r'code="([a-z_]+)"', source))
     # (codes of OpenAI's own answers and of the network are worded elsewhere)
