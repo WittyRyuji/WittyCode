@@ -98,7 +98,7 @@ GROUPS: dict[str, tuple[str, str]] = {
     "core/fusion/discussion": ("Fusion · 讨论与取证", "讨论席和只读取证。"),
     "core/fusion/native": (
         "Fusion · 原生席位守卫",
-        "Fusion 自己的原生席位部分：工具桥、工具白名单与报告守卫、席位绑定。会话传输在 provider。",
+        "Fusion 自己的原生席位部分：工具桥、报告与路由提交守卫、席位绑定；许可请求按 Main 档位裁决，不设工具白名单。会话传输在 provider。",
     ),
     "core/fusion/drive": ("Fusion · Drive", "主模型和专家共享的本地存储。"),
     "core/session": (
@@ -601,7 +601,7 @@ move(
 )
 new(
     f"{F}/native/guard.py",
-    "原生席位的工具白名单、报告与路由提交守卫（来自 acp.py、factory_guard.py 的 Fusion 部分）。",
+    "原生席位的报告与路由提交守卫（来自 acp.py、factory_guard.py 的 Fusion 部分）；不再按工具白名单拒绝原生工具，许可请求按 Main 档位裁决（F12）。",
 )
 merge(f"{F}/native_seat.py", f"{F}/native/seat.py", "席位绑定到 provider 的 GuardedRunner。")
 merge(f"{F}/factory_seat.py", f"{F}/native/seat.py", "Factory 席位与通用席位合并。")
