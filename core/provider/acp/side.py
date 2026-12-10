@@ -32,8 +32,8 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from core.session.side_policy import cheapness, finish, lowest_effort, reason, settle
-from core.provider.acp.session_options import CONFIG_SECONDS
-from core.provider.acp.rpc import NEW_SESSION_SECONDS
+from core.provider.acp.options import CONFIG_SECONDS
+from core.provider.acp.connection import NEW_SESSION_SECONDS
 from core.provider.acp.errors import DevinError, DevinRpcError
 from core.provider.acp.items import prompt_blocks
 from core.provider.acp.models import current_value, model_entries, thought_levels
@@ -42,7 +42,7 @@ from core.session import title as session_title
 
 if TYPE_CHECKING:
     from core.provider.acp.engine import DevinEngine
-    from core.provider.ordered_rpc import OrderedRpcClient
+    from core.provider.acp.ordered import OrderedRpcClient
 
 log = logging.getLogger("desktop.devin.side")
 

@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 """Errors of the Devin engine, and how they are put into words for the user.
 
-The JSON-RPC client is ``core.provider.jsonrpc``, so what it raises are the ``EngineError`` family
+The JSON-RPC client is ``core.provider.acp.jsonrpc``, so what it raises are the ``EngineError`` family
 (``core.provider.process_errors``); ``friendly_failure`` here words them with Devin's name.
 """
 

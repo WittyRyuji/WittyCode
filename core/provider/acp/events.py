@@ -19,7 +19,7 @@ from core.session.context import ContextState
 from core.provider.acp import items
 from core.provider.acp.policy import level_of
 from core.session.turn import PromptStatus, ToolStatus, Turn, TurnStatus
-from core.provider.acp.wire_values import OUTPUT_KEEP_CHARS, _text
+from core.provider.acp.values import OUTPUT_KEEP_CHARS, _text
 
 log = logging.getLogger("desktop.devin")
 

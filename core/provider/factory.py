@@ -18,7 +18,7 @@ import sys
 from typing import Any
 import uuid
 
-from core.provider.ordered_rpc import OrderedRpcClient
+from core.provider.acp.ordered import OrderedRpcClient
 
 EXEC_ARGS = ("exec", "--input-format", "stream-jsonrpc", "--output-format", "stream-jsonrpc")
 

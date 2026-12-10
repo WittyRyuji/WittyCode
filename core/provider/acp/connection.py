@@ -21,12 +21,12 @@ from dataclasses import dataclass, replace
 from typing import Any, Protocol
 from core.provider.acp.errors import DevinRpcError
 from core.provider.acp.policy import CANCELLED
-from core.provider.ordered_rpc import OrderedRpcClient
+from core.provider.acp.ordered import OrderedRpcClient
 import contextlib
 import logging
 from core.provider.acp.errors import DevinError, DevinProcessError, friendly_failure
 from core.provider.acp.history import Replay
-from core.provider.acp.wire_values import _text
+from core.provider.acp.values import _text
 from core.session.lifecycle import HandleLifecycle
 from core.session.state import SessionState
 from core.session.transcript import Transcript

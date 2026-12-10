@@ -21,7 +21,7 @@ from typing import Any
 
 from core.provider.acp.engine import DevinEngine
 from core.provider.acp.locate import DevinBinary
-from core.provider.ordered_rpc import OrderedRpcClient
+from core.provider.acp.ordered import OrderedRpcClient
 from desktop.setting.profile import AppSettings, default_settings_path
 
 FAKE = Path(__file__).with_name("fake_devin.py")

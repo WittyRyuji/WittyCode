@@ -33,7 +33,7 @@ from core.prompt.context_envelope import wrap as wrap_context
 from core.prompt.outgoing import assemble
 from core.provider.acp import items
 from core.provider.acp.errors import DevinError, friendly_failure
-from core.provider.acp.wire_values import _text
+from core.provider.acp.values import _text
 from core.provider.inference import Usage
 from core.session.state import SessionState, SteerOutcome
 from core.session.turn import Turn, TurnStatus, UserBlock

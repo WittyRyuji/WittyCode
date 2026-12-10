@@ -56,8 +56,8 @@ from core.provider.acp.history import Replay
 from core.provider.acp.interaction import AcpInteraction
 from core.provider.acp.turn import NativeTurns, PromptDelivery
 from core.session.handle import SessionHandle
-from core.provider.acp.session_options import SessionOptions
-from core.provider.acp.rpc import NativeLifecycle
+from core.provider.acp.options import SessionOptions
+from core.provider.acp.connection import NativeLifecycle
 from core.session.context import ContextState
 from core.session.input_receipt import InputReceipt
 from core.session.state import LiveSettings, SessionState, SteerOutcome

@@ -16,7 +16,7 @@ import sys
 import textwrap
 
 from core.provider.acp.errors import DevinProcessError
-from core.provider.ordered_rpc import OrderedRpcClient
+from core.provider.acp.ordered import OrderedRpcClient
 
 ECHO = textwrap.dedent(
     """

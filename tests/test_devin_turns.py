@@ -833,7 +833,7 @@ def test_the_session_comes_back_with_the_settings_it_had(tmp_path):
 def test_reconnecting_cannot_fall_back_to_an_unconfirmed_model_or_replay_the_prompt(
     tmp_path, monkeypatch
 ):
-    from core.provider.ordered_rpc import OrderedRpcClient
+    from core.provider.acp.ordered import OrderedRpcClient
 
     async def scenario():
         harness = make_engine(tmp_path)

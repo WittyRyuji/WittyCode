@@ -23,9 +23,9 @@ from pathlib import Path
 from typing import Any
 
 from core.provider.process_errors import EngineRpcError
-from core.provider.jsonrpc import INTERNAL_ERROR, JsonRpcClient
+from core.provider.acp.jsonrpc import INTERNAL_ERROR, JsonRpcClient
 
-log = logging.getLogger("core.provider.ordered_rpc")
+log = logging.getLogger("core.provider.acp.ordered")
 
 
 class OrderedRpcClient(JsonRpcClient):

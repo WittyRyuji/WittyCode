@@ -15,7 +15,7 @@ import sys
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from core.provider.jsonrpc import CREATE_NO_WINDOW
+from core.provider.acp.jsonrpc import CREATE_NO_WINDOW
 from core.provider.acp.errors import DevinNotFoundError, DevinProcessError
 from core.provider.acp.locate import DevinBinary, locate_devin
 

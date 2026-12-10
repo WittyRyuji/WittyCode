@@ -13,7 +13,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from core.provider.ordered_rpc import OrderedRpcClient
+from core.provider.acp.ordered import OrderedRpcClient
 from tests.devin_support import make_engine
 
 

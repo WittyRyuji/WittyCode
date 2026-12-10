@@ -16,7 +16,7 @@ import pytest
 
 from core.provider.acp.errors import DevinError, DevinProcessError, DevinRpcError
 from core.provider.acp.turn import PromptDelivery
-from core.provider.acp.session_options import SessionOptions
+from core.provider.acp.options import SessionOptions
 from core.provider.acp.engine import WarmConnection
 
 

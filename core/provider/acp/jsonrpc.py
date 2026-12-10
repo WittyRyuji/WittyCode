@@ -42,7 +42,7 @@ from core.provider.process_errors import (
 
 __all__ = ["CREATE_NO_WINDOW", "INTERNAL_ERROR", "METHOD_NOT_FOUND", "JsonRpcClient"]
 
-log = logging.getLogger("core.provider.jsonrpc")
+log = logging.getLogger("core.provider.acp.jsonrpc")
 
 CREATE_NO_WINDOW = 0x08000000
 READ_CHUNK = 1 << 16

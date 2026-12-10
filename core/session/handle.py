@@ -11,7 +11,7 @@
 The own loop's ``HarnessSession`` and the native ``DevinController`` are both a ``SessionHandle``:
 listeners, background work, the open/busy/evicted questions, the title the sidebar shows, and the
 steps of opening, closing and reconnecting. Those steps are the engine's ``lifecycle`` owner
-(``core/session/service.py`` for the own loop, ``core/provider/acp/rpc.py`` for ACP); the states
+(``core/session/service.py`` for the own loop, ``core/provider/acp/connection.py`` for ACP); the states
 they move through are ``core/session/lifecycle.py``. An engine's class keeps only its own fields
 and what its protocol needs.
 """

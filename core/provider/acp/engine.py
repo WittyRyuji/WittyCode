@@ -49,7 +49,7 @@ from core.provider.acp.errors import (
     DevinProcessError,
     DevinRpcError,
 )
-from core.provider.acp.rpc import CLOSE_SECONDS, ClientRoute, Endpoints
+from core.provider.acp.connection import CLOSE_SECONDS, ClientRoute, Endpoints
 from core.provider.acp.locate import DevinBinary
 from core.provider.acp.models import (
     DevinModel,
@@ -58,9 +58,9 @@ from core.provider.acp.models import (
     model_entries,
     thought_levels,
 )
-from core.provider.acp.session_options import SessionOptions
+from core.provider.acp.options import SessionOptions
 from core.provider.acp.policy import DEFAULT_LEVEL, normalize_level
-from core.provider.ordered_rpc import OrderedRpcClient
+from core.provider.acp.ordered import OrderedRpcClient
 from core.prompt.handoff import Handoff
 from core.extension.hooks import Hooks
 from core.memory.launch import MemoryLaunch
