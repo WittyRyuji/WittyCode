@@ -150,8 +150,12 @@
       ]
     },
     "P4": {
-      "state": "pending",
-      "cases": []
+      "state": "partial",
+      "cases": [
+        "tests/test_devin_turns.py::test_shared_session_uses_the_injected_runtime_identity_for_an_actual_turn",
+        "tests/test_acp_session_contract.py::test_profile_model_and_thought_keys_drive_configure_change_and_restore",
+        "tests/test_acp_session_contract.py::test_native_permission_modes_are_injected_for_configuration_restore_and_changes"
+      ]
     },
     "P5": {
       "state": "pending",
@@ -484,7 +488,9 @@
       "test_devin_account_uses_the_neutral_contract_and_owns_its_listeners",
       "test_native_permission_modes_are_injected_for_configuration_restore_and_changes",
       "test_park_racing_two_wakes_restores_once_after_detaching_the_old_client",
+      "test_profile_model_and_thought_keys_drive_configure_change_and_restore",
       "test_rejected_first_prompt_is_a_draft_but_unknown_delivery_never_is",
+      "test_shared_failure_wording_uses_the_supplied_backend_name",
       "test_shared_option_readers_keep_other_backend_keys_and_model_names",
       "test_shared_permission_values_preserve_foreign_ids_names_and_native_kinds",
       "test_unconfirmed_model_or_effort_refuses_restore_before_the_prompt"
@@ -1896,6 +1902,7 @@
       "test_refusing_answers_with_the_reject_option_devin_offered",
       "test_saying_something_to_a_session_that_is_not_running_is_not_a_steer",
       "test_settings_change_while_the_session_is_open",
+      "test_shared_session_uses_the_injected_runtime_identity_for_an_actual_turn",
       "test_stopping_a_turn_ends_it_as_stopped_and_still_counts_what_it_used",
       "test_stopping_with_a_question_open_answers_it_cancelled",
       "test_switching_to_bypass_from_a_prompt_changes_the_permission_level",

@@ -33,7 +33,7 @@ from core.session.state import SessionState
 from core.session.transcript import Transcript
 
 if TYPE_CHECKING:
-    from core.provider.acp.options import PermissionModes
+    from core.provider.acp.options import SessionProfile
 
 
 class SessionEndpoint(Protocol):
@@ -113,7 +113,8 @@ class SessionManager(Protocol):
     models: Any
     hooks: Any
     settings: Any
-    session_policy: PermissionModes
+    session_profile: SessionProfile
+    enabled: bool
     account_service: Any
     open_url: Callable[[str], Any] | None
     rating_stream: Any
@@ -194,7 +195,7 @@ class NativeLifecycle:
             client = await host.manager.connection()
             try:
                 if not host.manager.can_park:
-                    raise DevinError("当前 Devin 不支持恢复原生会话。")
+                    raise DevinError(f"当前 {host.profile.name} 不支持恢复原生会话。")
                 await host.manager.account_service.ensure_signed_in()
                 loaded = await self.load(client, show=show_history, strict=True)
                 assert loaded is not None and host.session_id
@@ -203,7 +204,7 @@ class NativeLifecycle:
                     kept = replace(host.selection)
                 await kept.restore(client, host.session_id, loaded.get("configOptions"))
                 if not client.running or host._close_requested:
-                    raise DevinError("Devin 连接未就绪。")
+                    raise DevinError(f"{host.profile.name} 连接未就绪。")
             except BaseException:
                 host.manager.endpoints.detach(host)
                 host.transport.client = None
@@ -218,7 +219,7 @@ class NativeLifecycle:
     async def open_new(self) -> None:
         host = self.host
         memory = host.manager.memory
-        host.preface = memory.brief_for("devin", host.project) if memory is not None else ""
+        host.preface = memory.brief_for(host.engine, host.project) if memory is not None else ""
         await self.opened(self.start_session())
 
     async def open_saved(self) -> None:
@@ -268,7 +269,7 @@ class NativeLifecycle:
                     await close_native(client, session_id)
                 return
             host.state = SessionState.CLOSED
-            host.last_error = friendly_failure(error)
+            host.last_error = friendly_failure(error, backend=host.profile.name)
             host.transcript.add_error(host.last_error)
             host._notify("state")
             return
@@ -288,7 +289,7 @@ class NativeLifecycle:
             raise
         except Exception as error:
             if not host._close_requested:
-                self.give_up(friendly_failure(error))
+                self.give_up(friendly_failure(error, backend=host.profile.name))
             return
         result = await self.load(client, show=True)
         if result is None:
@@ -326,7 +327,7 @@ class NativeLifecycle:
             if strict:
                 raise
             if not host._close_requested:
-                self.give_up(friendly_failure(error))
+                self.give_up(friendly_failure(error, backend=host.profile.name))
             return None
         finally:
             host._replay = None
@@ -369,7 +370,9 @@ class NativeLifecycle:
             host.manager._forget(host)
 
         self.states.abandoned(
-            "" if isinstance(error, asyncio.CancelledError) else friendly_failure(error),
+            ""
+            if isinstance(error, asyncio.CancelledError)
+            else friendly_failure(error, backend=host.profile.name),
             release=host.interaction.expire,
             after=forget,
         )
@@ -422,7 +425,7 @@ class NativeLifecycle:
         host.delivery.keep_possible_delivery()
         host.interaction.expire()
         self.states.lost(
-            friendly_failure(error),
+            friendly_failure(error, backend=host.profile.name),
             host._turn,
             end_turn=lambda turn: host._end_turn(turn, quiet=True),
         )
@@ -439,7 +442,9 @@ class NativeLifecycle:
             async with host.transport.gate:
                 await self.restore(show_history=not host._history_loaded)
 
-        await self.states.reconnect(restore, describe=friendly_failure)
+        await self.states.reconnect(
+            restore, describe=lambda error: friendly_failure(error, backend=host.profile.name)
+        )
 
     async def update_settings(
         self,
@@ -459,7 +464,9 @@ class NativeLifecycle:
                     model=model, reasoning=reasoning, autonomy=autonomy
                 )
         except DevinError as error:
-            host.transcript.add_notice(f"设置更新失败：{friendly_failure(error)}")
+            host.transcript.add_notice(
+                f"设置更新失败：{friendly_failure(error, backend=host.profile.name)}"
+            )
             host._changed()
             return False
         finally:

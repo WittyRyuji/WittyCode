@@ -175,7 +175,7 @@ class DevinAccount:
                     binary,
                     self._status,
                     signing_in=self._login is not None,
-                    error=friendly_failure(error),
+                    error=friendly_failure(error, backend="Devin"),
                 )
             if generation != self._generation:
                 return {**self.snapshot(), "error": "Devin 的路径已改，请重新检查登录状态。"}

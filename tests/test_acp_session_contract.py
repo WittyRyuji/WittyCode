@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from core.provider.contracts import Account
-from core.provider.devin import policy as devin_policy
+from core.provider.devin.session import DevinSessionProfile
 from core.provider.acp.errors import DevinError, DevinProcessError, DevinRpcError
 from core.provider.acp.turn import PromptDelivery
 from core.provider.acp.options import (
@@ -68,14 +68,25 @@ def test_native_permission_modes_are_injected_for_configuration_restore_and_chan
         option_label=lambda _id, name: name,
     )
 
+    profile = SimpleNamespace(
+        policy=policy,
+        name="Native test agent",
+        source=DevinSessionProfile().source,
+        model_option="native-model",
+        thought_option="native-effort",
+        mode_option="native-access",
+        side_level="review",
+        account_field="accountId",
+    )
+
     async def scenario():
-        selection = SessionOptions(policy, requested="kept", model="kept")
+        selection = SessionOptions(profile, requested="kept", model="kept")
         assert selection.autonomy == "review"
         current = [
-            {"id": "model", "currentValue": "kept"},
-            {"id": "mode", "currentValue": "inspect-native"},
+            {"id": "native-model", "currentValue": "kept"},
+            {"id": "native-access", "currentValue": "inspect-native"},
         ]
-        selection.observe([{"id": "mode", "currentValue": "change-native"}])
+        selection.observe([{"id": "native-access", "currentValue": "change-native"}])
         assert selection.autonomy == "edit"
         client = SimpleNamespace(request=AsyncMock(return_value={}))
         notices = []
@@ -93,6 +104,88 @@ def test_native_permission_modes_are_injected_for_configuration_restore_and_chan
         assert selection.autonomy == "review"
 
     asyncio.run(scenario())
+
+
+def test_profile_model_and_thought_keys_drive_configure_change_and_restore():
+    from dataclasses import replace
+
+    profile = replace(
+        DevinSessionProfile(),
+        model_option="native-model",
+        thought_option="native-effort",
+        mode_option="native-access",
+    )
+
+    async def scenario():
+        values = {
+            "native-model": "default",
+            "native-effort": "quick",
+            "native-access": "accept-edits",
+        }
+        calls = []
+
+        def options():
+            choices = {
+                "native-model": ("default", "chosen", "next"),
+                "native-effort": ("quick", "careful"),
+                "native-access": ("accept-edits",),
+            }
+            return [
+                {
+                    "id": key,
+                    "currentValue": value,
+                    "options": [{"value": item} for item in choices[key]],
+                }
+                for key, value in values.items()
+            ]
+
+        async def request(method, params, **_kwargs):
+            calls.append((method, params))
+            values[params["configId"]] = params["value"]
+            return {"configOptions": options()}
+
+        client = SimpleNamespace(request=request)
+        selection = SessionOptions(profile, requested="chosen", reasoning="careful")
+        configured = await selection.configure(client, "native", options(), lambda _: None)
+        selection.observe(configured)
+        assert selection.model == "chosen" and selection.reasoning == "careful"
+        await selection.change(
+            client,
+            "native",
+            model="next",
+            reasoning="quick",
+            autonomy=None,
+            on_model=lambda _: None,
+        )
+        assert selection.model == "next" and selection.reasoning == "quick"
+        values.update({"native-model": "default", "native-effort": "careful"})
+        await selection.restore(client, "native", options())
+        assert values["native-model"] == "next" and values["native-effort"] == "quick"
+        assert [params["configId"] for _method, params in calls] == [
+            "native-model",
+            "native-effort",
+            "native-model",
+            "native-effort",
+            "native-model",
+            "native-effort",
+        ]
+        assert all(method == "session/set_config_option" for method, _params in calls)
+
+    asyncio.run(scenario())
+
+
+def test_shared_failure_wording_uses_the_supplied_backend_name():
+    from core.provider.acp.errors import friendly_failure
+
+    assert (
+        friendly_failure(DevinProcessError("closed", closed=True), backend="Native test agent")
+        == "与 Native test agent 的连接已关闭。"
+    )
+    assert (
+        friendly_failure(DevinRpcError(-32000, "wire detail"), backend="Native test agent")
+        == "Native test agent 报错：wire detail"
+    )
+    assert friendly_failure(DevinProcessError("closed", closed=True)) == "与 ACP 的连接已关闭。"
 
 
 def test_shared_permission_values_preserve_foreign_ids_names_and_native_kinds():
@@ -197,7 +290,7 @@ def test_park_racing_two_wakes_restores_once_after_detaching_the_old_client():
 
 def test_unconfirmed_model_or_effort_refuses_restore_before_the_prompt():
     async def scenario():
-        selection = SessionOptions(devin_policy, model="kept", reasoning="high")
+        selection = SessionOptions(DevinSessionProfile(), model="kept", reasoning="high")
         current = [{"id": "model", "currentValue": "other"}]
         client = SimpleNamespace(request=AsyncMock(return_value={}))
         with pytest.raises(DevinError, match="未确认原模型"):

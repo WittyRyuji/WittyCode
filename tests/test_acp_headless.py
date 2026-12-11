@@ -92,6 +92,7 @@ def test_native_permission_can_be_answered_synchronously_but_not_after_a_rebind(
             quiet=lambda: False,
             open_url=lambda _: None,
             changed=changed,
+            source_name="Native test agent",
         )
         reply = await asyncio.wait_for(service.request("session/request_permission", params, 1), 1)
         assert reply["outcome"]["optionId"] == "allow_once"

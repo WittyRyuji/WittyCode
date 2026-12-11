@@ -37,21 +37,21 @@ class DevinSignedOutError(DevinError):
         super().__init__(message or "Devin 还没有登录：请先在「设置 → 账号与模型」里登录。")
 
 
-def friendly_failure(error: BaseException) -> str:
+def friendly_failure(error: BaseException, *, backend: str = "ACP") -> str:
     """One sentence for the user (Chinese, like the rest of the page)."""
     if isinstance(error, (DevinNotFoundError, DevinSignedOutError)):
         return str(error)
     if isinstance(error, DevinProcessError):
         if error.closed:
-            return "与 Devin 的连接已关闭。"
+            return f"与 {backend} 的连接已关闭。"
         code = f"（exit code {error.exit_code}）" if error.exit_code is not None else ""
-        return f"Devin 进程异常退出{code}。"
+        return f"{backend} 进程异常退出{code}。"
     if isinstance(error, DevinTimeoutError):
-        return f"Devin 没有及时响应：{error}。"
+        return f"{backend} 没有及时响应：{error}。"
     if isinstance(error, DevinRpcError):
-        return f"Devin 报错：{error.message.strip() or error.code}"
+        return f"{backend} 报错：{error.message.strip() or error.code}"
     if isinstance(error, DevinError):
-        return f"Devin 出错：{error}"
+        return f"{backend} 出错：{error}"
     return f"{type(error).__name__}: {error}"
 
 

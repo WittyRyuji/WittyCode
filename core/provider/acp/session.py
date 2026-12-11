@@ -43,7 +43,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 from core.harness import rating
 from core.harness.attempt import RunHandle
@@ -51,12 +51,12 @@ from core.memory.launch import new_run
 from core.prompt.attachment import Attachment
 from core.prompt.handoff import Handoff
 from core.provider.acp import items
-from core.provider.acp.events import DevinEvents
+from core.provider.acp.events import AcpEvents
 from core.provider.acp.history import Replay
 from core.provider.acp.interaction import AcpInteraction
 from core.provider.acp.turn import NativeTurns, PromptDelivery
 from core.session.handle import SessionHandle
-from core.provider.acp.options import SessionOptions
+from core.provider.acp.options import SessionOptions, SessionProfile
 from core.provider.acp.connection import NativeLifecycle, WarmConnection
 from core.session.context import ContextState
 from core.session.input_receipt import InputReceipt
@@ -68,11 +68,11 @@ from core.session.turn import Turn, UserBlock
 if TYPE_CHECKING:
     from core.provider.acp.connection import SessionManager
 
-log = logging.getLogger("desktop.devin")
+log = logging.getLogger(__name__)
 
 
 @dataclass(eq=False)
-class DevinController(DevinEvents, SessionHandle):
+class AcpSession(AcpEvents, SessionHandle):
     """Owns one Devin session: its transcript, the running turn and the pending approvals."""
 
     manager: SessionManager
@@ -92,7 +92,6 @@ class DevinController(DevinEvents, SessionHandle):
     eviction_notice: str = ""
     context: ContextState = field(default_factory=ContextState)
     handoff: Handoff | None = None
-    engine: ClassVar[str] = "devin"
     run: str = field(default_factory=new_run)
     """Tells the shared memory which conversation a note comes from (it is in the command of the memory server)."""
     preface: str = ""
@@ -124,7 +123,7 @@ class DevinController(DevinEvents, SessionHandle):
     _history_loaded: bool = True
     _replay: Replay | None = None
     interaction: AcpInteraction = field(init=False)
-    _listeners: list[Callable[[DevinController, str], None]] = field(default_factory=list)
+    _listeners: list[Callable[[AcpSession, str], None]] = field(default_factory=list)
     _background: set[asyncio.Task[Any]] = field(default_factory=set)
     _close_requested: bool = False
     _close_task: asyncio.Task[None] | None = None
@@ -137,6 +136,14 @@ class DevinController(DevinEvents, SessionHandle):
     """The logical-session sid this native session was bound under, kept even when the archive itself failed to
     open — the next switch still carries the same identity."""
 
+    @property
+    def profile(self) -> SessionProfile:
+        return self.selection.profile
+
+    @property
+    def engine(self) -> str:
+        return self.profile.source.engine
+
     def __post_init__(self) -> None:
         self.interaction = AcpInteraction(
             lambda: self.transcript,
@@ -144,7 +151,8 @@ class DevinController(DevinEvents, SessionHandle):
             quiet=lambda: getattr(self, "_switch_summary", False),
             open_url=self.manager.open_url,
             changed=self._changed,
-            option_label=self.selection.policy.option_label,
+            source_name=self.profile.name,
+            option_label=self.selection.profile.policy.option_label,
         )
         self.turns = NativeTurns(self)
         self.lifecycle = NativeLifecycle(self)

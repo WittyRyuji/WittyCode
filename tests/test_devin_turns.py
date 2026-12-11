@@ -16,7 +16,7 @@ from core.prompt.attachment import image_attachment, pdf_attachment, text_attach
 from core.prompt.elicitation import DENY, OPEN
 from core.provider.acp import session as devin_controller
 from core.provider.acp import turn as devin_turn
-from core.provider.acp.session import DevinController
+from core.provider.acp.session import AcpSession
 from core.prompt.handoff import build_handoff
 from core.session.state import LiveSettings, SessionState
 from core.session.turn import (
@@ -37,13 +37,13 @@ from tests.devin_support import finish_turn, make_engine, run, until
 from tests.support import tiny_png
 
 
-async def opened(harness, project, **options) -> DevinController:
+async def opened(harness, project, **options) -> AcpSession:
     controller = await harness.engine.open_new(project, **options)
     assert controller.state is SessionState.READY, controller.last_error
     return controller
 
 
-async def pending_prompt(controller: DevinController):
+async def pending_prompt(controller: AcpSession):
     await until(lambda: controller.transcript.pending_prompts())
     (prompt,) = controller.transcript.pending_prompts()
     return prompt
@@ -64,6 +64,36 @@ def text_of(turn) -> str:
 
 
 # ---------------------------------------------------------------------------------------------- a turn
+
+
+def test_shared_session_uses_the_injected_runtime_identity_for_an_actual_turn(tmp_path):
+    from dataclasses import replace
+    from core.provider.sources import Source
+
+    async def scenario():
+        harness = make_engine(tmp_path)
+        profile = replace(
+            harness.engine.session_profile,
+            source=Source(
+                "native-test",
+                "native-test",
+                "native-test:",
+                "nt:",
+                "source.native-test",
+                "Native test agent",
+            ),
+        )
+        harness.engine.session_profile = profile
+        harness.engine.models.profile = profile
+        controller = await opened(harness, tmp_path, model="swe-2-high")
+        assert isinstance(controller, AcpSession)
+        assert controller.profile is profile
+        assert controller.engine == "native-test" and controller.profile.name == "Native test agent"
+        turn = await finish_turn(controller, "[full] exercise the shared session")
+        assert turn.status is TurnStatus.DONE and text_of(turn) == "I will look around. All done."
+        assert len(harness.requests("session/prompt")) == 1
+
+    run(scenario())
 
 
 def test_a_full_turn_becomes_text_thinking_and_tools(tmp_path):

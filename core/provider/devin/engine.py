@@ -41,14 +41,14 @@ from core.version import __version__
 from core.provider.acp import items
 from core.provider.devin.account import DevinAccount, LOGIN_TIMEOUT_SECONDS
 from core.provider.devin.locate import DevinCli, Locate
-from core.provider.acp.session import DevinController
+from core.provider.acp.session import AcpSession
 from core.provider.acp.errors import DevinNotFoundError, DevinProcessError
 from core.provider.acp.connection import ClientRoute, Endpoints
 from core.provider.devin.locate import DevinBinary
 from core.provider.devin.models import DevinModel, DevinModels
 from core.provider.model import ModelInfo
 from core.provider.acp.options import SessionOptions
-from core.provider.devin import policy
+from core.provider.devin.session import DevinSessionProfile
 from core.provider.devin.policy import DEFAULT_LEVEL, normalize_level
 from core.provider.acp.ordered import OrderedRpcClient
 from core.prompt.handoff import Handoff
@@ -125,6 +125,7 @@ class EnginePreferences(Protocol):
 
     devin_path: str
     devin_autonomy: str
+    devin_enabled: bool
 
 
 class DevinEngine:
@@ -144,7 +145,7 @@ class DevinEngine:
     ) -> None:
         self.rating_stream: Callable[[dict[str, Any]], AsyncIterator[Event]] | None = None
         self.settings = settings
-        self.session_policy = policy
+        self.session_profile = DevinSessionProfile()
         self._draft_root = profile_root / "devin-drafts"
         self.client: ClientFactory = (
             client_factory if client_factory is not None else default_client_factory
@@ -159,17 +160,18 @@ class DevinEngine:
             login_timeout=login_timeout,
         )
         self.models = DevinModels(
+            profile=self.session_profile,
             authorize=self.account_service.ensure_signed_in,
             connect=self._metadata_connection,
             scratch=self._scratch,
             cli=self.cli,
         )
-        self.controllers: list[DevinController] = []
+        self.controllers: list[AcpSession] = []
         self.memory: MemoryLaunch | None = None
         """The shared memory, when there is one: every session opened is given its MCP server."""
         self.hooks = Hooks()
         """The application's hooks (``core/hooks``): consulted before each message of every session."""
-        self._listeners: list[Callable[[DevinController, str], None]] = []
+        self._listeners: list[Callable[[AcpSession, str], None]] = []
         self.endpoints = Endpoints()
         self._client: OrderedRpcClient | None = None
         self._retired: list[OrderedRpcClient] = []
@@ -182,14 +184,14 @@ class DevinEngine:
 
     # ------------------------------------------------------------------ listeners
 
-    def add_listener(self, callback: Callable[[DevinController, str], None]) -> None:
+    def add_listener(self, callback: Callable[[AcpSession, str], None]) -> None:
         self._listeners.append(callback)
 
-    def remove_listener(self, callback: Callable[[DevinController, str], None]) -> None:
+    def remove_listener(self, callback: Callable[[AcpSession, str], None]) -> None:
         if callback in self._listeners:
             self._listeners.remove(callback)
 
-    def _notify(self, controller: DevinController, kind: str) -> None:
+    def _notify(self, controller: AcpSession, kind: str) -> None:
         if kind == "state" and controller.state in (SessionState.CLOSED, SessionState.DEAD):
             self._spawn(self.release_idle())
         for callback in list(self._listeners):
@@ -205,6 +207,10 @@ class DevinEngine:
         return task
 
     # ------------------------------------------------------------------ the process
+
+    @property
+    def enabled(self) -> bool:
+        return self.settings.devin_enabled
 
     @property
     def running(self) -> bool:
@@ -338,7 +344,7 @@ class DevinEngine:
     def model_window(self, model_id: str) -> int | None:
         return self.models.model_window(model_id)
 
-    def memory_servers(self, controller: DevinController) -> list[dict[str, Any]]:
+    def memory_servers(self, controller: AcpSession) -> list[dict[str, Any]]:
         """``mcpServers`` of ``session/new`` and ``session/load``: the shared memory's server (ACP's stdio form; the
         environment is a list of name / value pairs). Empty when the memory is off."""
         command = (
@@ -409,13 +415,13 @@ class DevinEngine:
         ordered = sorted(found.values(), key=lambda entry: entry.modified_at, reverse=True)
         return ordered[:limit] if limit else ordered
 
-    def find(self, session_id: str) -> DevinController | None:
+    def find(self, session_id: str) -> AcpSession | None:
         return next(
             (c for c in self.controllers if c.session_id == session_id and not c._close_requested),
             None,
         )
 
-    def open_controllers(self) -> list[DevinController]:
+    def open_controllers(self) -> list[AcpSession]:
         return [c for c in self.controllers if c.is_open]
 
     async def open_new(
@@ -427,15 +433,15 @@ class DevinEngine:
         autonomy: str | None = None,
         transcript: Transcript | None = None,
         handoff: Handoff | None = None,
-    ) -> DevinController:
+    ) -> AcpSession:
         """Start a session in ``project``. ``transcript`` / ``handoff`` continue a conversation from another engine.
 
         A failure leaves the controller CLOSED with ``last_error`` (and an error block in the transcript), like the own loop's."""
-        controller = DevinController(
+        controller = AcpSession(
             manager=self,
             project=Path(normalize_folder(project)),
             selection=SessionOptions(
-                self.session_policy,
+                self.session_profile,
                 requested=str(model or ""),
                 reasoning=str(getattr(reasoning, "value", reasoning) or ""),
                 autonomy=normalize_level(autonomy)
@@ -465,7 +471,7 @@ class DevinEngine:
         *,
         title: str | None = None,
         modified: float | None = None,
-    ) -> DevinController:
+    ) -> AcpSession:
         """Resume a session. ``modified`` (epoch seconds): when it last had a message, kept as its activity time."""
         existing = self.find(session_id)
         if existing is not None:
@@ -475,10 +481,10 @@ class DevinEngine:
         )
         if leaving is not None:
             await leaving.close()
-        controller = DevinController(
+        controller = AcpSession(
             manager=self,
             project=Path(normalize_folder(project)),
-            selection=SessionOptions(self.session_policy),
+            selection=SessionOptions(self.session_profile),
             session_id=session_id,
             saved_title=title or None,
         )
@@ -492,7 +498,7 @@ class DevinEngine:
             raise
         return controller
 
-    async def close(self, controller: DevinController) -> None:
+    async def close(self, controller: AcpSession) -> None:
         await controller.close()
 
     def stop_starting(self) -> None:
@@ -526,7 +532,7 @@ class DevinEngine:
 
     # ------------------------------------------------------------------ bookkeeping (controllers call these)
 
-    def _forget(self, controller: DevinController) -> None:
+    def _forget(self, controller: AcpSession) -> None:
         if controller in self.controllers:
             self.controllers.remove(controller)
 

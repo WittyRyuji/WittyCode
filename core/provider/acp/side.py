@@ -14,7 +14,7 @@ Nothing of it is left in the user's lists: the session is made in the scratch fo
 failure, a timeout or a cancellation; a session still being made then is deleted once it is, and a prompt still running
 is stopped (``session/cancel``) and given a moment to end first.
 
-It is no ``DevinController``: no transcript, no listener of the application hears of it, no MCP server (``mcpServers`` is
+It is no ``AcpSession``: no transcript, no listener of the application hears of it, no MCP server (``mcpServers`` is
 empty, so the shared memory's server is not started), no application hook. It runs on a free model when the account
 has one (the engine's model list says which), else on one of the SWE-2 family, else on Devin's default, the cheapest
 kind first (``codex.side.CHEAP``), at the lowest thought level that model offers, in Devin's ``ask`` mode ("answer
@@ -52,8 +52,6 @@ FREE = "Free"
 FAMILY = "swe-2"
 """Cognition's own models (free on the account seen): the choice when the engine knows of no free model (it has not read
 its model list yet, or the list marks none)."""
-LEVEL = "ask"
-"""The permission level (``policy``): Devin's ``ask`` mode, which answers without changing code."""
 METHOD_NOT_FOUND = -32601
 SETTLE_SECONDS = 5.0
 """How long the clean-up waits for a session still being made."""
@@ -96,6 +94,7 @@ class _Question:
 
     async def run(self, prompt: str, allowed: Callable[[], bool]) -> str | None:
         engine, client = self.engine, self.rpc_client
+        profile = engine.session_profile
         await engine.account_service.ensure_signed_in()
         if not allowed():
             return None
@@ -113,22 +112,22 @@ class _Question:
         engine.endpoints.attach(self)
         options = created.get("configOptions")
         model = side_model([entry[0] for entry in engine.models.entries(options)], engine)
-        if model and model != current_value(options, "model"):
+        if model and model != current_value(options, profile.model_option):
             try:
-                options = await self._set("model", model, options)
+                options = await self._set(profile.model_option, model, options)
             except DevinRpcError as error:
                 log.info(
                     "Devin did not take %s for the side question (%s): its default model answers",
                     model,
                     error.message or error.code,
                 )
-        levels, level = thought_levels(options)
+        levels, level = thought_levels(options, profile.thought_option)
         lowest = lowest_effort(levels)
         if lowest and lowest != level:
             with contextlib.suppress(DevinRpcError):
-                options = await self._set("thought_level", lowest, options)
-        mode = engine.session_policy.to_native(LEVEL)
-        if current_value(options, "mode") != mode:
+                options = await self._set(profile.thought_option, lowest, options)
+        mode = profile.policy.to_native(profile.side_level)
+        if current_value(options, profile.mode_option) != mode:
             await client.request(
                 "session/set_mode",
                 {"sessionId": self.session_id, "modeId": mode},
@@ -225,12 +224,7 @@ async def ask(
     is only logged: it is not the user's turn that failed). ``project`` is the conversation's folder; the question does
     not run there (see the module's docstring). Never raises but ``asyncio.CancelledError``."""
     client = engine._client
-    if (
-        not engine.settings.devin_enabled
-        or client is None
-        or not client.running
-        or not prompt.strip()
-    ):
+    if not engine.enabled or client is None or not client.running or not prompt.strip():
         return None
     if engine.account_service.snapshot().get("auth") == "signed-out":
         return None
@@ -250,15 +244,15 @@ async def ask(
 
 def draft_request(controller) -> session_title.TitleRequest:
     engine, model = controller.manager, controller.model
-    account = engine.account_service.snapshot().get("email")
+    account = engine.account_service.snapshot().get(engine.session_profile.account_field)
 
     def current() -> bool:
         view = engine.account_service.snapshot()
         return (
-            engine.settings.devin_enabled
+            engine.enabled
             and controller.model == model
             and view.get("auth") == "signed-in"
-            and view.get("email") == account
+            and view.get(engine.session_profile.account_field) == account
         )
 
     async def question(raw: str, allowed: Callable[[], bool]) -> str | None:

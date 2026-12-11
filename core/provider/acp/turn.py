@@ -43,8 +43,8 @@ log = logging.getLogger(__name__)
 INTERRUPT_GRACE_SECONDS = 8.0
 
 STOP_NOTES = {
-    "max_tokens": "Devin 因为达到输出上限而停止了这一轮。",
-    "max_turn_requests": "Devin 因为这一轮的模型调用次数到了上限而停止。",
+    "max_tokens": "{backend} 因为达到输出上限而停止了这一轮。",
+    "max_turn_requests": "{backend} 因为这一轮的模型调用次数到了上限而停止。",
     "refusal": "模型拒绝了这个请求。",
 }
 
@@ -123,7 +123,7 @@ class NativeTurns:
         if host.delivery.pending:
             # ACP notifications carry the native session ID, not the originating prompt. A late
             # update from an unconfirmed stop must never be recorded against a new writable turn.
-            host.transcript.add_notice("Devin 尚未确认上一轮结束；新消息没有发出。")
+            host.transcript.add_notice(f"{host.profile.name} 尚未确认上一轮结束；新消息没有发出。")
             host._changed()
             return False
         host.transport.cancel_idle()
@@ -229,7 +229,7 @@ class NativeTurns:
                         host.transcript.abort_turn("已停止恢复，消息没有发出。")
                     else:
                         host.transcript.fail_turn(
-                            f"恢复 Devin 会话失败，消息没有发出：{friendly_failure(error)}"
+                            f"恢复 {host.profile.name} 会话失败，消息没有发出：{friendly_failure(error, backend=host.profile.name)}"
                         )
                     self.end_turn(turn)
                 if isinstance(error, asyncio.CancelledError):
@@ -272,7 +272,9 @@ class NativeTurns:
             # The turn goes on without what was said to it: the words go back to the user.
             host.transcript.remove_steer(turn, steer)
             host._unadopted.append((steer.text, tuple(steer.attachments)))
-            host.transcript.add_notice(f"引导没有送达：{friendly_failure(error)}")
+            host.transcript.add_notice(
+                f"引导没有送达：{friendly_failure(error, backend=host.profile.name)}"
+            )
             host._notify("steer")
             host._changed()
             if host._outstanding <= 0:
@@ -281,7 +283,7 @@ class NativeTurns:
         if isinstance(error, ValueError):
             message = f"附件无法发送：{error}。"
         elif isinstance(error, (DevinError,)):
-            message = friendly_failure(error)
+            message = friendly_failure(error, backend=host.profile.name)
         else:
             log.error("a Devin prompt failed", exc_info=error)
             message = f"出现内部错误：{type(error).__name__}: {error}"
@@ -292,7 +294,7 @@ class NativeTurns:
         """Every prompt of the turn has been answered."""
         host = self.host
         reason = _text(host._stop.get("stopReason")) if host._stop else ""
-        note = STOP_NOTES.get(reason)
+        note = STOP_NOTES.get(reason, "").format(backend=host.profile.name)
         if not note and reason not in ("end_turn", "cancelled"):
             note = "未收到正常结束的回执；请检查记录，本轮未标记完成。"
         if note:
@@ -426,7 +428,9 @@ class NativeTurns:
                 return
             except DevinError as error:
                 host.transcript.clear_stopping()
-                host.transcript.add_notice(f"停止失败：{friendly_failure(error)}")
+                host.transcript.add_notice(
+                    f"停止失败：{friendly_failure(error, backend=host.profile.name)}"
+                )
                 host._changed()
                 return
         done = host._turn_done
@@ -438,5 +442,7 @@ class NativeTurns:
                 "Devin did not end the turn within %.0f s of the stop request",
                 INTERRUPT_GRACE_SECONDS,
             )
-            host.transcript.abort_turn("停止超时：Devin 没有及时结束这一轮，这里先停止显示。")
+            host.transcript.abort_turn(
+                f"停止超时：{host.profile.name} 没有及时结束这一轮，这里先停止显示。"
+            )
             self.end_turn(turn)

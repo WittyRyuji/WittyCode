@@ -20,10 +20,10 @@ from core.provider.acp import items
 from core.session.turn import PromptStatus, ToolStatus, Turn, TurnStatus
 from core.provider.acp.values import OUTPUT_KEEP_CHARS, _text
 
-log = logging.getLogger("desktop.devin")
+log = logging.getLogger(__name__)
 
 
-class DevinEvents:
+class AcpEvents:
     """Translate ACP events into turn-scoped facts."""
 
     def refresh_context(self) -> None:
@@ -101,7 +101,7 @@ class DevinEvents:
                 self._changed()
                 self._notify("settings")
         elif kind == "current_mode_update":
-            level = self.selection.policy.level_of(update.get("currentModeId"))
+            level = self.selection.profile.policy.level_of(update.get("currentModeId"))
             if level and level != self.autonomy:
                 self.selection.autonomy = level
                 self._changed()
@@ -111,7 +111,7 @@ class DevinEvents:
         """What the turn writes next is of another kind than the last: the last block is complete."""
         if self._block == to:
             return
-        key = f"devin-{self._block}-{self._blocks}"
+        key = f"{self.engine}-{self._block}-{self._blocks}"
         if self._block == "text":
             self.transcript.end_text(turn, key, 0)
         elif self._block == "thinking":
@@ -127,7 +127,7 @@ class DevinEvents:
         if turn is None or not text:
             return
         self._switch(turn, kind)
-        key = f"devin-{kind}-{self._blocks}"
+        key = f"{self.engine}-{kind}-{self._blocks}"
         if kind == "text":
             if self.execution is not None:
                 self.execution.emit("text_delta", (key, text))
@@ -148,7 +148,9 @@ class DevinEvents:
             if isinstance(milliseconds, (int, float)) and not isinstance(milliseconds, bool)
             else None
         )
-        self.transcript.end_thinking(turn, f"devin-thinking-{self._blocks}", 0, duration=duration)
+        self.transcript.end_thinking(
+            turn, f"{self.engine}-thinking-{self._blocks}", 0, duration=duration
+        )
         self._block = ""
         self._changed()
 

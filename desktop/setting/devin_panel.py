@@ -66,7 +66,7 @@ class DevinPanel:
         try:
             data = await getattr(self.provider, name)()
         except Exception as error:
-            raise AppError(friendly_failure(error)) from error
+            raise AppError(friendly_failure(error, backend="Devin")) from error
         self._catalog()
         return self._view(data)
 

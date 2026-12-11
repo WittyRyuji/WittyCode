@@ -26,7 +26,10 @@ from core.provider.acp.values import METHOD_NOT_FOUND, _text
 class AcpInteraction:
     """Map native questions and permits to Session prompts."""
 
-    def __init__(self, transcript, *, live, quiet, open_url, changed, option_label=None):
+    def __init__(
+        self, transcript, *, live, quiet, open_url, changed, source_name, option_label=None
+    ):
+        self._source_name = source_name
         self._current, self._live, self._quiet = transcript, live, quiet
         self._open_url, self._changed = open_url, changed
         self._option_label = option_label
@@ -53,10 +56,10 @@ class AcpInteraction:
         """Devin asks the user something (its ``ask_user_question``): ACP's ``elicitation/create``, the MCP data model (a
         ``form`` with a flat schema, or a ``url`` to open). Shown with the question cards; answered ``accept`` (with the
         values), ``decline`` or ``cancel``. What cannot be shown is declined, and the user is told."""
-        plan = plan_of({**params, "serverName": "Devin"})
+        plan = plan_of({**params, "serverName": self._source_name})
         if plan is None:
             self.transcript.add_notice(
-                f"Devin 发来一种 WittyCode 不会显示的提问（{_text(params.get('mode')) or '未知'}），已拒绝。"
+                f"{self._source_name} 发来一种 WittyCode 不会显示的提问（{_text(params.get('mode')) or '未知'}），已拒绝。"
             )
             self._changed()
             return {"action": "decline"}
@@ -67,7 +70,7 @@ class AcpInteraction:
         call_id = _text(params.get("toolCallId"))
         item_id = call_id or f"elicitation-{request_id}"
         source = self.transcript
-        prompt = source.add_question_prompt(item_id, plan.views, who="Devin")
+        prompt = source.add_question_prompt(item_id, plan.views, who=self._source_name)
         if prompt is None or prompt.status is not PromptStatus.PENDING:
             return {"action": "cancel"}
         value = await self._wait(prompt.id)

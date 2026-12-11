@@ -26,7 +26,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from core.provider.model import ModelInfo
-from core.provider.acp.options import model_entries, thought_levels
+from core.provider.acp.options import SessionProfile, model_entries, thought_levels
 from core.provider.acp.errors import DevinError, DevinRpcError
 from core.provider.acp.ordered import OrderedRpcClient
 from core.provider.devin.locate import DevinCli
@@ -187,11 +187,13 @@ class DevinModels:
     def __init__(
         self,
         *,
+        profile: SessionProfile,
         authorize: Callable[[], Awaitable[None]],
         connect: Callable[[], AbstractAsyncContextManager[OrderedRpcClient]],
         scratch: Callable[[], str],
         cli: DevinCli,
     ) -> None:
+        self.profile = profile
         self._authorize, self._connect, self._scratch, self.cli = authorize, connect, scratch, cli
         self._models: list[DevinModel] | None = None
         self._lock = asyncio.Lock()
@@ -204,7 +206,10 @@ class DevinModels:
 
     def entries(self, options: Any) -> list[tuple[str, str, bool]]:
         return model_entries(
-            options, images_meta=SUPPORTS_IMAGES, excluded_prefixes=(FUSION_PREFIX,)
+            options,
+            self.profile.model_option,
+            images_meta=SUPPORTS_IMAGES,
+            excluded_prefixes=(FUSION_PREFIX,),
         )
 
     async def list_models(self, *, refresh: bool = False) -> list[ModelInfo]:
@@ -232,7 +237,7 @@ class DevinModels:
                                     "session/set_config_option",
                                     {
                                         "sessionId": session_id,
-                                        "configId": "model",
+                                        "configId": self.profile.model_option,
                                         "value": model_id,
                                     },
                                     timeout=REQUEST_SECONDS,
@@ -240,7 +245,8 @@ class DevinModels:
                             except DevinRpcError:
                                 continue
                             levels[model_id] = thought_levels(
-                                after.get("configOptions") if isinstance(after, Mapping) else None
+                                after.get("configOptions") if isinstance(after, Mapping) else None,
+                                self.profile.thought_option,
                             )
                     finally:
                         if session_id:

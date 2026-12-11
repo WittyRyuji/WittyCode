@@ -35,6 +35,7 @@ from core.provider.devin.models import (
 from core.provider.acp.options import model_entries, thought_levels
 from core.provider.contracts import Models
 from core.provider.model import ModelInfo
+from core.provider.devin.session import DevinSessionProfile
 from core.session.state import SessionState
 from desktop.setting.profile import AppSettings
 from tests.devin_support import FAKE, fake_binary, finish_turn, make_engine, run, until
@@ -245,11 +246,19 @@ def test_models_are_read_from_the_config_options():
         },
     ]
     entries = model_entries(
-        options, images_meta=SUPPORTS_IMAGES, excluded_prefixes=(FUSION_PREFIX,)
+        options,
+        DevinSessionProfile().model_option,
+        images_meta=SUPPORTS_IMAGES,
+        excluded_prefixes=(FUSION_PREFIX,),
     )
     assert entries == [("a", "A", True), ("b-high", "B", False), ("c", "C", True)]
-    assert thought_levels(options) == (("medium", "high"), "high")
-    assert thought_levels([{"id": "model", "options": []}]) == ((), "")
+    assert thought_levels(options, DevinSessionProfile().thought_option) == (
+        ("medium", "high"),
+        "high",
+    )
+    assert thought_levels(
+        [{"id": "model", "options": []}], DevinSessionProfile().thought_option
+    ) == ((), "")
     info = cli_info(
         {
             "families": [
@@ -299,7 +308,9 @@ def test_default_thought_suffixes_are_not_part_of_display_names():
         ("copied-medium", "Copied Medium", medium_high, "medium", "Copied"),
     ]
     entries = [(model_id, name, True) for model_id, name, _, _, _ in cases]
-    raw = model_entries([{"id": "model", "options": [{"value": "raw-medium"}]}])
+    raw = model_entries(
+        [{"id": "model", "options": [{"value": "raw-medium"}]}], DevinSessionProfile().model_option
+    )
     assert raw == [("raw-medium", "raw-medium", True)]
     entries += raw
     levels = {model_id: (efforts, default) for model_id, _, efforts, default, _ in cases}
@@ -365,12 +376,15 @@ def test_failures_are_put_into_words_with_devins_name():
         DevinSignedOutError()
     )
     assert (
-        friendly_failure(DevinProcessError("x", exit_code=3))
+        friendly_failure(DevinProcessError("x", exit_code=3), backend="Devin")
         == "Devin 进程异常退出（exit code 3）。"
     )
-    assert friendly_failure(DevinProcessError("x", closed=True)) == "与 Devin 的连接已关闭。"
     assert (
-        friendly_failure(DevinRpcError(-32000, "Insufficient credits"))
+        friendly_failure(DevinProcessError("x", closed=True), backend="Devin")
+        == "与 Devin 的连接已关闭。"
+    )
+    assert (
+        friendly_failure(DevinRpcError(-32000, "Insufficient credits"), backend="Devin")
         == "Devin 报错：Insufficient credits"
     )
     assert friendly_failure(ValueError("boom")) == "ValueError: boom"
