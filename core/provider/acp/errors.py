@@ -1,5 +1,5 @@
 # --------------------------------------------------------------------------
-# Info      :   Errors of the Devin engine, and how they are put into words for the user.
+# Info      :   Structured ACP failures and presentation of existing native process errors.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-11
 # Guide     :   See the module docstring for its contract and its callers.
@@ -14,10 +14,15 @@ The JSON-RPC client is ``core.provider.acp.jsonrpc``, so what it raises are the 
 
 from __future__ import annotations
 
+from core.error.base import WittyError
 from core.provider.process_errors import EngineError as DevinError
 from core.provider.process_errors import EngineProcessError as DevinProcessError
 from core.provider.process_errors import EngineRpcError as DevinRpcError
 from core.provider.process_errors import EngineTimeoutError as DevinTimeoutError
+
+
+class ACPError(WittyError):
+    """A native ACP failure with a registered reason and its backend identity."""
 
 
 class DevinNotFoundError(DevinError):
@@ -56,6 +61,7 @@ def friendly_failure(error: BaseException, *, backend: str = "ACP") -> str:
 
 
 __all__ = [
+    "ACPError",
     "DevinError",
     "DevinNotFoundError",
     "DevinProcessError",

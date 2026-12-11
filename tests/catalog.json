@@ -191,8 +191,10 @@
       ]
     },
     "P7": {
-      "state": "pending",
-      "cases": []
+      "state": "partial",
+      "cases": [
+        "tests/provider/test_antigravity_cli.py"
+      ]
     },
     "P8": {
       "state": "partial",
@@ -522,6 +524,16 @@
     "tests/provider/test_acp_process.py": [
       "test_cancelled_shared_handshake_closes_the_client_before_propagating_cancellation",
       "test_shared_process_serializes_handshake_routes_by_generation_and_reaps_idle_clients"
+    ],
+    "tests/provider/test_antigravity_cli.py": [
+      "test_antigravity_bootstrap_uses_real_cwd_add_dirs_and_ordered_eof_cleanup",
+      "test_antigravity_cancelled_start_acquires_and_reaps_its_own_process",
+      "test_antigravity_finds_only_the_official_default_location",
+      "test_antigravity_honors_localappdata_install_location",
+      "test_antigravity_missing_cli_reports_its_backend_without_sending",
+      "test_antigravity_reads_the_current_path_setting_and_inherits_environment",
+      "test_antigravity_uses_path_before_official_install_directory",
+      "test_explicit_antigravity_path_is_absolute_and_never_falls_back"
     ],
     "tests/provider/test_common_protocols.py": [
       "test_shared_failure_maps_the_wire_fact_used_by_its_reader",
