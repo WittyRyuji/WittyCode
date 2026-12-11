@@ -52,6 +52,7 @@ class AcpExtensions:
 
     tool_name: WirePath = ()
     infer_tool_prefix: bool = False
+    steer_capability: WirePath = ()
     timestamp: WirePath = ()
     client_message: WirePath = ()
     subagent: WirePath = ()

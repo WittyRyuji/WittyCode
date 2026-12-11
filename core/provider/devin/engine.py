@@ -178,6 +178,7 @@ class DevinEngine:
         """Processes that were let go (the path changed, they died): ``close_all`` sees to it that each is really gone."""
         self._client_lock = asyncio.Lock()
         self._connection_users = 0
+        self.capabilities: Mapping[str, Any] = {}
         self.can_park = False
         self._closing = False
         self._tasks: set[asyncio.Task[Any]] = set()
@@ -281,7 +282,8 @@ class DevinEngine:
             caps = (
                 initialized.get("agentCapabilities") if isinstance(initialized, Mapping) else None
             )
-            self.can_park = isinstance(caps, Mapping) and caps.get("loadSession") is True
+            self.capabilities = caps if isinstance(caps, Mapping) else {}
+            self.can_park = self.capabilities.get("loadSession") is True
             log.info("devin acp %s started (pid %s)", binary.version, client.pid)
             self._client = client
             return client

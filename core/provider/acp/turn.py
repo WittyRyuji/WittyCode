@@ -378,6 +378,8 @@ class NativeTurns:
             or not host.session_id
         ):
             return SteerOutcome(False, over=True)
+        if not host.can_steer:
+            return SteerOutcome(False, message="这个会话不支持运行中引导")
         if not text:
             return SteerOutcome(False, message="没有内容")
         if turn.stopping:

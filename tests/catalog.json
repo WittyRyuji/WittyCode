@@ -175,8 +175,14 @@
       "cases": []
     },
     "P8": {
-      "state": "pending",
-      "cases": []
+      "state": "partial",
+      "cases": [
+        "tests/test_devin_turns.py::test_a_message_said_to_a_running_turn_is_merged_into_it",
+        "tests/test_devin_turns.py::test_foreign_capability_path_drives_the_shared_native_steering_roundtrip",
+        "tests/test_devin_turns.py::test_missing_steering_declaration_keeps_the_message_available_for_the_next_turn",
+        "tests/test_devin_turns.py::test_the_turn_is_over_when_every_prompt_sent_to_it_has_been_answered",
+        "tests/test_app_devin.py::test_enter_can_steer_the_running_turn_and_it_is_one_turn_with_the_message_in_it"
+      ]
     },
     "P9": {
       "state": "partial",
@@ -1905,6 +1911,8 @@
       "test_attachments_go_as_blocks_and_pictures_are_checked_against_the_model",
       "test_closing_a_running_session_cancels_it",
       "test_devin_may_ask_questions_and_the_answers_go_back_to_it",
+      "test_foreign_capability_path_drives_the_shared_native_steering_roundtrip",
+      "test_missing_steering_declaration_keeps_the_message_available_for_the_next_turn",
       "test_nonterminal_acp_receipts_never_complete_the_turn_or_repeat_its_preface",
       "test_opening_a_session_that_is_open_returns_it",
       "test_questions_do_not_exist_in_this_protocol",

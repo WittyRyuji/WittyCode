@@ -673,6 +673,77 @@ def test_a_message_said_to_a_running_turn_is_merged_into_it(tmp_path):
     run(scenario())
 
 
+def test_foreign_capability_path_drives_the_shared_native_steering_roundtrip(tmp_path):
+    import json
+    from dataclasses import replace
+    from core.provider.sources import Source
+
+    async def scenario():
+        harness = make_engine(
+            tmp_path,
+            FAKE_DEVIN_CAPABILITIES=json.dumps(
+                {
+                    "loadSession": True,
+                    "native": {"streaming": {"canSteer": True}},
+                }
+            ),
+        )
+        profile = replace(
+            harness.engine.session_profile,
+            source=Source(
+                "native-test",
+                "native-test",
+                "native-test:",
+                "nt:",
+                "source.native-test",
+                "Native test agent",
+            ),
+            extensions=replace(
+                harness.engine.session_profile.extensions,
+                steer_capability=("native", "streaming", "canSteer"),
+            ),
+        )
+        harness.engine.session_profile = harness.engine.models.profile = profile
+        controller = await opened(harness, tmp_path)
+        assert controller.can_steer and controller.engine == "native-test"
+        assert controller.send_prompt("[slow][lag] wait")
+        await until(lambda: tools_of(controller.transcript.turns[-1]))
+        turn, handle = controller.transcript.turns[-1], controller.execution
+        assert (await controller.steer("go ahead")).ok
+        assert controller.execution is handle
+        await until(lambda: len(controller.usage_series()) == 2)
+        await handle.wait()
+        assert controller.transcript.turns == [turn] and turn.status is TurnStatus.DONE
+        assert text_of(turn).endswith("got: go ahead")
+        requests = harness.requests("session/prompt")
+        assert len(requests) == 2 and {request["sessionId"] for request in requests} == {
+            controller.session_id
+        }
+        assert controller.take_unadopted() == []
+
+    run(scenario())
+
+
+def test_missing_steering_declaration_keeps_the_message_available_for_the_next_turn(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path, FAKE_DEVIN_CAPABILITIES='{"loadSession":true}')
+        controller = await opened(harness, tmp_path)
+        assert not controller.can_steer
+        assert controller.send_prompt("[slow] wait")
+        await until(lambda: tools_of(controller.transcript.turns[-1]))
+        outcome = await controller.steer("next message")
+        assert not outcome.ok and not outcome.over
+        assert len(harness.requests("session/prompt")) == 1
+        await controller.interrupt()
+        ended = await controller.steer("next message")
+        assert ended.over
+        turn = await finish_turn(controller, "next message")
+        assert turn.status is TurnStatus.DONE and text_of(turn) == "echo: next message"
+        assert len(harness.requests("session/prompt")) == 2
+
+    run(scenario())
+
+
 def test_the_turn_is_over_when_every_prompt_sent_to_it_has_been_answered(tmp_path):
     async def scenario():
         harness = make_engine(tmp_path)

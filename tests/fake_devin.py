@@ -264,6 +264,8 @@ class Fake:
                     },
                     "authMethods": [{"id": "devin-browser", "name": "Log in with browser"}],
                 }
+                if "FAKE_DEVIN_CAPABILITIES" in os.environ:
+                    result["agentCapabilities"] = json.loads(os.environ["FAKE_DEVIN_CAPABILITIES"])
             elif not self.initialized:
                 raise RpcError(-32600, "Not initialized")
             elif method == "session/prompt":

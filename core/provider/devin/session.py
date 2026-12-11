@@ -61,6 +61,7 @@ class DevinSessionProfile:
     extensions: AcpExtensions = AcpExtensions(
         tool_name=("_meta", "cognition.ai/inferenceToolName"),
         infer_tool_prefix=True,
+        steer_capability=("_meta", "cognition.ai/midTurnPrompts"),
         timestamp=("_meta", "cognition.ai/timestamp"),
         client_message=("_meta", "cognition.ai/clientMessageId"),
         subagent=("_meta", "cognition.ai/subagent_context"),

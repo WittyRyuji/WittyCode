@@ -114,6 +114,7 @@ class SessionManager(Protocol):
     hooks: Any
     settings: Any
     session_profile: SessionProfile
+    capabilities: Mapping[str, Any]
     enabled: bool
     account_service: Any
     open_url: Callable[[str], Any] | None

@@ -144,6 +144,13 @@ class AcpSession(AcpEvents, SessionHandle):
     def engine(self) -> str:
         return self.profile.source.engine
 
+    @property
+    def can_steer(self) -> bool:
+        return (
+            items.wire_value(self.manager.capabilities, self.profile.extensions.steer_capability)
+            is True
+        )
+
     def __post_init__(self) -> None:
         self.interaction = AcpInteraction(
             lambda: self.transcript,
