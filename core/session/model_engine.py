@@ -151,7 +151,7 @@ class ModelSessionEngine:
     def record_side_usage(self, usage: Any, model: str) -> None:
         """Unowned side requests have a separate durable ledger, never a fake context-window measurement."""
         from core.session.store import _write
-        from core.session.token_count import Tokens
+        from core.session.meter.token_count import Tokens
 
         path = self.root / "side-usage.json"
         try:

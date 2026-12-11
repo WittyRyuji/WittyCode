@@ -22,7 +22,7 @@ from core.session.identity import row_id
 from core.session.state import SessionState
 from core.session.turn import Turn, TurnStatus
 from desktop.setting.catalog import Catalog, OWN_ENGINE, SPEED_PREFIX, speed_choice_id
-from core.session.speed import speed_of
+from core.session.meter.speed import speed_of
 from desktop.ui.timefmt import format_relative
 from desktop.ui.toolinfo import working_label
 from desktop.ui.viewmodel import attachment_json, context_json, prompt_json, turn_json, usage_json

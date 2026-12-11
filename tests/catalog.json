@@ -4640,6 +4640,7 @@
       "test_a_turn_without_tools_is_all_the_models_time_and_the_first_output_is_noted",
       "test_a_turns_own_figure_is_preferred_to_the_difference_of_totals",
       "test_history_has_no_speed",
+      "test_meter_package_keeps_provider_usage_turn_speed_and_restored_ledger_in_one_shape",
       "test_only_a_finished_turn_that_wrote_enough_for_long_enough_tells_the_speed",
       "test_the_first_output_is_whatever_the_model_produces_first_and_only_the_first",
       "test_the_first_turn_of_a_session_starts_from_zero_when_nothing_was_counted_yet",

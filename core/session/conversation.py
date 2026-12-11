@@ -43,7 +43,7 @@ from core.session.archive_binding import ArchiveBinding
 from core.session.archive_mirror import ArchiveMirror, archive_segment
 from core.session.attempt_record import AttemptRecord
 from core.session.checkpoint_writer import CheckpointWriter, WriteState
-from core.session.context import ContextState
+from core.session.meter.context import ContextState
 from core.session.execution_slot import ExecutionSlot
 from core.session.goal import GoalCheckpoint
 from core.session.handle import SessionHandle
@@ -54,10 +54,10 @@ from core.session.service import DEFAULT_LEVEL, SessionLifecycle, TurnQuestions
 from core.session.state import PLAN, LiveSettings, SessionState
 from core.session.steering import LiveSteers
 from core.session.store import FIRST_PROMPT
-from core.session.token_count import Tokens
+from core.session.meter.token_count import Tokens
 from core.session.transcript import Transcript
 from core.session.turn import Turn, TurnStatus
-from core.session.token_count import TurnMeter
+from core.session.meter.token_count import TurnMeter
 from core.harness.permissions import ToolApprovals, normalize_level
 from core.tool.registry import ToolContext
 from core.tool.shell_watch import ShellStatus

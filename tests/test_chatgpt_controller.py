@@ -603,7 +603,7 @@ def test_the_first_message_of_a_new_conversation_carries_the_notes_brief_once(tm
 
 def test_a_turn_tells_how_fast_the_model_wrote_and_how_long_it_took_to_begin(tmp_path):
     async def go() -> None:
-        from core.session.speed import speed_of
+        from core.session.meter.speed import speed_of
 
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(

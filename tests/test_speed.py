@@ -14,11 +14,11 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from core.prompt.interaction import OptionView
-from core.session.speed import MIN_SECONDS, MIN_TOKENS, speed_of, speed_of_turn
+from core.session.meter.speed import MIN_SECONDS, MIN_TOKENS, speed_of, speed_of_turn
 from core.tool.description import Category
 from core.session.turn import PromptStatus, ToolStatus, TurnStatus
 from core.session.transcript import Transcript
-from core.session.token_count import Tokens, own_output
+from core.session.meter.token_count import Tokens, own_output
 
 ALLOW = OptionView("proceed_once", "允许", "accept", "primary")
 
@@ -309,3 +309,57 @@ def test_a_sessions_own_output_leaves_out_its_sub_agents():
     )
     assert own_output({"turn:a": Tokens(0, 100, None, 0), "turn:b": Tokens(0, 40, None, 0)}) == 140
     assert own_output({"agent:t1": Tokens(0, 9, None, 0)}) is None
+
+
+def test_meter_package_keeps_provider_usage_turn_speed_and_restored_ledger_in_one_shape(tmp_path):
+    import json
+    from core.provider.inference import Usage
+    from core.session.meter.context import ContextState, format_tokens
+    from core.session.meter.token_count import TurnMeter, UsageLedger
+
+    provider_usage = Usage(
+        input_tokens=170, cached_tokens=50, output_tokens=15, cache_write_tokens=20
+    )
+    counted = provider_usage.tokens()
+    assert isinstance(counted, Tokens) and counted == Tokens(100, 15, 20, 50)
+    saved = SimpleNamespace(usage={}, usage_models={})
+    meter = TurnMeter()
+    meter.record(saved, "model-1", counted, counts_speed=True)
+    ledger = UsageLedger()
+    ledger.feed({"self": counted})
+    ledger.feed_models({"self": ("model-1", counted)})
+    snapshot = tmp_path / "meter.json"
+    snapshot.write_text(
+        json.dumps(
+            {
+                "usage": saved.usage,
+                "models": saved.usage_models,
+                "ledger": ledger.to_json(),
+            }
+        ),
+        encoding="utf-8",
+    )
+    decoded = json.loads(snapshot.read_text(encoding="utf-8"))
+    restored = TurnMeter()
+    restored.restore(SimpleNamespace(usage=decoded["usage"], usage_models=decoded["models"]))
+    restored_ledger = UsageLedger.from_json(decoded["ledger"])
+    assert restored.total == counted and restored.models == {"model-1": counted}
+    assert not restored_ledger.feed({"self": counted})
+    restored_ledger.feed_models({"self": ("model-1", counted)})
+    assert restored_ledger.total == counted and restored_ledger.by_model == {"model-1": 185}
+    context = ContextState(used=provider_usage.context, window=4096, model="model-1")
+    assert (context.used, format_tokens(context.window)) == (185, "4.1K")
+    transcript, clock = make()
+    turn = transcript.start_turn("sample")
+    clock.advance(2)
+    transcript.append_text(turn, "answer", 0, "sample")
+    clock.advance(3)
+    transcript.finish_turn(turn, TurnStatus.DONE, usage=provider_usage)
+    assert meter.speed_output == turn.output_tokens == 15
+    assert speed_of_turn(turn).to_json() == {
+        "tps": 3.0,
+        "tokens": 15,
+        "seconds": 5.0,
+        "first": 2.0,
+        "genTps": 5.0,
+    }

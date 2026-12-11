@@ -30,7 +30,7 @@ from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.errors import friendly_failure
 from core.session import replay as saved_history
 from core.session.checkpoint_repair import recover
-from core.session.context import ContextState
+from core.session.meter.context import ContextState
 from core.session.lifecycle import HandleLifecycle
 from core.session.owned_sessions import require_public
 from core.session.state import LiveSettings

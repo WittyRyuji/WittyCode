@@ -31,7 +31,7 @@ from core.session.turn import (
     UserBlock,
 )
 from core.session.transcript import Transcript
-from core.session.token_count import Tokens
+from core.session.meter.token_count import Tokens
 from desktop.ui.session_presentation import status_label
 from tests.devin_support import finish_turn, make_engine, run, until
 from tests.support import tiny_png

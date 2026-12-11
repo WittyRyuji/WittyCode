@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from core.provider.errors import InferenceError
-from core.session.context import format_tokens
+from core.session.meter.context import format_tokens
 from core.harness import compact
 
 CONTEXT_FULL = "context_full"

@@ -891,7 +891,7 @@ def conversation(
     """What ``metrics.measure`` reads of a controller, made by hand."""
     from types import SimpleNamespace as N
 
-    from core.session.token_count import Tokens
+    from core.session.meter.token_count import Tokens
 
     turn = N(
         tools={str(n): tool for n, tool in enumerate(tools)},

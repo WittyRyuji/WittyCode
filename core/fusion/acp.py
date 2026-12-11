@@ -471,7 +471,7 @@ class AcpRun:
                     self._seen.pop(call_id, None)
                     self._pending.pop(call_id, None)
         elif kind == "usage_update":
-            from core.session.context import ContextState
+            from core.session.meter.context import ContextState
 
             used, size = update.get("used"), update.get("size")
             if isinstance(used, int) and isinstance(size, int):
@@ -746,7 +746,7 @@ class AcpRun:
         steps_used: int = 0,
     ) -> TurnEnd:
         from core.provider.acp.items import prompt_blocks
-        from core.session.token_count import Tokens
+        from core.session.meter.token_count import Tokens
         from core.provider.inference import Usage
 
         self.tools, self.watcher, self.history = tools, watcher, history

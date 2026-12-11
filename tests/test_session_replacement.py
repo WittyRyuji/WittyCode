@@ -19,7 +19,7 @@ from core.session.registry import SessionRegistry
 from core.session.replacement import Replacement
 from core.session.state import SessionState
 from core.session.transcript import Transcript
-from core.session.token_count import UsageLedger
+from core.session.meter.token_count import UsageLedger
 
 
 def fixture(tmp_path, stored):

@@ -1026,7 +1026,7 @@
     "reference|core/session/service.py|core.session.turn_lifetime",
     "reference|core/session/side_request.py|core.provider.openai.responses",
     "reference|core/session/side_request.py|core.session.model_engine",
-    "reference|core/session/speed.py|core.session.turn",
+    "reference|core/session/meter/speed.py|core.session.turn",
     "reference|core/session/state.py|core.session.token_count",
     "reference|core/session/state.py|core.session.transcript",
     "reference|core/session/steering.py|core.session.turn",
