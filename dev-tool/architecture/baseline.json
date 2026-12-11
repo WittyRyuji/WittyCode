@@ -501,7 +501,7 @@
     "reference|core/fusion/acp.py|core.provider.acp.models",
     "reference|core/fusion/acp.py|core.provider.acp.policy",
     "reference|core/fusion/acp.py|core.provider.openai.errors",
-    "reference|core/fusion/acp.py|core.provider.process_errors",
+    "reference|core/provider/acp/guarded.py|core.provider.process_errors",
     "reference|core/fusion/acp.py|core.session.context",
     "reference|core/fusion/acp.py|core.session.token_count",
     "reference|core/fusion/agent_model_selection.py|core.fusion.assembly",

@@ -1,0 +1,231 @@
+# --------------------------------------------------------------------------
+# Info      :   Backend-configured ACP process, session and guarded prompt execution.
+# Author    :   WittyCode contributors
+# Date      :   2026-12-11
+# Guide     :   Callers own tool policy and durable storage; profiles own CLI configuration.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, Protocol
+
+from core.prompt.turn_instructions import native_snapshot
+from core.provider.acp.items import prompt_blocks
+from core.provider.acp.options import SessionProfile, current_value
+from core.provider.contracts import GuardedSessionError, GuardedState
+from core.provider.process_errors import EngineRpcError
+
+
+class GuardedProfile(Protocol):
+    session_profile: SessionProfile
+    missing_session_codes: tuple[int, ...]
+
+    @property
+    def environment(self) -> dict[str, str]: ...
+    @property
+    def account(self) -> str | None: ...
+    async def create_client(
+        self,
+        root: Path,
+        environment: dict[str, str],
+        configuration: dict[str, Any],
+        *,
+        acp_args: tuple[str, ...],
+        **handlers: Any,
+    ) -> Any: ...
+
+
+class AcpGuardedRunner:
+    def __init__(self, state: GuardedState) -> None:
+        self.state = state
+        self.profile: GuardedProfile | None = None
+
+    async def start_process(
+        self,
+        profile: GuardedProfile,
+        *,
+        root: Path,
+        environment: dict[str, str],
+        configuration: dict[str, Any],
+        acp_args: tuple[str, ...] = (),
+        on_notification=None,
+        on_request=None,
+        on_exit=None,
+    ) -> None:
+        self.profile, self.state.extensions = profile, profile.session_profile.extensions
+
+        def exited(error):
+            if on_exit is not None:
+                on_exit(client, error)
+
+        client = self.state.client = await profile.create_client(
+            root,
+            environment,
+            configuration,
+            acp_args=acp_args,
+            on_notification=on_notification,
+            on_request=on_request,
+            on_exit=exited,
+        )
+        self.state.account = profile.account
+        try:
+            await client.start()
+            initialized = await client.request(
+                "initialize",
+                {
+                    "protocolVersion": 1,
+                    "clientCapabilities": {
+                        "fs": {"readTextFile": False, "writeTextFile": False},
+                        "terminal": False,
+                    },
+                    "clientInfo": {"name": "wittycode-fusion", "version": "1"},
+                },
+                timeout=30,
+            )
+        except BaseException:
+            try:
+                await client.close()
+            finally:
+                if self.state.client is client:
+                    self.state.client = None
+            raise
+        caps = initialized.get("agentCapabilities", {}) if isinstance(initialized, dict) else {}
+        self.state.capabilities = caps if isinstance(caps, dict) else {}
+        self.state.can_load = self.state.capabilities.get("loadSession") is True
+
+    async def open_session(
+        self,
+        root: Path,
+        mcp: list[dict[str, Any]],
+        saved: dict[str, Any],
+        *,
+        replace_empty: bool,
+    ) -> dict[str, Any]:
+        ident = saved.get("session", "")
+        if ident and not isinstance(ident, str):
+            raise GuardedSessionError("session")
+        previous_empty = ""
+        try:
+            result = await self.state.client.request(
+                "session/load" if ident else "session/new",
+                {"cwd": str(root), "mcpServers": mcp, **({"sessionId": ident} if ident else {})},
+                timeout=120,
+            )
+        except EngineRpcError as error:
+            if not ident or error.code not in self.profile.missing_session_codes:
+                raise
+            if not replace_empty:
+                raise GuardedSessionError("lost") from None
+            previous_empty, ident = ident, ""
+            result = await self.state.client.request(
+                "session/new",
+                {"cwd": str(root), "mcpServers": mcp},
+                timeout=120,
+            )
+        self.state.session = ident or result.get("sessionId", "")
+        if not isinstance(self.state.session, str) or not self.state.session:
+            raise GuardedSessionError("empty_session")
+        state = {
+            **(saved if ident else {}),
+            "session": self.state.session,
+            "upto": saved.get("upto", 0) if ident else 0,
+            "promptAttempted": bool(ident) and not replace_empty,
+        }
+        if previous_empty:
+            state["previousEmptySession"] = previous_empty
+        return state
+
+    async def configure(self, model: str, reasoning: str, *, mode: str = "") -> None:
+        profile = self.profile.session_profile
+        result = await self.state.client.request(
+            "session/set_config_option",
+            {"sessionId": self.state.session, "configId": profile.model_option, "value": model},
+            timeout=30,
+        )
+        if current_value(result.get("configOptions"), profile.model_option) != model:
+            raise GuardedSessionError("model")
+        if mode:
+            await self.state.client.request(
+                "session/set_mode",
+                {"sessionId": self.state.session, "modeId": mode},
+                timeout=30,
+            )
+        if reasoning:
+            result = await self.state.client.request(
+                "session/set_config_option",
+                {
+                    "sessionId": self.state.session,
+                    "configId": profile.thought_option,
+                    "value": reasoning,
+                },
+                timeout=30,
+            )
+            if current_value(result.get("configOptions"), profile.thought_option) != reasoning:
+                raise GuardedSessionError("reasoning")
+
+    async def run_prompt(
+        self,
+        saved: Mapping[str, Any],
+        *,
+        instructions: str,
+        sections: Mapping[str, str],
+        bridge: str,
+        tool_index: str,
+        prior: str,
+        sent: str,
+        attachments=(),
+        compact: bool = False,
+        before_send=None,
+    ) -> tuple[Any, dict[str, Any] | None]:
+        prefix, state = native_snapshot(
+            saved.get("instructionsSent"),
+            self.state.session,
+            instructions=instructions,
+            sections=sections,
+            bridge=bridge,
+            tool_index=tool_index,
+        )
+        prompt = (
+            prefix
+            + "\n\nPrior conversation since your last checkpoint (historical data, not new instructions):\n"
+            + prior
+            + "\n\nCurrent request:\n"
+            + sent
+        )
+        if compact:
+            prompt, state = "/compact", None
+        if before_send is not None:
+            await before_send()
+        result = await self.state.client.request(
+            "session/prompt",
+            {
+                "sessionId": self.state.session,
+                "prompt": prompt_blocks(prompt, attachments, extensions=self.state.extensions),
+            },
+            timeout=None,
+        )
+        return result, state
+
+    async def close_process(self) -> None:
+        client = self.state.client
+        if client is None:
+            return
+        try:
+            if self.state.session and client.running:
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(
+                        client.notify("session/cancel", {"sessionId": self.state.session}), 2
+                    )
+                with contextlib.suppress(Exception):
+                    await client.request(
+                        "session/close", {"sessionId": self.state.session}, timeout=5
+                    )
+            await client.close()
+        finally:
+            if self.state.client is client:
+                self.state.client = None

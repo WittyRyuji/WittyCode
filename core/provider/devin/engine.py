@@ -43,6 +43,7 @@ from core.provider.acp.session import AcpSessions
 from core.provider.acp.errors import DevinNotFoundError
 from core.provider.devin.locate import DevinBinary
 from core.provider.devin.models import DevinModel, DevinModels
+from core.provider.devin.guarded import DevinGuardedProfile
 from core.provider.model import ModelInfo
 from core.provider.devin.session import DevinSessionProfile
 from core.provider.acp.ordered import OrderedRpcClient
@@ -134,6 +135,7 @@ class DevinEngine(AcpSessions):
         self.rating_stream: Callable[[Path, dict[str, Any]], AsyncIterator[Event]] | None = None
         self.settings = settings
         self.session_profile = DevinSessionProfile()
+        self.guarded_profile = DevinGuardedProfile(self)
         self._draft_root = profile_root / "devin-drafts"
         self.client: ClientFactory = (
             client_factory if client_factory is not None else default_client_factory

@@ -101,6 +101,7 @@
     "F16": {
       "state": "partial",
       "cases": [
+        "tests/provider/test_acp_guarded.py",
         "tests/provider/test_acp_guarded_prompt.py",
         "tests/test_fusion_acp.py::test_bridge_prompt_updates_revision_when_only_tool_schema_changes"
       ]
@@ -164,6 +165,7 @@
         "tests/test_acp_headless.py::test_permission_metadata_uses_explicit_paths_and_neutral_defaults",
         "tests/test_s4_native_binding.py::test_native_summary_decodes_its_configured_statistics_without_vendor_defaults",
         "tests/provider/test_acp_process.py",
+        "tests/provider/test_acp_guarded.py",
         "tests/provider/test_factory_acp.py",
         "tests/test_factory.py",
         "tests/test_factory_boundary.py"
@@ -484,6 +486,11 @@
       "test_restore_reports_the_failed_stage_without_rewriting_the_archive",
       "test_retired_l1_check_survives_main_model_change",
       "test_work_order_expert_writer_reader_symmetry"
+    ],
+    "tests/provider/test_acp_guarded.py": [
+      "test_cancelled_guarded_handshake_releases_its_client",
+      "test_guarded_load_keeps_opaque_native_session_ids",
+      "test_shared_guarded_runner_reuses_then_loads_native_session_and_instruction_snapshot"
     ],
     "tests/provider/test_acp_guarded_prompt.py": [
       "test_guarded_acp_reuses_confirmed_instruction_sections_after_process_reload",

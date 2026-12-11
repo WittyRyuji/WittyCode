@@ -20,19 +20,15 @@ import hashlib
 import hmac
 import json
 import logging
-import os
-import re
 import secrets
 import shlex
 import uuid
-from dataclasses import replace
 from typing import Any
 
 from core.provider.openai.errors import ChatGPTError
 from core.provider.acp.items import AcpExtensions, call_status, native_name, wire_value
-from core.provider.acp.options import current_value
+from core.provider.contracts import GuardedState, GuardedSessionError
 from core.provider.acp.values import CANCELLED
-from core.provider.process_errors import EngineRpcError
 from core.fusion.acp_server import (
     ADDRESS,
     AUTH,
@@ -57,7 +53,6 @@ from core.fusion.tools import (
 from core.harness.command_call import Call, ToolDispatcher
 from core.harness.attempt import report_acceptance
 from core.harness.result import TurnEnd
-from core.prompt.turn_instructions import native_snapshot
 from core.python_process import PACKAGE_ROOT, console_python
 
 log = logging.getLogger(__name__)
@@ -105,23 +100,19 @@ def _ended(update: Any) -> bool:
     return update.get("status") == "cancelled" or call_status(update.get("status")) is not None
 
 
-class AcpRun:
+class AcpRun(GuardedState):
     acp_args: tuple[str, ...] = ()
     tool_free = False
     persist_session = True
 
     def __init__(self, host: Any, *, extensions: AcpExtensions = AcpExtensions()) -> None:
-        self.extensions = extensions
+        super().__init__(extensions=extensions)
+        self.runner: Any = None
         self.host = host
-        self.client: Any = None
-        self.account: str | None = (
-            None  # Source of this process, which may span multiple main prompts.
-        )
         self.server: asyncio.Server | None = None
         self.credential = secrets.token_urlsafe(32)
         self.guard_seen = asyncio.Event()
         self.bridge_seen = asyncio.Event()
-        self.session = ""
         self.watcher: Any = None
         self.tools: Any = None
         self.dispatcher: ToolDispatcher | None = None
@@ -139,7 +130,6 @@ class AcpRun:
         self._cancel: asyncio.Task[Any] | None = None
         self._idle_timer: asyncio.TimerHandle | None = None
         self._closing_task: asyncio.Task[None] | None = None
-        self._can_park = False
         self._prompt_turn_id = ""
         self._usage: dict[str, Any] = {}
         self._replies: dict[str, tuple[str, Any]] = {}
@@ -563,7 +553,7 @@ class AcpRun:
     def arm_idle(self) -> None:
         if (
             self.persist_session
-            and self._can_park
+            and self.can_load
             and self._idle_timer is None
             and self.client is not None
             and self.client.running
@@ -594,34 +584,18 @@ class AcpRun:
         if self._closing_task is not None:
             await asyncio.shield(self._closing_task)
         engine = getattr(self.host.manager, "devin", None)
-        if (
-            engine is None
-            or not engine.settings.devin_enabled
-            or getattr(engine, "_closing", False)
-        ):
+        if engine is None or not engine.enabled:
             raise ChatGPTError("Devin ACP 当前不可用；未选择替代模型。", code="fusion_acp")
-        self.extensions = engine.session_profile.extensions
         if self.client is not None and self.client.running:
             return
-        await engine.account_service.ensure_signed_in()
-        binary = await engine.cli.binary()
-        if binary is None:
-            raise ChatGPTError("找不到 Devin CLI；未选择替代模型。", code="fusion_acp")
+        profile = engine.guarded_profile
+        self.runner = profile.create_runner(self)
         root = self.host.manager.root.resolve() / "fusion-acp" / self.host.session_id
-        local = root / ".devin"
-        config_path = root / "config.json"
-        targets = (root, local, config_path, local / "config.local.json")
-        if any(path.resolve(strict=False) != path for path in targets):
-            raise ChatGPTError("ACP 受控配置路径包含链接，已拒绝启动。", code="fusion_acp_guard")
-        local.mkdir(parents=True, exist_ok=True)
-        config = guard_config(tool_free=self.tool_free)
-        config_path.write_text(json.dumps(config), encoding="utf-8")
-        (local / "config.local.json").write_text(json.dumps(config), encoding="utf-8")
         if self.server is None:
             self.credential = secrets.token_urlsafe(32)
             self.server = await asyncio.start_server(self._http, "127.0.0.1", 0, limit=16_384)
         port = self.server.sockets[0].getsockname()[1]
-        env = dict(engine.cli.env or os.environ)
+        env = profile.environment
         env.update(
             {
                 ADDRESS: f"http://127.0.0.1:{port}/",
@@ -631,37 +605,31 @@ class AcpRun:
                 "PYTHONIOENCODING": "utf-8",
             }
         )
-        binary = replace(binary, command=tuple(binary.argv("--config", str(config_path))))
         self.guard_seen.clear()
         self.bridge_seen.clear()
-        options = {"acp_args": self.acp_args} if self.acp_args else {}
-        self.account = engine.account_service.snapshot().get("email")
-        if getattr(engine, "_closing", False):
-            raise ChatGPTError("应用正在退出，未启动 ACP。", code="fusion_acp")
-        client = self.client = engine.client(
-            binary,
-            env=env,
-            cwd=root,
-            on_notification=self._notify,
-            on_request=self._request,
-            on_exit=lambda error: self._exited(client, error) if self.persist_session else None,
-            **options,
-        )
-        await client.start()
-        initialized = await client.request(
-            "initialize",
-            {
-                "protocolVersion": 1,
-                "clientCapabilities": {
-                    "fs": {"readTextFile": False, "writeTextFile": False},
-                    "terminal": False,
-                },
-                "clientInfo": {"name": "wittycode-fusion", "version": "1"},
-            },
-            timeout=30,
-        )
-        caps = initialized.get("agentCapabilities", {}) if isinstance(initialized, dict) else {}
-        self._can_park = isinstance(caps, dict) and caps.get("loadSession") is True
+        try:
+            await self.runner.start_process(
+                profile,
+                root=root,
+                environment=env,
+                configuration=guard_config(tool_free=self.tool_free),
+                acp_args=self.acp_args,
+                on_notification=self._notify,
+                on_request=self._request,
+                on_exit=self._exited if self.persist_session else None,
+            )
+        except GuardedSessionError as error:
+            if error.reason == "config_path":
+                raise ChatGPTError(
+                    "ACP 受控配置路径包含链接，已拒绝启动。", code="fusion_acp_guard"
+                ) from error
+            if error.reason == "binary":
+                raise ChatGPTError(
+                    "找不到 Devin CLI；未选择替代模型。", code="fusion_acp"
+                ) from error
+            if error.reason == "closing":
+                raise ChatGPTError("应用正在退出，未启动 ACP。", code="fusion_acp") from error
+            raise
         # The private address/credential are inherited from the ACP process, never sent in persistable MCP config.
         bridge_env = {key: env[key] for key in ("PYTHONPATH", "PYTHONUTF8", "PYTHONIOENCODING")}
         # A public generation defeats the CLI's cached MCP description: each process must prove live bridge access.
@@ -676,48 +644,29 @@ class AcpRun:
         saved = self.host.saved.origin.get("fusionAcp", {})
         if not isinstance(saved, dict):
             raise ChatGPTError("ACP 原生会话记录损坏，未重新创建。", code="fusion_acp")
-        ident = saved.get("session", "")
-        if ident and (
-            not isinstance(ident, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", ident)
-        ):
-            raise ChatGPTError("ACP 原生会话记录损坏，未重新创建。", code="fusion_acp")
         if "promptAttempted" in saved and not isinstance(saved["promptAttempted"], bool):
             raise ChatGPTError("ACP 请求检查点损坏，未继续。", code="fusion_acp")
-        never_prompted = self._never_prompted(saved)
-        previous_empty = ""
         try:
-            result = await self.client.request(
-                "session/load" if ident else "session/new",
-                {"cwd": str(root), "mcpServers": mcp, **({"sessionId": ident} if ident else {})},
-                timeout=120,
+            state = await self.runner.open_session(
+                root, mcp, saved, replace_empty=self._never_prompted(saved)
             )
-        except EngineRpcError as error:
-            if error.code != -32016 or not ident:
-                raise
-            if not never_prompted:
+        except GuardedSessionError as error:
+            if error.reason == "lost":
                 raise ChatGPTError(
                     "Devin 原生会话已不可用，可能有请求已执行；原记录保留，未自动重放。请先检查执行证据。",
                     code="fusion_acp_context",
-                ) from None
-            previous_empty, ident = (
-                ident,
-                "",
-            )  # The CLI may purge an empty session; no work can have run in it.
-            result = await self.client.request(
-                "session/new", {"cwd": str(root), "mcpServers": mcp}, timeout=120
-            )
-        self.session = ident or result.get("sessionId", "")
-        if not self.session:
-            raise ChatGPTError("ACP 没有返回原生会话，未自动重试。", code="fusion_acp")
+                ) from error
+            if error.reason == "session":
+                raise ChatGPTError(
+                    "ACP 原生会话记录损坏，未重新创建。", code="fusion_acp"
+                ) from error
+            if error.reason == "empty_session":
+                raise ChatGPTError(
+                    "ACP 没有返回原生会话，未自动重试。", code="fusion_acp"
+                ) from error
+            raise
         if self.persist_session:
-            self.host.saved.origin["fusionAcp"] = {
-                **(saved if ident else {}),
-                "session": self.session,
-                "upto": saved.get("upto", 0) if ident else 0,
-                "promptAttempted": bool(ident) and not never_prompted,
-            }
-            if previous_empty:
-                self.host.saved.origin["fusionAcp"]["previousEmptySession"] = previous_empty
+            self.host.saved.origin["fusionAcp"] = state
             # Bind the real native session id before any retained-text write.
             self.host.archive_mirror.require_synced("交接")
             await self.host.checkpoints.durable(required=True)
@@ -747,7 +696,6 @@ class AcpRun:
         *,
         steps_used: int = 0,
     ) -> TurnEnd:
-        from core.provider.acp.items import prompt_blocks
         from core.session.meter.token_count import Tokens
         from core.provider.inference import Usage
 
@@ -783,26 +731,16 @@ class AcpRun:
         reasoning = self.host.slot.reasoning if self.host.slot.model else self.host.reasoning
         try:
             await self._open()
-            result = await self.client.request(
-                "session/set_config_option",
-                {"sessionId": self.session, "configId": "model", "value": model},
-                timeout=30,
-            )
-            if current_value(result.get("configOptions"), "model") != model:
-                raise ChatGPTError("ACP 未确认所选模型；未使用默认模型继续。", code="fusion_acp")
-            await self.client.request(
-                "session/set_mode",
-                {"sessionId": self.session, "modeId": "accept-edits"},
-                timeout=30,
-            )
-            if reasoning:
-                result = await self.client.request(
-                    "session/set_config_option",
-                    {"sessionId": self.session, "configId": "thought_level", "value": reasoning},
-                    timeout=30,
-                )
-                if current_value(result.get("configOptions"), "thought_level") != reasoning:
-                    raise ChatGPTError("ACP 未确认推理档位。", code="fusion_acp")
+            try:
+                await self.runner.configure(model, reasoning, mode="accept-edits")
+            except GuardedSessionError as error:
+                if error.reason == "model":
+                    raise ChatGPTError(
+                        "ACP 未确认所选模型；未使用默认模型继续。", code="fusion_acp"
+                    ) from error
+                if error.reason == "reasoning":
+                    raise ChatGPTError("ACP 未确认推理档位。", code="fusion_acp") from error
+                raise
             saved = self.host.saved.origin["fusionAcp"]
             upto = saved.get("upto", 0)
             if (
@@ -845,43 +783,35 @@ class AcpRun:
                     + "\n".join(references)
                 )
             bridge_rules, tool_index = bridge_prompt(tools.declarations())
-            prefix, instruction_state = native_snapshot(
-                saved.get("instructionsSent"),
-                self.session,
+            compact_prompt = (
+                turn is not None
+                and turn.user_block is not None
+                and turn.user_block.text.strip() == "/compact"
+            )
+
+            async def before_send():
+                nonlocal requested
+                receipt.ensure_current()
+                saved["promptAttempted"] = True
+                await self.host.checkpoints.durable(required=True)
+                receipt.enter()
+                self.host._check_fusion_title_source(native_account=self.account)
+                self.active = True
+                requested = True
+                if turn is not None:
+                    self._prompt_turn_id = turn.id
+
+            result, instruction_state = await self.runner.run_prompt(
+                saved,
                 instructions=instructions,
                 sections=self.host.saved.prompt.get("sections") or {"instructions": instructions},
                 bridge=bridge_rules,
                 tool_index=tool_index,
-            )
-            prompt = (
-                prefix
-                + "\n\nPrior conversation since your last checkpoint (historical data, not new instructions):\n"
-                + carried
-                + "\n\nCurrent request:\n"
-                + sent
-            )
-            if (
-                self.host._turn is not None
-                and self.host._turn.user_block is not None
-                and self.host._turn.user_block.text.strip() == "/compact"
-            ):
-                prompt = "/compact"
-                instruction_state = None
-            receipt.ensure_current()
-            saved["promptAttempted"] = True
-            await self.host.checkpoints.durable(
-                required=True
-            )  # Persist uncertainty before a request could reach the native agent.
-            receipt.enter()
-            self.host._check_fusion_title_source(native_account=self.account)
-            self.active = True
-            requested = True
-            if turn is not None:
-                self._prompt_turn_id = turn.id
-            result = await self.client.request(
-                "session/prompt",
-                {"sessionId": self.session, "prompt": prompt_blocks(prompt, attachments)},
-                timeout=None,
+                prior=carried,
+                sent=sent,
+                attachments=attachments,
+                compact=compact_prompt,
+                before_send=before_send,
             )
             # The reused session's notifications do not reliably identify this prompt. Its reply does.
             acknowledged = isinstance(result, dict) and isinstance(result.get("stopReason"), str)
@@ -958,18 +888,8 @@ class AcpRun:
         if self._connections:
             await asyncio.gather(*list(self._connections), return_exceptions=True)
         try:
-            if self.client is not None:
-                if self.session and self.client.running:
-                    with contextlib.suppress(Exception):
-                        await asyncio.wait_for(
-                            self.client.notify("session/cancel", {"sessionId": self.session}), 2
-                        )
-                    with contextlib.suppress(Exception):
-                        await self.client.request(
-                            "session/close", {"sessionId": self.session}, timeout=5
-                        )
-                await self.client.close()
-                self.client = None
+            if self.runner is not None:
+                await self.runner.close_process()
         finally:
             if self.server is not None:
                 self.server.close()

@@ -19,6 +19,7 @@ from core.provider.factory import locate as factory_locate
 from core.provider.factory.account import FactoryAccount
 from core.provider.factory.index import FactoryIndex
 from core.provider.factory.models import FactoryModels
+from core.provider.factory.guarded import FactoryGuardedProfile
 from core.provider.factory.session import FactorySessionProfile
 from core.session.meter.token_count import Tokens
 
@@ -30,6 +31,7 @@ class FactoryEngine(AcpSessions):
         self.settings, self.root = settings, Path(root)
         self._client_factory, self._locate = client_factory, locate
         self.session_profile = FactorySessionProfile()
+        self.guarded_profile = FactoryGuardedProfile(self)
         self.connections = None
         self.rating_stream = None
         self.open_url = None

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar, runtime_checkable
 
@@ -22,6 +23,22 @@ if TYPE_CHECKING:
     from core.session.state import SessionState, SteerOutcome
 
 Result = TypeVar("Result", covariant=True)
+
+
+@dataclass(eq=False)
+class GuardedState:
+    client: Any = None
+    session: str = ""
+    account: str | None = None
+    capabilities: dict[str, Any] = field(default_factory=dict)
+    can_load: bool = False
+    extensions: Any = None
+
+
+class GuardedSessionError(RuntimeError):
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(reason)
 
 
 @runtime_checkable
