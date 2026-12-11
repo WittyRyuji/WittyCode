@@ -100,6 +100,9 @@ export const commands = {
   "factory.account": fields({}, { refresh: flag }),
   "factory.configure": (value: unknown) => fields({ path: text }, { enabled: flag })(value)
     || fields({ enabled: flag }, { path: text })(value),
+  "antigravity.account": fields({}, { refresh: flag }),
+  "antigravity.configure": (value: unknown) => fields({ path: text }, { enabled: flag })(value)
+    || fields({ enabled: flag }, { path: text })(value),
   "devin.account": empty,
   "devin.login": empty,
   "devin.cancelLogin": empty,

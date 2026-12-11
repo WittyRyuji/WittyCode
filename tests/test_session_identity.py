@@ -18,6 +18,7 @@ def test_registered_engines_keep_the_existing_archive_row_keys():
         "dv:saved",
         "cg:saved",
         "fy:saved",
+        "ag:saved",
     }
 
 

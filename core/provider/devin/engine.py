@@ -152,12 +152,12 @@ class DevinEngine(AcpSessions):
         )
         self.models = DevinModels(
             profile=self.session_profile,
-            authorize=self.account_service.ensure_signed_in,
+            authorize=lambda: self.account_service.ensure_signed_in(),
             connect=self._metadata_connection,
             scratch=self._scratch,
             cli=self.cli,
         )
-        super().__init__()
+        super().__init__(authorize=lambda: self.account_service.ensure_signed_in())
 
     @property
     def default_autonomy(self) -> str:
@@ -185,7 +185,9 @@ class DevinEngine(AcpSessions):
             await client.close()
         return True
 
-    async def create_client(self, **handlers: Any) -> OrderedRpcClient:
+    async def create_client(
+        self, *, project: Path | None = None, **handlers: Any
+    ) -> OrderedRpcClient:
         """Discover Devin and construct its stdio transport; ACP owns handshake and process lifetime."""
         binary = await self.cli.binary()
         if binary is None:

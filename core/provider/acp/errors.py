@@ -44,6 +44,8 @@ class DevinSignedOutError(DevinError):
 
 def friendly_failure(error: BaseException, *, backend: str = "ACP") -> str:
     """One sentence for the user (Chinese, like the rest of the page)."""
+    if isinstance(error, ACPError):
+        return str(error.to_payload()["ErrorMsg"])
     if isinstance(error, (DevinNotFoundError, DevinSignedOutError)):
         return str(error)
     if isinstance(error, DevinProcessError):

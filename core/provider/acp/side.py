@@ -66,7 +66,7 @@ def side_model(offered: Sequence[str], engine: SessionManager) -> str | None:
     free = [
         model
         for model in offered
-        if (info := engine.model_info(model)) is not None and info.note == FREE
+        if (info := engine.model_info(model)) is not None and getattr(info, "note", "") == FREE
     ]
     pool = free or [model for model in offered if model.startswith(FAMILY)]
     return min(pool, key=cheapness) if pool else None
@@ -95,7 +95,8 @@ class _Question:
     async def run(self, prompt: str, allowed: Callable[[], bool]) -> str | None:
         engine, client = self.engine, self.rpc_client
         profile = engine.session_profile
-        await engine.account_service.ensure_signed_in()
+        if engine.authorize is not None:
+            await engine.authorize()
         if not allowed():
             return None
         self.creating = asyncio.ensure_future(

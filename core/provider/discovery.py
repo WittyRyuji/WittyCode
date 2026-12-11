@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from core.provider.contracts import Models
@@ -27,12 +27,16 @@ class DiscoveredModels:
     plan: list[Any]
     speed_scope: str
     api: list[Any]
+    antigravity: list[Any] = field(default_factory=list)
 
 
 class ModelSources:
-    def __init__(self, factory, devin, plan: Models | None, providers, grok) -> None:
+    def __init__(
+        self, factory, devin, plan: Models | None, providers, grok, *, antigravity=None
+    ) -> None:
         self.factory, self.devin, self.plan = factory, devin, plan
         self.providers, self.grok = providers, grok
+        self.antigravity = antigravity
 
     def api_native_names(self) -> dict[str, str]:
         read = getattr(self.providers, "api_models", None)
@@ -61,6 +65,11 @@ class ModelSources:
                     return list(await self.devin.list_models(refresh=refresh_native))
             return []
 
+        async def antigravity():
+            if self.antigravity is not None and self.antigravity.enabled:
+                return list(await self.antigravity.list_models(refresh=refresh_native))
+            return []
+
         async def plan():
             if self.plan is not None and use_plan and await plan_entitled():
                 rows = list(await self.plan.list_models())
@@ -84,15 +93,16 @@ class ModelSources:
                 log.warning("could not read the %s model list", name)
                 return empty
 
-        f, d, (p, scope), a = await asyncio.gather(
+        f, d, (p, scope), a, ag = await asyncio.gather(
             available("Factory", factory, []),
             available("Devin", devin, []),
             available("Plan", plan, ([], "")),
             available("API", api, []),
+            available("Antigravity", antigravity, []),
         )
         if self.grok is not None:
             try:
                 a.extend(self.grok.specs())
             except Exception:
                 log.warning("could not read the Grok model list")
-        return DiscoveredModels(f, d, p, scope, a)
+        return DiscoveredModels(f, d, p, scope, a, ag)

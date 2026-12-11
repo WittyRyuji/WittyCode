@@ -600,6 +600,7 @@ class AcpRun(GuardedState):
         profile = engine.guarded_profile
         self.runner = profile.create_runner(self)
         root = self.host.manager.root.resolve() / "fusion-acp" / self.host.session_id
+        cwd = self.host.project if profile.project_directory else root
         if self.server is None:
             self.credential = secrets.token_urlsafe(32)
             self.server = await asyncio.start_server(self._http, "127.0.0.1", 0, limit=16_384)
@@ -618,9 +619,10 @@ class AcpRun(GuardedState):
             await self.runner.start_process(
                 profile,
                 root=root,
+                cwd=cwd,
                 environment=env,
                 configuration=profile.configuration(tool_free=self.tool_free),
-                acp_args=self.acp_args,
+                acp_args=profile.summary_args if self.tool_free else self.acp_args,
                 on_notification=self._notify,
                 on_request=self._request,
                 on_exit=self._exited if self.persist_session else None,
@@ -655,7 +657,7 @@ class AcpRun(GuardedState):
             raise ChatGPTError("ACP 请求检查点损坏，未继续。", code="fusion_acp")
         try:
             state = await self.runner.open_session(
-                root, mcp, saved, replace_empty=self._never_prompted(saved)
+                cwd, mcp, saved, replace_empty=self._never_prompted(saved)
             )
         except GuardedSessionError as error:
             if error.reason == "lost":

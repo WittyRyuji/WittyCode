@@ -18,6 +18,8 @@ import urllib.request
 from core.provider.acp.ordered import OrderedRpcClient
 from core.provider.common.http import HttpClient
 from core.provider.factory.engine import FactoryEngine
+from core.provider.antigravity.engine import AntigravityEngine
+from types import SimpleNamespace
 from core.provider.sources import BACKENDS
 from core.provider.api.transport import ApiTransport
 from core.provider.api.account import ApiAccount
@@ -35,6 +37,7 @@ PROFILES = {
     "api": ("deepseek-v4.1-flash", "low"),
     "devin": ("swe-2-high", "medium"),
     "factory": ("demo-wire", "low"),
+    "antigravity": ("test-gemini", "low"),
 }
 
 
@@ -64,7 +67,7 @@ def factory_peer(tmp_path, monkeypatch):
     def client(project, **handlers):
         env = dict(handlers.pop("env", os.environ))
         env.update(
-            FAKE_DEVIN_HOME=str(root / Path(project).name),
+            FAKE_DEVIN_HOME=env.get("FAKE_DEVIN_HOME") or str(root / Path(project).name),
             FAKE_FACTORY_RECORDS=str(root),
             PYTHONPATH=str(Path(__file__).resolve().parents[1]),
         )
@@ -75,11 +78,56 @@ def factory_peer(tmp_path, monkeypatch):
             **handlers,
         )
 
-    return FactoryEngine(
-        None,
-        tmp_path / "factory-index",
-        client_factory=client,
-        locate=lambda _: sys.executable,
+    return private_peer_home(
+        FactoryEngine(
+            None,
+            tmp_path / "factory-index",
+            client_factory=client,
+            locate=lambda _: sys.executable,
+        ),
+        root,
+    )
+
+
+def private_peer_home(engine, folder):
+    create = engine.guarded_profile.create_client
+
+    async def private(root, environment, configuration, **options):
+        return await create(
+            root,
+            {**environment, "FAKE_DEVIN_HOME": str(folder / root.name)},
+            configuration,
+            **options,
+        )
+
+    engine.guarded_profile.create_client = private
+    return engine
+
+
+def antigravity_peer(tmp_path):
+    root = tmp_path / "antigravity-peer"
+    root.mkdir()
+
+    def client(argv, **options):
+        env = dict(options.pop("env", None) or os.environ)
+        env.update(
+            FAKE_DEVIN_HOME=env.get("FAKE_DEVIN_HOME") or str(root / "metadata"),
+            FAKE_FACTORY_RECORDS=str(root),
+            PYTHONPATH=str(Path(__file__).resolve().parents[1]),
+        )
+        return OrderedRpcClient([sys.executable, "-m", "tests.fake_fusion_agy"], env=env, **options)
+
+    settings = SimpleNamespace(
+        antigravity_enabled=True, antigravity_path=sys.executable, antigravity_autonomy="code"
+    )
+    return private_peer_home(
+        AntigravityEngine(
+            settings,
+            tmp_path / "antigravity-index",
+            project=lambda: tmp_path / "proj",
+            client_factory=client,
+        ),
+        root,
     )
 
 
@@ -122,6 +170,7 @@ async def peers(tmp_path, monkeypatch):
             chatgpt_engine=engine,
             devin_engine=devin.engine,
             factory_engine=factory_peer(tmp_path, monkeypatch),
+            antigravity_engine=antigravity_peer(tmp_path),
             providers=providers,
         )
         try:

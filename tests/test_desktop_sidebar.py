@@ -96,9 +96,8 @@ def test_late_native_summary_cannot_admit_a_draft_or_repopulate_the_index(tmp_pa
 
         listings = SidebarListings(
             view,
-            factory=None,
+            native={"devin": list_native},
             own=None,
-            devin=list_native,
             has_api=lambda: False,
             model=lambda *_: "",
             include_devin=include,
@@ -206,8 +205,7 @@ def test_linked_head_inherits_the_fusion_source_without_opening_a_backend(tmp_pa
 
         listings = SidebarListings(
             view,
-            factory=None,
-            devin=None,
+            native={},
             own=own,
             has_api=lambda: False,
             model=lambda *_: "",

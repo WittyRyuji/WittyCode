@@ -9,6 +9,7 @@ import { CHATGPT_USAGE_URL, chatgptState } from "../lib/chatgpt";
 import type { ApiProvider, DevinAccount, EnvState } from "../../types";
 import { Switch } from "./formkit";
 import { FactorySettings } from "./FactorySettings";
+import { AntigravitySettings } from "./AntigravitySettings";
 import { GrokCard } from "./GrokCard";
 import { ModelVisibility } from "./ModelVisibility";
 
@@ -270,6 +271,7 @@ export function ProvidersPage() {
       <DevinCard />
       <GrokCard />
       <FactorySettings />
+      <AntigravitySettings />
       <section className="pcard">
         <header className="pcard-head">
           <div>

@@ -56,9 +56,14 @@ class AntigravityCli:
         *,
         locator: Callable[[str], Path | None] = locate,
         env: Mapping[str, str] | None = None,
+        client_factory=None,
     ) -> None:
         self._path, self._locate = path, locator
         self.env = dict(env) if env is not None else None
+        self._transport = client_factory
+
+    def binary(self) -> Path | None:
+        return self._locate(self._path())
 
     def client(
         self,
@@ -66,20 +71,22 @@ class AntigravityCli:
         *,
         additional_directories: Sequence[Path] = (),
         http_mcp: bool = False,
+        acp_args: Sequence[str] = (),
+        environment: Mapping[str, str] | None = None,
         **handlers: Any,
     ) -> OrderedRpcClient:
-        binary = self._locate(self._path())
+        binary = self.binary()
         if binary is None:
             raise ACPError("acp.connection.failed", backend="antigravity", sent="no")
-        arguments = [str(binary.resolve()), "acp"]
+        arguments = [str(binary.resolve()), "acp", *acp_args]
         for directory in additional_directories:
             arguments.extend(("--add-dir", str(directory.resolve())))
         if http_mcp:
             arguments.append("--process-per-session")
-        return OrderedRpcClient(
+        return (self._transport or OrderedRpcClient)(
             arguments,
             cwd=project.resolve(),
-            env=self.env,
+            env=self.env if environment is None else environment,
             name="Antigravity CLI",
             **handlers,
         )

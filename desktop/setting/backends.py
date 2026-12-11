@@ -22,7 +22,12 @@ from core.memory.launch import MemoryLaunch
 from core.prompt import language
 from desktop.setting import official_skill
 from desktop.setting.data_layout import DataPaths, layout
-from desktop.setting.engine_values import acp_values, factory_values, model_values
+from desktop.setting.engine_values import (
+    acp_values,
+    antigravity_values,
+    factory_values,
+    model_values,
+)
 from desktop.setting.profile import AppSettings, load_settings, migrate_legacy_settings
 from workspace.project import Workspace
 
@@ -87,6 +92,21 @@ def make_factory(settings: AppSettings, root: Path) -> Any:
     from core.fusion.summary import native_advisory
 
     engine = FactoryEngine(factory_values(settings), root / "factory")
+    engine.rating_stream = partial(native_advisory, engine)
+    return engine
+
+
+def make_antigravity(settings: AppSettings, root: Path) -> Any:
+    from core.provider.antigravity.engine import AntigravityEngine
+    from core.fusion.summary import native_advisory
+
+    engine = AntigravityEngine(
+        antigravity_values(settings),
+        root / "antigravity",
+        project=lambda: Path(
+            settings.last_project or (settings.projects[0] if settings.projects else Path.cwd())
+        ),
+    )
     engine.rating_stream = partial(native_advisory, engine)
     return engine
 

@@ -40,7 +40,7 @@ class FactoryEngine(AcpSessions):
         self.account_service = FactoryAccount(
             self.binary, lambda: self.enabled, self._metadata_connection
         )
-        super().__init__()
+        super().__init__(authorize=lambda: self.account_service.ensure_signed_in())
 
     @property
     def enabled(self):
@@ -56,7 +56,7 @@ class FactoryEngine(AcpSessions):
     async def account(self):
         return await self.account_service.account()
 
-    async def create_client(self, **handlers):
+    async def create_client(self, *, project=None, **handlers):
         self.root.mkdir(parents=True, exist_ok=True)
         return self.client(str(self.root), **handlers)
 

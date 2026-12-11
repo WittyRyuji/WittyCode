@@ -68,6 +68,9 @@ def source(controller: HarnessSession, model: str) -> Any:
         devin = manager.devin
         account = devin.account_service.snapshot() if devin is not None else {}
         return (devin, account.get("email")) if account.get("auth") == "signed-in" else None
+    if model.startswith("antigravity:"):
+        engine = manager.antigravity
+        return (engine, engine.settings.antigravity_path) if engine is not None else None
     if model.startswith("api:"):
         return manager.api.spec(model) if manager.api is not None else None
     return manager.accounts.active_id()

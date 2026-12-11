@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from core.provider.acp.errors import DevinRpcError
@@ -125,7 +126,9 @@ class SessionManager(Protocol):
     _closing: bool
     _client: OrderedRpcClient | None
 
-    async def connection(self) -> OrderedRpcClient: ...
+    authorize: Callable[[], Awaitable[None]] | None
+
+    async def connection(self, *, project: Path | None = None) -> OrderedRpcClient: ...
     def keep_connection(self) -> AbstractAsyncContextManager[None]: ...
     async def release_idle(self) -> None: ...
     def model_info(self, model: str) -> Any: ...
@@ -194,11 +197,12 @@ class NativeLifecycle:
             raise DevinError("会话正在关闭。")
         kept = replace(host.selection)
         async with host.manager.keep_connection():
-            client = await host.manager.connection()
+            client = await host.manager.connection(project=host.project)
             try:
                 if not host.manager.can_park:
                     raise DevinError(f"当前 {host.profile.name} 不支持恢复原生会话。")
-                await host.manager.account_service.ensure_signed_in()
+                if host.manager.authorize is not None:
+                    await host.manager.authorize()
                 loaded = await self.load(client, show=show_history, strict=True)
                 assert loaded is not None and host.session_id
                 if show_history and not kept.model:
@@ -246,8 +250,9 @@ class NativeLifecycle:
         client: Any = None
         session_id = ""
         try:
-            client = await host.manager.connection()
-            await host.manager.account_service.ensure_signed_in()
+            client = await host.manager.connection(project=host.project)
+            if host.manager.authorize is not None:
+                await host.manager.authorize()
             result = await client.request(
                 "session/new",
                 {"cwd": str(host.project), "mcpServers": host.manager.memory_servers(host)},
@@ -285,8 +290,9 @@ class NativeLifecycle:
     async def resume_saved(self) -> None:
         host = self.host
         try:
-            client = await host.manager.connection()
-            await host.manager.account_service.ensure_signed_in()
+            client = await host.manager.connection(project=host.project)
+            if host.manager.authorize is not None:
+                await host.manager.authorize()
         except asyncio.CancelledError:
             raise
         except Exception as error:
@@ -601,7 +607,7 @@ class AcpProcess:
     def running(self) -> bool:
         return self._client is not None and self._client.running
 
-    async def connection(self) -> OrderedRpcClient:
+    async def connection(self, *, project: Path | None = None) -> OrderedRpcClient:
         """Start and initialize one shared ACP process, including after a previous process exited."""
         async with self._client_lock:
             if self._closing:
@@ -614,6 +620,7 @@ class AcpProcess:
             self._client = None
             route = ClientRoute(self.endpoints, self._lost)
             client = await self.create_client(
+                **({"project": project} if project is not None else {}),
                 on_notification=route.notification,
                 on_request=route.request,
                 on_exit=route.exit,

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 
-from core.provider.sources import GUARDED, PREFIXES, native_model
+from core.provider.sources import GUARDED, PREFIXES, SOURCE_BY_ID, native_model
 from core.fusion.preferences import fusion_light_pool
 from core.fusion.policy import FusionError
 from core.fusion.reasoning import configured_effort
@@ -149,6 +149,7 @@ class ModelMenu:
         snapshot = build_catalog(
             factory_models=rows.factory if self.settings.factory_enabled else [],
             devin_models=rows.devin if self.settings.devin_enabled else [],
+            antigravity_models=rows.antigravity if self.settings.antigravity_enabled else [],
             chatgpt_models=rows.plan if use_plan and self.settings.chatgpt_enabled else [],
             speed_scope=rows.speed_scope,
             speed_available=getattr(self.sources.plan, "supports_service_tier", None),
@@ -170,16 +171,17 @@ class ModelMenu:
 
     def _levels_of(self, engine: str) -> tuple[str, ...]:
         """The permission scale of an engine."""
-        if engine == "factory":
-            return ("off", "low", "medium", "high")
-        return DEVIN_PERMISSIONS if engine == "devin" else CHATGPT_PERMISSIONS
+        source = SOURCE_BY_ID.get(engine)
+        return source.permissions if source is not None else CHATGPT_PERMISSIONS
 
     def _autonomy_of(self, engine: str) -> str:
         """The permission level new sessions of an engine start with."""
-        s = self.settings
-        if engine == "factory":
-            return s.factory_autonomy
-        return s.devin_autonomy if engine == "devin" else s.chatgpt_autonomy
+        source = SOURCE_BY_ID.get(engine)
+        return (
+            getattr(self.settings, f"{source.engine}_autonomy")
+            if source is not None
+            else self.settings.chatgpt_autonomy
+        )
 
     def _engine_defaults(self, page_model: str) -> dict[str, str]:
         engine = self.catalog.engine_of(page_model)

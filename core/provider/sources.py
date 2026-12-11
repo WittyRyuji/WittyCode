@@ -61,6 +61,18 @@ SOURCES = (
         default_permission="off",
         import_label="Factory Droid",
     ),
+    Source(
+        "antigravity",
+        "antigravity",
+        "antigravity:",
+        "ag:",
+        "source.antigravity",
+        "Antigravity",
+        "antigravity",
+        True,
+        billing="native",
+        permission_profile="acp",
+    ),
     Source("api", OWN_ENGINE, "api:", "cg:", "source.api", "WittyHarness", "api", billing="api"),
     Source("grok", OWN_ENGINE, "api:grok-subscription:", "cg:", "source.grok", "WittyHarness"),
 )

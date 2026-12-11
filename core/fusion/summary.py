@@ -27,15 +27,15 @@ from core.session.meter.token_count import Tokens
 class AcpSummary(AcpRun):
     """Ephemeral native session: no task tools, no persisted main-session checkpoint and no execution replay."""
 
-    acp_args = ("--agent-type", "summarizer")
     tool_free = True
     persist_session = False
 
-    def __init__(self, manager, *, before_prompt=None, advisory: bool = False):
+    def __init__(self, manager, project, *, before_prompt=None, advisory: bool = False):
         self.before_prompt = before_prompt
         self.advisory = advisory
         host = SimpleNamespace(
             manager=manager,
+            project=project,
             session_id="summary-" + uuid.uuid4().hex,
             saved=SimpleNamespace(origin={}),
         )
@@ -131,13 +131,13 @@ def native_advisory(engine, project, request):
     source = engine.session_profile.source
     model = source.prefix + str(request["model"])
     manager = SimpleNamespace(root=engine.root, **{source.engine: engine})
-    return AcpSummary(manager, advisory=True).stream({**request, "model": model})
+    return AcpSummary(manager, project, advisory=True).stream({**request, "model": model})
 
 
 def native_stream(controller, model, *, before_prompt=None):
     """Supply the native adapter while neutral side requests own the common stream routing."""
     if model.startswith(GUARDED):
-        return lambda request: AcpSummary(controller.manager, before_prompt=before_prompt).stream(
-            request
-        )
+        return lambda request: AcpSummary(
+            controller.manager, controller.project, before_prompt=before_prompt
+        ).stream(request)
     return None

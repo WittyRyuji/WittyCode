@@ -122,12 +122,12 @@ def test_factory_rating_uses_a_separate_acp_process_with_no_tools(tmp_path, monk
     asyncio.run(scenario())
 
 
-def test_native_summary_decodes_its_configured_statistics_without_vendor_defaults():
+def test_native_summary_decodes_its_configured_statistics_without_vendor_defaults(tmp_path):
     from types import SimpleNamespace
     from core.fusion.summary import AcpSummary
     from tests.acp_extension_support import EXTENSIONS, STATS
 
-    summary = AcpSummary(SimpleNamespace())
+    summary = AcpSummary(SimpleNamespace(), tmp_path)
     summary.extensions = EXTENSIONS
     summary.session, summary.summary_active = "native-session", True
     summary._notify(EXTENSIONS.stats_method, {"sessionId": summary.session, **STATS})

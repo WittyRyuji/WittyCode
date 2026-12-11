@@ -41,6 +41,7 @@ import "./agent-team.test.mjs";
 import "./dragon-sprites.test.mjs";
 import "./turn-navigation.test.mjs";
 import "./factory.test.mjs";
+import "./antigravity.test.mjs";
 import "./backend-registry.test.mjs";
 import "./fusion.test.mjs";
 import "./expert-tools.test.mjs";
@@ -857,12 +858,12 @@ test("Masking old tool results: on, one earlier turn and 50% by default; the set
 
 test("shared memory: switches come with the settings, the badge with app.init and the memory event", () => {
   const empty = emptyLiveData();
-  assert.deepEqual([empty.memoryEnabled, empty.memoryRecall, empty.memoryCapture, empty.memoryCurate, empty.memoryEngines, empty.memory], [true, true, true, true, ["devin", "chatgpt", "factory"], { latest: 0, unseen: 0, seen: 0, pending: 0 }]);
+  assert.deepEqual([empty.memoryEnabled, empty.memoryRecall, empty.memoryCapture, empty.memoryCurate, empty.memoryEngines, empty.memory], [true, true, true, true, ["devin", "chatgpt", "factory", "antigravity"], { latest: 0, unseen: 0, seen: 0, pending: 0 }]);
   const off = { ...SETTINGS, memoryEnabled: false, memoryRecall: false, memoryCapture: false, memoryCurate: false, memoryEngines: ["devin"] };
   const { state } = play(started(), ["settings", { settings: off }]);
   assert.deepEqual([state.memoryEnabled, state.memoryRecall, state.memoryCapture, state.memoryCurate, state.memoryEngines], [false, false, false, false, ["devin"]]);
   const defaults = play(state, ["settings", { settings: SETTINGS }]).state;
-  assert.deepEqual([defaults.memoryEnabled, defaults.memoryRecall, defaults.memoryCapture, defaults.memoryCurate, defaults.memoryEngines], [true, true, true, true, ["devin", "chatgpt", "factory"]], "a settings view without the keys is the default: on, for every engine");
+  assert.deepEqual([defaults.memoryEnabled, defaults.memoryRecall, defaults.memoryCapture, defaults.memoryCurate, defaults.memoryEngines], [true, true, true, true, ["devin", "chatgpt", "factory", "antigravity"]], "a settings view without the keys is the default: on, for every engine");
   const init = applyInit(emptyLiveData(), { ...INIT, memory: { latest: 7, unseen: 2, seen: 5, pending: 3 } });
   assert.deepEqual(init.memory, { latest: 7, unseen: 2, seen: 5, pending: 3 });
   assert.deepEqual(applyInit(emptyLiveData(), { ...INIT, memory: null }).memory, { latest: 0, unseen: 0, seen: 0, pending: 0 }, "an application without memory");

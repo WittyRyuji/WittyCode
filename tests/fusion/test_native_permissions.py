@@ -19,7 +19,7 @@ from tests.fusion_backend_support import configure, peers, factory_turns
 pytestmark = pytest.mark.fusion_gates("v3")
 
 
-@pytest.mark.parametrize("backend", ["devin", "factory"])
+@pytest.mark.parametrize("backend", ["devin", "factory", "antigravity"])
 @pytest.mark.parametrize("level", ["full", "ask", "code"])
 def test_fusion_creation_keeps_main_permission_scale_for_native_models(
     tmp_path, monkeypatch, backend, level
@@ -44,7 +44,7 @@ def test_fusion_creation_keeps_main_permission_scale_for_native_models(
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("backend", ["devin", "factory"])
+@pytest.mark.parametrize("backend", ["devin", "factory", "antigravity"])
 @pytest.mark.parametrize("level", ["full", "ask", "code"])
 @pytest.mark.parametrize("action", ["native-write", "native-shell", "native-custom"])
 def test_native_operations_execute_under_main_policy(tmp_path, monkeypatch, backend, level, action):
@@ -95,7 +95,7 @@ def test_native_operations_execute_under_main_policy(tmp_path, monkeypatch, back
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("backend", ["devin", "factory"])
+@pytest.mark.parametrize("backend", ["devin", "factory", "antigravity"])
 def test_native_plan_mode_reads_keep_their_live_main_authority(tmp_path, monkeypatch, backend):
     async def scenario():
         async with peers(tmp_path, monkeypatch) as (core, models, _plan, _api):

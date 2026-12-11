@@ -18,6 +18,7 @@ from dataclasses import asdict, replace
 from types import SimpleNamespace
 
 from core.provider.model import ModelInfo
+from core.provider.devin.models import DevinModel
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses
 from tests.test_catalog import spec
@@ -95,10 +96,10 @@ def test_engine_model_producers_return_the_same_neutral_capabilities(tmp_path):
                     ("low", "high"),
                     "high",
                     4096,
-                    supports_images=False,
+                    supports_images=True,
                 )
                 engine.devin = SimpleNamespace(
-                    model_info=lambda _: SimpleNamespace(
+                    model_info=lambda _: DevinModel(
                         id="native",
                         display_name="Devin Fixture",
                         efforts=("medium",),
@@ -110,9 +111,25 @@ def test_engine_model_producers_return_the_same_neutral_capabilities(tmp_path):
                 )
                 devin = engine.model_info("devin:native")
                 assert devin == ModelInfo(
-                    "native", "Devin Fixture", ("medium",), "medium", 16384, "Free"
+                    "devin:native", "Devin Fixture", ("medium",), "medium", 16384, "Free"
                 )
-                assert api.service_tiers == factory.service_tiers == devin.service_tiers == ()
+                engine.settings.antigravity_enabled = True
+                engine.antigravity = SimpleNamespace(
+                    model_info=lambda _: ModelInfo(
+                        "native", "Antigravity Fixture", ("high",), "high"
+                    )
+                )
+                antigravity = engine.model_info("antigravity:native")
+                assert antigravity == ModelInfo(
+                    "antigravity:native", "Antigravity Fixture", ("high",), "high"
+                )
+                assert (
+                    api.service_tiers
+                    == factory.service_tiers
+                    == devin.service_tiers
+                    == antigravity.service_tiers
+                    == ()
+                )
                 assert engine.plan_directory.model_info("plan-fixture") is plan
                 assert engine.plan_directory.__class__.__module__ == "core.provider.chatgpt.models"
                 assert (

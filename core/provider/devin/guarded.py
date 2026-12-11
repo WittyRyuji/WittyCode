@@ -21,6 +21,8 @@ from core.provider.contracts import GuardedSessionError, GuardedState
 class DevinGuardedProfile:
     missing_session_codes = (-32016,)
     mode = "accept-edits"
+    project_directory = False
+    summary_args = ("--agent-type", "summarizer")
 
     def configuration(self, *, tool_free: bool = False) -> dict[str, Any]:
         permissions = {"ask": ["*"]}
@@ -68,6 +70,7 @@ class DevinGuardedProfile:
         configuration: dict[str, Any],
         *,
         acp_args: tuple[str, ...] = (),
+        cwd: Path | None = None,
         **handlers: Any,
     ):
         await self.engine.account_service.ensure_signed_in()

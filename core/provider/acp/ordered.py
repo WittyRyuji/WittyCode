@@ -18,7 +18,7 @@ import asyncio
 import contextlib
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -38,10 +38,27 @@ class OrderedRpcClient(JsonRpcClient):
         env: Mapping[str, str] | None = None,
         cwd: str | Path | None = None,
         name: str = "native RPC",
+        rpc_error: Callable[[EngineRpcError], BaseException | None] | None = None,
+        on_result: Callable[[str, Any], None] | None = None,
         **handlers: Any,
     ) -> None:
         super().__init__(argv, env=env, cwd=cwd, name=name, **handlers)
+        self._rpc_error, self._on_result = rpc_error, on_result
         self._dispatch_done = False
+
+    async def request(
+        self, method: str, params: Any = None, *, timeout: float | None = None
+    ) -> Any:
+        try:
+            result = await super().request(method, params, timeout=timeout)
+        except EngineRpcError as error:
+            replacement = self._rpc_error(error) if self._rpc_error is not None else None
+            if replacement is not None:
+                raise replacement from error
+            raise
+        if self._on_result is not None:
+            self._on_result(method, result)
+        return result
 
     async def _write(self, message: Mapping[str, Any]) -> None:
         await super()._write({"jsonrpc": "2.0", **message})

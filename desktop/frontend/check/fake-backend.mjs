@@ -100,6 +100,7 @@ function fakeBackend(config) {
   const initReady = new Promise((resolve) => { releaseInit = resolve; if (!config.initHold) resolve(); });
   const S = {
     factory: { cli: "missing", cliPath: "", path: "", enabled: false },
+    antigravity: { cli: "missing", cliPath: "", path: "", enabled: false, version: "", auth: "unknown", loginCommand: "agy acp --login", ...config.antigravity },
     connections: config.connectionItems || [
       { id: "local-skill", kind: "skill", name: "summarize-diff", source: "C:\\Users\\me\\.agents\\skills\\summarize-diff\\SKILL.md", project: "", config: { path: "C:\\Users\\me\\.agents\\skills\\summarize-diff\\SKILL.md" }, enabled: true, imported: false },
       { id: "local-mcp", kind: "mcp", name: "local-tools", source: "C:\\Users\\me\\.codex\\config.toml", project: "", config: { command: "python", args: ["-m", "demo_mcp"] }, enabled: false, imported: false },
@@ -947,6 +948,8 @@ function fakeBackend(config) {
     "connections.test": () => ({ ok: true, text: "连接成功 · 1 个工具", tools: ["echo"] }),
     "factory.account": () => clone(S.factory),
     "factory.configure": (p) => (S.factory = { ...S.factory, ...p }),
+    "antigravity.account": () => clone(S.antigravity),
+    "antigravity.configure": (p) => (S.antigravity = { ...S.antigravity, ...p }),
     "devin.account": () => S.devin,
     "devin.login": async () => {
       await sleep(200);

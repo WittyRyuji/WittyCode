@@ -622,7 +622,7 @@ def test_the_page_is_told_when_an_agent_writes_and_how_many_notes_it_has_not_see
             init["memory"] == {"latest": 0, "unseen": 0, "seen": 0, "pending": 0}
             and init["settings"]["memoryEnabled"] is True
         )
-        assert init["settings"]["memoryEngines"] == ["devin", "chatgpt", "factory"]
+        assert init["settings"]["memoryEngines"] == ["devin", "chatgpt", "factory", "antigravity"]
         store = MemoryStore(memory.root)
         store.create(title="By the user", text="The user wrote this.", scope="global", by="user")
         await until(lambda: events.of("memory"), timeout=3)
@@ -706,7 +706,7 @@ def test_a_settings_file_without_the_memory_keys_gets_the_defaults_and_a_bad_one
 
     assert settings_from_dict({}).memory_enabled is True and settings_from_dict(
         {}
-    ).memory_engines == ["devin", "chatgpt", "factory"]
+    ).memory_engines == ["devin", "chatgpt", "factory", "antigravity"]
     odd = settings_from_dict(
         {"memory_enabled": "yes", "memory_engines": ["chatgpt", "bogus", "chatgpt"]}
     )
@@ -715,6 +715,7 @@ def test_a_settings_file_without_the_memory_keys_gets_the_defaults_and_a_bad_one
         "devin",
         "chatgpt",
         "factory",
+        "antigravity",
     ]
     assert settings_from_dict(settings_to_dict(odd)).memory_engines == ["chatgpt"]
     assert (

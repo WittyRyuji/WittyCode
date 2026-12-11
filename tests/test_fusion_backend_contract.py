@@ -84,6 +84,7 @@ def test_single_backend_lifecycle(tmp_path, monkeypatch, runner):
                 "api": "Demo title",
                 "devin": "库存事务与去重",
                 "factory": "线协议验收",
+                "antigravity": "线协议验收",
             }
             assert (
                 main.title == titles[runner]
@@ -112,6 +113,7 @@ def test_single_backend_lifecycle(tmp_path, monkeypatch, runner):
                     "api": "API source summary",
                     "devin": "ACP summary",
                     "factory": "Factory handoff summary",
+                    "antigravity": "Factory handoff summary",
                 }[runner]
             )
             assert reopened.saved.compaction["summary"] == summary
@@ -231,7 +233,7 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
             core.catalog.replace(
                 Catalog.from_items([r for r in core.catalog.models if r["source"] == "factory"])
             )
-            await core.listings.reload(folder)
+            await core.listings.refresh(folder)
             assert any(r.id == row and r.fusion for r in core.sidebar.saved_for(folder))
             cid = (await core.call("session.openSaved", {"projectId": folder, "id": row}))["id"]
             assert not core.chatgpt.controllers

@@ -1,0 +1,254 @@
+# --------------------------------------------------------------------------
+# Info      :   Antigravity account, dynamic models and shared ordinary and guarded ACP execution.
+# Author    :   WittyCode contributors
+# Date      :   2026-12-12
+# Guide     :   Real offline child processes only; no native account or model inference.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+
+from core.provider.acp.errors import ACPError
+from core.provider.acp.session import AcpSession
+from core.provider.antigravity import policy
+from core.provider.contracts import Engine, GuardedState, Models
+from core.provider.sources import SOURCE_BY_ID
+from core.session.state import SessionState
+from tests.antigravity_support import make_engine, received
+from tests.fakes import until
+
+
+@pytest.mark.parametrize(
+    "level,native", [("ask", "default"), ("code", "accept-edits"), ("full", "auto")]
+)
+def test_antigravity_permission_modes_match_reported_modes(level, native):
+    assert policy.to_native(level) == native
+    assert policy.normalize_level(native) == policy.level_of(native) == level
+    assert policy.to_native("full") != "bypass"
+
+
+def test_antigravity_discovers_runtime_models_efforts_and_windows_without_prompts(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        engine = harness.engine
+        try:
+            assert isinstance(engine, Engine) and isinstance(engine.models, Models)
+            assert SOURCE_BY_ID["antigravity"].row_prefix == "ag:"
+            first = await engine.list_models()
+            assert [(row.id, row.efforts, row.default_effort) for row in first] == [
+                ("test-gemini", ("low", "high"), "high"),
+                ("test-other", ("medium", "max"), "max"),
+            ]
+            assert all(row.context_window is None for row in first)
+            count = len(received(harness))
+            assert await engine.list_models() == first and len(received(harness)) == count
+            engine.models.learn_window("test-other", 87654)
+            assert (
+                engine.model_window("test-other")
+                == engine.model_info("test-other").context_window
+                == 87654
+            )
+            assert (await engine.list_models())[1].context_window == 87654
+            assert not any(row.get("method") == "session/prompt" for row in received(harness))
+            assert not engine.running
+            snapshot = await engine.account(refresh=True)
+            assert snapshot["version"] == "1.5.28" and snapshot["auth"] == "unknown"
+            assert snapshot["loginCommand"] == "agy acp --login"
+            engine.models.invalidate()
+            assert engine.model_window("test-other") is None
+            await engine.list_models()
+            assert sum(row.get("method") == "session/new" for row in received(harness)) == 3
+        finally:
+            await engine.close_all()
+        assert not any(client.running for client in harness.clients)
+
+    asyncio.run(scenario())
+
+
+def test_antigravity_ordinary_sessions_use_shared_acp_then_load_and_replay(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        engine, project = harness.engine, harness.project
+        try:
+            first, second = await asyncio.gather(engine.open_new(project), engine.open_new(project))
+            assert type(first) is type(second) is AcpSession
+            assert first.rpc_client is second.rpc_client
+            assert first.state is SessionState.READY
+            assert first.send_prompt("first synthetic request")
+            assert await first.execution.wait() == (0, "done")
+            assert first.context.used == 1234 and first.context.window == 98765
+            native = first.session_id
+            await first.close()
+            await second.close()
+            restored = await engine.open_saved(project, native)
+            assert restored.state is SessionState.READY
+            assert restored.transcript.turns[0].user_block.text == "first synthetic request"
+            assert restored.send_prompt("second synthetic request")
+            assert await restored.execution.wait() == (0, "done")
+            assert len(restored.transcript.turns) == 2
+            rows = await engine.list_sessions(project)
+            assert [row.id for row in rows] == [native]
+            assert sum(row.get("method") == "session/load" for row in received(harness)) == 1
+            assert sum(row.get("method") == "session/prompt" for row in received(harness)) == 2
+            startup = json.loads((harness.home / "startup.json").read_text("utf-8"))
+            assert startup["cwd"] == str(project)
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_antigravity_native_auth_error_is_401_and_does_not_freeze_external_login_retry(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path, FAKE_AGY_SIGNED_OUT="1")
+        engine = harness.engine
+        seen = []
+        engine.account_service.add_listener(seen.append)
+        try:
+            with pytest.raises(ACPError) as failed:
+                await engine.list_models()
+            assert failed.value.code == 401 and failed.value.backend == "antigravity"
+            assert failed.value.reason == "acp.auth.required" and failed.value.sent == "no"
+            assert seen[-1]["auth"] == "signed-out" and seen[-1]["errorCode"] == 401
+            assert not any(
+                row.get("method") in ("auth/status", "authenticate", "session/prompt")
+                for row in received(harness)
+            )
+            engine.cli.env["FAKE_AGY_SIGNED_OUT"] = "0"
+            assert await engine.path_changed()
+            assert [row.id for row in await engine.list_models()] == ["test-gemini", "test-other"]
+            controller = await engine.open_new(harness.project)
+            assert controller.send_prompt("now available")
+            assert await controller.execution.wait() == (0, "done")
+            assert engine.account_service.snapshot()["auth"] == "available"
+        finally:
+            engine.account_service.remove_listener(seen.append)
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_antigravity_prompt_auth_refusal_restores_the_unsent_first_draft(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        try:
+            controller = await harness.engine.open_new(harness.project)
+            assert controller.send_prompt("[auth] rejected before inference")
+            await controller.execution.wait()
+            assert controller.transcript.turns[-1].status.value == "failed"
+            assert not controller.history_ready and "内部错误" not in controller.last_error
+            assert harness.engine.account_service.snapshot()["errorCode"] == 401
+        finally:
+            await harness.engine.close_all()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("answer,allowed", [("allow", True), ("cancel", False)])
+def test_antigravity_native_permission_roundtrip_uses_offered_option_ids(tmp_path, answer, allowed):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        try:
+            controller = await harness.engine.open_new(harness.project)
+            assert controller.send_prompt("[approve] native write")
+            await until(lambda: controller.transcript.pending_prompts())
+            (prompt,) = controller.transcript.pending_prompts()
+            assert controller.answer_permission(prompt.id, answer)
+            assert await controller.execution.wait() == (0, "done")
+            path = harness.project / "native.txt"
+            assert path.exists() is allowed
+            if allowed:
+                assert path.read_text("utf-8") == "NATIVE_AGY_ARTIFACT"
+        finally:
+            await harness.engine.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_antigravity_interrupts_the_same_native_turn(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        try:
+            controller = await harness.engine.open_new(harness.project)
+            assert controller.send_prompt("[hold] original native turn")
+            await until(lambda: controller.delivery.pending == 1)
+            await controller.interrupt()
+            assert controller.state is SessionState.READY
+            assert len(controller.transcript.turns) == 1
+            assert sum(row.get("method") == "session/prompt" for row in received(harness)) == 1
+        finally:
+            await harness.engine.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_antigravity_guarded_profile_reuses_project_session_and_incremental_instructions(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        profile = harness.engine.guarded_profile
+        runner = profile.create_runner(GuardedState())
+        root = tmp_path / "private-config"
+        root.mkdir()
+        try:
+            await runner.start_process(
+                profile,
+                root=root,
+                cwd=harness.project,
+                environment=profile.environment,
+                configuration={},
+            )
+            saved = await runner.open_session(harness.project, [], {}, replace_empty=True)
+            native = runner.state.session
+            await runner.configure("test-other", "max", mode=profile.mode)
+            for index in range(2):
+                result, snapshot = await runner.run_prompt(
+                    saved,
+                    instructions="AG_ROLE",
+                    sections={"role": "AG_ROLE"},
+                    bridge="AG_MCP",
+                    tool_index="AG_INDEX",
+                    prior="",
+                    sent=f"request-{index}",
+                )
+                assert result["stopReason"] == "end_turn"
+                saved["instructionsSent"] = snapshot
+            await runner.close_process()
+            await runner.start_process(
+                profile,
+                root=root,
+                cwd=harness.project,
+                environment=profile.environment,
+                configuration={},
+            )
+            restored = await runner.open_session(harness.project, [], saved, replace_empty=False)
+            assert (
+                runner.state.session == native
+                and restored["instructionsSent"] == saved["instructionsSent"]
+            )
+            assert runner.state.cwd == str(harness.project)
+            assert not (harness.project / ".gemini").exists()
+            calls = received(harness)
+            prompts = [
+                row["params"]["prompt"][0]["text"]
+                for row in calls
+                if row.get("method") == "session/prompt"
+            ]
+            assert prompts[0].count("AG_ROLE") == 1 and "AG_ROLE" not in prompts[1]
+            assert all(
+                row["params"]["cwd"] == str(harness.project)
+                for row in calls
+                if row.get("method") in ("session/new", "session/load")
+            )
+            assert all(
+                "--dangerously-skip-permissions" not in client.argv for client in harness.clients
+            )
+        finally:
+            await runner.close_process()
+            await harness.engine.close_all()
+
+    asyncio.run(scenario())

@@ -27,6 +27,8 @@ from core.provider.process_errors import EngineRpcError
 class GuardedProfile(Protocol):
     session_profile: SessionProfile
     missing_session_codes: tuple[int, ...]
+    project_directory: bool
+    summary_args: tuple[str, ...]
 
     @property
     def environment(self) -> dict[str, str]: ...
@@ -39,6 +41,7 @@ class GuardedProfile(Protocol):
         configuration: dict[str, Any],
         *,
         acp_args: tuple[str, ...],
+        cwd: Path,
         **handlers: Any,
     ) -> Any: ...
 
@@ -63,13 +66,14 @@ class AcpGuardedRunner:
         root: Path,
         environment: dict[str, str],
         configuration: dict[str, Any],
+        cwd: Path | None = None,
         acp_args: tuple[str, ...] = (),
         on_notification=None,
         on_request=None,
         on_exit=None,
     ) -> None:
         self.profile, self.state.extensions = profile, profile.session_profile.extensions
-        self.state.cwd = str(root)
+        self.state.cwd = str(cwd or root)
         self.state.capabilities, self.state.can_load = {}, False
 
         def exited(error):
@@ -81,6 +85,7 @@ class AcpGuardedRunner:
             environment,
             configuration,
             acp_args=acp_args,
+            cwd=cwd or root,
             on_notification=on_notification,
             on_request=on_request,
             on_exit=exited,

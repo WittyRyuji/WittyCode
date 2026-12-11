@@ -352,6 +352,7 @@ export interface SkillInstallPreview { preview: string; source: SkillSource; nam
 export interface RulesDocument { path: string; text: string; revision: string; exists: boolean }
 
 export interface FactoryState { cli: "found" | "missing"; cliPath: string; path: string; enabled: boolean }
+export interface AntigravityState extends FactoryState { version: string; auth: "unknown" | "signed-out" | "available"; loginCommand: string; error?: string; errorCode?: number }
 
 export interface InlineImageInfo { url: string; animation?: string }
 export type VideoCommand = { id: string; token: string } & (
@@ -428,6 +429,8 @@ export interface Calls {
   "connections.test": { params: { projectId?: string; id: string }; result: { ok: boolean; text: string; tools: string[] } };
   "factory.account": { params: { refresh?: boolean }; result: FactoryState };
   "factory.configure": { params: { path: string; enabled?: boolean } | { path?: string; enabled: boolean }; result: FactoryState };
+  "antigravity.account": { params: { refresh?: boolean }; result: AntigravityState };
+  "antigravity.configure": { params: { path: string; enabled?: boolean } | { path?: string; enabled: boolean }; result: AntigravityState };
   "app.init": { params: None; result: InitResult };
   /** no path: Python asks with the folder dialog; `added` false when the user cancelled */
   "project.add": { params: { path?: string }; result: { added: boolean; id?: string } };

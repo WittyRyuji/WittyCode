@@ -29,6 +29,8 @@ from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Any
 
+from core.provider.sources import BACKENDS
+
 URL = "https://artificialanalysis.ai/leaderboards/models"
 HOST = "artificialanalysis.ai"
 MAX_BYTES = 4 * 1024 * 1024
@@ -82,9 +84,9 @@ class Entry:
 def native_id(page_id: str) -> str:
     """The model name a page id leaves for the leaderboard: ``chatgpt:x`` -> ``x``, ``api:p:x`` -> ``x``,
     ``api:p:custom:x`` -> ``x`` (the name the custom entry was given). Unknown forms keep their text."""
-    for prefix in ("chatgpt:", "devin:", "factory:"):
-        if page_id.startswith(prefix):
-            return page_id[len(prefix) :]
+    for source in BACKENDS:
+        if source.id != "api" and page_id.startswith(source.prefix):
+            return page_id[len(source.prefix) :]
     if page_id.startswith("api:"):
         rest = page_id[len("api:") :]
         marker = ":custom:"

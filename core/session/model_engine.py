@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from core.extension.hooks import Hooks
-from core.provider.sources import GUARDED
+from core.provider.sources import GUARDED, SOURCES, source_for
 from core.fusion.catalog.expert_catalog import CatalogSource
 from core.prompt.handoff import Handoff
 from core.provider.api import is_api_model
@@ -63,6 +63,7 @@ class EnginePreferences(Protocol):
     chatgpt_enabled: bool
     factory_enabled: bool
     devin_enabled: bool
+    antigravity_enabled: bool
     chatgpt_autonomy: str
     chatgpt_compact: bool
     max_steps: int
@@ -96,8 +97,9 @@ class ModelSessionEngine:
     ) -> None:
         self.settings = settings
         self.api = api
-        self.factory: Any = None
-        self.devin: Any = None  # Optional guarded ACP runner used only by Fusion sessions.
+        for source in SOURCES:
+            if source.guarded:
+                setattr(self, source.engine, None)
         """The API providers' models (``core/llm``): a request for one of them goes there, to the provider itself, and needs no sign-in."""
         self.root = Path(root)
         self.profile_root = profile_root if profile_root is not None else self.root.parent
@@ -212,38 +214,24 @@ class ModelSessionEngine:
         return await self.plan_directory.list_models(refresh=refresh)
 
     def model_info(self, model_id: str) -> ModelInfo | None:
-        if model_id.startswith("factory:"):
+        source = source_for(model_id)
+        if source is not None and source.guarded:
+            engine = getattr(self, source.engine, None)
             raw = (
-                self.factory.model_info(model_id[8:])
-                if self.factory and self.settings.factory_enabled
-                else None
-            )
-            if not raw:
-                return None
-            return ModelInfo(
-                model_id,
-                raw.display_name,
-                raw.efforts,
-                raw.default_effort,
-                raw.context_window,
-                supports_images=False,
-            )
-        if model_id.startswith("devin:"):
-            raw = (
-                self.devin.model_info(model_id[6:])
-                if self.devin is not None and self.settings.devin_enabled
+                engine.model_info(model_id.removeprefix(source.prefix))
+                if engine is not None and getattr(self.settings, f"{source.engine}_enabled")
                 else None
             )
             return (
                 None
                 if raw is None
                 else ModelInfo(
-                    raw.id,
+                    model_id,
                     raw.display_name,
                     raw.efforts,
                     raw.default_effort,
                     raw.context_window,
-                    raw.note,
+                    getattr(raw, "note", raw.description),
                     raw.supports_images,
                 )
             )
@@ -253,10 +241,14 @@ class ModelSessionEngine:
         return self.plan_directory.model_info(model_id)
 
     def model_window(self, model_id: str) -> int | None:
-        if model_id.startswith("factory:"):
-            return self.factory.model_window(model_id[8:]) if self.factory else None
-        if model_id.startswith("devin:"):
-            return self.devin.model_window(model_id[6:]) if self.devin is not None else None
+        source = source_for(model_id)
+        if source is not None and source.guarded:
+            engine = getattr(self, source.engine, None)
+            return (
+                engine.model_window(model_id.removeprefix(source.prefix))
+                if engine is not None
+                else None
+            )
         if self.api is not None and is_api_model(model_id):
             spec = self.api.spec(model_id)
             return None if spec is None else spec.window

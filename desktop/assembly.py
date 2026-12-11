@@ -27,6 +27,7 @@ from typing import Any
 from core.fusion.catalog.expert_catalog import CatalogSource
 from core.fusion.profile_refresh import ProfileRefresh
 from desktop.setting.factory_panel import FactoryPanel
+from desktop.setting.antigravity_panel import AntigravityPanel
 from desktop.ui.platform import Platform
 from desktop.ui.cache import Cache
 from desktop.setting.extension_panel import ExtensionPanel
@@ -70,6 +71,7 @@ from desktop.ui.page_wiring import wire_page
 from desktop.ui.session_owners import wire_sessions
 from desktop.setting.backends import (
     make_chatgpt,
+    make_antigravity,
     make_devin,
     make_factory,
     memory_launch,
@@ -175,6 +177,7 @@ def _wire(
     plan_panel: PlanPanel,
     devin_panel: DevinPanel,
     factory_panel: FactoryPanel,
+    antigravity_panel: AntigravityPanel,
     profiles: ProfileRefresh,
     grok: GrokSubscription | None,
     experts: CatalogSource,
@@ -192,6 +195,7 @@ def _wire(
     app.platform = platform
     app.engines = engines
     app.factory = engines.get("factory")
+    app.antigravity = engines.get("antigravity")
     app.devin = engines.get("devin")
     app.chatgpt = engines.get("chatgpt")
     app.grok = grok
@@ -219,6 +223,7 @@ def _wire(
     )
     app.menu, app.catalog = menu, menu.catalog
     app.profiles, app.factory_panel = profiles, factory_panel
+    app.antigravity_panel = antigravity_panel
     app.plan_panel, app.devin_panel = plan_panel, devin_panel
     wire_sessions(app, title_sources)
     wire_page(app)
@@ -230,6 +235,7 @@ def assemble_desktop(
     platform: Platform,
     *,
     factory: Any = None,
+    antigravity: Any = None,
     devin: Any = None,
     chatgpt: Any = None,
     providers: Any = None,
@@ -255,7 +261,7 @@ def assemble_desktop(
     storage = StorageSettings(
         settings, archive_root, cache, bridge.store.index_path if bridge is not None else None
     )
-    for engine in (factory, devin, chatgpt):
+    for engine in (factory, antigravity, devin, chatgpt):
         if engine is None:
             continue
         engine.connections = connections
@@ -264,7 +270,7 @@ def assemble_desktop(
         if memory is not None and hasattr(engine, "memory"):
             engine.memory = memory
     if chatgpt is not None:
-        chatgpt.factory, chatgpt.devin = factory, devin
+        chatgpt.factory, chatgpt.devin, chatgpt.antigravity = factory, devin, antigravity
         chatgpt.archive_meter = storage.meter
     workspace = Workspace(settings)
     plan = getattr(chatgpt, "subscription", None)
@@ -272,7 +278,7 @@ def assemble_desktop(
     plan_directory = getattr(chatgpt, "plan_directory", None)
     menu = ModelMenu(
         settings,
-        ModelSources(factory, devin, plan_directory, providers, grok),
+        ModelSources(factory, devin, plan_directory, providers, grok, antigravity=antigravity),
         model_info=getattr(chatgpt, "model_info", lambda _: None),
         devin_account=lambda: devin_panel.account({}),
         plan_account=lambda: plan_panel.account({}),
@@ -346,11 +352,21 @@ def assemble_desktop(
             catalog=menu.schedule,
             reload_projects=lambda: core.reload_projects(),
         ),
+        antigravity_panel=AntigravityPanel(
+            antigravity,
+            settings,
+            save=preferences.save,
+            catalog=menu.schedule,
+            reload_projects=lambda: core.reload_projects(),
+            error=AppError,
+        ),
         profiles=ProfileRefresh(root, menu.sources.api_native_names),
         grok=grok,
         experts=getattr(chatgpt, "professors", None)
         or CatalogSource(active_paths(root).professors),
-        engines=SessionEngines({"factory": factory, "devin": devin, "chatgpt": chatgpt}),
+        engines=SessionEngines(
+            {"factory": factory, "devin": devin, "chatgpt": chatgpt, "antigravity": antigravity}
+        ),
         providers=providers,
         extensions=ExtensionPanel(
             workspace,
@@ -408,6 +424,7 @@ def make_core(
         settings,
         platform,
         factory=make_factory(settings, root),
+        antigravity=make_antigravity(settings, root),
         devin=make_devin(settings, root, platform.open_url),
         chatgpt=make_chatgpt(settings, root, platform.open_url, providers, storage),
         providers=providers,

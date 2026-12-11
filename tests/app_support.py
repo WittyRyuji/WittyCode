@@ -236,6 +236,7 @@ def make_core(
     cache: Any = None,
     devin_engine: Any = None,
     factory_engine: Any = None,
+    antigravity_engine: Any = None,
     chatgpt_engine: Any = None,
     plan: bool = True,
     signed_in: bool = True,
@@ -271,10 +272,15 @@ def make_core(
     if factory_engine is not None:
         settings.factory_enabled = True
         factory_engine.settings = settings
+    if antigravity_engine is not None:
+        settings.antigravity_enabled = True
+        settings.antigravity_path = antigravity_engine.settings.antigravity_path
+        antigravity_engine.settings = settings
     core = assemble_desktop(
         settings,
         platform,
         factory=factory_engine,
+        antigravity=antigravity_engine,
         devin=devin_engine,
         chatgpt=engine,
         providers=providers,

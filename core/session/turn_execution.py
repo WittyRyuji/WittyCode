@@ -15,6 +15,7 @@ import uuid
 from dataclasses import dataclass
 from functools import partial
 
+from core.error.base import WittyError
 from core.extension import skills
 from core.extension.customization import global_instructions
 from core.extension.local_sources import ConnectionError as ExtensionError
@@ -440,6 +441,10 @@ class SubmittedTurn:
             log.warning("a ChatGPT turn failed: %s", error)
             if isinstance(error, AuthError) and error.terminal:
                 session.manager.subscription.publish()
+        elif isinstance(error, WittyError):
+            message = str(error.to_payload()["ErrorMsg"])
+            if error.sent == "no":
+                self.receipt.refuse()
         elif isinstance(error, ExtensionError):
             message = f"扩展连接未完成：{error}"
         elif isinstance(error, ValueError):

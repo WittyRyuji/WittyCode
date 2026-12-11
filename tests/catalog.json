@@ -193,7 +193,13 @@
     "P7": {
       "state": "partial",
       "cases": [
-        "tests/provider/test_antigravity_cli.py"
+        "tests/provider/test_antigravity_cli.py",
+        "tests/provider/test_antigravity_acp.py",
+        "tests/test_antigravity.py",
+        "tests/test_app_antigravity_e2e.py",
+        "tests/test_fusion_backend_contract.py",
+        "tests/test_fusion_provider_matrix.py",
+        "desktop/frontend/check/antigravity.test.mjs"
       ]
     },
     "P8": {
@@ -271,6 +277,9 @@
       "script"
     ],
     "desktop/frontend/check/agent-team.test.mjs": [
+      "script"
+    ],
+    "desktop/frontend/check/antigravity.test.mjs": [
       "script"
     ],
     "desktop/frontend/check/backend-registry.test.mjs": [
@@ -525,6 +534,16 @@
       "test_cancelled_shared_handshake_closes_the_client_before_propagating_cancellation",
       "test_shared_process_serializes_handshake_routes_by_generation_and_reaps_idle_clients"
     ],
+    "tests/provider/test_antigravity_acp.py": [
+      "test_antigravity_discovers_runtime_models_efforts_and_windows_without_prompts",
+      "test_antigravity_guarded_profile_reuses_project_session_and_incremental_instructions",
+      "test_antigravity_interrupts_the_same_native_turn",
+      "test_antigravity_native_auth_error_is_401_and_does_not_freeze_external_login_retry",
+      "test_antigravity_native_permission_roundtrip_uses_offered_option_ids",
+      "test_antigravity_ordinary_sessions_use_shared_acp_then_load_and_replay",
+      "test_antigravity_permission_modes_match_reported_modes",
+      "test_antigravity_prompt_auth_refusal_restores_the_unsent_first_draft"
+    ],
     "tests/provider/test_antigravity_cli.py": [
       "test_antigravity_bootstrap_uses_real_cwd_add_dirs_and_ordered_eof_cleanup",
       "test_antigravity_cancelled_start_acquires_and_reaps_its_own_process",
@@ -585,6 +604,12 @@
       "test_failed_native_load_returns_new_message_without_dispatch",
       "test_shared_devin_wakes_the_same_native_session_after_idle"
     ],
+    "tests/test_antigravity.py": [
+      "test_antigravity_desktop_has_its_own_models_session_and_visibility",
+      "test_antigravity_fusion_main_uses_native_permissions_and_not_plan_transport",
+      "test_antigravity_preferences_are_optional_and_decode_native_levels",
+      "test_antigravity_searches_shared_memory_through_real_mcp"
+    ],
     "tests/test_api_model_specs.py": [
       "test_a_known_api_window_reaches_the_session_status_and_usage",
       "test_a_known_window_is_used_without_changing_the_users_file",
@@ -592,6 +617,9 @@
       "test_an_unknown_window_refuses_before_credentials_or_network",
       "test_exact_documented_models_have_a_window",
       "test_model_lists_keep_server_limits_before_documented_fallbacks"
+    ],
+    "tests/test_app_antigravity_e2e.py": [
+      "test_antigravity_settings_and_native_permission_roundtrip"
     ],
     "tests/test_app_api.py": [
       "test_a_conversation_with_an_api_model_is_asked_at_the_provider",

@@ -35,7 +35,7 @@ from desktop.setting import catalog, profile
 
 def test_archive_and_settings_keep_their_runtime_engine_identity():
     assert profile.MEMORY_ENGINES == MEMORY_ENGINES
-    assert tuple(MEMORY_ENGINES) == ("devin", "chatgpt", "factory")
+    assert tuple(MEMORY_ENGINES) == ("devin", "chatgpt", "factory", "antigravity")
     assert catalog.ENGINE_PREFIXES == ENGINE_PREFIXES
     assert catalog.OWN_ENGINE == OWN_ENGINE
     assert all(ROW_PREFIXES[source.engine] == source.row_prefix for source in SOURCES)
@@ -48,7 +48,13 @@ def test_grok_is_a_distinct_source_on_the_same_harness_without_changing_fusion_r
     assert source.engine == SOURCE_BY_ID["chatgpt"].engine == SOURCE_BY_ID["api"].engine
     assert source.prefix != SOURCE_BY_ID["api"].prefix
     assert backend_for(model).fusion_backend == "api"
-    assert {source.fusion_backend for source in BACKENDS} == {"plan", "api", "devin", "factory"}
+    assert {source.fusion_backend for source in BACKENDS} == {
+        "plan",
+        "api",
+        "devin",
+        "factory",
+        "antigravity",
+    }
     assert PREFIXES == tuple(source.prefix for source in BACKENDS)
     assert GUARDED == tuple(source.prefix for source in BACKENDS if source.guarded)
     assert native_model("chatgpt:terramodel@priority") == "terramodel"

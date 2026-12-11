@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
@@ -34,8 +34,7 @@ class SidebarListings:
         self,
         sidebar: Sidebar,
         *,
-        factory: Summaries | None,
-        devin: Summaries | None,
+        native: Mapping[str, Summaries],
         own: Summaries | None,
         has_api: Callable[[], bool],
         model: Callable[[str, str], str],
@@ -44,7 +43,7 @@ class SidebarListings:
         staged_sources: Callable[[str, Sequence[str]], dict[str, str]],
     ) -> None:
         self.sidebar = sidebar
-        self._factory, self._devin, self._own = factory, devin, own
+        self._native, self._own = dict(native), own
         self._has_api, self._model = has_api, model
         self._include_devin, self._cache = include_devin, cache
         self._staged_sources = staged_sources
@@ -93,9 +92,9 @@ class SidebarListings:
             native_prompts: dict[str, bool] = {}
             prefs = self.sidebar.settings
             own = prefs.chatgpt_enabled or self._has_api()
-            feeds = (
-                ("factory", self._factory if prefs.factory_enabled else None),
-                ("devin", self._devin if prefs.devin_enabled else None),
+            feeds = tuple(
+                (engine, read if getattr(prefs, f"{engine}_enabled") else None)
+                for engine, read in self._native.items()
             )
             for engine, read in (
                 *feeds,

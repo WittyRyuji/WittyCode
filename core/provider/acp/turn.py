@@ -21,7 +21,7 @@ import logging
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from core.provider.acp.errors import DevinProcessError, DevinRpcError
+from core.provider.acp.errors import ACPError, DevinProcessError, DevinRpcError
 
 import time
 from collections.abc import Mapping
@@ -77,16 +77,19 @@ class PromptDelivery:
             result = await client.request(
                 "session/prompt", {"sessionId": sid, "prompt": prompt}, timeout=None
             )
-        except DevinRpcError:
-            if first and not self.history_ready and self.pending == 1:
-                self._first_sent = False
-                try:
-                    self._mark_draft(sid, True)
-                except OSError:
-                    log.warning("could not retain the Devin draft marker", exc_info=True)
-            raise
-        except (Exception, asyncio.CancelledError):
-            self.keep_possible_delivery()
+        except (Exception, asyncio.CancelledError) as error:
+            refused = isinstance(error, DevinRpcError) or (
+                isinstance(error, ACPError) and error.sent == "no"
+            )
+            if refused:
+                if first and not self.history_ready and self.pending == 1:
+                    self._first_sent = False
+                    try:
+                        self._mark_draft(sid, True)
+                    except OSError:
+                        log.warning("could not retain the native draft marker", exc_info=True)
+            else:
+                self.keep_possible_delivery()
             raise
         else:
             self.keep_possible_delivery()
@@ -331,7 +334,7 @@ class NativeTurns:
             return
         if isinstance(error, ValueError):
             message = f"附件无法发送：{error}。"
-        elif isinstance(error, (DevinError,)):
+        elif isinstance(error, (DevinError, ACPError)):
             message = friendly_failure(error, backend=host.profile.name)
         else:
             log.error("a Devin prompt failed", exc_info=error)

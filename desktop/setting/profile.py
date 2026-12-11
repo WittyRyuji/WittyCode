@@ -91,6 +91,9 @@ class AppSettings:
     factory_path: str = ""
     factory_enabled: bool = False
     factory_autonomy: str = "off"
+    antigravity_path: str = ""
+    antigravity_enabled: bool = False
+    antigravity_autonomy: str = "code"
     devin_path: str = ""
     """Explicit Devin CLI path; empty means auto-detect."""
     devin_enabled: bool = True
@@ -586,6 +589,11 @@ def settings_from_dict(raw: object) -> AppSettings:
         if isinstance(raw.get("factory_enabled"), bool)
         else defaults.factory_enabled,
         factory_autonomy=text("factory_autonomy", ("off", "low", "medium", "high")),
+        antigravity_path=text("antigravity_path"),
+        antigravity_enabled=raw.get("antigravity_enabled")
+        if isinstance(raw.get("antigravity_enabled"), bool)
+        else defaults.antigravity_enabled,
+        antigravity_autonomy=text("antigravity_autonomy", ("ask", "code", "full")),
         devin_path=text("devin_path"),
         devin_enabled=devin_enabled,
         hidden_models=hidden,

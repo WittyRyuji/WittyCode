@@ -15,6 +15,7 @@ from __future__ import annotations
 from functools import partial
 from typing import Any
 
+from core.provider.sources import SOURCES
 from core.session.switch_intent import staged_sources
 from desktop.setting.provider_panel import ProviderPanel
 from desktop.ui.command_bridge import CommandBridge
@@ -57,8 +58,12 @@ def wire_page(app: Any) -> None:
     )
     app.listings = SidebarListings(
         app.sidebar,
-        factory=getattr(app.factory, "list_sessions", None),
-        devin=getattr(app.devin, "list_sessions", None),
+        native={
+            source.engine: read
+            for source in SOURCES
+            if source.guarded
+            and (read := getattr(app.engines.get(source.engine), "list_sessions", None)) is not None
+        },
         own=getattr(app.chatgpt, "list_sessions", None),
         has_api=app._has_api_models,
         model=lambda engine, model: app.catalog.page_id(engine, model),
@@ -196,6 +201,7 @@ def wire_page(app: Any) -> None:
         app.plan_panel,
         app.devin_panel,
         app.factory_panel,
+        app.antigravity_panel,
         app.grok_panel,
         app.expert_panel,
         app.fusion_panel,

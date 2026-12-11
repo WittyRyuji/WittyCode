@@ -372,7 +372,8 @@ class AcpSession(AcpEvents, SessionHandle):
 class AcpSessions(AcpProcess):
     """The session registry shared by native engines; backend profiles supply native selections."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, authorize=None) -> None:
+        self.authorize = authorize
         self.controllers: list[AcpSession] = []
         self.memory = None
         self.hooks = Hooks()

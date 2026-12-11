@@ -19,6 +19,8 @@ from core.provider.contracts import GuardedSessionError, GuardedState
 class FactoryGuardedProfile:
     missing_session_codes = ()
     mode = "normal"
+    project_directory = True
+    summary_args = ()
 
     def configuration(self, *, tool_free: bool = False) -> dict[str, Any]:
         return {}
@@ -45,9 +47,10 @@ class FactoryGuardedProfile:
         configuration: dict[str, Any],
         *,
         acp_args: tuple[str, ...] = (),
+        cwd: Path | None = None,
         **handlers: Any,
     ):
         root.mkdir(parents=True, exist_ok=True)
         if self.engine._closing:
             raise GuardedSessionError("closing")
-        return self.engine.client(str(root), env=environment, **handlers)
+        return self.engine.client(str(cwd or root), env=environment, **handlers)

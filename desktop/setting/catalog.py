@@ -203,6 +203,7 @@ def build_catalog(
     *,
     factory_models: Sequence[Any] = (),
     devin_models: Sequence[Any] = (),
+    antigravity_models: Sequence[Any] = (),
     chatgpt_models: Sequence[Any] = (),
     speed_scope: str = "",
     speed_available: Callable[[str, str, str], bool] | None = None,
@@ -248,6 +249,20 @@ def build_catalog(
         if not model.supports_images:
             item["noImages"] = True
         add(item, Target("devin", model.id), model.id)
+
+    source = SOURCE_BY_ID["antigravity"]
+    for model in antigravity_models:
+        item = {
+            "id": source.prefix + model.id,
+            "label": model.display_name or model.id,
+            "source": source.id,
+            "efforts": list(model.efforts),
+            "defaultEffort": model.default_effort,
+            "window": model.context_window or 0,
+        }
+        if not model.supports_images:
+            item["noImages"] = True
+        add(item, Target(source.engine, model.id), model.id)
 
     for model in chatgpt_models:
         item = {
