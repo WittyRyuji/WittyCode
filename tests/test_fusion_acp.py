@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.provider.acp.values import CANCELLED
+from core.provider.devin.session import DevinSessionProfile
 from core.fusion.acp import AcpRun, guard_config
 from core.fusion.acp_server import MCP_CALL, MCP_LIST, MCP_WRAPPERS, PREFIX, SERVER, hook
 from tests.app_support import ready_core
@@ -79,7 +80,7 @@ def test_guard_denies_native_tools_and_keeps_only_the_private_bridge():
 def test_acp_wrappers_require_an_exact_private_target_at_every_check(
     monkeypatch, name, arguments, allowed
 ):
-    run = AcpRun(SimpleNamespace())
+    run = AcpRun(SimpleNamespace(), extensions=DevinSessionProfile().extensions)
     run.session, run.active = "private", True
     run.tools = SimpleNamespace(known=lambda tool: tool in ("read_file", "shell"))
     call = {"toolCallId": name + ":0#1", "rawInput": arguments}

@@ -29,7 +29,7 @@ from dataclasses import replace
 from typing import Any
 
 from core.provider.openai.errors import ChatGPTError
-from core.provider.acp.items import call_status, native_name
+from core.provider.acp.items import AcpExtensions, call_status, native_name, wire_value
 from core.provider.acp.options import current_value
 from core.provider.acp.values import CANCELLED
 from core.provider.process_errors import EngineRpcError
@@ -109,7 +109,8 @@ class AcpRun:
     tool_free = False
     persist_session = True
 
-    def __init__(self, host: Any) -> None:
+    def __init__(self, host: Any, *, extensions: AcpExtensions = AcpExtensions()) -> None:
+        self.extensions = extensions
         self.host = host
         self.client: Any = None
         self.account: str | None = (
@@ -372,7 +373,7 @@ class AcpRun:
         return self._allows_target(private_mcp_name(name, arguments))
 
     def _check_tool_call(self, update: Any, name: str = "") -> None:
-        name = native_name(update) or name
+        name = native_name(update, extensions=self.extensions) or name
         raw = update.get("rawInput")
         call_id = update.get("toolCallId")
         call_id = call_id if isinstance(call_id, str) and 0 < len(call_id) <= 200 else ""
@@ -424,12 +425,11 @@ class AcpRun:
             or params.get("sessionId") != self.session
         ):
             return
-        if method == "_cognition.ai/turn_stats":
-            from core.provider.acp.items import stats_tokens
-
-            key = params.get("turnClientMessageId")
-            if isinstance(key, str) and (tokens := stats_tokens(params)) is not None:
-                self._usage[key] = tokens
+        decoder = self.extensions.decode_stats
+        if decoder is not None and method == self.extensions.stats_method:
+            key = wire_value(params, self.extensions.stats_message)
+            if isinstance(key, str) and (usage := decoder(params)) is not None:
+                self._usage[key] = usage.tokens()
             return
         if method != "session/update":
             return
@@ -448,7 +448,7 @@ class AcpRun:
                 raw = update.get("rawInput")
                 if call_id in self._pending:
                     name = self._pending[call_id]
-                    named = native_name(update) or name
+                    named = native_name(update, extensions=self.extensions) or name
                     if isinstance(raw, dict):
                         self._check_tool_call(update, name=name)
                     elif named != name or raw is not None or update.get("status") == "completed":
@@ -458,7 +458,7 @@ class AcpRun:
                         self._stop()
                 elif call_id in self._seen:
                     wire, target = self._seen[call_id]
-                    named = native_name(update) or wire
+                    named = native_name(update, extensions=self.extensions) or wire
                     if named != wire or (
                         raw is not None
                         and (not isinstance(raw, dict) or private_mcp_name(named, raw) != target)
@@ -500,7 +500,7 @@ class AcpRun:
         call_id = call_id if isinstance(call_id, str) and 0 < len(call_id) <= 200 else ""
         self._pending.pop(call_id, None)  # A permission answer settles the call, allowed or denied.
         recorded = self._seen.pop(call_id, None) if call_id else None
-        named = native_name(call)
+        named = native_name(call, extensions=self.extensions)
         if "rawInput" not in call:
             # A sparse request spends the record once; an asserted name must be the same verified identity.
             return (
@@ -599,6 +599,7 @@ class AcpRun:
             or getattr(engine, "_closing", False)
         ):
             raise ChatGPTError("Devin ACP 当前不可用；未选择替代模型。", code="fusion_acp")
+        self.extensions = engine.session_profile.extensions
         if self.client is not None and self.client.running:
             return
         await engine.account_service.ensure_signed_in()

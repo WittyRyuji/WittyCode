@@ -89,6 +89,32 @@ def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) ->
     asyncio.run(scenario())
 
 
+def test_native_summary_decodes_its_configured_statistics_without_vendor_defaults():
+    from types import SimpleNamespace
+    from core.fusion.summary import AcpSummary
+    from tests.acp_extension_support import EXTENSIONS, STATS
+
+    summary = AcpSummary(SimpleNamespace())
+    summary.extensions = EXTENSIONS
+    summary.session, summary.summary_active = "native-session", True
+    summary._notify(EXTENSIONS.stats_method, {"sessionId": summary.session, **STATS})
+    assert summary._usage["prompt-1"].to_json() == {
+        "input": 90,
+        "output": 8,
+        "cacheWrite": None,
+        "cacheRead": 30,
+    }
+    summary._notify(
+        "_cognition.ai/turn_stats",
+        {
+            "sessionId": summary.session,
+            "turnClientMessageId": "unrelated",
+            "responseDimensions": [{"uid": "output_tokens", "kind": {"value": 99}}],
+        },
+    )
+    assert "unrelated" not in summary._usage
+
+
 @pytest.mark.parametrize("backend", ["devin", "factory"])
 @pytest.mark.parametrize("approved", [False, True])
 def test_native_rating_runs_after_delivery_without_occupying_the_live_session(

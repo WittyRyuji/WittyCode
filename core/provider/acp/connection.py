@@ -307,7 +307,9 @@ class NativeLifecycle:
         """``session/load``. ``show``: its replay becomes the transcript's history (otherwise it is only swallowed: the
         transcript has the history already). ``None``: it failed (the session is DEAD, with the reason)."""
         host = self.host
-        replay = Replay(host.transcript if show else Transcript())
+        replay = Replay(
+            host.transcript if show else Transcript(), extensions=host.profile.extensions
+        )
         host.transport.client = client
         host.manager.endpoints.attach(host)
         host._replay = replay

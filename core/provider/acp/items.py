@@ -28,11 +28,13 @@ find_file_by_name   search      ``query``, ``path``            ``Glob``
 from __future__ import annotations
 
 import base64
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
 from core.provider.model import ModelInfo
+from core.provider.inference import Usage
 from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, sniff_image
 from core.prompt.input import attachment_block, split_handoff, user_message_parts
 from core.prompt.output import APPLY_PATCH, CREATE, EDIT, EXECUTE
@@ -40,10 +42,47 @@ from core.tool.diffs import FileDiff, diff_for_new_file, diff_from_contents
 from core.session.turn import ToolStatus
 from core.session.token_count import Tokens
 
-TOOL_NAME_META = "cognition.ai/inferenceToolName"
-TIMESTAMP_META = "cognition.ai/timestamp"
-CLIENT_MESSAGE_META = "cognition.ai/clientMessageId"
-SUBAGENT_META = "cognition.ai/subagent_context"
+WirePath = tuple[str, ...]
+StatsDecoder = Callable[[Mapping[str, Any]], Usage | None]
+
+
+@dataclass(frozen=True, slots=True)
+class AcpExtensions:
+    """Optional backend wire paths and notifications; an empty profile reads only standard ACP fields."""
+
+    tool_name: WirePath = ()
+    infer_tool_prefix: bool = False
+    timestamp: WirePath = ()
+    client_message: WirePath = ()
+    subagent: WirePath = ()
+    permission_rule: WirePath = ()
+    editable_command: WirePath = ()
+    terminal_exit_code: WirePath = ()
+    usage_input: WirePath = ()
+    usage_output: WirePath = ()
+    usage_cached: WirePath = ()
+    thinking_complete_method: str = ""
+    thinking_milliseconds: WirePath = ()
+    stats_method: str = ""
+    stats_message: WirePath = ()
+    decode_stats: StatsDecoder | None = None
+
+
+def wire_value(value: Any, path: WirePath, default: Any = None) -> Any:
+    if not path:
+        return default
+    for part in path:
+        if not isinstance(value, Mapping) or part not in value:
+            return default
+        value = value[part]
+    return value
+
+
+def wire_present(value: Any, path: WirePath) -> bool:
+    missing = object()
+    return wire_value(value, path, missing) is not missing
+
+
 READ = "Read"
 GREP = "Grep"
 GLOB = "Glob"
@@ -52,10 +91,9 @@ SEARCH = "WebSearch"
 
 __all__ = [
     "APPLY_PATCH",
-    "CLIENT_MESSAGE_META",
+    "AcpExtensions",
+    "wire_value",
     "EXECUTE",
-    "SUBAGENT_META",
-    "TIMESTAMP_META",
     "call_diffs",
     "call_status",
     "content_text",
@@ -63,7 +101,6 @@ __all__ = [
     "parse_time",
     "prompt_blocks",
     "split_handoff",
-    "stats_tokens",
     "tool_spec",
     "usage_call",
     "user_text_and_attachments",
@@ -74,19 +111,14 @@ def _text(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _meta(update: Mapping[str, Any]) -> Mapping[str, Any]:
-    meta = update.get("_meta")
-    return meta if isinstance(meta, Mapping) else {}
-
-
-def native_name(update: Mapping[str, Any]) -> str:
-    """Devin's own name for the tool (``exec``): from the update's meta, else the id's prefix (``exec:0#…``)."""
-    named = _text(_meta(update).get(TOOL_NAME_META))
+def native_name(update: Mapping[str, Any], *, extensions: AcpExtensions = AcpExtensions()) -> str:
+    """The configured native tool name; interpreting a call-id prefix requires an explicit backend opt-in."""
+    named = _text(wire_value(update, extensions.tool_name))
     if named:
         return named
     return (
         _text(update.get("toolCallId")).split(":", 1)[0]
-        if ":" in _text(update.get("toolCallId"))
+        if extensions.infer_tool_prefix and ":" in _text(update.get("toolCallId"))
         else ""
     )
 
@@ -130,10 +162,12 @@ def call_diffs(contents: Any) -> tuple[FileDiff, ...]:
     return tuple(diffs)
 
 
-def tool_spec(update: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+def tool_spec(
+    update: Mapping[str, Any], *, extensions: AcpExtensions = AcpExtensions()
+) -> tuple[str, dict[str, Any]]:
     """``(tool name, input)`` for a ``tool_call`` update."""
     raw = dict(update["rawInput"]) if isinstance(update.get("rawInput"), Mapping) else {}
-    native, kind = native_name(update), _text(update.get("kind"))
+    native, kind = native_name(update, extensions=extensions), _text(update.get("kind"))
     if native.lower() in ("todo_write", "todowrite"):
         return "TodoWrite", raw
     path = _path(update, raw)
@@ -216,37 +250,13 @@ def call_status(status: Any) -> ToolStatus | None:
 # ---------------------------------------------------------------------------------------------- statistics
 
 
-def _dimension(dimensions: Any, uid: str) -> float | None:
-    for item in dimensions or ():
-        if isinstance(item, Mapping) and item.get("uid") == uid:
-            kind = item.get("kind")
-            value = kind.get("value") if isinstance(kind, Mapping) else None
-            return (
-                float(value)
-                if isinstance(value, (int, float)) and not isinstance(value, bool)
-                else None
-            )
-    return None
-
-
-def stats_tokens(params: Mapping[str, Any]) -> Tokens | None:
-    """What one prompt cost, from ``_cognition.ai/turn_stats`` (``None`` when it carries no figures, as a stopped turn's
-    does). ``input_tokens`` there is what was not read from the cache (verified: the call's ``inputTokens`` minus its
-    ``cachedReadTokens``, summed over the turn's calls)."""
-    dimensions = params.get("responseDimensions")
-    read, write = _dimension(dimensions, "input_tokens"), _dimension(dimensions, "output_tokens")
-    cached = _dimension(dimensions, "cached_input_tokens")
-    if read is None and write is None and cached is None:
-        return None
-    return Tokens(int(read or 0), int(write or 0), None, int(cached or 0))
-
-
-def usage_call(update: Mapping[str, Any]) -> tuple[Tokens | None, int | None, int | None]:
+def usage_call(
+    update: Mapping[str, Any], *, extensions: AcpExtensions = AcpExtensions()
+) -> tuple[Tokens | None, int | None, int | None]:
     """A ``usage_update`` is one model call: ``(its tokens, the context size after it, the window)``."""
-    meta = _meta(update)
 
-    def count(key: str) -> int | None:
-        value = meta.get(key)
+    def count(key: WirePath) -> int | None:
+        value = wire_value(update, key)
         return (
             int(value)
             if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
@@ -254,9 +264,9 @@ def usage_call(update: Mapping[str, Any]) -> tuple[Tokens | None, int | None, in
         )
 
     read, write, cached = (
-        count("cognition.ai/inputTokens"),
-        count("cognition.ai/outputTokens"),
-        count("cognition.ai/cachedReadTokens"),
+        count(extensions.usage_input),
+        count(extensions.usage_output),
+        count(extensions.usage_cached),
     )
     tokens = None
     if read is not None or write is not None:

@@ -77,6 +77,7 @@ def test_native_permission_modes_are_injected_for_configuration_restore_and_chan
         mode_option="native-access",
         side_level="review",
         account_field="accountId",
+        extensions=DevinSessionProfile().extensions,
     )
 
     async def scenario():

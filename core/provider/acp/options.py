@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from core.provider.sources import Source
 
 from core.provider.acp.errors import DevinError, DevinRpcError
+from core.provider.acp.items import AcpExtensions
 from core.provider.acp.values import _text
 
 
@@ -48,6 +49,8 @@ class SessionProfile(Protocol):
     def account_field(self) -> str: ...
     @property
     def name(self) -> str: ...
+    @property
+    def extensions(self) -> AcpExtensions: ...
 
 
 CONFIG_SECONDS = 20.0

@@ -14,6 +14,7 @@ import pytest
 
 from core.provider.acp import items
 from core.provider.acp.history import Replay
+from core.provider.devin.session import DevinSessionProfile
 from core.session.turn import ToolStatus
 from core.session.transcript import Transcript
 from desktop.ui.viewmodel import turn_json
@@ -109,11 +110,14 @@ def test_native_plan_replay_updates_and_clears_without_fabricating_tool_calls():
 
 
 def test_devin_todo_alias_and_updated_raw_input_replay_use_the_new_snapshot():
-    assert items.tool_spec({"toolCallId": "todo_write:1", "rawInput": {"todos": steps()}}) == (
+    assert items.tool_spec(
+        {"toolCallId": "todo_write:1", "rawInput": {"todos": steps()}},
+        extensions=DevinSessionProfile().extensions,
+    ) == (
         "TodoWrite",
         {"todos": steps()},
     )
-    replay = Replay(Transcript())
+    replay = Replay(Transcript(), extensions=DevinSessionProfile().extensions)
     replay.feed(
         "session/update",
         {
@@ -149,7 +153,7 @@ def test_completed_plan_calls_need_no_separate_completion_event_and_invalid_nati
     )
     assert replay.finish() == []
     for status, accepted in (("completed", True), ("failed", False)):
-        replay = Replay(Transcript())
+        replay = Replay(Transcript(), extensions=DevinSessionProfile().extensions)
         replay.feed(
             "session/update",
             {

@@ -21,6 +21,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.provider.acp.values import CANCELLED
+from core.provider.devin.session import DevinSessionProfile
 from core.fusion.acp import AcpRun
 from core.fusion.acp_server import MCP_CALL, MCP_LIST, PREFIX, SERVER, hook, tool_label
 
@@ -28,7 +29,7 @@ ONCE = {"outcome": {"outcome": "selected", "optionId": "once"}}
 
 
 def make_run():
-    run = AcpRun(SimpleNamespace())
+    run = AcpRun(SimpleNamespace(), extensions=DevinSessionProfile().extensions)
     run.session, run.active = "private", True
     run.tools = SimpleNamespace(known=lambda tool: tool == "read_file")
     return run
@@ -404,3 +405,26 @@ def test_refusal_label_names_only_known_tools():
     assert tool_label("mcp__other__run") == tool_label("exec SECRET(x)") == "an unrecognized tool"
     assert tool_label(None) == tool_label(3) == "an unrecognized tool"
     assert len(tool_label("x" * 500)) <= 60
+
+
+def test_native_run_decodes_only_its_supplied_statistics_profile():
+    from tests.acp_extension_support import EXTENSIONS, STATS
+
+    runner = AcpRun(SimpleNamespace(), extensions=EXTENSIONS)
+    neutral = AcpRun(SimpleNamespace())
+    for consumer in (runner, neutral):
+        consumer.session, consumer.active = "native-session", True
+        consumer._notify(EXTENSIONS.stats_method, {"sessionId": consumer.session, **STATS})
+    expected = {"input": 90, "output": 8, "cacheWrite": None, "cacheRead": 30}
+    assert runner._usage["prompt-1"].to_json() == expected
+    assert neutral._usage == {}
+    for consumer in (runner, neutral):
+        consumer._notify(
+            "_cognition.ai/turn_stats",
+            {
+                "sessionId": consumer.session,
+                "turnClientMessageId": "unrelated",
+                "responseDimensions": [{"uid": "output_tokens", "kind": {"value": 99}}],
+            },
+        )
+        assert "unrelated" not in consumer._usage

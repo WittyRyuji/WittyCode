@@ -27,8 +27,18 @@ class AcpInteraction:
     """Map native questions and permits to Session prompts."""
 
     def __init__(
-        self, transcript, *, live, quiet, open_url, changed, source_name, option_label=None
+        self,
+        transcript,
+        *,
+        live,
+        quiet,
+        open_url,
+        changed,
+        source_name,
+        option_label=None,
+        extensions: items.AcpExtensions = items.AcpExtensions(),
     ):
+        self._extensions = extensions
         self._source_name = source_name
         self._current, self._live, self._quiet = transcript, live, quiet
         self._open_url, self._changed = open_url, changed
@@ -94,12 +104,11 @@ class AcpInteraction:
         return reply
 
     def _action(self, call_id: str, call: Mapping[str, Any], tool: ToolItem) -> ActionView:
-        meta = call.get("_meta") if isinstance(call.get("_meta"), Mapping) else {}
-        rule = _text(meta.get("cognition.ai/permissionRule"))
+        rule = _text(items.wire_value(call, self._extensions.permission_rule))
         path = _text(tool.input.get("file_path")) or (tool.diffs[0].path if tool.diffs else "")
         name = path.replace("\\", "/").rsplit("/", 1)[-1] if path else ""
         if tool.name == items.EXECUTE:
-            command = _text(meta.get("cognition.ai/editableCommand")) or _text(
+            command = _text(items.wire_value(call, self._extensions.editable_command)) or _text(
                 tool.input.get("command")
             )
             return ActionView(
@@ -149,7 +158,7 @@ class AcpInteraction:
             return outcome_for("cancel", options)
         tool = turn.tools.get(call_id)
         if tool is None:
-            name, data = items.tool_spec(call)
+            name, data = items.tool_spec(call, extensions=self._extensions)
             tool = self.transcript.ensure_tool(turn, call_id, name)
             if not tool.input_final and data:
                 self.transcript.set_tool_input(turn, tool, data, final=False)

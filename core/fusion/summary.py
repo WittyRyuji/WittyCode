@@ -15,7 +15,7 @@ import uuid
 
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import Finished, Started, TextDone, Usage
-from core.provider.acp.items import prompt_blocks, stats_tokens
+from core.provider.acp.items import prompt_blocks, wire_value
 from core.provider.acp.options import current_value
 from core.provider.acp.values import CANCELLED
 from core.fusion.acp import AcpRun
@@ -53,10 +53,10 @@ class AcpSummary(AcpRun):
             or params.get("sessionId") != self.session
         ):
             return
-        if method == "_cognition.ai/turn_stats":
-            key = params.get("turnClientMessageId")
-            if isinstance(key, str) and (tokens := stats_tokens(params)) is not None:
-                self._usage[key] = tokens
+        if self.extensions.decode_stats is not None and method == self.extensions.stats_method:
+            key = wire_value(params, self.extensions.stats_message)
+            if isinstance(key, str) and (usage := self.extensions.decode_stats(params)) is not None:
+                self._usage[key] = usage.tokens()
         elif method == "session/update":
             update = params.get("update", {})
             if update.get("sessionUpdate") == "agent_message_chunk":

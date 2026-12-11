@@ -27,9 +27,9 @@ Lifecycle (``SessionState``, the same enum as Droid's sessions, so the backend t
 - The process dying: DEAD plus a recoverable error block, for every Devin session at once (they share the process);
   ``reconnect``: a new process, ``session/load`` (its replay is not shown again).
 
-Usage: what a prompt cost comes from ``_cognition.ai/turn_stats`` (``items.stats_tokens``), one per prompt, keyed by the
-id of the user message: the replay of a saved session carries the same figures under the same ids, so counting them by id
-is the same whether the session ran here or was loaded. ``context`` comes from ``usage_update`` (``used`` / ``size``).
+Usage: the backend profile can supply a per-prompt statistics notification and decoder, keyed by the user message.
+Replay uses the same decoder and ids, so reopening a session does not count a prompt twice. ``context`` comes from
+standard ``usage_update`` (``used`` / ``size``); optional per-call counters also come from the profile.
 
 Handoff: ``open_new(..., transcript=, handoff=)`` continues a conversation another engine had; the first ``send_prompt``
 sends ``handoff.prefix + text``, as the other controllers do.
@@ -152,6 +152,7 @@ class AcpSession(AcpEvents, SessionHandle):
             open_url=self.manager.open_url,
             changed=self._changed,
             source_name=self.profile.name,
+            extensions=self.profile.extensions,
             option_label=self.selection.profile.policy.option_label,
         )
         self.turns = NativeTurns(self)

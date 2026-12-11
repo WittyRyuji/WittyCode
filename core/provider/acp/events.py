@@ -49,9 +49,15 @@ class AcpEvents:
                 update = params.get("update")
                 if isinstance(update, Mapping):
                     self._on_update(update)
-            elif method == "_cognition.ai/thinking_complete":
+            elif (
+                self.profile.extensions.thinking_complete_method
+                and method == self.profile.extensions.thinking_complete_method
+            ):
                 self._on_thinking_complete(params)
-            elif method == "_cognition.ai/turn_stats":
+            elif (
+                self.profile.extensions.decode_stats is not None
+                and method == self.profile.extensions.stats_method
+            ):
                 self._on_stats(params)
         except Exception:
             log.exception("handling %s for session %s failed", method, self.session_id)
@@ -142,7 +148,7 @@ class AcpEvents:
         turn = self._live()
         if turn is None or self._block != "thinking":
             return
-        milliseconds = params.get("durationMs")
+        milliseconds = items.wire_value(params, self.profile.extensions.thinking_milliseconds)
         duration = (
             milliseconds / 1000.0
             if isinstance(milliseconds, (int, float)) and not isinstance(milliseconds, bool)
@@ -165,7 +171,7 @@ class AcpEvents:
         if turn is None or not call_id:
             return
         self._switch(turn, "tool")
-        name, data = items.tool_spec(update)
+        name, data = items.tool_spec(update, extensions=self.profile.extensions)
         if self.execution is not None:
             self.execution.emit("tool_started", (call_id, name))
         tool = self.transcript.ensure_tool(turn, call_id, name)
@@ -189,7 +195,7 @@ class AcpEvents:
             return
         tool = turn.tools.get(call_id)
         if tool is None:  # (an update for a call that was never announced)
-            name, data = items.tool_spec(update)
+            name, data = items.tool_spec(update, extensions=self.profile.extensions)
             tool = self.transcript.ensure_tool(turn, call_id, name)
             self.transcript.set_tool_input(turn, tool, data, final=False)
         if tool.name == "TodoWrite" and isinstance(update.get("rawInput"), Mapping):
@@ -215,9 +221,7 @@ class AcpEvents:
         diffs = items.call_diffs(update.get("content"))
         if diffs:
             self.transcript.set_tool_diffs(turn, tool, diffs)
-        meta = update.get("_meta") if isinstance(update.get("_meta"), Mapping) else {}
-        exit_info = meta.get("terminal_exit")
-        code = exit_info.get("exit_code") if isinstance(exit_info, Mapping) else None
+        code = items.wire_value(update, self.profile.extensions.terminal_exit_code)
         if isinstance(code, int) and not isinstance(code, bool):
             self._exits[call_id] = code
         status = items.call_status(update.get("status"))
@@ -232,10 +236,9 @@ class AcpEvents:
         self._changed()
 
     def _on_usage(self, update: Mapping[str, Any]) -> None:
-        meta = update.get("_meta") if isinstance(update.get("_meta"), Mapping) else {}
-        if items.SUBAGENT_META in meta:
-            return  # (each model call is reported twice, the second time as the root agent's: the first is the one)
-        tokens, used, size = items.usage_call(update)
+        if items.wire_present(update, self.profile.extensions.subagent):
+            return
+        tokens, used, size = items.usage_call(update, extensions=self.profile.extensions)
         if tokens is not None and self._turn is not None:
             self._calls.append(tokens)
         if size:
@@ -253,10 +256,12 @@ class AcpEvents:
         self._changed()
 
     def _on_stats(self, params: Mapping[str, Any]) -> None:
-        message_id = _text(params.get("turnClientMessageId"))
+        message_id = _text(items.wire_value(params, self.profile.extensions.stats_message))
         if not message_id:
             return
-        tokens = items.stats_tokens(params)
+        decoder = self.profile.extensions.decode_stats
+        usage = decoder(params) if decoder is not None else None
+        tokens = usage.tokens() if usage is not None else None
         if tokens is None and self._calls:
             tokens = self._calls[0]
             for more in self._calls[1:]:

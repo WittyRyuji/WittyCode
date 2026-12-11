@@ -154,7 +154,12 @@
       "cases": [
         "tests/test_devin_turns.py::test_shared_session_uses_the_injected_runtime_identity_for_an_actual_turn",
         "tests/test_acp_session_contract.py::test_profile_model_and_thought_keys_drive_configure_change_and_restore",
-        "tests/test_acp_session_contract.py::test_native_permission_modes_are_injected_for_configuration_restore_and_changes"
+        "tests/test_acp_session_contract.py::test_native_permission_modes_are_injected_for_configuration_restore_and_changes",
+        "tests/test_devin_items.py::test_standard_acp_does_not_guess_backend_names_or_decode_private_metadata",
+        "tests/test_devin_items.py::test_configured_nested_extensions_drive_replay_identity_time_tools_and_usage",
+        "tests/test_devin_items.py::test_live_session_uses_the_same_nested_extensions_as_replay",
+        "tests/test_acp_headless.py::test_permission_metadata_uses_explicit_paths_and_neutral_defaults",
+        "tests/test_s4_native_binding.py::test_native_summary_decodes_its_configured_statistics_without_vendor_defaults"
       ]
     },
     "P5": {
@@ -482,6 +487,7 @@
     "tests/test_acp_headless.py": [
       "test_native_execution_does_not_import_desktop_fusion_or_the_model_loop",
       "test_native_permission_can_be_answered_synchronously_but_not_after_a_rebind",
+      "test_permission_metadata_uses_explicit_paths_and_neutral_defaults",
       "test_router_never_releases_a_grant_from_a_retired_binding"
     ],
     "tests/test_acp_session_contract.py": [
@@ -1820,8 +1826,12 @@
       "test_a_tool_in_a_saved_turn_has_its_input_diffs_output_and_exit_code",
       "test_a_tool_nobody_taught_the_page_keeps_devins_name_and_input",
       "test_a_usage_update_is_one_model_call_with_its_cached_part_taken_out_of_the_input",
+      "test_configured_nested_extensions_drive_replay_identity_time_tools_and_usage",
+      "test_live_session_uses_the_same_nested_extensions_as_replay",
+      "test_nested_subagent_marker_filters_replay_context_even_when_null",
       "test_nothing_replayed_is_no_turns",
       "test_reading_writing_editing_searching_and_fetching_have_the_names_the_page_knows",
+      "test_standard_acp_does_not_guess_backend_names_or_decode_private_metadata",
       "test_the_answer_is_the_option_chosen_and_a_refusal_is_the_option_that_refuses",
       "test_the_buttons_keep_every_choice_devin_gave_with_a_chinese_label_and_its_scope",
       "test_the_diffs_of_a_call_say_which_files_are_new",
@@ -2082,6 +2092,7 @@
       "test_explicit_permission_input_is_judged_on_its_own_and_must_match_the_record",
       "test_hook_refusal_names_the_tool_without_its_input",
       "test_id_only_permission_uses_the_target_verified_on_the_tool_call",
+      "test_native_run_decodes_only_its_supplied_statistics_profile",
       "test_native_tool_is_judged_immediately_and_named_without_leaking_input",
       "test_only_an_unfinished_wrapper_call_without_input_may_wait",
       "test_pending_wrapper_call_completes_before_its_permission_request",
@@ -4377,7 +4388,8 @@
     "tests/test_s4_native_binding.py": [
       "test_devin_rating_uses_a_separate_guarded_process_with_no_tools",
       "test_factory_handle_does_not_settle_on_submission_receipt",
-      "test_native_rating_runs_after_delivery_without_occupying_the_live_session"
+      "test_native_rating_runs_after_delivery_without_occupying_the_live_session",
+      "test_native_summary_decodes_its_configured_statistics_without_vendor_defaults"
     ],
     "tests/test_session_archive.py": [
       "test_a_confirmed_new_native_session_claims_a_new_iid",
