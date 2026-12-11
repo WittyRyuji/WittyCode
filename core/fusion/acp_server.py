@@ -28,34 +28,6 @@ PREFIX = "mcp__" + SERVER + "__"
 MCP_LIST = "mcp_list_tools"
 MCP_CALL = "mcp_call_tool"
 MCP_WRAPPERS = (MCP_LIST, MCP_CALL)
-NATIVE_IO = (
-    "read",
-    "write",
-    "edit",
-    "multi_edit",
-    "apply_patch",
-    "notebook_read",
-    "notebook_edit",
-    "grep",
-    "glob",
-    "find_file_by_name",
-    "exec",
-    "get_output",
-    "write_to_process",
-    "kill_shell",
-    "webfetch",
-    "fetch",
-    "web_search",
-    "ask_user_question",
-    "todo_write",
-    "exit_plan_mode",
-    "skill",
-    "run_subagent",
-    "read_subagent",
-    "request_scope",
-    "mcp_list_servers",
-    "mcp_read_resource",
-)
 
 
 def bridge_prompt(declarations: list[dict[str, Any]]) -> tuple[str, str]:
@@ -74,14 +46,15 @@ def bridge_prompt(declarations: list[dict[str, Any]]) -> tuple[str, str]:
         }
         shell_example = f"{MCP_CALL} example: {json.dumps(wrapper)}\n"
     rules = (
-        f"All filesystem access, commands, questions, plans and delegation MUST use the {SERVER} MCP tools. "
+        f"Prefer the {SERVER} MCP tools for filesystem access, commands, questions, plans and delegation. "
         f"Use {MCP_CALL} with server_name={SERVER} and the tool_name from the index below. "
         "Put all tool-specific parameters inside the arguments object, not alongside server_name or tool_name.\n"
         f"{shell_example}If exposed directly, use {PREFIX}<tool_name>. You do not need to list the tools before calling them. "
         f"If you need details, {MCP_LIST} with server_name={SERVER} can show schemas. "
-        "If that list is truncated, use the index below; do not call native get_output or read any Devin output file. "
-        "WittyCode's read_output accepts only WittyCode output references, not Devin's. "
-        "Do not use other native tools or MCP servers. Permissions are checked in WittyCode, not by changing ACP modes."
+        "If that list is truncated, use the index below. Native output references belong to native tools; "
+        "WittyCode's read_output accepts only WittyCode output references. "
+        "Native tools remain available under Main's current permissions. WittyCode owns approval and Plan decisions; "
+        "do not change ACP modes to obtain broader permissions."
     )
     tools = (
         "Private tool index (tool name, required arguments, optional arguments):\n"
@@ -98,6 +71,8 @@ def private_mcp_name(name: Any, arguments: Any) -> str:
         return ""
     if name.startswith(PREFIX):
         return name
+    if name.startswith(SERVER + "___"):
+        return PREFIX + name.removeprefix(SERVER + "___")
     if not isinstance(arguments, dict) or arguments.get("server_name") != SERVER:
         return ""
     if name == MCP_LIST and arguments.keys() == {"server_name"}:
@@ -107,16 +82,6 @@ def private_mcp_name(name: Any, arguments: Any) -> str:
         if isinstance(tool, str) and isinstance(arguments["arguments"], dict):
             return PREFIX + tool
     return ""
-
-
-def tool_label(name: Any) -> str:
-    """A refusal-safe label: only known native tools and the bridge wrappers are named; the rest is a fixed class."""
-    if isinstance(name, str):
-        if name in NATIVE_IO or name in MCP_WRAPPERS:
-            return name
-        if name.startswith(PREFIX):
-            return "a private bridge tool"
-    return "an unrecognized tool"
 
 
 def request(method: str, params: Any = None) -> Any:
@@ -139,31 +104,7 @@ def request(method: str, params: Any = None) -> Any:
     return result.get("result")
 
 
-def hook(payload: dict[str, Any]) -> tuple[dict[str, Any], int]:
-    event = payload.get("hook_event_name")
-    if event == "SessionStart":
-        request("guard", {"event": event})
-        return {}, 0
-    name, arguments = payload.get("tool_name"), payload.get("tool_input")
-    if event == "PreToolUse":
-        if (
-            private_mcp_name(name, arguments)
-            and request("guard", {"event": event, "name": name, "input": arguments}).get("allowed")
-            is True
-        ):
-            return {}, 0  # Execution and user approval still happen in the host's MCP bridge.
-    reason = f"Fusion refused tool {tool_label(name)}; tools must run through WittyCode's permission bridge."
-    return {"decision": "block", "reason": reason}, 2
-
-
 def main() -> int:
-    if "--hook" in sys.argv:
-        try:
-            result, code = hook(json.load(sys.stdin))
-        except BaseException:
-            result, code = {"decision": "block", "reason": "The Fusion guard is unavailable."}, 2
-        print(json.dumps(result))
-        return code
     generation = uuid.uuid4().hex
     for line in sys.stdin:
         identifier = None
@@ -181,7 +122,7 @@ def main() -> int:
                     "protocolVersion": params.get("protocolVersion", "2025-11-25"),
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": SERVER, "version": "1.0.0"},
-                    "instructions": "Use only these WittyCode tools. Native tools are disabled. Follow the current Fusion task and permissions.",
+                    "instructions": "Prefer WittyCode tools for Fusion work. Native tools remain available under Main's current permissions and Plan mode.",
                 }
             elif method == "ping":
                 result = {}

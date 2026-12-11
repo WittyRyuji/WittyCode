@@ -74,6 +74,8 @@
       "cases": [
         "tests/test_fusion_detail_flow.py::test_simple_plan_binds_without_detail_or_preview_and_allows_direct_edits",
         "tests/fusion/test_permission_passthrough.py",
+        "tests/fusion/test_native_permissions.py",
+        "tests/test_app_native_permissions_e2e.py",
         "tests/test_app_fusion_recovery_e2e.py::test_expert_approval_is_answered_on_main_while_it_waits_for_the_order"
       ]
     },
@@ -103,7 +105,9 @@
       "cases": [
         "tests/provider/test_acp_guarded.py",
         "tests/provider/test_acp_guarded_prompt.py",
-        "tests/test_fusion_acp.py::test_bridge_prompt_updates_revision_when_only_tool_schema_changes"
+        "tests/test_fusion_acp.py::test_bridge_prompt_updates_revision_when_only_tool_schema_changes",
+        "tests/fusion/test_native_permissions.py::test_factory_guarded_session_reuses_process_and_sends_only_instruction_deltas",
+        "tests/test_fusion_backend_contract.py::test_single_backend_lifecycle"
       ]
     },
     "F17": {
@@ -168,7 +172,9 @@
         "tests/provider/test_acp_guarded.py",
         "tests/provider/test_factory_acp.py",
         "tests/test_factory.py",
-        "tests/test_factory_boundary.py"
+        "tests/test_factory_boundary.py",
+        "tests/test_fusion_backend_contract.py",
+        "tests/test_s4_native_binding.py::test_factory_rating_uses_a_separate_acp_process_with_no_tools"
       ]
     },
     "P5": {
@@ -460,6 +466,13 @@
       "test_builtin_tools_are_versioned_and_can_be_changed_to_all",
       "test_legacy_markdown_and_existing_work_type_changes_keep_user_selected_tools",
       "test_non_all_maps_mcp_tools_to_their_configured_category"
+    ],
+    "tests/fusion/test_native_permissions.py": [
+      "test_factory_guarded_session_reuses_process_and_sends_only_instruction_deltas",
+      "test_fusion_creation_keeps_main_permission_scale_for_native_models",
+      "test_native_expert_policy_inherits_main_grants_without_sharing_its_own",
+      "test_native_operations_execute_under_main_policy",
+      "test_native_plan_mode_reads_keep_their_live_main_authority"
     ],
     "tests/fusion/test_permission_passthrough.py": [
       "test_check_seats_use_their_identity_and_run_acceptance_commands",
@@ -927,6 +940,9 @@
       "test_devin_is_asked_through_its_own_side_channel",
       "test_suggestions_that_waited_before_the_application_wrote_on_its_own_become_notes_in_the_first_review",
       "test_the_switch_and_the_memory_switch_stop_the_questions"
+    ],
+    "tests/test_app_native_permissions_e2e.py": [
+      "test_native_approval_card_executes_only_after_the_main_renderer_answers"
     ],
     "tests/test_app_notifications.py": [
       "test_invalid_stored_sound_settings_fall_back_to_defaults",
@@ -2076,23 +2092,12 @@
     "tests/test_factory_contract.py": [
       "test_an_unconfirmed_stop_cannot_make_the_connection_ready_again",
       "test_an_unknown_send_result_requires_reconnect_instead_of_reusing_the_cli",
-      "test_installed_cli_restricts_tools_but_starts_foreign_mcp_before_prompt",
       "test_native_error_completion_is_not_presented_as_a_success",
-      "test_native_mcp_and_attachments_use_wire_aliases_and_handover_is_once",
-      "test_private_profile_real_wire_handshake_without_user_or_project_mcp"
+      "test_native_mcp_and_attachments_use_wire_aliases_and_handover_is_once"
     ],
     "tests/test_factory_guard.py": [
-      "test_ack_is_not_completion_and_only_private_tool_can_be_approved",
-      "test_child_environment_must_match_the_verified_site",
-      "test_factory_bridge_checks_permission_and_checkpoints_before_returning_output",
-      "test_factory_bridge_preserves_shell_result_status_and_replay",
-      "test_fusion_refuses_before_creating_a_client_or_starting_mcp",
-      "test_no_credentials_never_falls_back_to_the_desktop_profile",
-      "test_no_prompt_until_an_exclusive_manifest_and_hook_are_confirmed",
-      "test_offline_peer_still_rejects_real_config_inside_its_test_machine",
-      "test_pretooluse_uses_exact_live_bridge_manifest",
-      "test_scratch_inside_project_or_with_inherited_config_is_not_started",
-      "test_unverified_version_stops_before_mcp_or_initialize"
+      "test_bridge_checks_permission_and_checkpoints_before_returning_output",
+      "test_bridge_preserves_shell_result_status_and_replay"
     ],
     "tests/test_file_panel.py": [
       "test_closed_scope_rejects_automatic_media_before_any_platform_action",
@@ -2113,50 +2118,26 @@
     ],
     "tests/test_fusion_acceptance_runtime.py": [],
     "tests/test_fusion_acp.py": [
-      "test_acp_cannot_bypass_protected_paths_or_use_native_tools",
       "test_acp_main_preserves_full_evidence_and_context_across_runner_changes",
       "test_acp_startup_keeps_the_turns_reasoning_snapshot",
       "test_acp_stop_closes_its_bridge_without_automatically_replaying",
-      "test_acp_turn_fails_when_a_wrapper_call_is_never_completed",
-      "test_acp_wrappers_require_an_exact_private_target_at_every_check",
       "test_bridge_prompt_updates_revision_when_only_tool_schema_changes",
       "test_duplicate_mcp_delivery_does_not_reexecute_or_reuse_an_id_for_other_arguments",
-      "test_fusion_preset_switch_recovers_after_a_blocked_native_turn",
-      "test_guard_command_uses_posix_quoting_even_for_windows_paths",
-      "test_guard_denies_native_tools_and_keeps_only_the_private_bridge",
-      "test_missing_guard_or_bridge_stops_before_model_request_and_does_not_persist_bridge_secret",
       "test_pending_acp_wrapper_call_is_approved_once_its_input_arrives",
       "test_picture_tool_reply_reaches_the_fake_cli_and_replays_unchanged",
       "test_truncated_acp_tool_list_can_use_the_private_index"
     ],
     "tests/test_fusion_acp_notifications.py": [
-      "test_a_contradicting_update_for_a_verified_call_is_refused",
-      "test_a_first_report_already_finished_produces_no_grant",
-      "test_a_fresh_or_finished_call_never_inherits_the_verified_record",
-      "test_a_pending_call_finished_without_verified_input_is_refused",
       "test_a_sparse_permission_without_any_name_is_looked_up_by_id_alone",
       "test_an_opaque_call_id_uses_explicit_tool_metadata",
-      "test_explicit_foreign_or_malformed_input_is_judged_at_once",
-      "test_explicit_permission_input_is_judged_on_its_own_and_must_match_the_record",
-      "test_hook_refusal_names_the_tool_without_its_input",
       "test_id_only_permission_uses_the_target_verified_on_the_tool_call",
       "test_native_run_decodes_only_its_supplied_statistics_profile",
-      "test_native_tool_is_judged_immediately_and_named_without_leaking_input",
-      "test_only_an_unfinished_wrapper_call_without_input_may_wait",
       "test_pending_wrapper_call_completes_before_its_permission_request",
       "test_pending_wrapper_discovery_call_also_waits_for_its_input",
-      "test_permission_stays_denied_for_pending_unseen_or_foreign_calls",
-      "test_refusal_distinguishes_missing_and_unsupported_tool_names_without_leaking",
-      "test_refusal_label_names_only_known_tools",
-      "test_sparse_permission_must_match_the_verified_wire_identity",
-      "test_sparse_permission_spends_the_verified_record_once",
-      "test_tool_call_update_alone_never_authorizes_a_call",
-      "test_unregistered_bridge_tool_gets_only_a_fixed_label",
       "test_updates_for_a_verified_call_are_rechecked_not_ignored"
     ],
     "tests/test_fusion_acp_recovery.py": [
       "test_legacy_recovery_requires_exact_local_guard_failures_and_zero_checkpoint",
-      "test_missing_empty_session_is_recreated_without_replaying_any_prior_request",
       "test_missing_native_context_is_never_recreated_when_a_request_might_have_run"
     ],
     "tests/test_fusion_adaptive_rounds.py": [],
@@ -2189,7 +2170,6 @@
     ],
     "tests/test_fusion_backend_contract.py": [
       "test_factory_disconnect_is_not_a_local_refusal_or_replay",
-      "test_factory_guard_refuses_title_without_dispatch_or_fallback",
       "test_registered_backend_can_become_main_without_a_second_engine_whitelist",
       "test_single_backend_lifecycle",
       "test_working_factory_debate_seat_uses_its_own_tool_free_connection"
@@ -4436,6 +4416,7 @@
     "tests/test_s4_native_binding.py": [
       "test_devin_rating_uses_a_separate_guarded_process_with_no_tools",
       "test_factory_handle_does_not_settle_on_submission_receipt",
+      "test_factory_rating_uses_a_separate_acp_process_with_no_tools",
       "test_native_rating_runs_after_delivery_without_occupying_the_live_session",
       "test_native_summary_decodes_its_configured_statistics_without_vendor_defaults"
     ],

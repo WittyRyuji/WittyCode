@@ -14,7 +14,6 @@ import json
 
 import pytest
 
-from core.fusion import factory_guard
 from desktop.ui.platform import AppError
 from tests.chatgpt_support import finish_turn, until
 from tests.fake_responses import say
@@ -157,10 +156,13 @@ def test_single_backend_lifecycle(tmp_path, monkeypatch, runner):
                 (second,) = [
                     t for t in turns if t["action"] == "answer" and "second sample" in t["prompt"]
                 ]
-                assert (
-                    "first sample" in second["prompt"]
-                    and "Factory local answer." in second["prompt"]
+                assert "first sample" not in second["prompt"]
+                assert "Factory local answer." not in second["prompt"]
+                first = next(
+                    t for t in turns if t["action"] == "answer" and "first sample" in t["prompt"]
                 )
+                assert first["session"] == second["session"]
+                assert first["pid"] != second["pid"]
 
     asyncio.run(scenario())
 
@@ -214,16 +216,6 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
             main = core.sessions[cid].controller
             assert (await core.call("session.send", {"id": cid, "text": "First delivery"}))["ok"]
             await finish_turn(main)
-            with monkeypatch.context() as denied:
-                denied.delenv("FACTORY_API_KEY")
-                assert (await core.call("session.send", {"id": cid, "text": "Unsent question"}))[
-                    "ok"
-                ]
-                await finish_turn(main)
-            assert [t.status for t in main.saved.turns] == [
-                "done"
-            ] and "Unsent question" not in str(main.saved.items)
-            assert not main.archive_mirror.broken and len(factory_turns(tmp_path)) == 2
             assert (await core.call("session.send", {"id": cid, "text": "[drop-wire]"}))["ok"]
             await finish_turn(main)
             assert [t.status for t in main.saved.turns] == [
@@ -258,40 +250,5 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
                 "disconnect": 1,
                 "title": 1,
             }
-
-    asyncio.run(scenario())
-
-
-@pytest.mark.parametrize("missing", ["policy", "auth"])
-def test_factory_guard_refuses_title_without_dispatch_or_fallback(tmp_path, monkeypatch, missing):
-    async def scenario():
-        async with peers(tmp_path, monkeypatch) as (core, models, plan, api):
-            await configure(core, models, "factory", "factory", "factory")
-            if missing == "policy":
-                monkeypatch.setattr(factory_guard, "_SYSTEM_POLICY", tmp_path / "absent.json")
-            else:
-                monkeypatch.delenv("FACTORY_API_KEY")
-            cid = (
-                await core.call(
-                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
-                )
-            )["id"]
-            with pytest.raises(
-                AppError, match="机器托管策略" if missing == "policy" else "FACTORY_API_KEY"
-            ):
-                await core.call("session.send", {"id": cid, "text": "Never dispatch"})
-            main = core.sessions[cid].controller
-            assert (
-                main.active_team.registry.policy.main == models["factory"] and not main.saved.turns
-            )
-            assert not (
-                factory_turns(tmp_path)
-                or api.posts
-                or api.title_posts
-                or plan.requests
-                or plan.title_requests
-                or core.factory.controllers
-            )
-            assert not list((tmp_path / "guarded").rglob("received.jsonl"))
 
     asyncio.run(scenario())

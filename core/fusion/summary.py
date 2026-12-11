@@ -16,7 +16,8 @@ import uuid
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import Finished, Started, TextDone, Usage
 from core.provider.acp.items import prompt_blocks, wire_value
-from core.provider.acp.options import current_value
+from core.provider.contracts import GuardedSessionError
+from core.provider.sources import GUARDED, source_for
 from core.provider.acp.values import CANCELLED
 from core.fusion.acp import AcpRun
 from core.harness.compact import render_parts
@@ -69,32 +70,17 @@ class AcpSummary(AcpRun):
 
     async def stream(self, request):
         try:
+            self.host.model = str(request["model"])
             await self._open()
-            model = request["model"].removeprefix("devin:")
-            options = await self.client.request(
-                "session/set_config_option",
-                {
-                    "sessionId": self.session,
-                    "configId": "model",
-                    "value": model,
-                },
-                timeout=30,
-            )
-            if current_value(options.get("configOptions"), "model") != model:
-                raise ChatGPTError("ACP 未确认用于压缩的原模型，未切换。", code="compaction")
-            effort = request.get("reasoning", {}).get("effort")
-            if effort:
-                options = await self.client.request(
-                    "session/set_config_option",
-                    {
-                        "sessionId": self.session,
-                        "configId": "thought_level",
-                        "value": effort,
-                    },
-                    timeout=30,
-                )
-                if current_value(options.get("configOptions"), "thought_level") != effort:
-                    raise ChatGPTError("ACP 未确认摘要思考档位，未切换。", code="compaction")
+            source = source_for(self.host.model)
+            model = self.host.model.removeprefix(source.prefix)
+            effort = request.get("reasoning", {}).get("effort", "")
+            try:
+                await self.runner.configure(model, effort, mode=self.runner.profile.mode)
+            except GuardedSessionError as error:
+                raise ChatGPTError(
+                    "ACP 未确认用于压缩的模型／推理档位，未切换。", code="compaction"
+                ) from error
             suffix = (
                 "Do not call any tools. Respect the response format above."
                 if self.advisory
@@ -140,18 +126,17 @@ class AcpSummary(AcpRun):
             await self.close()
 
 
-def devin_advisory(engine, root, request):
+def native_advisory(engine, project, request):
     """The configured desktop reviewer uses a separate tool-free seat, never the live ACP conversation."""
-    return AcpSummary(SimpleNamespace(devin=engine, root=root), advisory=True).stream(request)
+    source = engine.session_profile.source
+    model = source.prefix + str(request["model"])
+    manager = SimpleNamespace(root=engine.root, **{source.engine: engine})
+    return AcpSummary(manager, advisory=True).stream({**request, "model": model})
 
 
 def native_stream(controller, model, *, before_prompt=None):
     """Supply the native adapter while neutral side requests own the common stream routing."""
-    if model.startswith("factory:"):
-        from core.fusion.factory_seat import summary
-
-        return lambda request: summary(controller, request, before_prompt)
-    if model.startswith("devin:"):
+    if model.startswith(GUARDED):
         return lambda request: AcpSummary(controller.manager, before_prompt=before_prompt).stream(
             request
         )

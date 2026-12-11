@@ -179,8 +179,6 @@ class SubmittedTurn:
                 if session.active_team is not None
                 else None,
             )
-            if model.startswith("factory:"):
-                session._unsent_prompt = turn.id
             if (
                 session.saved.plan.get("status") == "approved"
                 and session.saved.plan.get("execution") == "starting"
@@ -465,12 +463,7 @@ class SubmittedTurn:
             acp["promptAttempted"] = False
         self.receipt.keep()  # an ACP dispatch may have reached the native agent even when it did not answer
         if not (
-            not self.receipt.retained
-            and (
-                not session.running_model.startswith("factory:")
-                or session._unsent_prompt == turn.id
-            )
-            and self.record.retract(written=session.checkpoints.written)
+            not self.receipt.retained and self.record.retract(written=session.checkpoints.written)
         ):
             self.record.finish("failed", message)
         release_steers(session, turn)

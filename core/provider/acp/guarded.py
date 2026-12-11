@@ -15,9 +15,10 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from core.prompt.turn_instructions import native_snapshot
+from core.provider.acp import items
 from core.provider.acp.items import prompt_blocks
 from core.provider.acp.options import SessionProfile, current_value
-from core.provider.contracts import GuardedSessionError, GuardedState
+from core.provider.contracts import GuardedSessionError, GuardedState, GuardedToolCall
 from core.provider.process_errors import EngineRpcError
 
 
@@ -58,6 +59,7 @@ class AcpGuardedRunner:
         on_exit=None,
     ) -> None:
         self.profile, self.state.extensions = profile, profile.session_profile.extensions
+        self.state.cwd = str(root)
 
         def exited(error):
             if on_exit is not None:
@@ -139,6 +141,83 @@ class AcpGuardedRunner:
         if previous_empty:
             state["previousEmptySession"] = previous_empty
         return state
+
+    @staticmethod
+    def merge_call(before: Mapping[str, Any], update: Mapping[str, Any]) -> dict[str, Any]:
+        merged = {**before, **update}
+        old_meta, new_meta = before.get("_meta"), update.get("_meta")
+        if isinstance(old_meta, Mapping) and isinstance(new_meta, Mapping):
+
+            def combine(old, new):
+                return {
+                    **old,
+                    **{
+                        key: combine(old[key], value)
+                        if isinstance(old.get(key), Mapping) and isinstance(value, Mapping)
+                        else value
+                        for key, value in new.items()
+                    },
+                }
+
+            merged["_meta"] = combine(old_meta, new_meta)
+        return merged
+
+    def describe_call(self, update: Mapping[str, Any]) -> GuardedToolCall:
+        display, args = items.tool_spec(update, extensions=self.state.extensions)
+        wire_name = items.native_name(update, extensions=self.state.extensions)
+        names = {
+            items.READ: ("read_file", "read"),
+            items.CREATE: ("create_file", "edit"),
+            items.EDIT: ("edit_file", "edit"),
+            items.APPLY_PATCH: ("apply_patch", "edit"),
+            items.EXECUTE: ("shell", "exec"),
+            items.GREP: ("grep", "read"),
+            items.GLOB: ("glob", "read"),
+            items.FETCH: (wire_name or display, "read"),
+            "TodoWrite": ("todo_write", "read"),
+        }
+        name, kind = names.get(display, (wire_name or display, "other"))
+        kind = {
+            "read": "read",
+            "search": "read",
+            "fetch": "read",
+            "edit": "edit",
+            "delete": "edit",
+            "move": "edit",
+            "execute": "exec",
+        }.get(update.get("kind"), kind)
+        raw = update.get("rawInput")
+        if kind == "exec":
+            if not args.get("command"):
+                command = items.wire_value(update, self.state.extensions.editable_command)
+                if isinstance(command, str):
+                    args["command"] = command
+            args["cwd"] = (
+                raw.get("cwd", self.state.cwd) if isinstance(raw, Mapping) else self.state.cwd
+            )
+        for key in ("file_path", "path"):
+            value = args.get(key)
+            if (
+                isinstance(value, str)
+                and value
+                and not Path(value).is_absolute()
+                and not Path(value).drive
+            ):
+                args[key] = str(Path(self.state.cwd) / value)
+        call_id = update.get("toolCallId")
+        title = update.get("title")
+        return GuardedToolCall(
+            call_id if isinstance(call_id, str) else "",
+            name,
+            wire_name,
+            kind,
+            args,
+            title if isinstance(title, str) else wire_name or display,
+            items.content_text(update.get("content")),
+            {"completed": "done", "failed": "error", "cancelled": "cancelled"}.get(
+                update.get("status"), ""
+            ),
+        )
 
     async def configure(self, model: str, reasoning: str, *, mode: str = "") -> None:
         profile = self.profile.session_profile

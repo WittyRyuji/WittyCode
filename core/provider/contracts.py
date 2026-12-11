@@ -29,10 +29,23 @@ Result = TypeVar("Result", covariant=True)
 class GuardedState:
     client: Any = None
     session: str = ""
+    cwd: str = ""
     account: str | None = None
     capabilities: dict[str, Any] = field(default_factory=dict)
     can_load: bool = False
     extensions: Any = None
+
+
+@dataclass(frozen=True)
+class GuardedToolCall:
+    call_id: str
+    name: str
+    wire_name: str
+    kind: str
+    args: dict[str, Any]
+    title: str
+    output: str
+    status: str
 
 
 class GuardedSessionError(RuntimeError):

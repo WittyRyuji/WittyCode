@@ -43,10 +43,10 @@ def make_devin(settings: AppSettings, root: Path, open_url) -> Any:
 
     from core.provider.devin.engine import DevinEngine
 
-    from core.fusion.summary import devin_advisory
+    from core.fusion.summary import native_advisory
 
     engine = DevinEngine(acp_values(settings), profile_root=root, open_url=open_url)
-    engine.rating_stream = partial(devin_advisory, engine)
+    engine.rating_stream = partial(native_advisory, engine)
     return engine
 
 
@@ -84,10 +84,10 @@ def make_factory(settings: AppSettings, root: Path) -> Any:
 
     from core.provider.factory.engine import FactoryEngine
 
-    from core.fusion.factory_seat import advisory
+    from core.fusion.summary import native_advisory
 
     engine = FactoryEngine(factory_values(settings), root / "factory")
-    engine.rating_stream = partial(advisory, engine)
+    engine.rating_stream = partial(native_advisory, engine)
     return engine
 
 

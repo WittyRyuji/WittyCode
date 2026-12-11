@@ -69,7 +69,7 @@ class SessionChoices:
             carry = self._carry(session, destination, carry_ids, over_ok)
             if isinstance(carry, dict):
                 return carry
-        settings = self._menu.open_settings(destination, current)
+        settings = self._menu.open_settings(destination, current, fusion=policy is not None)
         if policy is not None:
             try:
                 effort = configured_effort(policy.reasoning, policy.main, chosen.get("efforts", ()))

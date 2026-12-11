@@ -18,6 +18,10 @@ from core.provider.contracts import GuardedSessionError, GuardedState
 
 class FactoryGuardedProfile:
     missing_session_codes = ()
+    mode = "normal"
+
+    def configuration(self, *, tool_free: bool = False) -> dict[str, Any]:
+        return {}
 
     def __init__(self, engine) -> None:
         self.engine = engine

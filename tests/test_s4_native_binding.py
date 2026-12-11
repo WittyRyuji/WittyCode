@@ -68,11 +68,11 @@ def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) ->
         """Confirm rating did not run as a second prompt in the writable native session."""
 
         from functools import partial
-        from core.fusion.summary import devin_advisory
+        from core.fusion.summary import native_advisory
 
         rig = make_guarded_engine(tmp_path)
         engine = rig.engine
-        engine.rating_stream = partial(devin_advisory, engine)
+        engine.rating_stream = partial(native_advisory, engine)
         session = await engine.open_new(tmp_path, model="swe-2-high")
         try:
             assert session.send_prompt("Rate this inventory response.")
@@ -84,6 +84,38 @@ def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) ->
             assert len(rig.requests("session/prompt")) == 1
             assert len(rig.clients) == 2 and not rig.clients[-1].running
             assert text_of(turn).startswith("echo:") and turn.status is TurnStatus.DONE
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_factory_rating_uses_a_separate_acp_process_with_no_tools(tmp_path, monkeypatch):
+    from functools import partial
+    from types import SimpleNamespace
+    from core.fusion.summary import native_advisory
+    from tests.fusion_backend_support import factory_peer, factory_turns
+
+    async def scenario():
+        engine = factory_peer(tmp_path, monkeypatch)
+        engine.settings = SimpleNamespace(factory_enabled=True, factory_path="")
+        engine.rating_stream = partial(native_advisory, engine)
+        project = tmp_path / "proj"
+        project.mkdir()
+        session = await engine.open_new(project, model="demo-wire")
+        try:
+            assert session.send_prompt("Rate this inventory response.")
+            assert await session.execution.wait() == (0, "done")
+            turn = session.transcript.turns[-1]
+            await until(
+                lambda: any("参考评分：目标完成 8/10" in note for note in _notes(turn)), timeout=12
+            )
+            records = factory_turns(tmp_path)
+            advisory = next(row for row in records if row["action"] == "advisory")
+            primary = next(row for row in records if row["action"] != "advisory")
+            assert advisory["tools"] == []
+            assert advisory["pid"] != primary["pid"] and advisory["session"] != primary["session"]
+            assert advisory["model"] == "demo-wire" and len(session.transcript.turns) == 1
         finally:
             await engine.close_all()
 
@@ -144,48 +176,20 @@ def test_native_rating_runs_after_delivery_without_occupying_the_live_session(
             engine = rig.engine
             session = await engine.open_new(tmp_path, model="swe-2-high")
 
-            async def stream(project, request):
-                assert request["model"] == "swe-2-high" and not request.get("tools")
-                payloads.append(str(request["input"]))
-                entered.set()
-                await release.wait()
-                yield TextDone("score", result)
-                yield Finished(None)
-
-            monkeypatch.setattr(engine, "rating_stream", stream)
         else:
             engine, _, project = engine_for(tmp_path)
             session = await engine.open_new(project, model="demo-model")
 
-            @asynccontextmanager
-            async def guarded(owner, project, *, model, bridge, on_notification):
-                assert owner is engine
-                assert model == "demo-model" and bridge.tool_free and bridge.dispatcher is None
+        async def stream(project, request):
+            assert request["model"] == ("swe-2-high" if backend == "devin" else "demo-model")
+            assert not request.get("tools")
+            payloads.append(str(request["input"]))
+            entered.set()
+            await release.wait()
+            yield TextDone("score", result)
+            yield Finished(None)
 
-                class Seat:
-                    async def prompt(self, prompt: str) -> dict[str, Any]:
-                        payloads.append(prompt)
-                        entered.set()
-                        await release.wait()
-                        on_notification(
-                            "notification",
-                            {
-                                "notification": {
-                                    "type": "assistant_text_delta",
-                                    "textDelta": result,
-                                    "messageId": "score",
-                                }
-                            },
-                        )
-                        return {}
-
-                yield Seat()
-
-            from functools import partial
-            from core.fusion import factory_seat
-
-            engine.rating_stream = partial(factory_seat.advisory, engine)
-            monkeypatch.setattr(factory_seat, "guarded_factory_client", guarded)
+        monkeypatch.setattr(engine, "rating_stream", stream)
         try:
             assert session.state is SessionState.READY
             if approved:

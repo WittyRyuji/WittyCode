@@ -134,6 +134,7 @@ class DevinEngine(AcpSessions):
     ) -> None:
         self.rating_stream: Callable[[Path, dict[str, Any]], AsyncIterator[Event]] | None = None
         self.settings = settings
+        self.root = Path(profile_root)
         self.session_profile = DevinSessionProfile()
         self.guarded_profile = DevinGuardedProfile(self)
         self._draft_root = profile_root / "devin-drafts"

@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from functools import partial
 from typing import TYPE_CHECKING
 
 from core.provider.sources import GUARDED
@@ -36,10 +35,6 @@ class NativeSeat:
             return None
         if not active:
             raise ChatGPTError("ACP 工具桥只用于 Fusion 会话。", code="fusion_acp")
-        if model.startswith("factory:"):
-            from core.fusion.factory_seat import run
-
-            return partial(run, host)
         from core.fusion.acp import AcpRun
 
         self.acp = self.acp or AcpRun(host)
@@ -62,6 +57,7 @@ class NativeSeat:
         if not isinstance(checkpoint, dict) or not isinstance(archives, list):
             raise ChatGPTError("ACP 上下文检查点损坏，未切换模型。", code="fusion_acp_context")
         await self.close()
+        self.acp = None
         before = host.saved.origin
         host.saved.origin = {key: value for key, value in before.items() if key != "fusionAcp"}
         host.saved.origin["fusionAcpHistory"] = [*archives, {**checkpoint, "model": host.model}]

@@ -531,6 +531,13 @@ def decide(
             "even resolving this one would make Windows connect to that machine and authenticate as this account. Use a "
             "local path.",
         )
+    return decide_level(level, spec, args, ctx, remembered=remembered)
+
+
+def decide_level(
+    level: str, spec: ToolSpec, args: Any, ctx: ToolContext, *, remembered: set[str]
+) -> Decision:
+    args = _args(args)
     verdict = _base(level if level in LEVELS else "ask", spec, args, ctx)
     if verdict.verdict == "ask" and remembered and remember_key(spec, args, ctx) in remembered:
         if spec.kind != "exec" or _rememberable_command(_command(args)):
@@ -662,7 +669,7 @@ class PendingAnswers:
 class ToolApprovals(PendingAnswers):
     """The user's decision on one tool call; a question's answer never authorizes another call."""
 
-    async def permission(self, call, tools) -> str:
+    async def permission(self, call, tools, *, action: ActionView | None = None) -> str:
         owner = self._current()
         if (
             owner is None
@@ -672,7 +679,7 @@ class ToolApprovals(PendingAnswers):
         ):
             return "cancel"
         prompt = self._log.add_permission_prompt(
-            [call.call_id], [tools.action(call)], APPROVAL_OPTIONS
+            [call.call_id], [action if action is not None else tools.action(call)], APPROVAL_OPTIONS
         )
         return await self._wait(owner, prompt) or "cancel"
 

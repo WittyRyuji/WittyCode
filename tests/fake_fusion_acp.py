@@ -30,29 +30,7 @@ class GuardedFake(Fake):
         self.ids = 0
         self.replayed = {}
 
-    def config(self):
-        return json.loads(
-            Path(sys.argv[sys.argv.index("--config") + 1]).read_text(encoding="utf-8")
-        )
-
-    async def run_hook(self, sid, event, **fields):
-        command = self.config()["hooks"][event][0]["hooks"][0]["command"]
-        process = await asyncio.create_subprocess_exec(
-            *shlex.split(command), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE
-        )
-        out, _ = await process.communicate(
-            json.dumps({"hook_event_name": event, "session_id": sid, **fields}).encode()
-        )
-        return process.returncode, json.loads(out)
-
     async def bridge(self, sid, params):
-        assert {"read", "write", "edit", "exec", "grep", "glob"} <= set(
-            self.config()["permissions"]["deny"]
-        )
-        if os.environ.get("FAKE_FUSION_NO_GUARD") != "1":
-            assert await self.run_hook(sid, "SessionStart") == (0, {})
-        if os.environ.get("FAKE_FUSION_NO_BRIDGE") == "1":
-            return
         command = params["mcpServers"][0]
         if os.environ.get("FAKE_FUSION_CACHE_MCP") == "1":
             cache = HOME / "mcp-description-cache.json"
@@ -72,7 +50,7 @@ class GuardedFake(Fake):
         await self.mcp(sid, "initialize", {"protocolVersion": "2025-11-25"})
         manifest = (await self.mcp(sid, "tools/list", {}))["result"]["tools"]
         if "--agent-type" in sys.argv:
-            assert not manifest and set(MCP_WRAPPERS) <= set(self.config()["permissions"]["deny"])
+            assert not manifest
 
     async def mcp(self, sid, method, params, identifier=None):
         self.ids += 1
@@ -141,10 +119,6 @@ class GuardedFake(Fake):
             },
         )
         assert answer == {"outcome": {"outcome": "selected", "optionId": "once"}}, answer
-        assert await self.run_hook(sid, "PreToolUse", tool_name=name, tool_input=arguments) == (
-            0,
-            {},
-        )
 
     async def m_session_new(self, params):
         result = super().m_session_new(params)
@@ -172,8 +146,12 @@ class GuardedFake(Fake):
             current = text.rsplit("Current request:\n", 1)[-1]
             match = re.search(r"\[fusion-([a-z-]+)\]", current)
             summary = (
-                "--agent-type" in sys.argv
-                and sys.argv[sys.argv.index("--agent-type") + 1] == "summarizer"
+                (
+                    "--agent-type" in sys.argv
+                    and sys.argv[sys.argv.index("--agent-type") + 1] == "summarizer"
+                )
+                or "Do not call any tools. Return only the summary." in text
+                or "Do not call any tools. Respect the response format above." in text
             )
             advisory = summary and text.startswith("Assess the finished deliverable")
             assert summary == (
@@ -181,16 +159,7 @@ class GuardedFake(Fake):
             )
             if advisory:
                 assert (await self.mcp(sid, "tools/list", {}))["result"]["tools"] == []
-                code, result = await self.run_hook(
-                    sid, "PreToolUse", tool_name=PREFIX + "read_file", tool_input={}
-                )
-                assert code == 2 and result["decision"] == "block"
             title = summary and text.startswith((FIRST_SYSTEM, SYSTEM))
-            if title:
-                code, result = await self.run_hook(
-                    sid, "PreToolUse", tool_name=PREFIX + "read_file", tool_input={}
-                )
-                assert code == 2 and result["decision"] == "block"
             action = "summary" if summary else match[1] if match else "report"
             if (
                 not summary
@@ -216,6 +185,142 @@ class GuardedFake(Fake):
                     action = "frozen-recheck"
             if action == "token-limit":
                 stop = "max_tokens"
+            if action in ("native-write", "native-read", "native-shell", "native-custom"):
+                native_args = json.loads(current[match.end() :].strip().splitlines()[0])
+                planned = Path(native_args.get("file_path", action + ".txt")).name
+                if action != "native-read":
+                    arguments = {
+                        "kind": "simple",
+                        "intent": "execute",
+                        "topic": "Native fixture operation",
+                        "discussion": False,
+                    }
+                    await self.approve_tool(sid, PREFIX + "declare_topic", arguments)
+                    await self.mcp(
+                        sid, "tools/call", {"name": "declare_topic", "arguments": arguments}
+                    )
+                    plan = {
+                        "goal": "Native fixture operation",
+                        "constraints": {
+                            "tasks": [
+                                {
+                                    "id": "native",
+                                    "goal": "Native fixture operation",
+                                    "paths": [planned],
+                                    "inputs": [],
+                                    "outputs": [
+                                        {"artifact": planned, "contract": "Native fixture content"}
+                                    ],
+                                    "risk": 0,
+                                    "checks": [],
+                                    "acceptance": "Verify the native fixture",
+                                }
+                            ],
+                            "complexity_detail": {
+                                "files": [{"path": planned}],
+                                "relations": [],
+                                "acceptance": [
+                                    {
+                                        "object": "native fixture",
+                                        "condition": "Native operation completes",
+                                    }
+                                ],
+                            },
+                        },
+                    }
+                    await self.approve_tool(sid, PREFIX + "plan_init", plan)
+                    receipt = await self.mcp(
+                        sid, "tools/call", {"name": "plan_init", "arguments": plan}
+                    )
+                    assert json.loads(receipt["result"]["content"][0]["text"])[0] == 0, receipt
+                arguments = native_args
+                name, kind = {
+                    "native-write": ("write", "edit"),
+                    "native-read": ("read", "read"),
+                    "native-shell": ("exec", "execute"),
+                    "native-custom": ("mcp__other__fixture", "other"),
+                }[action]
+                call_id = "opaque-" + str(len(session["log"]))
+                self.update(
+                    sid,
+                    {
+                        "sessionUpdate": "tool_call",
+                        "toolCallId": call_id,
+                        "title": "Native fixture operation",
+                        "kind": kind,
+                        "status": "pending",
+                        "_meta": {"cognition.ai/inferenceToolName": name},
+                    },
+                )
+                self.update(
+                    sid,
+                    {
+                        "sessionUpdate": "tool_call_update",
+                        "toolCallId": call_id,
+                        "rawInput": arguments,
+                        "status": "in_progress",
+                    },
+                )
+                reply = await self.ask(
+                    "session/request_permission",
+                    {
+                        "sessionId": sid,
+                        "toolCall": {"toolCallId": call_id},
+                        "options": [
+                            {"kind": "allow_always", "optionId": "always"},
+                            {"kind": "allow_once", "optionId": "once"},
+                        ],
+                    },
+                )
+                output = "Native operation not approved."
+                status = "cancelled"
+                if reply.get("outcome", {}).get("outcome") == "selected":
+                    assert reply["outcome"]["optionId"] == "once"
+                    if action == "native-read":
+                        output = Path(arguments["file_path"]).read_text(encoding="utf-8")
+                    elif action == "native-shell":
+                        child = await asyncio.create_subprocess_exec(
+                            "powershell.exe",
+                            "-NoProfile",
+                            "-NonInteractive",
+                            "-Command",
+                            arguments["command"],
+                            cwd=arguments["cwd"],
+                            stdout=asyncio.subprocess.PIPE,
+                            stderr=asyncio.subprocess.STDOUT,
+                        )
+                        data, _ = await child.communicate()
+                        assert child.returncode == 0, data
+                        output = data.decode("utf-8").strip()
+                    else:
+                        path = Path(arguments["file_path"])
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_text(arguments["content"], encoding="utf-8")
+                        output = "Native fixture written."
+                    status = "completed"
+                self.update(
+                    sid,
+                    {
+                        "sessionUpdate": "tool_call_update",
+                        "toolCallId": call_id,
+                        "status": status,
+                        "content": [
+                            {"type": "content", "content": {"type": "text", "text": output}}
+                        ],
+                    },
+                )
+                self.update(
+                    sid,
+                    {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {
+                            "type": "text",
+                            "text": "Native fixture operation settled.\n" + output,
+                        },
+                    },
+                )
+                self.call(sid, session, turn, 1200, 20, 400)
+                return
             if action in ("shell-results", "shell-repeat"):
                 target = {"server_name": SERVER, "tool_name": "shell"}
                 # The model flattened command; Devin forwards only the nested arguments object.
@@ -615,10 +720,6 @@ class GuardedFake(Fake):
                         assert "get_output" not in index and set(index) == {
                             item["name"] for item in manifest
                         }
-                        code, result = await self.run_hook(
-                            sid, "PreToolUse", tool_name="get_output", tool_input={"id": "preview"}
-                        )
-                        assert code == 2 and result["decision"] == "block"
                     await self.approve_tool(
                         sid,
                         MCP_CALL,

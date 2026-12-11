@@ -103,7 +103,7 @@ def archive_segment(binding, model: str, sid: str, *, fusion: bool, native: str)
     if model.startswith("devin:"):
         return ("fusion", "devin", native) if native else None
     if model.startswith("factory:"):
-        return "fusion", "factory", sid  # Guarded Factory sessions have host-owned identities.
+        return ("fusion", "factory", native) if native else None
     driver = "api" if model.startswith("api:") else "gpt"
     backend = "fusion" if fusion else ("wittyharness" if driver == "api" else "gpt")
     return backend, binding.local_connection(backend, driver) if binding else driver, sid

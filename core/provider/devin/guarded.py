@@ -20,6 +20,31 @@ from core.provider.contracts import GuardedSessionError, GuardedState
 
 class DevinGuardedProfile:
     missing_session_codes = (-32016,)
+    mode = "accept-edits"
+
+    def configuration(self, *, tool_free: bool = False) -> dict[str, Any]:
+        permissions = {"ask": ["*"]}
+        if tool_free:
+            permissions["deny"] = ["*"]
+        return {
+            "permission_mode": self.mode,
+            "permissions": permissions,
+            "read_config_from": dict.fromkeys(
+                (
+                    "agents_standard",
+                    "cursor",
+                    "windsurf",
+                    "claude",
+                    "copilot",
+                    "codex",
+                    "kiro",
+                    "opencode",
+                    "zed",
+                    "cloud",
+                ),
+                False,
+            ),
+        }
 
     def __init__(self, engine) -> None:
         self.engine = engine

@@ -194,7 +194,11 @@ class ModelHandoff:
                     page_model,
                     {
                         **catalog.binding_settings(session),
-                        **({"autonomy": ""} if target.engine != session.engine else {}),
+                        **(
+                            {"autonomy": ""}
+                            if not fusion and target.engine != session.engine
+                            else {}
+                        ),
                     },
                     fusion=fusion,
                 )

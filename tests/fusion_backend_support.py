@@ -9,18 +9,13 @@
 """Explicit offline profiles; a newly registered backend without a peer is a contract failure, not a skip."""
 
 from contextlib import asynccontextmanager
-import io
 import json
 import os
 from pathlib import Path
-import struct
 import sys
 import urllib.request
-import zipfile
 
-from pip._vendor import distlib
-
-from core.fusion import factory_guard
+from core.provider.acp.ordered import OrderedRpcClient
 from core.provider.common.http import HttpClient
 from core.provider.factory.engine import FactoryEngine
 from core.provider.sources import BACKENDS
@@ -33,7 +28,6 @@ from tests.fakes import until
 from tests.fusion_acp_support import make_guarded_engine
 from tests.llm_support import FakeApi
 from tests.test_app_api import chunk
-from tests.test_factory_guard import site_policy
 
 RUNNERS = tuple(b.fusion_backend for b in BACKENDS)
 PROFILES = {
@@ -64,37 +58,29 @@ def api_call(arguments, name="delegate_tasks", call_id="matrix_delegate"):
 
 
 def factory_peer(tmp_path, monkeypatch):
-    """Model a machine with its own policy, CLI and ancestors, without replacing the guard checks."""
-    work = Path(os.environ["WITTYCODE_TEST_WORK"]).resolve(strict=True)
-    assert tmp_path.resolve(strict=True).is_relative_to(work), (
-        "keep the fake peer in the managed run"
-    )
-    ancestors = factory_guard._scratch_ancestors
-
-    def in_test_machine(base):
-        assert base.is_relative_to(work), "the offline seat must use this run's scratch space"
-        return tuple(path for path in ancestors(base) if path.is_relative_to(work))
-
-    # Only model the absence of config above the test machine's root. All marker checks inside it are real.
-    monkeypatch.setattr(factory_guard, "_scratch_ancestors", in_test_machine)
     root = tmp_path / "factory-peer"
     root.mkdir()
-    policy = root / "site.json"
-    policy.write_text(json.dumps(site_policy()))
-    monkeypatch.setattr(factory_guard, "_SYSTEM_POLICY", policy)
-    monkeypatch.setenv("FACTORY_API_KEY", "test-" + "fixture")
-    # A standard Python console launcher is an actual .exe, including for the subprocess version check.
-    exe = root / "peer.exe"
-    zipdata = io.BytesIO()
-    with zipfile.ZipFile(zipdata, "w") as archive:
-        archive.writestr(
-            "__main__.py",
-            f"import sys\nsys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r})\n"
-            "from tests.fake_fusion_factory import serve\nserve()\n",
+
+    def client(project, **handlers):
+        env = dict(handlers.pop("env", os.environ))
+        env.update(
+            FAKE_DEVIN_HOME=str(root / Path(project).name),
+            FAKE_FACTORY_RECORDS=str(root),
+            PYTHONPATH=str(Path(__file__).resolve().parents[1]),
         )
-    launcher = Path(distlib.__file__).with_name(f"t{struct.calcsize('P') * 8}.exe")
-    exe.write_bytes(launcher.read_bytes() + f'#!"{sys.executable}"\n'.encode() + zipdata.getvalue())
-    return FactoryEngine(None, tmp_path / "factory-index", locate=lambda _: str(exe))
+        return OrderedRpcClient(
+            [sys.executable, "-m", "tests.fake_fusion_factory"],
+            cwd=project,
+            env=env,
+            **handlers,
+        )
+
+    return FactoryEngine(
+        None,
+        tmp_path / "factory-index",
+        client_factory=client,
+        locate=lambda _: sys.executable,
+    )
 
 
 @asynccontextmanager

@@ -46,67 +46,6 @@ async def start(core, tmp_path):
     return core.sessions[cid].controller
 
 
-@pytest.mark.parametrize("legacy", [False, True], ids=["durable-marker", "old-guard-failure"])
-def test_missing_empty_session_is_recreated_without_replaying_any_prior_request(
-    tmp_path, monkeypatch, legacy
-):
-    async def go():
-        harness = make_guarded_engine(tmp_path, FAKE_FUSION_NO_GUARD="1", FAKE_FUSION_CACHE_MCP="1")
-        core, _, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
-        try:
-            main = await start(core, tmp_path)
-            factory = harness.engine.client
-
-            def checked_factory(binary, **handlers):
-                client = factory(binary, **handlers)
-                send = client.request
-
-                async def checked(method, params, **options):
-                    if method == "session/prompt":
-                        stored = main.manager.sessions.load(main.session_id)
-                        assert stored.origin["fusionAcp"]["promptAttempted"] is True
-                    return await send(method, params, **options)
-
-                client.request = checked
-                return client
-
-            monkeypatch.setattr(harness.engine, "client", checked_factory)
-            monkeypatch.setattr("core.fusion.acp.GUARD_SECONDS", 0.2)
-            assert main.send_prompt("Check Fusion")
-            await finish_turn(main)
-            old = main.saved.origin["fusionAcp"]["session"]
-            assert main.saved.origin["fusionAcp"]["promptAttempted"] is False
-            assert not any(item.get("method") == "session/prompt" for item in requests(tmp_path))
-            if legacy:
-                del main.saved.origin["fusionAcp"]["promptAttempted"]
-                # Current controllers prune a turn that failed before producing output. Model an older retained failure.
-                main.saved.turns.append(
-                    SavedTurn(
-                        0, 1.0, finished=2.0, status="failed", error=OLD_GUARD_ERROR, model=DEVIN
-                    )
-                )
-                main.checkpoints.now(required=True)
-            harness.engine.cli.env.pop("FAKE_FUSION_NO_GUARD")
-            harness.engine.cli.env["FAKE_FUSION_MISSING_SESSION"] = "1"
-            monkeypatch.setattr("core.fusion.acp.GUARD_SECONDS", 15.0)
-            assert main.send_prompt("Try the previously unstarted task")
-            await finish_turn(main)
-            assert main.saved.turns[-1].status == "done", main.saved.turns[-1].error
-            saved = main.saved.origin["fusionAcp"]
-            assert (
-                saved["session"] != old
-                and saved["previousEmptySession"] == old
-                and saved["promptAttempted"] is True
-            )
-            methods = [item["method"] for item in requests(tmp_path)]
-            assert methods.count("session/new") == 2 and methods.count("session/load") == 1
-            assert methods.count("session/prompt") == 1
-        finally:
-            await core.shutdown()
-
-    asyncio.run(go())
-
-
 @pytest.mark.parametrize("attempted", [False, True], ids=["unknown-legacy", "already-attempted"])
 def test_missing_native_context_is_never_recreated_when_a_request_might_have_run(
     tmp_path, attempted

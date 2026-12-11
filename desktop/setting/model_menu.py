@@ -327,17 +327,17 @@ class ModelMenu:
         self, page_model: str, base: Mapping[str, str] | None = None, *, fusion: bool = False
     ) -> dict[str, str]:
         start = dict(base) if base is not None else self.defaults()
-        engine = self.catalog.target(page_model).engine
+        engine = OWN_ENGINE if fusion else self.catalog.target(page_model).engine
+        if fusion and start.get("autonomy") == "plan":
+            start["mode"], start["autonomy"] = "spec", "ask"
+        elif fusion and start.get("autonomy") == "smart":
+            start["autonomy"] = "code"  # Do not grant native Smart approval to the common loop.
         # The defaults carry the level of the default model's engine; the scales share names (``code``, ``full``), so a
         # session of another engine starts from that engine's own level, not from a same-named one.
         other = base is None and self.catalog.target(start.get("model", "")).engine != engine
         if other or start.get("autonomy") not in self._levels_of(engine):
             start["autonomy"] = self._autonomy_of(engine)
         settings, _ = settings_for_model(self.catalog, start, page_model)
-        if fusion and settings["autonomy"] == "plan":
-            settings["mode"], settings["autonomy"] = "spec", "ask"
-        elif fusion and settings["autonomy"] == "smart":
-            settings["autonomy"] = "code"  # Do not grant native Smart approval to the common loop.
         return settings
 
     async def set_default(self, field_name: str, value: str) -> None:

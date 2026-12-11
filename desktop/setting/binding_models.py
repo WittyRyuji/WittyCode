@@ -149,7 +149,7 @@ class BindingModels:
                 model = native_model(policy.main)
                 info = self.menu.model_info(model)
                 settings = self.menu.open_settings(
-                    policy.main, self.menu.catalog.binding_settings(session)
+                    policy.main, self.menu.catalog.binding_settings(session), fusion=True
                 )
                 effort = configured_effort(policy.reasoning, policy.main, info.efforts)
                 if model != source.model:
@@ -183,7 +183,9 @@ class BindingModels:
         info = self.menu.model_info(model)
         if info is None:
             raise AppError("Fusion 主模型当前不可用；不会自动替换模型。")
-        settings = self.menu.open_settings(policy.main, self.menu.catalog.binding_settings(session))
+        settings = self.menu.open_settings(
+            policy.main, self.menu.catalog.binding_settings(session), fusion=True
+        )
         if session.engine != OWN_ENGINE:
             return await self._handoff.change(
                 session,

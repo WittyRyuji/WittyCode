@@ -24,6 +24,7 @@ from core.fusion.candidate import Staging, mark_candidates, unflag
 from core.extension import skills
 from core.harness import compact
 from core.prompt.history import prune_tool_images
+from core.prompt.interaction import ActionView
 from core.harness.command_call import Call, Outcome, Verdict
 from core.harness.runtime import Observer, Steer
 from core.harness.diagnostics import MAX_RECORDS
@@ -195,7 +196,7 @@ class TurnObserver(Observer):
         self.ctl._model_progress()
         self.ctl._changed()
 
-    async def ask(self, call: Call, verdict: Verdict) -> str:
+    async def ask(self, call: Call, verdict: Verdict, *, action: ActionView | None = None) -> str:
         if not self.current:
             return "cancel"
         if self.tools.recovery_ask is not None:
@@ -203,9 +204,9 @@ class TurnObserver(Observer):
             if answer is not None:
                 return answer
         if self.execution is None:
-            return await self.ctl.approvals.permission(call, self.tools)
+            return await self.ctl.approvals.permission(call, self.tools, action=action)
         with self.execution.approval_wait():
-            return await self.ctl.approvals.permission(call, self.tools)
+            return await self.ctl.approvals.permission(call, self.tools, action=action)
 
     async def call_running(self, call: Call) -> None:
         if not self.current:

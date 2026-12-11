@@ -41,6 +41,7 @@ from core.harness.permissions import (
     _rememberable_command,
     action_view,
     decide,
+    decide_level,
     remember_key,
 )
 from core.tool.shell_watch import ShellStatus, ShellWatch
@@ -233,6 +234,56 @@ class HarnessTools:
             or name.startswith(MCP_PREFIX)
             or name in (asking.NAME, plan_approval.NAME, recall_tool.NAME, "read_output")
         )
+
+    def native_check(self, call: Call, spec: ToolSpec) -> Verdict:
+        kinds = self.identity_tools
+        if kinds is not None and "all" not in kinds and spec.kind not in kinds:
+            return Verdict(DENY, IDENTITY_REFUSAL)
+        parent = self.permission_parent
+        context = parent.context if parent is not None else self.context
+        plan = self.plan or parent is not None and parent.plan
+        guard = self.turn_operations.guard
+        if guard is not None:
+            changes = spec.kind not in ("read", "exec") or (
+                spec.kind == "exec"
+                and decide_level("code", spec, call.args, context, remembered=set()).verdict
+                != ALLOW
+            )
+            if refusal := guard(call, False, changes):
+                return Verdict(DENY, refusal)
+        if plan:
+            if spec.kind not in ("read", "exec"):
+                return Verdict(DENY, PLAN_REFUSAL)
+            decision = decide_level(
+                "ask" if spec.kind == "read" else "code",
+                spec,
+                call.args,
+                context,
+                remembered=set(),
+            )
+            if spec.kind == "exec" and decision.verdict != ALLOW:
+                return Verdict(DENY, PLAN_REFUSAL)
+        else:
+            remembered = (
+                self.remembered | parent.remembered if parent is not None else self.remembered
+            )
+            decision = decide_level(
+                parent.level if parent is not None else self.level,
+                spec,
+                call.args,
+                context,
+                remembered=remembered,
+            )
+        return Verdict(decision.verdict, decision.reason)
+
+    def remember_native(self, call: Call, spec: ToolSpec) -> None:
+        if spec.kind != "exec" or _rememberable_command(str(call.args.get("command", ""))):
+            context = (
+                self.permission_parent.context
+                if self.permission_parent is not None
+                else self.context
+            )
+            self.remembered.add(remember_key(spec, call.args, context))
 
     def check(self, call: Call) -> Verdict:
         if self.turn_operations.get(call.name) is not None and self._reserved(call.name):

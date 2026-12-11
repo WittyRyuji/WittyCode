@@ -1,15 +1,15 @@
 # --------------------------------------------------------------------------
-# Info      :   Devin ACP as a guarded model runner inside the persistent WittyCode session.
+# Info      :   Bind shared ACP execution to a persistent Fusion session and its tool policy.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-16
 # Guide     :   See the module docstring for its contract and its callers.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Devin ACP as a guarded model runner inside the persistent WittyCode session.
+"""Bind native ACP tools and the private MCP bridge to Main's live permission policy.
 
-Native I/O is disabled in an app-owned scratch workspace. Every useful tool runs through the private MCP bridge and
-therefore the existing HarnessTools/Observer permission, Plan, evidence and checkpoint machinery. This is not an OS sandbox.
+WittyCode tools retain their evidence and protected-path checks. Native tools execute in the CLI;
+their ACP permission requests use Main's policy, while delivery verification uses file fingerprints.
 """
 
 from __future__ import annotations
@@ -21,25 +21,23 @@ import hmac
 import json
 import logging
 import secrets
-import shlex
 import uuid
 from typing import Any
 
 from core.provider.openai.errors import ChatGPTError
-from core.provider.acp.items import AcpExtensions, call_status, native_name, wire_value
-from core.provider.contracts import GuardedState, GuardedSessionError
+from core.provider.acp.items import AcpExtensions, native_name, wire_value
+from core.provider.contracts import GuardedState, GuardedSessionError, GuardedToolCall
+from core.provider.sources import source_for
 from core.provider.acp.values import CANCELLED
 from core.fusion.acp_server import (
     ADDRESS,
     AUTH,
     MCP_LIST,
     MCP_WRAPPERS,
-    NATIVE_IO,
     PREFIX,
     SERVER,
     bridge_prompt,
     private_mcp_name,
-    tool_label,
 )
 from core.fusion.tools import (
     CHOOSE_MAP,
@@ -50,54 +48,15 @@ from core.fusion.tools import (
     SUBMIT_ROUTE,
     UPDATE_MAP,
 )
-from core.harness.command_call import Call, ToolDispatcher
+from core.harness.command_call import ALLOW, ASK, DENY, Call, Outcome, ToolDispatcher
+from core.prompt.interaction import ActionView
+from core.tool.registry import ToolSpec
 from core.harness.attempt import report_acceptance
 from core.harness.result import TurnEnd
 from core.python_process import PACKAGE_ROOT, console_python
 
 log = logging.getLogger(__name__)
 ACP_WARM_SECONDS = 300.0
-GUARD_SECONDS = 15.0
-IMPORTS = (
-    "agents_standard",
-    "cursor",
-    "windsurf",
-    "claude",
-    "copilot",
-    "codex",
-    "kiro",
-    "opencode",
-    "zed",
-    "cloud",
-)
-
-
-def guard_config(*, tool_free: bool = False) -> dict[str, Any]:
-    # Devin runs command hooks through a POSIX shell, including on Windows.
-    command = shlex.join(
-        [console_python().replace("\\", "/"), "-m", "core.fusion.acp_server", "--hook"]
-    )
-    # Devin exposes third-party MCP tools through these two native wrappers. Never blanket-allow them:
-    # both the permission callback and the execution hook require an exact target on the private bridge.
-    deny = [*NATIVE_IO, *MCP_WRAPPERS] if tool_free else list(NATIVE_IO)
-    ask = ["mcp__*"] if tool_free else ["mcp__*", *MCP_WRAPPERS]
-    return {
-        "permission_mode": "accept-edits",
-        "subagents_enabled": False,
-        "permissions": {"deny": deny, "allow": [PREFIX + "*"], "ask": ask},
-        "read_config_from": dict.fromkeys(IMPORTS, False),
-        "hooks": {
-            event: [
-                {"matcher": "", "hooks": [{"type": "command", "command": command, "timeout": 10}]}
-            ]
-            for event in ("SessionStart", "PreToolUse")
-        },
-    }
-
-
-def _ended(update: Any) -> bool:
-    """A terminal tool status: a finished call may neither wait for input nor grant a target."""
-    return update.get("status") == "cancelled" or call_status(update.get("status")) is not None
 
 
 class AcpRun(GuardedState):
@@ -111,8 +70,6 @@ class AcpRun(GuardedState):
         self.host = host
         self.server: asyncio.Server | None = None
         self.credential = secrets.token_urlsafe(32)
-        self.guard_seen = asyncio.Event()
-        self.bridge_seen = asyncio.Event()
         self.watcher: Any = None
         self.tools: Any = None
         self.dispatcher: ToolDispatcher | None = None
@@ -133,12 +90,9 @@ class AcpRun(GuardedState):
         self._prompt_turn_id = ""
         self._usage: dict[str, Any] = {}
         self._replies: dict[str, tuple[str, Any]] = {}
-        self._seen: dict[
-            str, tuple[str, str]
-        ] = {}  # call id -> (wire name, verified private target), per turn
-        self._pending: dict[
-            str, str
-        ] = {}  # call id -> recognized wrapper still missing its input, per turn
+        self._native_calls: dict[str, dict[str, Any]] = {}
+        self._native_tools: dict[str, Call] = {}
+        self._native_finished: set[str] = set()
 
     async def _http(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         task = asyncio.current_task()
@@ -157,8 +111,6 @@ class AcpRun(GuardedState):
             ):
                 raise ValueError("Unauthorised bridge request.")
             length = int(headers.get("content-length", "0"))
-            if not 0 < length <= 2_000_000:
-                raise ValueError("Invalid bridge request size.")
             body = json.loads(await asyncio.wait_for(reader.readexactly(length), 10))
             result = await self.dispatch(body.get("method"), body.get("params", {}))
             reply = {"result": result}
@@ -186,19 +138,6 @@ class AcpRun(GuardedState):
                 await writer.wait_closed()
 
     async def dispatch(self, method: str, params: Any) -> Any:
-        if method == "guard":
-            if params.get("event") == "SessionStart":
-                self.guard_seen.set()
-                return {}
-            if params.get("event") == "PreToolUse":
-                allowed = (
-                    self.active
-                    and not self.violation
-                    and not self.boundary
-                    and self._allows_tool(params.get("name"), params.get("input"))
-                )
-                return {"allowed": allowed}
-            raise ValueError("Invalid guard event.")
         if method == "tools/list":
             if self.tools is None:
                 raise ValueError("No active tool manifest.")
@@ -210,7 +149,6 @@ class AcpRun(GuardedState):
                 }
                 for item in self.tools.declarations()
             ]
-            self.bridge_seen.set()
             return {"tools": manifest}
         if method != "tools/call" or not isinstance(params, dict):
             raise ValueError("Unsupported bridge request.")
@@ -233,7 +171,7 @@ class AcpRun(GuardedState):
                     sort_keys=True,
                 ).encode()
             ).hexdigest()
-            if not isinstance(invocation, str) or len(invocation) > 200:
+            if not isinstance(invocation, str):
                 raise ValueError("A bridge invocation id is required.")
             if invocation in self._replies:
                 original, reply = self._replies[invocation]
@@ -360,54 +298,55 @@ class AcpRun(GuardedState):
             )
         )
 
-    def _allows_tool(self, name: Any, arguments: Any) -> bool:
-        return self._allows_target(private_mcp_name(name, arguments))
-
-    def _check_tool_call(self, update: Any, name: str = "") -> None:
-        name = native_name(update, extensions=self.extensions) or name
-        raw = update.get("rawInput")
-        call_id = update.get("toolCallId")
-        call_id = call_id if isinstance(call_id, str) and 0 < len(call_id) <= 200 else ""
-        # A fresh report for this id may not inherit an earlier verification or wait.
-        self._seen.pop(call_id, None)
-        self._pending.pop(call_id, None)
-        target = private_mcp_name(name, raw)
-        if self._allows_target(target):
-            if call_id and not _ended(update) and len(self._seen) < 512:
-                self._seen[call_id] = (
-                    name,
-                    target,
-                )  # A finished first report is verified but grants nothing.
-            return
-        if (
-            call_id
-            and name in MCP_WRAPPERS
-            and raw is None
-            and not self.tool_free
-            and not _ended(update)
-            and len(self._pending) < 256
-        ):
-            self._pending[call_id] = (
-                name  # Only an unfinished recognized wrapper call may wait for a later input.
-            )
-            return
-        if target.startswith(PREFIX):
-            self.violation = f"The ACP model called unregistered Fusion tool {tool_label(name)} over the guarded bridge."
-        elif not name:
-            self.violation = (
-                "[ACP_TOOL_UNNAMED] Devin ACP did not report a tool name; "
-                "WittyCode stopped the turn because it could not verify the guarded bridge target."
-            )
-        elif name not in NATIVE_IO and name not in MCP_WRAPPERS:
-            self.violation = (
-                "[ACP_TOOL_UNSUPPORTED] Devin ACP reported an unsupported tool outside the guarded bridge; "
-                "WittyCode stopped the turn."
-            )
+    def _native_row(self, update: dict[str, Any]) -> tuple[Call, GuardedToolCall]:
+        described = self.runner.describe_call(update)
+        call = self._native_tools.get(described.call_id)
+        if call is None:
+            self._flush()
+            ident = "native-" + uuid.uuid4().hex
+            call = Call(ident, ident, described.name, json.dumps(described.args), described.args)
+            self._native_tools[described.call_id] = call
+            self.watcher.call_begun(ident, ident, call.name)
+            item = {
+                "type": "function_call",
+                "id": ident,
+                "call_id": ident,
+                "name": call.name,
+                "arguments": call.raw,
+                "wc_native": {
+                    "session": self.session,
+                    "call": described.call_id,
+                    "name": described.wire_name,
+                },
+            }
+            self.history.append(item)
+            self.watcher.history_grew([item])
         else:
-            self.violation = (
-                f"The ACP model attempted tool {tool_label(name)} outside the guarded bridge."
+            call.name, call.args, call.raw = (
+                described.name,
+                described.args,
+                json.dumps(described.args),
             )
-        self._stop()
+            item = next(item for item in self.history if item.get("call_id") == call.call_id)
+            item.update(name=call.name, arguments=call.raw)
+            item["wc_native"]["name"] = described.wire_name
+        self.watcher.call_ready(call)
+        if described.status and described.call_id not in self._native_finished:
+            self._native_finished.add(described.call_id)
+            outcome = Outcome(
+                described.output,
+                described.status == "error",
+                cancelled=described.status == "cancelled",
+            )
+            self.watcher.call_done(call, outcome)
+            item = {
+                "type": "function_call_output",
+                "call_id": call.call_id,
+                "output": outcome.output,
+            }
+            self.history.append(item)
+            self.watcher.history_grew([item])
+        return call, described
 
     def _notify(self, method: str, params: Any) -> None:
         if (
@@ -429,38 +368,17 @@ class AcpRun(GuardedState):
         if kind in ("agent_message_chunk", "agent_thought_chunk"):
             text = update.get("content", {}).get("text", "")
             self.append_chunk("text" if kind == "agent_message_chunk" else "thinking", text)
-        elif kind == "tool_call":
-            call_id = update.get("toolCallId")
-            pending = self._pending.get(call_id) if isinstance(call_id, str) else None
-            self._check_tool_call(update, name=pending or "")
-        elif kind == "tool_call_update":
+        elif kind in ("tool_call", "tool_call_update"):
             call_id = update.get("toolCallId")
             if isinstance(call_id, str):
-                raw = update.get("rawInput")
-                if call_id in self._pending:
-                    name = self._pending[call_id]
-                    named = native_name(update, extensions=self.extensions) or name
-                    if isinstance(raw, dict):
-                        self._check_tool_call(update, name=name)
-                    elif named != name or raw is not None or update.get("status") == "completed":
-                        # A waiting call may only complete its input; a contradictory or unverifiable end is refused.
-                        self._pending.pop(call_id, None)
-                        self.violation = f"The ACP model ended unverified tool call {tool_label(name)} with a contradictory update."
-                        self._stop()
-                elif call_id in self._seen:
-                    wire, target = self._seen[call_id]
-                    named = native_name(update, extensions=self.extensions) or wire
-                    if named != wire or (
-                        raw is not None
-                        and (not isinstance(raw, dict) or private_mcp_name(named, raw) != target)
-                    ):
-                        # A verified call may neither re-identify nor change its input afterwards.
-                        self._seen.pop(call_id, None)
-                        self.violation = f"The ACP model reported a contradictory update for tool {tool_label(wire)}."
-                        self._stop()
-                if _ended(update):
-                    self._seen.pop(call_id, None)
-                    self._pending.pop(call_id, None)
+                merged = self.runner.merge_call(self._native_calls.get(call_id, {}), update)
+                self._native_calls[call_id] = merged
+                name = native_name(merged, extensions=self.extensions)
+                if private_mcp_name(name, merged.get("rawInput")):
+                    return
+                if name in MCP_WRAPPERS and merged.get("rawInput") is None:
+                    return
+                self._native_row(merged)
         elif kind == "usage_update":
             from core.session.meter.context import ContextState
 
@@ -482,48 +400,68 @@ class AcpRun(GuardedState):
         else:
             self.watcher.thinking_delta(self._item, text)
 
-    def _permission_target(self, call: Any) -> bool:
-        # Devin permission requests repeat only the call id and approval meta, never the raw input; the earlier
-        # tool_call update already carried the verified target. Meta text is never a substitute for it.
-        if not isinstance(call, dict):
-            return False
-        call_id = call.get("toolCallId")
-        call_id = call_id if isinstance(call_id, str) and 0 < len(call_id) <= 200 else ""
-        self._pending.pop(call_id, None)  # A permission answer settles the call, allowed or denied.
-        recorded = self._seen.pop(call_id, None) if call_id else None
-        named = native_name(call, extensions=self.extensions)
-        if "rawInput" not in call:
-            # A sparse request spends the record once; an asserted name must be the same verified identity.
-            return (
-                recorded is not None
-                and (not named or named == recorded[0])
-                and self._allows_target(recorded[1])
-            )
-        # An explicit input is judged on its own and must match this call's verified (name, target), never the cache.
-        target = private_mcp_name(named, call.get("rawInput"))
-        return self._allows_target(target) and (recorded is None or (named, target) == recorded)
-
     async def _request(self, method: str, params: Any, request_id: Any) -> Any:
-        if (
+        if not (
             method == "session/request_permission"
             and self.active
+            and not self.tool_free
             and not self.violation
             and not self.boundary
             and isinstance(params, dict)
             and params.get("sessionId") == self.session
-            and self._permission_target(params.get("toolCall"))
         ):
-            once = next(
-                (
-                    option.get("optionId")
-                    for option in params.get("options", [])
-                    if option.get("kind") == "allow_once"
-                ),
-                None,
+            return CANCELLED
+        incoming = params.get("toolCall")
+        if not isinstance(incoming, dict) or not isinstance(incoming.get("toolCallId"), str):
+            return CANCELLED
+        call_id = incoming["toolCallId"]
+        info = self.runner.merge_call(self._native_calls.get(call_id, {}), incoming)
+        self._native_calls[call_id] = info
+        name = native_name(info, extensions=self.extensions)
+        private = self._allows_target(private_mcp_name(name, info.get("rawInput")))
+        if not private:
+            if self.watcher is None or not self.watcher.current:
+                return CANCELLED
+            call, described = self._native_row(info)
+            spec = ToolSpec(call.name, "", {}, described.title, described.kind)
+            verdict = self.tools.native_check(call, spec)
+            if verdict.verdict == ASK:
+                action = ActionView(
+                    kind="execute"
+                    if spec.kind == "exec"
+                    else "create"
+                    if call.name == "create_file"
+                    else "edit"
+                    if spec.kind == "edit"
+                    else "other",
+                    tool_use_id=call.call_id,
+                    tool_name=described.wire_name or call.name,
+                    title=described.title or call.name,
+                    command=call.args.get("command"),
+                    path=call.args.get("file_path") or call.args.get("path"),
+                    reason=verdict.reason or None,
+                )
+                answer = await self.watcher.ask(call, verdict, action=action)
+                if answer not in ("proceed_once", "proceed_always"):
+                    return CANCELLED
+                if self.tools.native_check(call, spec).verdict == DENY:
+                    return CANCELLED
+                if answer == "proceed_always":
+                    self.tools.remember_native(call, spec)
+            elif verdict.verdict != ALLOW:
+                return CANCELLED
+            await self.host.checkpoints.durable(required=True)
+        options = [option for option in params.get("options", []) if isinstance(option, dict)]
+        allowed = next((option for option in options if option.get("kind") == "allow_once"), None)
+        if allowed is None:
+            allowed = next(
+                (option for option in options if option.get("kind") == "allow_always"), None
             )
-            if once is not None:
-                return {"outcome": {"outcome": "selected", "optionId": once}}
-        return CANCELLED  # No persistent, project-wide or bypass grants may escape the WittyCode policy.
+        return (
+            {"outcome": {"outcome": "selected", "optionId": allowed["optionId"]}}
+            if allowed is not None
+            else CANCELLED
+        )
 
     def _never_prompted(self, saved: dict[str, Any]) -> bool:
         if type(saved.get("upto", 0)) is not int or saved.get("upto", 0) != 0:
@@ -583,9 +521,10 @@ class AcpRun(GuardedState):
         self._cancel_idle()
         if self._closing_task is not None:
             await asyncio.shield(self._closing_task)
-        engine = getattr(self.host.manager, "devin", None)
+        source = source_for(getattr(self.host, "running_model", "") or self.host.model)
+        engine = getattr(self.host.manager, source.engine, None) if source is not None else None
         if engine is None or not engine.enabled:
-            raise ChatGPTError("Devin ACP 当前不可用；未选择替代模型。", code="fusion_acp")
+            raise ChatGPTError("ACP 当前不可用；未选择替代模型。", code="fusion_acp")
         if self.client is not None and self.client.running:
             return
         profile = engine.guarded_profile
@@ -605,14 +544,12 @@ class AcpRun(GuardedState):
                 "PYTHONIOENCODING": "utf-8",
             }
         )
-        self.guard_seen.clear()
-        self.bridge_seen.clear()
         try:
             await self.runner.start_process(
                 profile,
                 root=root,
                 environment=env,
-                configuration=guard_config(tool_free=self.tool_free),
+                configuration=profile.configuration(tool_free=self.tool_free),
                 acp_args=self.acp_args,
                 on_notification=self._notify,
                 on_request=self._request,
@@ -670,20 +607,6 @@ class AcpRun(GuardedState):
             # Bind the real native session id before any retained-text write.
             self.host.archive_mirror.require_synced("交接")
             await self.host.checkpoints.durable(required=True)
-        try:
-            await asyncio.wait_for(
-                asyncio.gather(self.guard_seen.wait(), self.bridge_seen.wait()), GUARD_SECONDS
-            )
-        except asyncio.TimeoutError:
-            if not self.guard_seen.is_set():
-                raise ChatGPTError(
-                    "Devin 未确认加载 Fusion 执行前保护；未发送模型请求。请检查 Hook/Python 启动配置及 CLI 兼容性。",
-                    code="fusion_acp_guard",
-                ) from None
-            raise ChatGPTError(
-                "Fusion ACP 工具桥未就绪；未发送模型请求。请检查 Python/MCP 启动配置。",
-                code="fusion_acp_bridge",
-            ) from None
 
     async def run(
         self,
@@ -705,8 +628,9 @@ class AcpRun(GuardedState):
         self.reported = False
         watcher.begin_step()  # A new prompt: per-request answer staging resets (item ids are per run).
         self._usage.clear()
-        self._seen.clear()
-        self._pending.clear()
+        self._native_calls.clear()
+        self._native_tools.clear()
+        self._native_finished.clear()
         requested = False
         turn = self.host._turn
         receipt = self.host.slot.dispatch
@@ -727,12 +651,14 @@ class AcpRun(GuardedState):
                 "旧会话的 Token 上限无法约束 ACP；请新建无固定 Token 上限的 Fusion 会话。",
                 code="fusion_acp",
             )
-        model = (self.host.slot.model or self.host.model).removeprefix("devin:")
+        selected = self.host.slot.model or self.host.model
+        source = source_for(selected)
+        model = selected.removeprefix(source.prefix) if source is not None else selected
         reasoning = self.host.slot.reasoning if self.host.slot.model else self.host.reasoning
         try:
             await self._open()
             try:
-                await self.runner.configure(model, reasoning, mode="accept-edits")
+                await self.runner.configure(model, reasoning, mode=self.runner.profile.mode)
             except GuardedSessionError as error:
                 if error.reason == "model":
                     raise ChatGPTError(
@@ -795,6 +721,7 @@ class AcpRun(GuardedState):
                 saved["promptAttempted"] = True
                 await self.host.checkpoints.durable(required=True)
                 receipt.enter()
+                self.host._unsent_prompt = ""
                 self.host._check_fusion_title_source(native_account=self.account)
                 self.active = True
                 requested = True
@@ -823,9 +750,6 @@ class AcpRun(GuardedState):
                     saved["instructionsSent"] = instruction_state
                 saved["upto"] = len(self.host.saved.items)
                 await self.host.checkpoints.durable(required=True)
-            if not self.violation and self._pending:
-                pending = ", ".join(sorted({tool_label(name) for name in self._pending.values()}))
-                self.violation = f"The ACP turn ended with unverified tool calls ({pending})."
             if self.violation:
                 raise ChatGPTError(self.violation, code="fusion_acp_guard")
             if result.get("stopReason") not in ("end_turn", "cancelled"):
