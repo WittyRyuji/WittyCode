@@ -160,16 +160,24 @@
         "tests/test_devin_items.py::test_live_session_uses_the_same_nested_extensions_as_replay",
         "tests/test_acp_headless.py::test_permission_metadata_uses_explicit_paths_and_neutral_defaults",
         "tests/test_s4_native_binding.py::test_native_summary_decodes_its_configured_statistics_without_vendor_defaults",
-        "tests/provider/test_acp_process.py"
+        "tests/provider/test_acp_process.py",
+        "tests/provider/test_factory_acp.py",
+        "tests/test_factory.py",
+        "tests/test_factory_boundary.py"
       ]
     },
     "P5": {
-      "state": "pending",
-      "cases": []
+      "state": "partial",
+      "cases": [
+        "tests/provider/test_factory_acp.py::test_factory_native_usage_window_overrides_directory_metadata",
+        "tests/test_app_connections_e2e.py::test_qt_factory_menu_uses_the_native_peer_and_not_the_own_loop"
+      ]
     },
     "P6": {
-      "state": "pending",
-      "cases": []
+      "state": "partial",
+      "cases": [
+        "tests/provider/test_factory_acp.py::test_factory_signed_out_starts_no_session_or_prompt"
+      ]
     },
     "P7": {
       "state": "pending",
@@ -182,7 +190,8 @@
         "tests/test_devin_turns.py::test_foreign_capability_path_drives_the_shared_native_steering_roundtrip",
         "tests/test_devin_turns.py::test_missing_steering_declaration_keeps_the_message_available_for_the_next_turn",
         "tests/test_devin_turns.py::test_the_turn_is_over_when_every_prompt_sent_to_it_has_been_answered",
-        "tests/test_app_devin.py::test_enter_can_steer_the_running_turn_and_it_is_one_turn_with_the_message_in_it"
+        "tests/test_app_devin.py::test_enter_can_steer_the_running_turn_and_it_is_one_turn_with_the_message_in_it",
+        "tests/provider/test_factory_acp.py::test_factory_sessions_share_the_acp_registry_process_and_running_turn"
       ]
     },
     "P9": {
