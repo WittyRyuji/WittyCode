@@ -655,9 +655,10 @@ class ConnectionStore:
                 *config.get("env_http_headers", {}).values(),
             ]:
                 if variable:
-                    if variable not in os.environ:
+                    if variable not in env and variable not in os.environ:
                         raise ConnectionError(f"MCP 环境变量 {variable} 尚未设置。")
-                    env[variable] = os.environ[variable]
+                    if variable not in env:
+                        env[variable] = os.environ[variable]
             return McpCommand.bundled(
                 entry["name"],
                 "core.extension.plugin_server",
@@ -668,6 +669,7 @@ class ConnectionStore:
                 "--project",
                 entry["project"],
                 env=env,
+                http_config=dict(config),
             )
         return McpCommand(entry["name"], config["command"], tuple(config.get("args", [])), env)
 

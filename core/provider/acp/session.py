@@ -65,6 +65,7 @@ from core.session.meter.token_count import Tokens, own_output
 from core.session.transcript import Transcript
 from core.session.turn import Turn, UserBlock
 from core.extension.hooks import Hooks
+from core.extension.http_mcp import HttpMcp
 from core.provider.acp.connection import AcpProcess
 from workspace.project import normalize_folder
 
@@ -412,15 +413,29 @@ class AcpSessions(AcpProcess):
         connections = getattr(self, "connections", None)
         if connections is not None:
             commands += connections.mcp_commands(controller.project)
-        return [
-            {
-                "name": c.name,
-                "command": c.command,
-                "args": list(c.args),
-                "env": [{"name": k, "value": v} for k, v in c.env.items()],
-            }
-            for c in commands
-        ]
+        servers = []
+        http = items.wire_value(self.capabilities, ("mcpCapabilities", "http")) is True
+        for command in commands:
+            if http and command.http_config is not None:
+                headers = HttpMcp(command.http_config).headers(environment=command.env)
+                servers.append(
+                    {
+                        "type": "http",
+                        "name": command.name,
+                        "url": command.http_config["url"],
+                        "headers": [{"name": k, "value": v} for k, v in headers.items()],
+                    }
+                )
+            else:
+                servers.append(
+                    {
+                        "name": command.name,
+                        "command": command.command,
+                        "args": list(command.args),
+                        "env": [{"name": k, "value": v} for k, v in command.env.items()],
+                    }
+                )
+        return servers
 
     def find(self, session_id: str) -> AcpSession | None:
         return next(

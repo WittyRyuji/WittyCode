@@ -87,19 +87,20 @@ class HttpMcp:
         self.session = ""
         self.version = ""
 
-    def headers(self):
+    def headers(self, *, environment=None):
+        environment = os.environ if environment is None else environment
         headers = {
             "Accept": "application/json, text/event-stream",
             **self.config.get("http_headers", {}),
         }
         for name, variable in self.config.get("env_http_headers", {}).items():
-            value = os.environ.get(variable)
+            value = environment.get(variable)
             if not value or any(c in value for c in ("\r", "\n", "\x00")):
                 raise PluginError("MCP 授权环境变量未设置或内容不合法。")
             headers[name] = value
         variable = self.config.get("bearer_token_env_var")
         if variable:
-            token = os.environ.get(variable)
+            token = environment.get(variable)
             if not token or any(c in token for c in ("\r", "\n", "\x00")):
                 raise PluginError("MCP Bearer 环境变量未设置或内容不合法。")
             headers["Authorization"] = "Bearer " + token

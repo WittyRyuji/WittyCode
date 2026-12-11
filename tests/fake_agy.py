@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import urllib.request
 import uuid
 
 
@@ -63,9 +64,47 @@ class Fake:
         for ident, row in self.state["sessions"].items():
             (self.folder / (ident + ".json")).write_text(json.dumps(row), encoding="utf-8")
 
+    async def http_mcp(self, server, message=None):
+        def send():
+            headers = {item["name"]: item["value"] for item in server["headers"]}
+            if server.get("http_session"):
+                headers["Mcp-Session-Id"] = server["http_session"]
+            if server.get("http_version"):
+                headers["MCP-Protocol-Version"] = server["http_version"]
+            headers["Content-Type"] = "application/json"
+            request = urllib.request.Request(
+                server["url"],
+                data=json.dumps(message).encode() if message is not None else None,
+                headers=headers,
+                method="POST" if message is not None else "DELETE",
+            )
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(request) as response:
+                if response.headers.get("Mcp-Session-Id"):
+                    server["http_session"] = response.headers["Mcp-Session-Id"]
+                if message is None or "id" not in message:
+                    return None
+                if "text/event-stream" in response.headers.get("Content-Type", ""):
+                    for line in response:
+                        if line.startswith(b"data:"):
+                            answer = json.loads(line[5:])
+                            if answer.get("id") == message["id"]:
+                                break
+                else:
+                    answer = json.load(response)
+                if message["method"] == "initialize":
+                    server["http_version"] = answer["result"]["protocolVersion"]
+                return answer
+
+        return await asyncio.to_thread(send)
+
     async def mcp(self, session, name, method, params):
         child = self.bridges[session, name]
         ident = uuid.uuid4().hex
+        if isinstance(child, dict):
+            return await self.http_mcp(
+                child, {"jsonrpc": "2.0", "id": ident, "method": method, "params": params}
+            )
         child.stdin.write(
             (
                 json.dumps({"jsonrpc": "2.0", "id": ident, "method": method, "params": params})
@@ -77,6 +116,16 @@ class Fake:
 
     async def bridge(self, session, servers):
         for server in servers:
+            if server.get("type") == "http":
+                self.bridges[session, server["name"]] = server
+                await self.mcp(
+                    session, server["name"], "initialize", {"protocolVersion": "2025-11-25"}
+                )
+                await self.http_mcp(
+                    server, {"jsonrpc": "2.0", "method": "notifications/initialized"}
+                )
+                await self.mcp(session, server["name"], "tools/list", {})
+                continue
             child = await asyncio.create_subprocess_exec(
                 server["command"],
                 *server["args"],
@@ -138,8 +187,12 @@ class Fake:
         for key in tuple(self.bridges):
             if session is None or key[0] == session:
                 child = self.bridges.pop(key)
-                child.stdin.close()
-                await child.wait()
+                if isinstance(child, dict):
+                    if child.get("http_session"):
+                        await self.http_mcp(child)
+                else:
+                    child.stdin.close()
+                    await child.wait()
 
     def update(self, session, update):
         self.send({"method": "session/update", "params": {"sessionId": session, "update": update}})
@@ -214,7 +267,10 @@ class Fake:
         if method == "initialize":
             return {
                 "protocolVersion": 1,
-                "agentCapabilities": CAPABILITIES,
+                "agentCapabilities": {
+                    **CAPABILITIES,
+                    "mcpCapabilities": {"http": os.environ.get("FAKE_AGY_HTTP_MCP") != "0"},
+                },
                 "agentInfo": {"name": "Antigravity ACP Server", "version": "1.5.28"},
                 "authMethods": [{"id": "oauth-personal", "name": "Log in with Google"}],
             }
@@ -327,6 +383,11 @@ class Fake:
                             "name": "read_file",
                             "arguments": {"file_path": "evidence.txt"},
                         },
+                    )
+                    answer = json.dumps(result)
+                if "[http]" in text and not title:
+                    result = await self.mcp(
+                        session, "remote", "tools/call", {"name": "echo", "arguments": {}}
                     )
                     answer = json.dumps(result)
                 if "[memory]" in text and not title:

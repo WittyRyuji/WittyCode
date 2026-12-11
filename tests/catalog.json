@@ -195,6 +195,7 @@
       "cases": [
         "tests/provider/test_antigravity_cli.py",
         "tests/provider/test_antigravity_acp.py",
+        "tests/test_custom_mcp.py::test_real_http_mcp_handshake_session_headers_tool_call_and_close",
         "tests/test_antigravity.py",
         "tests/test_app_antigravity_e2e.py",
         "tests/test_fusion_backend_contract.py",
@@ -538,6 +539,7 @@
       "test_antigravity_discovers_runtime_models_efforts_and_windows_without_prompts",
       "test_antigravity_guarded_profile_reuses_project_session_and_incremental_instructions",
       "test_antigravity_interrupts_the_same_native_turn",
+      "test_antigravity_invalidated_model_refresh_cannot_publish_a_late_native_reply",
       "test_antigravity_native_auth_error_is_401_and_does_not_freeze_external_login_retry",
       "test_antigravity_native_permission_roundtrip_uses_offered_option_ids",
       "test_antigravity_ordinary_sessions_use_shared_acp_then_load_and_replay",

@@ -9,13 +9,16 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from core.provider.acp.errors import ACPError
 from core.provider.acp.session import AcpSession
 from core.provider.antigravity import policy
+from core.provider.antigravity.models import AntigravityModels
 from core.provider.contracts import Engine, GuardedState, Models
 from core.provider.sources import SOURCE_BY_ID
 from core.session.state import SessionState
@@ -64,6 +67,59 @@ def test_antigravity_discovers_runtime_models_efforts_and_windows_without_prompt
             await engine.list_models()
             assert sum(row.get("method") == "session/new" for row in received(harness)) == 3
         finally:
+            await engine.close_all()
+        assert not any(client.running for client in harness.clients)
+
+    asyncio.run(scenario())
+
+
+def test_antigravity_invalidated_model_refresh_cannot_publish_a_late_native_reply(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        engine = harness.engine
+        reached, release = asyncio.Event(), asyncio.Event()
+        marked = []
+
+        @asynccontextmanager
+        async def connect():
+            async with engine.keep_connection():
+                client = await engine.connection(project=harness.project)
+
+                async def request(method, params=None, **options):
+                    result = await client.request(method, params, **options)
+                    if method == "session/set_config_option" and params["value"] == "test-other":
+                        reached.set()
+                        await release.wait()
+                    return result
+
+                yield SimpleNamespace(request=request)
+
+        models = AntigravityModels(
+            engine.session_profile,
+            connect,
+            lambda: harness.project,
+            lambda session, draft: marked.append((session, draft)),
+        )
+        models.learn_window("test-other", 87654)
+        refreshing = asyncio.create_task(models.list_models())
+        try:
+            await until(reached.is_set)
+            models.invalidate()
+            release.set()
+            assert await refreshing == []
+            assert models.model_info("test-other") is None
+            assert models.model_window("test-other") is None
+            fresh = await models.list_models()
+            assert [row.id for row in fresh] == ["test-gemini", "test-other"]
+            assert all(row.context_window is None for row in fresh)
+            calls = received(harness)
+            assert sum(row.get("method") == "session/new" for row in calls) == 2
+            assert sum(row.get("method") == "session/close" for row in calls) == 2
+            assert not any(row.get("method") == "session/prompt" for row in calls)
+            assert len(marked) == 2 and all(draft for _, draft in marked)
+        finally:
+            release.set()
+            await asyncio.gather(refreshing, return_exceptions=True)
             await engine.close_all()
         assert not any(client.running for client in harness.clients)
 

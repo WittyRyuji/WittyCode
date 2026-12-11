@@ -81,7 +81,8 @@ def test_complete_addition_really_starts_a_local_stdio_peer(tmp_path):
     assert asyncio.run(store.test(result["id"], ""))["tools"] == ["echo"]
 
 
-def test_real_http_mcp_handshake_session_headers_tool_call_and_close(tmp_path, monkeypatch):
+@pytest.mark.parametrize("route", ["stdio", "native-http", "native-stdio"])
+def test_real_http_mcp_handshake_session_headers_tool_call_and_close(tmp_path, monkeypatch, route):
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -133,18 +134,65 @@ def test_real_http_mcp_handshake_session_headers_tool_call_and_close(tmp_path, m
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    monkeypatch.setenv("DEMO_HTTP_AUTH", "demo-" + "bearer")
+    monkeypatch.delenv("DEMO_HTTP_AUTH", raising=False)
+    monkeypatch.setenv("DEMO_HTTP_SOURCE", "demo-" + "bearer")
     store = ConnectionStore(tmp_path / "profile/connections.json", home=tmp_path / "home")
     store.create_mcp(
         "remote",
         {
             "url": f"http://127.0.0.1:{server.server_port}/mcp",
             "bearer_token_env_var": "DEMO_HTTP_AUTH",
+            "env": {"DEMO_HTTP_AUTH": "${DEMO_HTTP_SOURCE}"},
         },
         confirmed=True,
     )
 
     async def scenario():
+        if route != "stdio":
+            from tests.antigravity_support import make_engine, received
+
+            harness = make_engine(
+                tmp_path, FAKE_AGY_HTTP_MCP="1" if route == "native-http" else "0"
+            )
+            engine = harness.engine
+            engine.connections = store
+            try:
+                controller = await engine.open_new(harness.project, model="test-gemini")
+                assert controller.send_prompt("[http] call synthetic external MCP")
+                await controller.execution.wait()
+                turn = controller.transcript.turns[-1]
+                assert turn.status.value == "done"
+                assert "local HTTP answer" in str(turn.blocks)
+                definitions = [
+                    server
+                    for call in received(harness)
+                    if call.get("method") == "session/new"
+                    for server in call["params"]["mcpServers"]
+                ]
+                (definition,) = definitions
+                if route == "native-http":
+                    assert definition["type"] == "http" and "command" not in definition
+                    assert definition["url"].endswith("/mcp")
+                else:
+                    assert "command" in definition and "type" not in definition
+                startup = json.loads((harness.home / "startup.json").read_text("utf-8"))
+                assert "--process-per-session" in startup["argv"]
+                session = controller.session_id
+                await controller.close()
+                restored = await engine.open_saved(harness.project, session)
+                assert restored.send_prompt("[http] call again after native restore")
+                await restored.execution.wait()
+                turn = restored.transcript.turns[-1]
+                assert turn.status.value == "done" and "local HTTP answer" in str(turn.blocks)
+                load = next(
+                    call for call in received(harness) if call.get("method") == "session/load"
+                )
+                assert load["params"]["mcpServers"] == [definition]
+                await restored.close()
+            finally:
+                await engine.close_all()
+            assert not any(client.running for client in harness.clients)
+            return
         (command,) = store.mcp_commands("")
         assert not command.trusted_annotations
         client = McpClient(
@@ -163,8 +211,13 @@ def test_real_http_mcp_handshake_session_headers_tool_call_and_close(tmp_path, m
         initialized = next(
             headers for message, headers in requests if message["method"] == "tools/list"
         )
-        assert initialized["Mcp-Session-Id"] == "demo-http-session"
-        assert initialized["Authorization"] == "Bearer demo-" + "bearer"
+        initialized = {name.lower(): value for name, value in initialized.items()}
+        assert initialized["mcp-session-id"] == "demo-http-session"
+        assert initialized["authorization"] == "Bearer demo-" + "bearer"
+        assert initialized["mcp-protocol-version"] == "2025-06-18"
+        assert any(message["method"] == "tools/call" for message, _ in requests)
+        assert any(message["method"] == "delete" for message, _ in requests)
+        assert "demo-" + "bearer" not in store.file.read_text("utf-8")
     finally:
         server.shutdown()
         server.server_close()
