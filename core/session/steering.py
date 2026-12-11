@@ -54,10 +54,13 @@ class LiveSteers:
     def release(self, turn, transcript):
         pending = self.take(turn)
         for steer in pending:
-            block = steer.ref
-            transcript.remove_steer(turn, block)
-            self._returned.append((block.text, tuple(block.attachments)))
+            self.return_input(turn, steer, transcript)
         return bool(pending)
+
+    def return_input(self, turn, steer, transcript):
+        block = steer.ref
+        transcript.remove_steer(turn, block)
+        self._returned.append((block.text, tuple(block.attachments)))
 
     def returned(self):
         taken, self._returned = self._returned, []

@@ -648,6 +648,84 @@ def test_an_approval_for_a_session_nobody_shows_is_cancelled(tmp_path):
 # ---------------------------------------------------------------------------------------------- steering and stopping
 
 
+def test_reserved_steer_keeps_the_turn_alive_before_its_task_starts(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        controller = await opened(harness, tmp_path)
+        release = asyncio.Event()
+        spawn = controller._spawn
+
+        def delayed(request):
+            async def deliver():
+                await release.wait()
+                await request
+
+            return spawn(deliver())
+
+        assert controller.send_prompt("first reserved prompt")
+        controller._spawn = delayed
+        try:
+            assert (await controller.steer("reserved follow-up")).ok
+        finally:
+            controller._spawn = spawn
+        turn = controller.transcript.turns[-1]
+        await until(lambda: controller.prompt_turn.pending == 1)
+        assert controller.state is SessionState.RUNNING
+        assert len(harness.requests("session/prompt")) == 1
+        release.set()
+        await until(lambda: controller.state is SessionState.READY)
+        assert controller.transcript.turns == [turn] and turn.status is TurnStatus.DONE
+        assert "reserved follow-up" in text_of(turn)
+        assert len(harness.requests("session/prompt")) == 2
+        assert controller.prompt_turn.pending == 0
+
+    run(scenario())
+
+
+def test_late_unsent_steer_returns_its_input_without_settling_the_new_turn(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        controller = await opened(harness, tmp_path)
+        release = asyncio.Event()
+        spawn = controller._spawn
+        delayed_task = None
+
+        def delayed(request):
+            nonlocal delayed_task
+
+            async def deliver():
+                await release.wait()
+                await request
+
+            delayed_task = spawn(deliver())
+            return delayed_task
+
+        assert controller.send_prompt("first reserved prompt")
+        controller._spawn = delayed
+        try:
+            assert (await controller.steer("unsent old follow-up")).ok
+        finally:
+            controller._spawn = spawn
+        await until(lambda: controller.prompt_turn.pending == 1)
+        previous, turn = controller.prompt_turn, controller._turn
+        controller.transcript.abort_turn("Stopped before the follow-up was sent.")
+        controller._end_turn(turn, consumed=True)
+        assert controller.send_prompt("[slow] new turn")
+        await until(lambda: tools_of(controller.transcript.turns[-1]))
+        current = controller.prompt_turn
+        release.set()
+        await delayed_task
+        assert current is controller.prompt_turn and current is not previous
+        assert current.pending == 1 and not current.closed and previous.pending == 0
+        assert controller.state is SessionState.RUNNING
+        assert len(harness.requests("session/prompt")) == 2
+        assert controller.take_unadopted() == [("unsent old follow-up", ())]
+        assert controller.take_unadopted() == []
+        await controller.interrupt()
+
+    run(scenario())
+
+
 def test_a_message_said_to_a_running_turn_is_merged_into_it(tmp_path):
     async def scenario():
         harness = make_engine(tmp_path)

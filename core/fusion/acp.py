@@ -29,6 +29,7 @@ from core.provider.acp.items import AcpExtensions, native_name, wire_value
 from core.provider.contracts import GuardedState, GuardedSessionError, GuardedToolCall
 from core.provider.sources import source_for
 from core.provider.acp.values import CANCELLED
+from core.session.state import SteerOutcome
 from core.fusion.acp_server import (
     ADDRESS,
     AUTH,
@@ -93,6 +94,75 @@ class AcpRun(GuardedState):
         self._native_calls: dict[str, dict[str, Any]] = {}
         self._native_tools: dict[str, Call] = {}
         self._native_finished: set[str] = set()
+        self._steering_tasks: set[asyncio.Task[Any]] = set()
+
+    @property
+    def can_steer(self) -> bool:
+        return (
+            self.client is not None
+            and self.client.running
+            and self.runner is not None
+            and self.runner.can_steer
+        )
+
+    def steer(self, text, attachments=(), *, encode):
+        turn, watcher = self.host._turn, self.watcher
+        if not self.active or watcher is None or not watcher.current:
+            return SteerOutcome(False, over=True)
+        if not self.can_steer:
+            return SteerOutcome(False, message="当前 ACP 未声明运行中引导能力。")
+        outcome = self.host.steering.submit(
+            turn,
+            text,
+            attachments,
+            transcript=self.host.transcript,
+            encode=encode,
+            changed=self.host._changed,
+        )
+        if not outcome.ok:
+            return outcome
+        (steer,) = self.host.steering.take(turn)
+
+        async def received(result):
+            if not isinstance(result, dict) or not isinstance(result.get("stopReason"), str):
+                raise ChatGPTError("ACP 引导投递状态不明，未自动重发。", code="fusion_acp")
+            if watcher.current:
+                self.history.append(steer.item)
+                watcher.history_grew([steer.item])
+                watcher.steer_given(steer)
+                await self.host.checkpoints.durable(required=True)
+
+        def rejected(message):
+            self.host.steering.return_input(turn, steer, self.host.transcript)
+            self.host.transcript.add_notice("引导未被采纳：" + message)
+            self.host._notify("steer")
+
+        request = self.runner.steer(
+            sent=steer.text,
+            attachments=steer.ref.attachments,
+            after_reply=received,
+            on_rejected=rejected,
+        )
+        if request is None:
+            self.host.transcript.remove_steer(turn, steer.ref)
+            self.host._changed()
+            return SteerOutcome(False, over=True)
+
+        async def deliver():
+            try:
+                await request
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                self.violation = "引导投递状态不明，未自动重发：" + str(error)
+                self._stop()
+                self.host.transcript.add_notice(self.violation)
+                self.host._changed()
+
+        task = self.host._spawn(deliver())
+        self._steering_tasks.add(task)
+        task.add_done_callback(self._steering_tasks.discard)
+        return outcome
 
     async def _http(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         task = asyncio.current_task()
@@ -727,6 +797,7 @@ class AcpRun(GuardedState):
                 requested = True
                 if turn is not None:
                     self._prompt_turn_id = turn.id
+                self.host._changed()
 
             result, instruction_state = await self.runner.run_prompt(
                 saved,
@@ -814,6 +885,8 @@ class AcpRun(GuardedState):
         try:
             if self.runner is not None:
                 await self.runner.close_process()
+            if self._steering_tasks:
+                await asyncio.gather(*list(self._steering_tasks), return_exceptions=True)
         finally:
             if self.server is not None:
                 self.server.close()

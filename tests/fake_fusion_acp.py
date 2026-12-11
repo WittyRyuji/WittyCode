@@ -185,6 +185,21 @@ class GuardedFake(Fake):
                     action = "frozen-recheck"
             if action == "token-limit":
                 stop = "max_tokens"
+            if action == "steer":
+                while not turn["merged"].is_set() and not turn["cancel"].is_set():
+                    await asyncio.sleep(0.01)
+                if turn["cancel"].is_set():
+                    stop = "cancelled"
+                    return
+                self.update(
+                    sid,
+                    {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": "got: " + turn["prompts"][-1][2]},
+                    },
+                )
+                self.call(sid, session, turn, 1200, 20, 400)
+                return
             if action in ("native-write", "native-read", "native-shell", "native-custom"):
                 native_args = json.loads(current[match.end() :].strip().splitlines()[0])
                 planned = Path(native_args.get("file_path", action + ".txt")).name

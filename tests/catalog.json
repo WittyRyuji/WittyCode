@@ -202,7 +202,12 @@
         "tests/test_devin_turns.py::test_missing_steering_declaration_keeps_the_message_available_for_the_next_turn",
         "tests/test_devin_turns.py::test_the_turn_is_over_when_every_prompt_sent_to_it_has_been_answered",
         "tests/test_app_devin.py::test_enter_can_steer_the_running_turn_and_it_is_one_turn_with_the_message_in_it",
-        "tests/provider/test_factory_acp.py::test_factory_sessions_share_the_acp_registry_process_and_running_turn"
+        "tests/provider/test_factory_acp.py::test_factory_sessions_share_the_acp_registry_process_and_running_turn",
+        "tests/test_devin_turns.py::test_reserved_steer_keeps_the_turn_alive_before_its_task_starts",
+        "tests/test_devin_turns.py::test_late_unsent_steer_returns_its_input_without_settling_the_new_turn",
+        "tests/provider/test_acp_guarded.py::test_guarded_turn_waits_for_reserved_steer_and_its_history_receipt",
+        "tests/provider/test_acp_guarded_steering.py",
+        "tests/test_app_native_steering_e2e.py"
       ]
     },
     "P9": {
@@ -503,11 +508,16 @@
     "tests/provider/test_acp_guarded.py": [
       "test_cancelled_guarded_handshake_releases_its_client",
       "test_guarded_load_keeps_opaque_native_session_ids",
+      "test_guarded_turn_waits_for_reserved_steer_and_its_history_receipt",
       "test_shared_guarded_runner_reuses_then_loads_native_session_and_instruction_snapshot"
     ],
     "tests/provider/test_acp_guarded_prompt.py": [
       "test_guarded_acp_reuses_confirmed_instruction_sections_after_process_reload",
       "test_native_snapshot_sends_full_first_then_only_changed_and_removed_sections"
+    ],
+    "tests/provider/test_acp_guarded_steering.py": [
+      "test_guarded_completed_prompt_routes_a_racing_steer_to_one_following_turn",
+      "test_guarded_steer_joins_current_handle_rejects_without_loss_and_settles_all_replies"
     ],
     "tests/provider/test_acp_process.py": [
       "test_cancelled_shared_handshake_closes_the_client_before_propagating_cancellation",
@@ -943,6 +953,9 @@
     ],
     "tests/test_app_native_permissions_e2e.py": [
       "test_native_approval_card_executes_only_after_the_main_renderer_answers"
+    ],
+    "tests/test_app_native_steering_e2e.py": [
+      "test_native_steering_capability_controls_buttons_shortcuts_and_returned_input"
     ],
     "tests/test_app_notifications.py": [
       "test_invalid_stored_sound_settings_fall_back_to_defaults",
@@ -1967,12 +1980,14 @@
       "test_closing_a_running_session_cancels_it",
       "test_devin_may_ask_questions_and_the_answers_go_back_to_it",
       "test_foreign_capability_path_drives_the_shared_native_steering_roundtrip",
+      "test_late_unsent_steer_returns_its_input_without_settling_the_new_turn",
       "test_missing_steering_declaration_keeps_the_message_available_for_the_next_turn",
       "test_nonterminal_acp_receipts_never_complete_the_turn_or_repeat_its_preface",
       "test_opening_a_session_that_is_open_returns_it",
       "test_questions_do_not_exist_in_this_protocol",
       "test_reconnecting_cannot_fall_back_to_an_unconfirmed_model_or_replay_the_prompt",
       "test_refusing_answers_with_the_reject_option_devin_offered",
+      "test_reserved_steer_keeps_the_turn_alive_before_its_task_starts",
       "test_saying_something_to_a_session_that_is_not_running_is_not_a_steer",
       "test_settings_change_while_the_session_is_open",
       "test_shared_session_uses_the_injected_runtime_identity_for_an_actual_turn",

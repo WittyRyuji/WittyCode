@@ -330,6 +330,9 @@ export interface Session {
   engine?: Engine;
   /** the engine's own session id of an open conversation */
   nativeId?: string;
+  /** The current runtime's declared ability, including guarded native seats. */
+  canSteer?: boolean;
+  steerUnavailableReason?: string;
   turns: Turn[];
   turnHistory?: TurnHistory;
   historyNeedsPreparation?: boolean;

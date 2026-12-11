@@ -401,6 +401,10 @@ class SessionPresentation:
             "modifiedAt": int(shown_at * 1000),
             "engine": conv.engine,
             "nativeId": controller.session_id or "",
+            "canSteer": bool(getattr(controller, "can_steer", False)),
+            "steerUnavailableReason": ""
+            if getattr(controller, "can_steer", False)
+            else "steer.not_declared",
             "pinned": self._pinned(conv.sidebar_key),
             "settings": settings,
             "usage": usage,

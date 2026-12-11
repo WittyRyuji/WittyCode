@@ -17,7 +17,9 @@ from typing import Any, Protocol
 from core.prompt.turn_instructions import native_snapshot
 from core.provider.acp import items
 from core.provider.acp.items import prompt_blocks
+from core.provider.acp.errors import friendly_failure
 from core.provider.acp.options import SessionProfile, current_value
+from core.provider.acp.turn import PromptTurn
 from core.provider.contracts import GuardedSessionError, GuardedState, GuardedToolCall
 from core.provider.process_errors import EngineRpcError
 
@@ -45,6 +47,14 @@ class AcpGuardedRunner:
     def __init__(self, state: GuardedState) -> None:
         self.state = state
         self.profile: GuardedProfile | None = None
+        self.prompt_turn: PromptTurn | None = None
+
+    @property
+    def can_steer(self) -> bool:
+        return (
+            items.wire_value(self.state.capabilities, self.state.extensions.steer_capability)
+            is True
+        )
 
     async def start_process(
         self,
@@ -60,6 +70,7 @@ class AcpGuardedRunner:
     ) -> None:
         self.profile, self.state.extensions = profile, profile.session_profile.extensions
         self.state.cwd = str(root)
+        self.state.capabilities, self.state.can_load = {}, False
 
         def exited(error):
             if on_exit is not None:
@@ -278,19 +289,56 @@ class AcpGuardedRunner:
         )
         if compact:
             prompt, state = "/compact", None
-        if before_send is not None:
-            await before_send()
-        result = await self.state.client.request(
-            "session/prompt",
-            {
-                "sessionId": self.state.session,
-                "prompt": prompt_blocks(prompt, attachments, extensions=self.state.extensions),
-            },
-            timeout=None,
+        turn = self.prompt_turn = PromptTurn()
+        turn.reserve()
+        try:
+            if before_send is not None:
+                await before_send()
+            turn.first.set()
+            result = await self._submit(turn, prompt, attachments)
+            await turn.done.wait()
+            return result, state
+        finally:
+            turn.close()
+
+    def steer(self, *, sent: str, attachments=(), after_reply=None, on_rejected=None):
+        turn = self.prompt_turn
+        if turn is None or not self.can_steer or not turn.reserve():
+            return None
+        return self._submit(
+            turn, sent, attachments, after_reply=after_reply, on_rejected=on_rejected
         )
-        return result, state
+
+    async def _submit(self, turn, text, attachments, *, after_reply=None, on_rejected=None):
+        try:
+            await turn.first.wait()
+            if turn.closed:
+                raise asyncio.CancelledError
+            try:
+                result = await self.state.client.request(
+                    "session/prompt",
+                    {
+                        "sessionId": self.state.session,
+                        "prompt": prompt_blocks(
+                            text, attachments, extensions=self.state.extensions
+                        ),
+                    },
+                    timeout=None,
+                )
+            except EngineRpcError as error:
+                if on_rejected is None:
+                    raise
+                on_rejected(friendly_failure(error))
+                return None
+            if after_reply is not None:
+                await after_reply(result)
+            return result
+        finally:
+            turn.settle()
 
     async def close_process(self) -> None:
+        if self.prompt_turn is not None:
+            self.prompt_turn.close()
         client = self.state.client
         if client is None:
             return

@@ -131,6 +131,65 @@ def test_shared_guarded_runner_reuses_then_loads_native_session_and_instruction_
     asyncio.run(scenario())
 
 
+def test_guarded_turn_waits_for_reserved_steer_and_its_history_receipt():
+    async def scenario():
+        replied = asyncio.Event()
+        recorded = asyncio.Event()
+        release = asyncio.Event()
+        requests = []
+
+        async def request(method, params, **_options):
+            requests.append((method, params))
+            replied.set()
+            return {"stopReason": "end_turn"}
+
+        state = GuardedState()
+        state.session = "native-test"
+        state.client = SimpleNamespace(request=request)
+        state.extensions = DevinSessionProfile().extensions
+        state.capabilities = {"_meta": {"cognition.ai/midTurnPrompts": True}}
+        runner = AcpGuardedRunner(state)
+        assert runner.can_steer
+        follow = None
+
+        async def after_reply(_result):
+            recorded.set()
+            await release.wait()
+
+        async def before_send():
+            nonlocal follow
+            follow = runner.steer(sent="reserved steer", after_reply=after_reply)
+            assert follow is not None
+
+        initial = asyncio.create_task(
+            runner.run_prompt(
+                {},
+                instructions="ROLE",
+                sections={"role": "ROLE"},
+                bridge="MCP",
+                tool_index="INDEX",
+                prior="",
+                sent="initial",
+                before_send=before_send,
+            )
+        )
+        await replied.wait()
+        assert not initial.done() and runner.prompt_turn.pending == 1
+        delivery = asyncio.create_task(follow)
+        await recorded.wait()
+        assert not initial.done()
+        release.set()
+        await delivery
+        result, snapshot = await initial
+        assert result == {"stopReason": "end_turn"} and snapshot["session"] == "native-test"
+        assert [params["prompt"][0]["text"] for _, params in requests][-1] == "reserved steer"
+        assert runner.prompt_turn.pending == 0 and runner.steer(sent="too late") is None
+        state.capabilities = {}
+        assert not runner.can_steer
+
+    asyncio.run(scenario())
+
+
 def test_cancelled_guarded_handshake_releases_its_client(tmp_path):
     async def scenario():
         entered = asyncio.Event()

@@ -51,7 +51,8 @@ from core.session.plan_mode import PlanMode
 from core.session.input_receipt import InputReceipt
 from core.session.record import SavedSession
 from core.session.service import DEFAULT_LEVEL, SessionLifecycle, TurnQuestions
-from core.session.state import PLAN, LiveSettings, SessionState
+from core.session.state import PLAN, LiveSettings, SessionState, SteerOutcome
+from core.provider.sources import GUARDED
 from core.session.steering import LiveSteers
 from core.session.store import FIRST_PROMPT
 from core.session.meter.token_count import Tokens
@@ -176,7 +177,22 @@ class HarnessSession(SessionHandle):
     def speed_choice(self):
         return turn_flow.speed_choice(self)
 
+    @property
+    def can_steer(self):
+        if (self.slot.model or self.model or "").startswith(GUARDED):
+            return self.native_seat.acp is not None and self.native_seat.acp.can_steer
+        return True
+
     async def steer(self, text, attachments=()):
+        if (self.slot.model or self.model or "").startswith(GUARDED):
+            actor = self.native_seat.acp
+            if actor is None or not actor.active:
+                return SteerOutcome(
+                    False,
+                    over=self.state is not SessionState.RUNNING,
+                    message="ACP 尚未开始当前请求；引导未发送。",
+                )
+            return actor.steer(text, attachments, encode=user_item)
         return self.steering.submit(
             self.slot.turn if self.state is SessionState.RUNNING else None,
             text,

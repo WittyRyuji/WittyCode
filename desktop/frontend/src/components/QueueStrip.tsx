@@ -93,13 +93,13 @@ function Row({ session, item, index, count }: { session: Session; item: QueuedMe
             <IconButton label="取消排队（放回输入框）" onClick={() => unqueue(session.id, item.id)}>
               <X size={15} />
             </IconButton>
-            <IconButton
+            {session.canSteer !== false && <IconButton
               label={connecting ? "还没连上，连上就会发出" : "立即发送（交给正在运行的这一轮）"}
               disabled={connecting}
               onClick={() => sendQueued(session.id, item.id)}
             >
               <SendHorizontal size={15} />
-            </IconButton>
+            </IconButton>}
           </>
         )}
       </span>

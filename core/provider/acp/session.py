@@ -54,7 +54,7 @@ from core.provider.acp import items
 from core.provider.acp.events import AcpEvents
 from core.provider.acp.history import Replay
 from core.provider.acp.interaction import AcpInteraction
-from core.provider.acp.turn import NativeTurns, PromptDelivery
+from core.provider.acp.turn import NativeTurns, PromptDelivery, PromptTurn
 from core.session.handle import SessionHandle
 from core.provider.acp.options import SessionOptions, SessionProfile
 from core.provider.acp.connection import NativeLifecycle, WarmConnection
@@ -116,7 +116,7 @@ class AcpSession(AcpEvents, SessionHandle):
     execution: RunHandle[None] | None = None
     delivery: PromptDelivery = field(init=False)
     _approved_design: str = ""
-    _outstanding: int = 0
+    prompt_turn: PromptTurn = field(default_factory=PromptTurn)
     _stop: Mapping[str, Any] | None = None
     _calls: list[Tokens] = field(default_factory=list)
     _outputs: dict[str, str] = field(default_factory=dict)
@@ -341,25 +341,11 @@ class AcpSession(AcpEvents, SessionHandle):
     def send_prompt(self, text: str, attachments: Sequence[Attachment] = ()) -> bool:
         return self.turns.send(text, attachments)
 
-    async def _drive_turn(
-        self,
-        turn: Turn,
-        sent: str,
-        attachments: Sequence[Attachment],
-        done: asyncio.Event,
-    ) -> None:
-        return await self.turns.drive(turn, sent, attachments, done)
-
     def _request_turn_stop(self, turn: Turn) -> None:
         return self.turns.request_stop(turn)
 
     async def _discard_unstarted(self, turn: Turn) -> None:
         return await self.turns.discard_unstarted(turn)
-
-    async def _run_prompt(
-        self, turn: Turn, sent: str, attachments: Sequence[Attachment], steer: UserBlock | None
-    ) -> None:
-        return await self.turns.run_prompt(turn, sent, attachments, steer)
 
     def _prompt_failed(self, turn: Turn, error: BaseException, steer: UserBlock | None) -> None:
         return self.turns.prompt_failed(turn, error, steer)

@@ -38,7 +38,9 @@ class FactoryFake(GuardedFake):
         return {
             "protocolVersion": 1,
             "agentInfo": {"name": "Factory CLI", "version": "1.31.0"},
-            "agentCapabilities": {
+            "agentCapabilities": json.loads(os.environ["FAKE_FACTORY_CAPABILITIES"])
+            if "FAKE_FACTORY_CAPABILITIES" in os.environ
+            else {
                 "loadSession": True,
                 "promptCapabilities": {"image": True, "embeddedContext": True},
                 "_meta": {"factory": {"promptWhileRunning": True}},
@@ -134,6 +136,8 @@ class FactoryFake(GuardedFake):
             )
         elif "[drop-wire]" in current:
             action = "disconnect"
+        elif "[fusion-steer]" in current:
+            action = "steer"
         elif "Work order task." in current or any(
             marker in current
             for marker in (

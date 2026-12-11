@@ -228,6 +228,8 @@ export interface ConversationMeta {
   modifiedAt: number;
   engine: Engine;
   nativeId: string;
+  canSteer?: boolean;
+  steerUnavailableReason?: string;
   pinned?: boolean;
   settings: SessionSettings;
   usage: Usage | null;

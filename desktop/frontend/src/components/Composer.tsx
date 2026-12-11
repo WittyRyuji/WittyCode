@@ -23,7 +23,7 @@ const HOW: Record<FollowUp, { label: string; what: string }> = {
 const otherHow = (how: FollowUp): FollowUp => (how === "queue" ? "steer" : "queue");
 /** What the box says while it is empty: what to do and which keys do what (it used to be a line of its own under the box). */
 const READY_PLACEHOLDER = "输入消息…  Enter 发送 · Shift+Enter 换行 · 可粘贴图片、拖入文件";
-const runningPlaceholder = (how: FollowUp) => `本轮运行中…  Enter ${HOW[how].label} · Ctrl+Enter ${HOW[otherHow(how)].label} · Esc 停止`;
+const runningPlaceholder = (how: FollowUp, canSteer: boolean) => `本轮运行中…  Enter ${HOW[how].label} · Ctrl+Enter ${HOW[canSteer ? otherHow(how) : "queue"].label} · Esc 停止`;
 
 /** `bare`: the label is not shown (the value says it: a model, a level, a permission); it stays as the name of the button and its tooltip. */
 function Chip({ label, value, valueSuffix, items, disabled, tag, title, extra, bare }: { label: string; value: string; valueSuffix?: string; items: MenuItem[]; disabled?: boolean; tag?: string; title?: string; extra?: string; bare?: boolean }) {
@@ -226,7 +226,11 @@ export function Composer() {
   const attachments = session?.attachments ?? [];
   const hasContent = draft.trim().length > 0 || attachments.length > 0;
   const canSend = !disconnected && (session ? (mark === "ready" || connecting) && hasContent : hasContent && !landing.starting);
-  const followUp = useStore((s) => s.followUp);
+  const preferredFollowUp = useStore((s) => s.followUp);
+  const canSteer = session?.canSteer !== false;
+  const followUp = canSteer ? preferredFollowUp : "queue";
+  const queueReason = canSteer ? "" : `当前会话未声明运行中引导能力（${session?.steerUnavailableReason ?? "steer.not_declared"}）；使用排队。`;
+  const followUps: FollowUp[] = canSteer ? [otherHow(followUp), followUp] : ["queue"];
 
   const placeholder = !session
     ? landing.starting
@@ -237,7 +241,7 @@ export function Composer() {
       : session.preparing
         ? "正在准备发送，可先写下一条…"
         : running
-          ? runningPlaceholder(followUp)
+          ? runningPlaceholder(followUp, canSteer)
           : READY_PLACEHOLDER;
 
   useEffect(() => {
@@ -316,7 +320,7 @@ export function Composer() {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       // A handoff has not started the model turn; keep a new draft rather than pretending to steer or queue it.
-      if (!session.preparing) send(session.id, e.ctrlKey || e.metaKey ? otherHow(followUp) : followUp);
+      if (!session.preparing) send(session.id, canSteer && (e.ctrlKey || e.metaKey) ? otherHow(followUp) : followUp);
     } else if (e.key === "Escape" && running) {
       e.preventDefault();
       stop(session.id);
@@ -465,8 +469,8 @@ export function Composer() {
           {running ? (
             <>
               {hasContent && !session?.preparing &&
-                [otherHow(followUp), followUp].map((how) => (
-                  <Tip key={how} text={`${HOW[how].what}${how === followUp ? "（Enter）" : "（Ctrl+Enter）"}`} side="top">
+                followUps.map((how) => (
+                  <Tip key={how} text={`${queueReason}${HOW[how].what}${how === followUp ? "（Enter）" : "（Ctrl+Enter）"}`} side="top">
                     <button type="button" className={`send how${how === followUp ? "" : " alt"}`} onClick={() => session && send(session.id, how)} aria-label={HOW[how].label}>
                       {HOW[how].label}
                     </button>

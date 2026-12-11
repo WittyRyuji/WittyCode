@@ -250,22 +250,7 @@ class Fake:
                 self.initialized = True
                 capabilities = params.get("clientCapabilities")
                 self.client_capabilities = capabilities if isinstance(capabilities, dict) else {}
-                result: Any = {
-                    "protocolVersion": 1,
-                    "agentCapabilities": {
-                        "loadSession": True,
-                        "promptCapabilities": {
-                            "image": True,
-                            "audio": False,
-                            "embeddedContext": True,
-                        },
-                        "sessionCapabilities": {"list": {}, "delete": {}, "close": {}},
-                        "_meta": {"cognition.ai/midTurnPrompts": True},
-                    },
-                    "authMethods": [{"id": "devin-browser", "name": "Log in with browser"}],
-                }
-                if "FAKE_DEVIN_CAPABILITIES" in os.environ:
-                    result["agentCapabilities"] = json.loads(os.environ["FAKE_DEVIN_CAPABILITIES"])
+                result: Any = self.m_initialize(params)
             elif not self.initialized:
                 raise RpcError(-32600, "Not initialized")
             elif method == "session/prompt":
@@ -289,6 +274,21 @@ class Fake:
             self.send({"id": request_id, "error": {"code": error.code, "message": error.message}})
             return
         self.send({"id": request_id, "result": result})
+
+    def m_initialize(self, params):
+        result = {
+            "protocolVersion": 1,
+            "agentCapabilities": {
+                "loadSession": True,
+                "promptCapabilities": {"image": True, "audio": False, "embeddedContext": True},
+                "sessionCapabilities": {"list": {}, "delete": {}, "close": {}},
+                "_meta": {"cognition.ai/midTurnPrompts": True},
+            },
+            "authMethods": [{"id": "devin-browser", "name": "Log in with browser"}],
+        }
+        if "FAKE_DEVIN_CAPABILITIES" in os.environ:
+            result["agentCapabilities"] = json.loads(os.environ["FAKE_DEVIN_CAPABILITIES"])
+        return result
 
     # ------------------------------------------------------------------ sessions
 

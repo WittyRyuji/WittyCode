@@ -95,6 +95,32 @@ class PromptDelivery:
             self.pending -= 1
 
 
+class PromptTurn:
+    """Reserve inputs before scheduling them and settle one native turn after all replies."""
+
+    def __init__(self):
+        self.pending = 0
+        self.closed = False
+        self.first = asyncio.Event()
+        self.done = asyncio.Event()
+
+    def reserve(self) -> bool:
+        if self.closed:
+            return False
+        self.pending += 1
+        return True
+
+    def settle(self) -> None:
+        self.pending -= 1
+        if self.pending == 0:
+            self.close()
+
+    def close(self) -> None:
+        self.closed = True
+        self.first.set()
+        self.done.set()
+
+
 class NativeTurns:
     """One native ACP turn from sending to settlement, for the controller that owns the session.
 
@@ -166,14 +192,15 @@ class NativeTurns:
         host.input_receipt.bind(turn, payload)
         host._turn = turn
         host._turn_done = asyncio.Event()
-        host._outstanding, host._stop = 0, None
+        host.prompt_turn, host._stop = PromptTurn(), None
+        host.prompt_turn.reserve()
         host._calls.clear()
         host._block = ""
         host.transcript.set_working_state("thinking")
-        done = host._turn_done
+        done, prompts = host._turn_done, host.prompt_turn
         host.execution = start_turn(
             host._spawn,
-            lambda: self.drive(turn, payload.text, payload.attachments, done),
+            lambda: self.drive(turn, payload.text, payload.attachments, done, prompts),
             status=turn.result_status,
             cancel=lambda: self.request_stop(turn),
             discard=lambda: self.discard_unstarted(turn),
@@ -188,10 +215,11 @@ class NativeTurns:
         sent: str,
         attachments: Sequence[Attachment],
         done: asyncio.Event,
+        prompts: PromptTurn,
     ) -> None:
         """Submit the native turn once and wait for all adopted inputs to settle."""
 
-        await self.run_prompt(turn, sent, attachments, None)
+        await self.run_prompt(turn, sent, attachments, None, prompts)
         await done.wait()
 
     def request_stop(self, turn: Turn) -> None:
@@ -212,10 +240,25 @@ class NativeTurns:
             self.end_turn(turn)
 
     async def run_prompt(
-        self, turn: Turn, sent: str, attachments: Sequence[Attachment], steer: UserBlock | None
+        self,
+        turn: Turn,
+        sent: str,
+        attachments: Sequence[Attachment],
+        steer: UserBlock | None,
+        prompts: PromptTurn,
     ) -> None:
         """One ``session/prompt``: it is answered when the turn is over (all prompts sent to a turn are answered together)."""
         host = self.host
+        if steer is not None:
+            await prompts.first.wait()
+        if host._turn is not turn or host._close_requested:
+            prompts.settle()
+            if steer is not None:
+                host.transcript.remove_steer(turn, steer)
+                host._unadopted.append((steer.text, tuple(steer.attachments)))
+                host._notify("steer")
+                host._changed()
+            return
         if host.transport.parked:
             host._wake_task = asyncio.current_task()
             try:
@@ -232,37 +275,41 @@ class NativeTurns:
                             f"恢复 {host.profile.name} 会话失败，消息没有发出：{friendly_failure(error, backend=host.profile.name)}"
                         )
                     self.end_turn(turn)
+                prompts.settle()
                 if isinstance(error, asyncio.CancelledError):
                     raise
                 return
             finally:
                 host._wake_task = None
         if host._turn is not turn or host._close_requested:
+            prompts.settle()
             return
-        host._outstanding += 1
         try:
             assert host.session_id is not None
+            if steer is None:
+                prompts.first.set()
             result = await host.delivery.submit(
                 host.transport.client,
                 host.session_id,
                 items.prompt_blocks(sent, attachments, extensions=host.profile.extensions),
             )
         except asyncio.CancelledError:
+            prompts.settle()
             if host._turn is turn:
                 host.transcript.abort_turn("本轮已取消。")
                 self.end_turn(turn)
             raise
         except Exception as error:
+            prompts.settle()
             if host._turn is turn:
-                host._outstanding -= 1
                 self.prompt_failed(turn, error, steer)
             return
+        prompts.settle()
         if host._turn is not turn:
             return  # The native reply belongs to the stopped turn, not to a later one.
-        host._outstanding -= 1
         if host._stop is None or not steer:
             host._stop = result if isinstance(result, Mapping) else {}
-        if host._outstanding <= 0:
+        if prompts.closed:
             self.complete(turn)
 
     def prompt_failed(self, turn: Turn, error: BaseException, steer: UserBlock | None) -> None:
@@ -279,7 +326,7 @@ class NativeTurns:
             )
             host._notify("steer")
             host._changed()
-            if host._outstanding <= 0:
+            if host.prompt_turn.closed:
                 self.complete(turn)
             return
         if isinstance(error, ValueError):
@@ -353,7 +400,8 @@ class NativeTurns:
             recalled=host.recalled,
         )
         host._turn = None
-        host._outstanding, host._stop = 0, None
+        host.prompt_turn.close()
+        host._stop = None
         host._calls.clear()
         host._outputs.clear()
         host._exits.clear()
@@ -399,11 +447,13 @@ class NativeTurns:
             PromptEvent(host.engine, host.project, text, frozenset(host.recalled))
         )
         sent = text + wrap_context(context.text)
+        if not host.prompt_turn.reserve():
+            return SteerOutcome(False, over=True)
         block = host.transcript.add_steer(turn, text, attachments, pending=False)
         if context.notice:
             host.transcript.add_notice(context.notice)
         host._changed()
-        host._spawn(self.run_prompt(turn, sent, attachments, block))
+        host._spawn(self.run_prompt(turn, sent, attachments, block, host.prompt_turn))
         return SteerOutcome(True)
 
     def take_unadopted(self) -> list[tuple[str, tuple[Attachment, ...]]]:

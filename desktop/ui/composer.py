@@ -321,9 +321,7 @@ class ComposerPanel:
     def unadopted(self, session):
         take = getattr(session.controller, "take_unadopted", None)
         if take and (items := take()):
-            self.restore(
-                session, items, "引导没有来得及生效（本轮已经结束或被停止），内容已放回输入框。"
-            )
+            self.restore(session, items, "引导未被当前回合采纳，内容已放回输入框。")
 
     def returned(self, session, settlement):
         items = settlement.items
