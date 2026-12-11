@@ -75,6 +75,7 @@ def test_native_permission_modes_are_injected_for_configuration_restore_and_chan
         model_option="native-model",
         thought_option="native-effort",
         mode_option="native-access",
+        spec_mode="",
         side_level="review",
         account_field="accountId",
         extensions=DevinSessionProfile().extensions,

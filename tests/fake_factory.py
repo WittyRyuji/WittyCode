@@ -1,13 +1,11 @@
 # --------------------------------------------------------------------------
-# Info      :   A local Factory stream-jsonrpc peer.
-# Author    :   Ryuji  ryuji@wittyloong.com
-# Date      :   2026-11-13
-# Guide     :   Imported by tests only; product code never imports it.
+# Info      :   A local, account-free Factory ACP v1 peer.
+# Author    :   WittyCode contributors
+# Date      :   2026-12-11
+# Guide     :   Exercise real stdio, multiplexed sessions and native replay without model calls.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""A local Factory stream-jsonrpc peer. Validates the native wire contract, never imports the Factory SDK."""
-
 import json
 import os
 from pathlib import Path
@@ -16,254 +14,263 @@ import uuid
 
 ROOT = Path(os.environ["FAKE_FACTORY_HOME"])
 ROOT.mkdir(parents=True, exist_ok=True)
-settings = {
-    "modelId": "demo-model",
-    "reasoningEffort": "medium",
-    "autonomyLevel": "off",
-    "interactionMode": "auto",
-}
-session = {
-    "messages": [],
-    "tokenUsage": {"inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0},
-}
-native = ""
-pending = ""
-
-
-def write(message):
-    kind = (
-        "request"
-        if "method" in message and "id" in message
-        else "notification"
-        if "method" in message
-        else "response"
-    )
-    print(
-        json.dumps(
-            {
-                "jsonrpc": "2.0",
-                "factoryApiVersion": "1.0.0",
-                "factoryProtocolVersion": "1.221.0",
-                "type": kind,
-                **message,
-            }
-        ),
-        flush=True,
-    )
-
-
-def notify(kind, **data):
-    write(
-        {
-            "method": "droid.session_notification",
-            "params": {"sessionId": native, "notification": {"type": kind, **data}},
-        }
-    )
-
-
-def finish(*, reason="completed", text="Factory local answer."):
-    session["title"] = "Factory demo task"
-    notify("session_title_updated", title=session["title"])
-    session["messages"].append(
-        {"id": "assistant-demo", "role": "assistant", "content": [{"type": "text", "text": text}]}
-    )
-    notify("assistant_text_delta", messageId="assistant-demo", blockIndex=0, textDelta=text)
-    notify("assistant_text_complete", messageId="assistant-demo", blockIndex=0)
-    use = {"inputTokens": 100, "outputTokens": 10, "cacheReadTokens": 20}
-    for key, value in use.items():
-        session["tokenUsage"][key] += value
-    notify("session_token_usage_changed", tokenUsage=session["tokenUsage"], lastCallTokenUsage=use)
-    notify(
-        "agent_turn_completed",
-        reason=reason,
-        tokenUsage=use,
-        cumulativeTokenUsage=session["tokenUsage"],
-    )
-    (ROOT / (native + ".json")).write_text(
-        json.dumps({"session": session, "settings": settings}), encoding="utf-8"
-    )
-
-
-sys.stdin.reconfigure(
-    encoding="utf-8"
-)  # the client writes UTF-8 lines; a pipe would otherwise decode them in the ANSI code page
 receipts = ROOT / "receipts"
 receipts.mkdir(exist_ok=True)
 peer_id = uuid.uuid4().hex
+sessions = {}
+pending = {}
+questions = {}
+WINDOW = int(os.environ.get("FAKE_FACTORY_WINDOW", "64000"))
+MODELS = [
+    {
+        "id": "demo-model",
+        "displayName": "Factory Demo",
+        "contextWindow": 64000,
+        "supportedReasoningEfforts": ["low", "medium", "high"],
+        "defaultReasoningEffort": "medium",
+    }
+]
+
+
+def write(**message):
+    print(json.dumps({"jsonrpc": "2.0", **message}), flush=True)
+
+
+def update(sid, session_update, **data):
+    write(
+        method="session/update",
+        params={"sessionId": sid, "update": {"sessionUpdate": session_update, **data}},
+    )
+
+
+def options(session):
+    values = session["settings"]
+    return [
+        {
+            "id": key,
+            "type": "select",
+            "currentValue": values[key],
+            "options": [{"value": value, "name": value} for value in offered],
+        }
+        for key, offered in (
+            ("model", ["demo-model"]),
+            ("reasoning_effort", ["low", "medium", "high"]),
+            ("autonomy_level", ["normal", "spec", "auto-low", "auto-medium", "auto-high"]),
+        )
+    ]
+
+
+def save(sid):
+    (ROOT / (sid + ".json")).write_text(json.dumps(sessions[sid]), encoding="utf-8")
+
+
+def finish(sid, *, reason="end_turn", text="Factory local answer."):
+    session = sessions[sid]
+    if reason == "end_turn":
+        session["title"] = "Factory demo task"
+        update(sid, "session_info_update", title=session["title"])
+        update(sid, "agent_message_chunk", content={"type": "text", "text": text})
+        session["messages"].append({"role": "assistant", "text": text})
+        session["used"] += 130
+        update(
+            sid,
+            "usage_update",
+            used=session["used"],
+            size=WINDOW,
+            _meta={"factory": {"credits": 1.25, "contextUsageRatio": session["used"] / WINDOW}},
+        )
+    save(sid)
+    for request in pending.pop(sid, []):
+        write(id=request, result={"stopReason": reason})
+
+
+def replay(sid):
+    session = sessions[sid]
+    for message in session["messages"]:
+        if message["role"] == "user":
+            for content in message["prompt"]:
+                if content["type"] == "text":
+                    update(sid, "user_message_chunk", content=content, messageId=message["id"])
+        else:
+            update(sid, "agent_message_chunk", content={"type": "text", "text": message["text"]})
+    update(sid, "session_info_update", title=session.get("title", ""))
+    if session["used"]:
+        update(sid, "usage_update", used=session["used"], size=WINDOW)
+
+
+sys.stdin.reconfigure(encoding="utf-8")
 for sequence, line in enumerate(sys.stdin):
     message = json.loads(line)
-    assert message.get("jsonrpc") == "2.0"
-    assert message.get("factoryApiVersion") == "1.0.0"
-    assert message.get("factoryProtocolVersion") == "1.221.0"
-    method = message.get("method")
-    params = message.get("params", {})
-    allowed = {
-        "droid.list_models": {"includeDisabled"},
-        "droid.initialize_session": {
-            "machineId",
-            "cwd",
-            "mcpServers",
-            "autonomyLevel",
-            "interactionMode",
-            "modelId",
-            "reasoningEffort",
-        },
-        "droid.load_session": {"sessionId", "mcpServers"},
-        "droid.add_user_message": {"messageId", "text", "images", "files"},
-        "droid.update_session_settings": {
-            "modelId",
-            "reasoningEffort",
-            "autonomyLevel",
-            "interactionMode",
-        },
-        "droid.interrupt_session": set(),
-    }
-    if method:
-        assert method in allowed and set(params) <= allowed[method]
-        for server in params.get("mcpServers", []):
-            assert set(server) <= {"name", "command", "args", "env"}, (
-                "stdio MCP has no type discriminator"
-            )
-            assert server.get("name") and server.get("command")
-        for image in params.get("images", []):
-            assert set(image) == {"type", "mediaType", "data"} and image["type"] == "base64"
-        for document in params.get("files", []):
-            assert document.get("mediaType") == "application/pdf" and document["type"] == "base64"
-    if not method:
-        assert message.get("type") == "response"
-        if pending == "permission":
-            if message.get("result", {}).get("selectedOption") == "cancel":
-                notify(
-                    "agent_turn_completed",
-                    reason="cancelled",
-                    tokenUsage={"inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0},
-                )
-            else:
-                notify(
-                    "tool_result",
-                    toolUseId="tool-demo",
-                    content="done",
-                    isError=False,
-                    messageId="tool-result",
-                )
-                finish()
-        elif pending == "question":
-            assert "answers" in message.get("result", {})
-            finish()
-        pending = ""
-        continue
-    assert message.get("type") == "request"
-    assert isinstance(message["id"], str)
-    uuid.UUID(message["id"])
-    # The model-list and resume processes can write at the same time. Each received call owns a file.
+    assert message.get("jsonrpc") == "2.0" and "factoryProtocolVersion" not in message
+    method, params = message.get("method"), message.get("params", {})
+    request = message.get("id")
     receipt = receipts / f"{peer_id}-{sequence:08}.json"
-    pending_receipt = receipt.with_suffix(".tmp")
-    pending_receipt.write_text(json.dumps({"method": method, "params": params}), encoding="utf-8")
-    pending_receipt.replace(receipt)
+    draft = receipt.with_suffix(".tmp")
+    draft.write_text(json.dumps({"method": method, "params": params}), encoding="utf-8")
+    draft.replace(receipt)
+    if method is None:
+        sid, kind = questions.pop(request)
+        result = message.get("result", {})
+        if kind == "permission":
+            outcome = result.get("outcome", {})
+            if outcome.get("outcome") == "cancelled" or outcome.get("optionId") == "cancel":
+                finish(sid, reason="cancelled")
+            else:
+                update(
+                    sid,
+                    "tool_call_update",
+                    toolCallId="tool-demo",
+                    status="completed",
+                    content=[{"type": "content", "content": {"type": "text", "text": "done"}}],
+                )
+                finish(sid)
+        else:
+            assert result.get("action") in ("accept", "decline", "cancel")
+            finish(sid)
+        continue
     result = {}
-    if method == "droid.list_models":
+    if method == "initialize":
+        assert params["protocolVersion"] == 1
         result = {
-            "models": [
-                {
-                    "id": "demo-model",
-                    "displayName": "Factory Demo",
-                    "supportedReasoningEfforts": ["low", "medium", "high"],
-                    "defaultReasoningEffort": "medium",
-                }
-            ]
+            "protocolVersion": 1,
+            "agentCapabilities": {
+                "loadSession": True,
+                "sessionCapabilities": {"list": {}, "close": {}},
+                "_meta": {"factory": {"promptWhileRunning": True, "modelsList": True}},
+            },
         }
-    elif method == "droid.initialize_session":
-        assert params["cwd"] and params["machineId"]
-        assert params["autonomyLevel"] in ("off", "low", "medium", "high")
-        native = "demo-" + uuid.uuid4().hex
-        settings.update({key: value for key, value in params.items() if key in settings})
-        result = {"sessionId": native, "session": session, "settings": settings}
-    elif method == "droid.load_session":
-        native = params["sessionId"]
-        loaded = json.loads((ROOT / (native + ".json")).read_text(encoding="utf-8"))
-        session, settings = loaded["session"], loaded["settings"]
-        result = {"session": session, "settings": settings}
-    elif method == "droid.update_session_settings":
-        settings.update(params)
-    elif method == "droid.add_user_message":
-        assert params["text"]
-        if "[reject]" in params["text"]:
-            write(
-                {"id": message["id"], "error": {"code": -32602, "message": "Demo prompt refused"}}
-            )
+    elif method == "auth/status":
+        result = {
+            "state": "unauthenticated"
+            if os.environ.get("FAKE_FACTORY_SIGNED_OUT")
+            else "authenticated"
+        }
+    elif method == "_factory/models/list":
+        result = {"models": MODELS}
+    elif method == "session/new":
+        assert Path(params["cwd"]).is_absolute()
+        for server in params["mcpServers"]:
+            assert isinstance(server["env"], list)
+        sid = "demo-" + uuid.uuid4().hex
+        sessions[sid] = {
+            "cwd": params["cwd"],
+            "messages": [],
+            "used": 0,
+            "settings": {
+                "model": "demo-model",
+                "reasoning_effort": "medium",
+                "autonomy_level": "normal",
+            },
+        }
+        save(sid)
+        result = {"sessionId": sid, "configOptions": options(sessions[sid])}
+    elif method == "session/load":
+        sid = params["sessionId"]
+        sessions[sid] = json.loads((ROOT / (sid + ".json")).read_text("utf-8"))
+        assert sessions[sid]["cwd"].casefold() == params["cwd"].casefold()
+        replay(sid)
+        result = {"configOptions": options(sessions[sid])}
+    elif method in ("session/set_config_option", "session/set_mode"):
+        sid = params["sessionId"]
+        key = params.get("configId", "autonomy_level")
+        value = params.get("value", params.get("modeId"))
+        if value == "unavailable":
+            write(id=request, error={"code": -32602, "message": "model unavailable"})
             continue
-        session["messages"].append(
-            {
-                "id": params["messageId"],
-                "role": "user",
-                "content": [{"type": "text", "text": params["text"]}],
+        sessions[sid]["settings"][key] = value
+        save(sid)
+        result = {"configOptions": options(sessions[sid])}
+        update(sid, "config_option_update", configOptions=result["configOptions"])
+    elif method == "session/prompt":
+        sid = params["sessionId"]
+        prompt = params["prompt"]
+        text = "\n".join(block.get("text", "") for block in prompt if block["type"] == "text")
+        if "[reject]" in text:
+            write(id=request, error={"code": -32602, "message": "test prompt rejected"})
+            continue
+        mid = uuid.uuid4().hex
+        sessions[sid]["messages"].append({"id": mid, "role": "user", "prompt": prompt})
+        save(sid)
+        pending.setdefault(sid, []).append(request)
+        if "[disconnect]" in text:
+            raise SystemExit(17)
+        if "[error]" in text:
+            pending.pop(sid)
+            write(id=request, error={"code": -32000, "message": "model authentication failed"})
+        elif "[hold]" in text:
+            update(sid, "agent_thought_chunk", content={"type": "text", "text": "Working."})
+            continue
+        elif "[permission]" in text:
+            questions["approve-" + sid] = sid, "permission"
+            call = {
+                "toolCallId": "tool-demo",
+                "name": "Execute",
+                "kind": "execute",
+                "rawInput": {"command": "echo local"},
             }
-        )
-        (ROOT / (native + ".json")).write_text(
-            json.dumps({"session": session, "settings": settings}), encoding="utf-8"
-        )
-    elif method == "droid.interrupt_session":
-        if "[stop-error]" in session["messages"][-1]["content"][0]["text"]:
+            update(sid, "tool_call", **call, status="pending")
             write(
-                {
-                    "id": message["id"],
-                    "error": {"code": -32603, "message": "Demo stop not confirmed"},
-                }
+                id="approve-" + sid,
+                method="session/request_permission",
+                params={
+                    "sessionId": sid,
+                    "toolCall": call,
+                    "options": [
+                        {"optionId": "proceed_once", "name": "Allow", "kind": "allow_once"},
+                        {"optionId": "cancel", "name": "Cancel", "kind": "reject_once"},
+                    ],
+                },
             )
-            continue
-        notify(
-            "agent_turn_completed",
-            reason="cancelled",
-            tokenUsage={"inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0},
-        )
-    write({"id": message["id"], "result": result})
-    if method == "droid.add_user_message":
-        if "[hold]" in params["text"]:
-            continue
-        if "[permission]" in params["text"]:
-            pending = "permission"
+        elif "[question]" in text:
+            questions["question-" + sid] = sid, "question"
             write(
-                {
-                    "id": "permission-demo",
-                    "method": "droid.request_permission",
-                    "params": {
-                        "toolUses": [
-                            {
-                                "toolUse": {
-                                    "type": "tool_use",
-                                    "id": "tool-demo",
-                                    "name": "Execute",
-                                    "input": {"command": "python --version"},
-                                }
+                id="question-" + sid,
+                method="elicitation/create",
+                params={
+                    "sessionId": sid,
+                    "mode": "form",
+                    "message": "Choose output style",
+                    "requestedSchema": {
+                        "type": "object",
+                        "properties": {
+                            "style": {
+                                "type": "string",
+                                "title": "Style",
+                                "enum": ["Compact", "Detailed"],
                             }
-                        ],
-                        "options": [
-                            {"value": "proceed_once", "label": "Allow once"},
-                            {"value": "cancel", "label": "Reject"},
-                        ],
+                        },
+                        "required": ["style"],
                     },
-                }
-            )
-        elif "[design]" in params["text"]:
-            finish(reason="spec_handoff", text="Check inventory before saving the report.")
-        elif "[question]" in params["text"]:
-            pending = "question"
-            write(
-                {
-                    "id": "question-demo",
-                    "method": "droid.ask_user",
-                    "params": {
-                        "toolCallId": "question-tool",
-                        "questions": [
-                            {
-                                "index": 1,
-                                "topic": "Layout",
-                                "question": "Which layout?",
-                                "options": ["Compact", "Wide"],
-                            }
-                        ],
-                    },
-                }
+                },
             )
         else:
-            finish()
+            if "[design]" in text:
+                update(
+                    sid,
+                    "plan",
+                    entries=[
+                        {
+                            "content": "Check inventory before saving the report.",
+                            "status": "pending",
+                        }
+                    ],
+                )
+            finish(
+                sid,
+                text="Check inventory before saving the report."
+                if "[design]" in text
+                else "Factory local answer.",
+            )
+        continue
+    elif method in ("session/cancel", "session/close"):
+        sid = params["sessionId"]
+        if method == "session/cancel" and any(
+            "[stop-error]" in json.dumps(m) for m in sessions[sid]["messages"]
+        ):
+            raise SystemExit(18)
+        if pending.get(sid):
+            finish(sid, reason="cancelled")
+    else:
+        raise AssertionError(method)
+    if request is not None:
+        write(id=request, result=result)

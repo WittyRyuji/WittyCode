@@ -460,22 +460,33 @@ def test_native_send_resumes_once_after_local_only_browsing(
             row = "fy:" + sid
             folder = tmp_path / "peer"
             folder.mkdir()
-            messages = [
-                {"role": "user", "content": [{"type": "text", "text": f"body-{i:03}"}]}
-                for i in range(1, 101)
-            ]
+            messages = []
+            for i in range(1, 101):
+                messages.extend(
+                    [
+                        {
+                            "id": str(i),
+                            "role": "user",
+                            "prompt": [{"type": "text", "text": f"body-{i:03}"}],
+                        },
+                        {"role": "assistant", "text": "Done"},
+                    ]
+                )
             session = {
+                "cwd": str(project),
                 "messages": messages,
                 "title": "History",
-                "tokenUsage": {"inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0},
+                "used": 0,
+                "settings": {
+                    "model": "demo-model",
+                    "reasoning_effort": "medium",
+                    "autonomy_level": "normal",
+                },
             }
-            (folder / (sid + ".json")).write_text(
-                json.dumps({"session": session, "settings": {"modelId": "demo-model"}}),
-                encoding="utf-8",
-            )
+            (folder / (sid + ".json")).write_text(json.dumps(session), encoding="utf-8")
 
             def resumes():
-                return [r for r in peer_requests(folder) if r["method"] == "droid.load_session"]
+                return [r for r in peer_requests(folder) if r["method"] == "session/load"]
 
         core, _, events, _, _ = make_core(tmp_path, cache=cache, **{backend + "_engine": engine})
         engine.settings = core.settings

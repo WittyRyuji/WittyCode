@@ -46,7 +46,7 @@ def make_devin(settings: AppSettings, root: Path, open_url) -> Any:
     from core.fusion.summary import devin_advisory
 
     engine = DevinEngine(acp_values(settings), profile_root=root, open_url=open_url)
-    engine.rating_stream = partial(devin_advisory, engine, root)
+    engine.rating_stream = partial(devin_advisory, engine)
     return engine
 
 
@@ -82,7 +82,7 @@ def make_chatgpt(
 def make_factory(settings: AppSettings, root: Path) -> Any:
     """Build the native Factory binding using the existing settings root."""
 
-    from core.provider.factory_engine import FactoryEngine
+    from core.provider.factory.engine import FactoryEngine
 
     from core.fusion.factory_seat import advisory
 

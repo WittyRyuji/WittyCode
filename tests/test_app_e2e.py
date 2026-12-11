@@ -1891,7 +1891,7 @@ def test_the_devin_program_path_is_set_from_the_settings(tmp_path):
 
 
 def test_factory_program_path_matches_devin_and_is_separate_from_models(tmp_path):
-    from core.provider.factory_engine import FactoryEngine
+    from core.provider.factory.engine import FactoryEngine
 
     async def scenario():
         detected = r"C:\Demo\Factory\resources\bin\droid.exe"
@@ -1968,7 +1968,7 @@ def test_factory_program_path_matches_devin_and_is_separate_from_models(tmp_path
 
 
 def test_factory_redetect_puts_newly_discovered_models_in_the_menu(tmp_path, monkeypatch):
-    from core.provider.factory_engine import FactoryEngine
+    from core.provider.factory.engine import FactoryEngine
 
     async def scenario():
         detected = None

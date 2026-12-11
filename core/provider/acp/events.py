@@ -100,16 +100,16 @@ class AcpEvents:
         elif kind == "usage_update":
             self._on_usage(update)
         elif kind == "config_option_update":
-            before = (self.selection.model, self.reasoning, self.autonomy)
+            before = (self.selection.model, self.reasoning, self.autonomy, self.selection.mode)
             self._learn(update.get("configOptions"))
-            if (self.selection.model, self.reasoning, self.autonomy) != before:
+            if (self.selection.model, self.reasoning, self.autonomy, self.selection.mode) != before:
                 self.transcript.model = self.selection.model or self.transcript.model
                 self._changed()
                 self._notify("settings")
         elif kind == "current_mode_update":
-            level = self.selection.profile.policy.level_of(update.get("currentModeId"))
-            if level and level != self.autonomy:
-                self.selection.autonomy = level
+            before = (self.autonomy, self.selection.mode)
+            self.selection.observe_mode(update.get("currentModeId"))
+            if (self.autonomy, self.selection.mode) != before:
                 self._changed()
                 self._notify("settings")
 

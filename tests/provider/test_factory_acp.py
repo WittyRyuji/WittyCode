@@ -1,0 +1,233 @@
+# --------------------------------------------------------------------------
+# Info      :   Factory's thin ACP profile on a real local stdio process.
+# Author    :   WittyCode contributors
+# Date      :   2026-12-11
+# Guide     :   No account, installed CLI or model inference is used here.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+import asyncio
+
+import pytest
+
+from core.provider.acp.session import AcpSession, AcpSessions
+from core.provider.factory import policy
+from core.provider.factory.engine import FactoryEngine
+from core.session.meter.token_count import Tokens, UsageLedger
+from core.session.state import SessionState
+from tests.fakes import until
+from tests.test_factory import engine_for, peer_requests
+
+
+@pytest.mark.parametrize(
+    "level,native",
+    [("off", "normal"), ("low", "auto-low"), ("medium", "auto-medium"), ("high", "auto-high")],
+)
+def test_factory_permission_profile_matches_native_modes(level, native):
+    assert policy.to_native(level) == native
+    assert policy.normalize_level(native) == policy.level_of(native) == level
+
+
+def test_factory_sessions_share_the_acp_registry_process_and_running_turn(tmp_path):
+    async def scenario():
+        engine, _, project = engine_for(tmp_path)
+        try:
+            first, second = await asyncio.gather(engine.open_new(project), engine.open_new(project))
+            assert type(first) is type(second) is AcpSession
+            assert FactoryEngine.open_new is AcpSessions.open_new
+            assert first.rpc_client is second.rpc_client
+            assert first.can_steer and second.can_steer
+            assert first.send_prompt("[hold] first")
+            handle, turn = first.execution, first.transcript.active_turn
+            await until(lambda: first.history_ready)
+            assert second.send_prompt("second independent session")
+            assert await second.execution.wait() == (0, "done")
+            assert first.busy and first.transcript.active_turn is turn and not handle.done()
+            assert (await first.steer("finish the first session")).ok
+            assert await handle.wait() == (0, "done")
+            assert first.execution is handle and len(first.transcript.turns) == 1
+            assert [block.text for block in turn.blocks if block.kind == "user"] == [
+                "[hold] first",
+                "finish the first session",
+            ]
+            await engine.list_models()
+            assert first.context.window == second.context.window == 64000
+            assert first.usage_series() == second.usage_series() == {}
+            calls = peer_requests(tmp_path / "peer")
+            assert sum(row["method"] == "initialize" for row in calls) == 1
+            assert sum(row["method"] == "session/prompt" for row in calls) == 3
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_factory_model_effort_spec_and_permissions_are_acknowledged_by_acp(tmp_path):
+    async def scenario():
+        engine, _, project = engine_for(tmp_path)
+        try:
+            controller = await engine.open_new(
+                project, model="demo-model", reasoning="high", autonomy="medium", mode="spec"
+            )
+            assert controller.state is SessionState.READY
+            assert controller.live_settings().mode == "spec"
+            assert controller.reasoning == "high" and controller.autonomy == "medium"
+            assert await controller.update_settings(mode="auto")
+            assert controller.live_settings().mode == "auto" and controller.autonomy == "medium"
+            assert controller.send_prompt("[hold] change while running")
+            await until(lambda: controller.history_ready)
+            assert await controller.update_settings(
+                model="demo-model", reasoning="low", autonomy="high"
+            )
+            assert (
+                controller.reasoning == "low" and controller.autonomy == "high" and controller.busy
+            )
+            await controller.interrupt()
+            modes = [
+                row["params"]["modeId"]
+                for row in peer_requests(tmp_path / "peer")
+                if row["method"] == "session/set_mode"
+            ]
+            assert modes == ["spec", "auto-medium", "auto-high"]
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_factory_idle_wake_reuses_native_history_and_index_browse_starts_nothing(tmp_path):
+    async def scenario():
+        engine, _, project = engine_for(tmp_path)
+        try:
+            assert await engine.list_sessions(project) == []
+            assert not (tmp_path / "peer").exists()
+            controller = await engine.open_new(project)
+            assert controller.send_prompt("first saved prompt")
+            await controller.execution.wait()
+            native, client = controller.session_id, controller.rpc_client
+            await until(lambda: not controller._background)
+            await controller.transport.park()
+            assert controller.transport.parked and not client.running
+            before = engine.index.path.read_bytes()
+            assert [row.id for row in await engine.list_sessions(project)] == [native]
+            assert engine.index.path.read_bytes() == before and not engine.running
+            assert controller.send_prompt("wake exactly once")
+            assert await controller.execution.wait() == (0, "done")
+            assert controller.session_id == native and controller.rpc_client is not client
+            assert [turn.user_block.text for turn in controller.transcript.turns] == [
+                "first saved prompt",
+                "wake exactly once",
+            ]
+            calls = peer_requests(tmp_path / "peer")
+            assert sum(row["method"] == "session/load" for row in calls) == 1
+            assert sum(row["method"] == "session/prompt" for row in calls) == 2
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_factory_legacy_index_counters_remain_one_idempotent_series(tmp_path):
+    async def scenario():
+        engine, _, project = engine_for(tmp_path)
+        controller = await engine.open_new(project)
+        assert controller.send_prompt("seed native history")
+        await controller.execution.wait()
+        native = controller.session_id
+        await engine.close_all()
+        legacy = Tokens(70, 10, None, 20)
+        restarted, _, _ = engine_for(tmp_path)
+        cached = restarted.index.get(project, native)
+        restarted.index.save(
+            native,
+            {**cached, "usage": legacy.to_json(), "models": {"demo-model": legacy.to_json()}},
+        )
+        try:
+            restored = await restarted.open_saved(project, native)
+            assert restored.usage_series() == {"self": legacy}
+            assert restored.usage_model_series() == {"model:demo-model": ("demo-model", legacy)}
+            ledger = UsageLedger()
+            ledger.observe(restored, lambda model: "factory:" + model)
+            ledger.observe(restored, lambda model: "factory:" + model)
+            assert ledger.total == legacy
+            assert restored.send_prompt("ACP does not invent token counters")
+            await restored.execution.wait()
+            assert restored.usage_series() == {"self": legacy}
+        finally:
+            await restarted.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_factory_signed_out_starts_no_session_or_prompt(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_FACTORY_SIGNED_OUT", "1")
+
+    async def scenario():
+        engine, _, project = engine_for(tmp_path)
+        try:
+            controller = await engine.open_new(project)
+            assert controller.state is SessionState.CLOSED and "登录" in controller.last_error
+            calls = peer_requests(tmp_path / "peer")
+            assert [row["method"] for row in calls] == ["initialize", "auth/status"]
+            assert not engine.running
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_factory_auxiliary_usage_is_not_rebooked_as_a_native_index_counter(tmp_path):
+    from core.provider.inference import Finished, TextDone, Usage
+
+    async def scenario():
+        engine, _, project = engine_for(tmp_path)
+
+        async def rate(owner_project, request):
+            assert owner_project == project and request["model"] == "demo-model"
+            yield TextDone(
+                "score", '{"goal":8,"evidence":0,"citations":[],"reason":"Local check."}'
+            )
+            yield Finished(Usage(input_tokens=13, output_tokens=7))
+
+        engine.rating_stream = rate
+        controller = await engine.open_new(project)
+        try:
+            assert controller.send_prompt("Rate this inventory response.")
+            await controller.execution.wait()
+            await until(lambda: controller.usage is not None)
+            ledger = UsageLedger()
+            ledger.observe(controller, lambda model: "factory:" + model)
+            assert ledger.total.total == 20
+            native = controller.session_id
+            assert "usage" not in engine.index.get(project, native)
+        finally:
+            await engine.close_all()
+        restarted, _, _ = engine_for(tmp_path)
+        try:
+            restored = await restarted.open_saved(project, native)
+            ledger.observe(restored, lambda model: "factory:" + model)
+            assert restored.usage_series() == {} and ledger.total.total == 20
+        finally:
+            await restarted.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_factory_native_usage_window_overrides_directory_metadata(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_FACTORY_WINDOW", "98765")
+
+    async def scenario():
+        engine, _, project = engine_for(tmp_path)
+        try:
+            await engine.list_models()
+            assert engine.model_window("demo-model") == 64000
+            controller = await engine.open_new(project)
+            assert controller.send_prompt("report the native context window")
+            await controller.execution.wait()
+            assert controller.context.window == 98765 and controller.context.used == 130
+            assert engine.model_info("demo-model").context_window == 98765
+            assert controller.usage is None and controller.usage_series() == {}
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())

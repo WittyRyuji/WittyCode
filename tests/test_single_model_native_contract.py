@@ -54,9 +54,9 @@ def test_native_ordinary_turns_reopen_approve_and_cancel(tmp_path, monkeypatch, 
 
             def wire():
                 return [
-                    p["params"]["text"]
+                    json.dumps(p["params"]["prompt"])
                     for p in peer_requests(tmp_path / "peer")
-                    if p["method"] == "droid.add_user_message"
+                    if p["method"] == "session/prompt" and p["params"]["sessionId"] == native
                 ]
         else:
             pytest.fail(f"Missing single-model peer for the registered native engine {backend}")
@@ -72,6 +72,9 @@ def test_native_ordinary_turns_reopen_approve_and_cancel(tmp_path, monkeypatch, 
         )
 
         def uses(tab):
+            if backend == "factory":
+                assert core.views.metadata(tab)["usageModels"] == {}
+                return tab.controller.context.used or 0
             return sum(core.views.metadata(tab)["usageModels"].values())
 
         async def send(cid, text):

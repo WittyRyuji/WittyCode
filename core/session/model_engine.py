@@ -222,10 +222,10 @@ class ModelSessionEngine:
                 return None
             return ModelInfo(
                 model_id,
-                raw.get("displayName") or model_id[8:],
-                tuple(raw.get("supportedReasoningEfforts") or ()),
-                raw.get("defaultReasoningEffort") or "",
-                raw.get("contextWindow"),
+                raw.display_name,
+                raw.efforts,
+                raw.default_effort,
+                raw.context_window,
                 supports_images=False,
             )
         if model_id.startswith("devin:"):

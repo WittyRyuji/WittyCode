@@ -64,6 +64,9 @@ from core.session.state import LiveSettings, SessionState, SteerOutcome
 from core.session.meter.token_count import Tokens, own_output
 from core.session.transcript import Transcript
 from core.session.turn import Turn, UserBlock
+from core.extension.hooks import Hooks
+from core.provider.acp.connection import AcpProcess
+from workspace.project import normalize_folder
 
 if TYPE_CHECKING:
     from core.provider.acp.connection import SessionManager
@@ -73,7 +76,7 @@ log = logging.getLogger(__name__)
 
 @dataclass(eq=False)
 class AcpSession(AcpEvents, SessionHandle):
-    """Owns one Devin session: its transcript, the running turn and the pending approvals."""
+    """Owns one native ACP session: its transcript, running turn and pending approvals."""
 
     manager: SessionManager
     project: Path
@@ -81,7 +84,7 @@ class AcpSession(AcpEvents, SessionHandle):
     transcript: Transcript = field(default_factory=Transcript)
     state: SessionState = SessionState.OPENING
     session_id: str | None = None
-    """The Devin session id (two words, ``cliff-parrotfish``)."""
+    """The opaque session id allocated by the native backend."""
     saved_title: str | None = None
     opened_at: float = field(default_factory=time.time)
     used_at: float = field(default_factory=time.time)
@@ -99,6 +102,8 @@ class AcpSession(AcpEvents, SessionHandle):
     input_receipt: InputReceipt = field(default_factory=InputReceipt)
     recalled: set[str] = field(default_factory=set)
     """What the application's hooks gave this conversation with its messages (ids of notes): not given again."""
+    _usage_baseline: dict[str, Tokens] = field(default_factory=dict)
+    _usage_model_baseline: dict[str, tuple[str, Tokens]] = field(default_factory=dict)
     _turn_usage: dict[str, Tokens] = field(default_factory=dict)
     _turn_models: dict[str, str] = field(default_factory=dict)
     _usage_model: str = ""
@@ -238,14 +243,17 @@ class AcpSession(AcpEvents, SessionHandle):
     def usage(self) -> Tokens | None:
         """What the session's prompts cost altogether (``None`` before any was reported)."""
         total: Tokens | None = None
-        for tokens in self._turn_usage.values():
+        for tokens in self.usage_series().values():
             total = tokens if total is None else total.plus(tokens)
         return total
 
     def usage_series(self) -> dict[str, Tokens]:
         """One series per prompt, named by its user message: a figure never changes once it is reported, and the replay of
         the saved session reports the same ones, so reopening the session adds nothing twice."""
-        return {f"turn:{message_id}": tokens for message_id, tokens in self._turn_usage.items()}
+        return {
+            **self._usage_baseline,
+            **{f"turn:{message_id}": tokens for message_id, tokens in self._turn_usage.items()},
+        }
 
     def usage_pending(self) -> Tokens | None:
         """What the model calls of the running turn have cost so far (each ``usage_update``), before Devin gives the prompt's
@@ -259,9 +267,12 @@ class AcpSession(AcpEvents, SessionHandle):
 
     def usage_model_series(self) -> dict[str, tuple[str, Tokens]]:
         return {
-            f"turn:{key}": (self._turn_models[key], tokens)
-            for key, tokens in self._turn_usage.items()
-            if self._turn_models.get(key)
+            **self._usage_model_baseline,
+            **{
+                f"turn:{key}": (self._turn_models[key], tokens)
+                for key, tokens in self._turn_usage.items()
+                if self._turn_models.get(key)
+            },
         }
 
     def usage_pending_models(self) -> dict[str, Tokens]:
@@ -276,7 +287,10 @@ class AcpSession(AcpEvents, SessionHandle):
         if not self.session_id:
             return None
         return LiveSettings(
-            model=self.model, reasoning=self.reasoning, autonomy=self.autonomy, mode="auto"
+            model=self.model,
+            reasoning=self.reasoning,
+            autonomy=self.autonomy,
+            mode=self.selection.mode,
         )
 
     # ------------------------------------------------------------------ opening
@@ -303,9 +317,9 @@ class AcpSession(AcpEvents, SessionHandle):
         autonomy: Any = None,
         mode: Any = None,
     ) -> bool:
-        """Apply new settings now (``mode`` is ignored: Devin's own modes are the permission levels)."""
+        """Apply acknowledged selections; profiles may distinguish Spec from permission modes."""
         return await self.lifecycle.update_settings(
-            model=model, reasoning=reasoning, autonomy=autonomy
+            model=model, reasoning=reasoning, autonomy=autonomy, mode=mode
         )
 
     def _selected_model(self, model: str) -> None:
@@ -317,10 +331,12 @@ class AcpSession(AcpEvents, SessionHandle):
     async def summarize_binding(self, window: int, *, current) -> str:
         from core.harness.native_summary import summarize
 
-        return await summarize(self, window, restricted="ask", current=current)
+        return await summarize(self, window, restricted=self.profile.side_level, current=current)
 
     def attachment_problem(self, attachments: Sequence[Attachment]) -> str | None:
-        return items.attachment_problem(attachments, self.manager.model_info(self.model))
+        return items.attachment_problem(
+            attachments, self.manager.model_info(self.model), extensions=self.profile.extensions
+        )
 
     def send_prompt(self, text: str, attachments: Sequence[Attachment] = ()) -> bool:
         return self.turns.send(text, attachments)
@@ -365,3 +381,144 @@ class AcpSession(AcpEvents, SessionHandle):
 
     async def interrupt(self) -> None:
         await self.turns.interrupt()
+
+
+class AcpSessions(AcpProcess):
+    """The session registry shared by native engines; backend profiles supply native selections."""
+
+    def __init__(self) -> None:
+        self.controllers: list[AcpSession] = []
+        self.memory = None
+        self.hooks = Hooks()
+        self._listeners: list[Callable[[AcpSession, str], None]] = []
+        super().__init__()
+
+    def add_listener(self, callback: Callable[[AcpSession, str], None]) -> None:
+        self._listeners.append(callback)
+
+    def remove_listener(self, callback: Callable[[AcpSession, str], None]) -> None:
+        if callback in self._listeners:
+            self._listeners.remove(callback)
+
+    def _notify(self, controller: AcpSession, kind: str) -> None:
+        if kind == "state" and controller.state in (SessionState.CLOSED, SessionState.DEAD):
+            self._spawn(self.release_idle())
+        for callback in list(self._listeners):
+            try:
+                callback(controller, kind)
+            except Exception:
+                log.exception("%s listener failed", self.session_profile.name)
+
+    def _spawn(self, coroutine: Any) -> asyncio.Task[Any]:
+        task = asyncio.ensure_future(coroutine)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    def memory_servers(self, controller: AcpSession) -> list[dict[str, Any]]:
+        command = (
+            self.memory.server_for(controller.engine, controller.project, controller.run)
+            if self.memory is not None
+            else None
+        )
+        commands = [command] if command is not None else []
+        connections = getattr(self, "connections", None)
+        if connections is not None:
+            commands += connections.mcp_commands(controller.project)
+        return [
+            {
+                "name": c.name,
+                "command": c.command,
+                "args": list(c.args),
+                "env": [{"name": k, "value": v} for k, v in c.env.items()],
+            }
+            for c in commands
+        ]
+
+    def find(self, session_id: str) -> AcpSession | None:
+        return next(
+            (c for c in self.controllers if c.session_id == session_id and not c._close_requested),
+            None,
+        )
+
+    def open_controllers(self) -> list[AcpSession]:
+        return [c for c in self.controllers if c.is_open]
+
+    async def open_new(
+        self,
+        project: str | Path,
+        *,
+        model: str | None = None,
+        reasoning: str | None = None,
+        autonomy: str | None = None,
+        mode: str = "auto",
+        transcript: Transcript | None = None,
+        handoff: Handoff | None = None,
+    ) -> AcpSession:
+        policy = self.session_profile.policy
+        controller = AcpSession(
+            manager=self,
+            project=Path(normalize_folder(project)),
+            selection=SessionOptions(
+                self.session_profile,
+                requested=str(model or ""),
+                reasoning=str(getattr(reasoning, "value", reasoning) or ""),
+                autonomy=policy.normalize_level(autonomy)
+                or policy.normalize_level(self.default_autonomy)
+                or policy.DEFAULT_LEVEL,
+                mode=mode,
+            ),
+            handoff=handoff,
+        )
+        if transcript is not None:
+            controller.transcript = transcript
+        self.controllers.append(controller)
+        try:
+            await controller.open_new()
+        except BaseException as error:
+            controller._abandon(error)
+            raise
+        if controller.state is SessionState.CLOSED:
+            async with self.keep_connection():
+                await controller.close()
+        return controller
+
+    async def open_saved(
+        self,
+        project: str | Path,
+        session_id: str,
+        *,
+        title: str | None = None,
+        modified: float | None = None,
+    ) -> AcpSession:
+        existing = self.find(session_id)
+        if existing is not None:
+            return existing
+        leaving = next(
+            (c for c in self.controllers if c.session_id == session_id and c._close_requested), None
+        )
+        if leaving is not None:
+            await leaving.close()
+        controller = AcpSession(
+            manager=self,
+            project=Path(normalize_folder(project)),
+            selection=SessionOptions(self.session_profile),
+            session_id=session_id,
+            saved_title=title or None,
+        )
+        if modified is not None:
+            controller.active_at = modified
+        self.controllers.append(controller)
+        try:
+            await controller.open_saved()
+        except BaseException as error:
+            controller._abandon(error)
+            raise
+        return controller
+
+    async def close(self, controller: AcpSession) -> None:
+        await controller.close()
+
+    def _forget(self, controller: AcpSession) -> None:
+        if controller in self.controllers:
+            self.controllers.remove(controller)

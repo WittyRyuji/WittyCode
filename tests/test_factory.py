@@ -17,8 +17,8 @@ import sys
 import pytest
 
 from desktop.assembly import assemble_desktop
-from core.provider.factory import EXEC_ARGS, FactoryClient
-from core.provider.factory_engine import FactoryEngine
+from core.provider.acp.ordered import OrderedRpcClient
+from core.provider.factory.engine import ACP_ARGS, FactoryEngine
 from core.session.state import SessionState
 from desktop.setting.profile import AppSettings, settings_from_dict
 from core.session.turn import TextBlockView, TurnStatus
@@ -47,7 +47,7 @@ def engine_for(tmp_path):
     Workspace(settings).register(project)
 
     def client(project, **handlers):
-        return FactoryClient(
+        return OrderedRpcClient(
             [sys.executable, str(Path(__file__).with_name("fake_factory.py"))],
             cwd=project,
             env={**os.environ, "FAKE_FACTORY_HOME": str(tmp_path / "peer")},
@@ -59,15 +59,9 @@ def engine_for(tmp_path):
     return engine, settings, project
 
 
-def test_factory_is_optional_and_native_flags_are_not_acp():
+def test_factory_is_optional_and_native_flags_are_acp():
     assert settings_from_dict({}).factory_enabled is False
-    assert EXEC_ARGS == (
-        "exec",
-        "--input-format",
-        "stream-jsonrpc",
-        "--output-format",
-        "stream-jsonrpc",
-    )
+    assert ACP_ARGS == ("exec", "--output-format", "acp")
     settings = settings_from_dict(
         {"factory_enabled": True, "factory_path": "droid.exe", "factory_autonomy": "medium"}
     )
@@ -93,7 +87,7 @@ def test_explicit_binary_never_falls_through(tmp_path, exists, monkeypatch):
 
 
 def test_windows_binary_discovery_order_without_changing_path(tmp_path, monkeypatch):
-    from core.provider import factory
+    from core.provider.factory import locate as factory
 
     monkeypatch.setattr(factory.sys, "platform", "win32")
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
@@ -136,30 +130,33 @@ def test_windows_binary_discovery_order_without_changing_path(tmp_path, monkeypa
 
 
 def test_directory_ignores_late_model_reply_after_path_change(tmp_path):
-    from core.provider.factory import FactoryDirectory
+    from contextlib import asynccontextmanager
+    from core.provider.factory.models import FactoryModels
 
     async def scenario():
-        directory = FactoryDirectory()
         started, release = asyncio.Event(), asyncio.Event()
         closed = []
 
         class Peer:
-            async def start(self):
-                started.set()
-
             async def request(self, method, params, *, timeout):
-                assert method == "droid.list_models" and params == {"includeDisabled": False}
+                assert method == "_factory/models/list" and params == {}
+                started.set()
                 await release.wait()
                 return {"models": [{"id": "previous"}]}
 
-            async def close(self):
+        @asynccontextmanager
+        async def connect():
+            try:
+                yield Peer()
+            finally:
                 closed.append(True)
 
-        pending = asyncio.create_task(directory.refresh(tmp_path, lambda _: Peer()))
+        directory = FactoryModels(connect)
+        pending = asyncio.create_task(directory.list_models())
         await started.wait()
         directory.invalidate()
         release.set()
-        assert await pending == [] and directory.model_info("previous") == {}
+        assert await pending == [] and directory.model_info("previous") is None
         assert closed == [True]
 
     asyncio.run(scenario())
@@ -220,8 +217,8 @@ def test_native_wire_streams_and_restores_after_an_application_restart(tmp_path)
             assert controller.state is SessionState.READY
             assert controller.send_prompt("hello")
             await until(lambda: controller.state is SessionState.READY)
-            assert controller.usage_series()["self"].total == 130
-            assert controller.usage_model_series()["model:demo-model"][1].total == 130
+            assert controller.usage_series() == {} and controller.usage_model_series() == {}
+            assert controller.context.used == 130 and controller.context.window == 64000
             assert controller.title == "Factory demo task"
             native = controller.session_id
         finally:
@@ -231,7 +228,7 @@ def test_native_wire_streams_and_restores_after_an_application_restart(tmp_path)
             restored = await again.open_saved(project, native)
             assert restored.state is SessionState.READY
             assert restored.title == "Factory demo task"
-            assert restored.usage_series()["self"].total == 130
+            assert restored.usage_series() == {} and restored.context.used == 130
             texts = [
                 b.text
                 for t in restored.transcript.turns
@@ -241,8 +238,8 @@ def test_native_wire_streams_and_restores_after_an_application_restart(tmp_path)
             assert texts == ["Factory local answer."]
             assert restored.send_prompt("next")
             await until(lambda: restored.state is SessionState.READY)
-            assert restored.usage_series()["self"].total == 260
-            assert restored.usage_model_series()["model:demo-model"][1].total == 260
+            assert restored.usage_series() == {} and restored.usage_model_series() == {}
+            assert restored.context.used == 260
         finally:
             await again.close_all()
 
@@ -301,7 +298,9 @@ def test_factory_first_failure_remains_retryable_but_never_indexes_the_draft(
                 def cannot_build(*_):
                     raise ValueError("Demo assembly failure")
 
-                monkeypatch.setattr(controller, "_message", cannot_build)
+                from core.provider.acp import items
+
+                monkeypatch.setattr(items, "prompt_blocks", cannot_build)
             await core.call("session.send", {"id": cid, "text": "[reject] try again"})
             await until(lambda: events.of("restore"))
             assert events.last("restore")["text"] == "[reject] try again"
@@ -311,8 +310,7 @@ def test_factory_first_failure_remains_retryable_but_never_indexes_the_draft(
             )
             assert not controller.history_ready and not await engine.list_sessions(project)
             count = sum(
-                row["method"] == "droid.add_user_message"
-                for row in peer_requests(tmp_path / "peer")
+                row["method"] == "session/prompt" for row in peer_requests(tmp_path / "peer")
             )
             assert count == (failure == "rpc")
             await core.call("session.close", {"id": cid})
@@ -385,12 +383,11 @@ def test_the_application_catalog_can_start_a_factory_session_without_an_own_loop
             assert controller.engine == "factory" and controller.autonomy == "off"
             await core.call("session.send", {"id": cid, "text": "hello"})
             await until(lambda: controller.state is SessionState.READY)
-            assert core.views.metadata(core.sessions[cid])["usageModels"] == {
-                "factory:demo-model": 130
-            }
+            assert core.views.metadata(core.sessions[cid])["usageModels"] == {}
+            assert controller.context.used == 130
             calls = peer_requests(tmp_path / "peer")
-            assert any(c["method"] == "droid.initialize_session" for c in calls)
-            assert not any(c["method"].startswith("session/") for c in calls)
+            assert any(c["method"] == "session/new" for c in calls)
+            assert not any((c["method"] or "").startswith("droid.") for c in calls)
         finally:
             await core.shutdown()
 

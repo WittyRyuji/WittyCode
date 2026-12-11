@@ -239,6 +239,12 @@ def residue(texts: Mapping[str, str], paths: Iterable[str]) -> set[str]:
         if source in existing:
             result.add(f"path|{source}")
         if source.endswith((".py", ".ts")):
+            if (
+                source.endswith(".py")
+                and source not in existing
+                and source[:-3] + "/__init__.py" in existing
+            ):
+                continue
             old_names.add(module_of(source) if source.endswith(".py") else source)
     pattern = re.compile(
         r"(?<![\w/])(?:"

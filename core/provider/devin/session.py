@@ -56,6 +56,7 @@ class DevinSessionProfile:
     model_option: str = "model"
     thought_option: str = "thought_level"
     mode_option: str = "mode"
+    spec_mode: str = ""
     side_level: str = "ask"
     account_field: str = "email"
     extensions: AcpExtensions = AcpExtensions(

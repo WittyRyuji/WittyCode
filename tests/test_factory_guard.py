@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.fusion import factory_guard as guard
-from core.provider.factory_engine import FactoryEngine
+from core.provider.factory.engine import FactoryEngine
 from core.fusion.acp import AcpRun
 
 

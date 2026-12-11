@@ -22,7 +22,7 @@ from pip._vendor import distlib
 
 from core.fusion import factory_guard
 from core.provider.common.http import HttpClient
-from core.provider.factory_engine import FactoryEngine
+from core.provider.factory.engine import FactoryEngine
 from core.provider.sources import BACKENDS
 from core.provider.api.transport import ApiTransport
 from core.provider.api.account import ApiAccount

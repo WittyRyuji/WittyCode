@@ -32,6 +32,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import quote
 
 from core.provider.model import ModelInfo
 from core.provider.inference import Usage
@@ -48,10 +49,11 @@ StatsDecoder = Callable[[Mapping[str, Any]], Usage | None]
 
 @dataclass(frozen=True, slots=True)
 class AcpExtensions:
-    """Optional backend wire paths and notifications; an empty profile reads only standard ACP fields."""
+    """Optional backend encodings, wire paths and notifications; defaults read standard ACP fields."""
 
     tool_name: WirePath = ()
     infer_tool_prefix: bool = False
+    pdf_resources: bool = False
     steer_capability: WirePath = ()
     timestamp: WirePath = ()
     client_message: WirePath = ()
@@ -304,8 +306,13 @@ def parse_time(value: Any) -> float | None:
 # ---------------------------------------------------------------------------------------------- what the user sent
 
 
-def attachment_problem(attachments: Sequence[Attachment], model: ModelInfo | None) -> str | None:
-    """Validate native image capability and require extracted text for PDFs."""
+def attachment_problem(
+    attachments: Sequence[Attachment],
+    model: ModelInfo | None,
+    *,
+    extensions: AcpExtensions = AcpExtensions(),
+) -> str | None:
+    """Validate images and the profile's native PDF encoding."""
 
     if (
         model is not None
@@ -314,12 +321,21 @@ def attachment_problem(attachments: Sequence[Attachment], model: ModelInfo | Non
     ):
         return f"当前模型「{model.display_name}」不支持图片输入：请先移除图片，或换一个支持图片的模型。"
     for item in attachments:
-        if item.kind == PDF and not (item.parsed_text or "").strip():
+        if (
+            item.kind == PDF
+            and not (extensions.pdf_resources and item.data)
+            and not (item.parsed_text or "").strip()
+        ):
             return f"Devin 只能读 PDF 里的文字，「{item.name}」里没有提取到文字：请换成图片或文本文件再发送。"
     return None
 
 
-def prompt_blocks(text: str, attachments: Sequence[Attachment] = ()) -> list[dict[str, Any]]:
+def prompt_blocks(
+    text: str,
+    attachments: Sequence[Attachment] = (),
+    *,
+    extensions: AcpExtensions = AcpExtensions(),
+) -> list[dict[str, Any]]:
     """``session/prompt.prompt``: the typed text first, then pictures (inline data) and files (their text)."""
     blocks: list[dict[str, Any]] = [{"type": "text", "text": text}]
     for attachment in attachments:
@@ -337,6 +353,22 @@ def prompt_blocks(text: str, attachments: Sequence[Attachment] = ()) -> list[dic
                 {
                     "type": "text",
                     "text": attachment_block(attachment.name, "text/plain", attachment.text),
+                }
+            )
+        elif (
+            attachment.kind == PDF
+            and extensions.pdf_resources
+            and attachment.data
+            and not (attachment.parsed_text or "").strip()
+        ):
+            blocks.append(
+                {
+                    "type": "resource",
+                    "resource": {
+                        "uri": "attachment:///" + quote(attachment.name, safe=""),
+                        "mimeType": "application/pdf",
+                        "blob": base64.b64encode(attachment.data).decode("ascii"),
+                    },
                 }
             )
         elif attachment.kind == PDF:

@@ -458,14 +458,14 @@ class NativeLifecycle:
         autonomy: Any = None,
         mode: Any = None,
     ) -> bool:
-        """Apply new settings now (``mode`` is ignored: Devin's own modes are the permission levels)."""
+        """Serialize live settings with wake and close on the session's connection."""
         host = self.host
         host.transport.cancel_idle()
         try:
             await host.transport.wake(self.restore)
             async with host.transport.gate:
                 return await self.apply_settings(
-                    model=model, reasoning=reasoning, autonomy=autonomy
+                    model=model, reasoning=reasoning, autonomy=autonomy, mode=mode
                 )
         except DevinError as error:
             host.transcript.add_notice(
@@ -476,7 +476,9 @@ class NativeLifecycle:
         finally:
             host.transport.arm_idle()
 
-    async def apply_settings(self, *, model: str | None, reasoning: Any, autonomy: Any) -> bool:
+    async def apply_settings(
+        self, *, model: str | None, reasoning: Any, autonomy: Any, mode: Any = None
+    ) -> bool:
         host = self.host
         client = host.transport.client
         if (
@@ -492,6 +494,7 @@ class NativeLifecycle:
                 model=model,
                 reasoning=reasoning,
                 autonomy=autonomy,
+                mode=mode,
                 on_model=host._selected_model,
             )
         except ValueError as error:

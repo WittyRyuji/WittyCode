@@ -47,6 +47,28 @@ if (
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from core.fusion import acp_server
+from core.provider.acp.ordered import OrderedRpcClient
+
+EXEC_ARGS = ("exec", "--input-format", "stream-jsonrpc", "--output-format", "stream-jsonrpc")
+
+
+class FactoryClient(OrderedRpcClient):
+    """Factory 1.18's stream-jsonrpc envelope, used only by the legacy guarded seat."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._ids = iter(lambda: str(uuid.uuid4()), None)
+
+    async def _write(self, message):
+        await super()._write(
+            {
+                "factoryApiVersion": "1.0.0",
+                "factoryProtocolVersion": "1.221.0",
+                "type": "request" if "method" in message else "response",
+                **message,
+            }
+        )
+
 
 _VERSION = "1.18.0"
 _STARTUP_SECONDS = 15
@@ -341,7 +363,6 @@ class _Seat:
         await self.close()
 
     async def _open(self):
-        from core.provider.factory import EXEC_ARGS, FactoryClient
         from core.python_process import console_python
 
         _check_site()

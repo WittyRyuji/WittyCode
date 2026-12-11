@@ -19,8 +19,8 @@ from types import SimpleNamespace
 import pytest
 
 from core.prompt.attachment import Attachment
-from core.provider.factory import EXEC_ARGS, FactoryClient
-from core.provider.factory_engine import FactoryEngine
+from core.fusion.factory_guard import EXEC_ARGS, FactoryClient
+from core.provider.factory.engine import FactoryEngine
 from core.prompt.handoff import Handoff
 from core.extension.stdio import McpCommand
 from core.session.state import SessionState
@@ -272,23 +272,17 @@ def test_native_mcp_and_attachments_use_wire_aliases_and_handover_is_once(tmp_pa
             assert controller.send_prompt("second")
             await until(lambda: controller.state is SessionState.READY)
             rows = peer_requests(tmp_path / "peer")
-            start = next(
-                row["params"] for row in rows if row["method"] == "droid.initialize_session"
-            )
+            start = next(row["params"] for row in rows if row["method"] == "session/new")
             assert start["mcpServers"] == [
-                {"name": "local-tools", "command": "python", "args": ["-m", "demo_mcp"], "env": {}}
+                {"name": "local-tools", "command": "python", "args": ["-m", "demo_mcp"], "env": []}
             ]
-            messages = [row["params"] for row in rows if row["method"] == "droid.add_user_message"]
-            assert (
-                messages[0]["text"].startswith(prefix)
-                and messages[0]["images"][0]["mediaType"] == "image/png"
-            )
-            assert messages[0]["files"][0]["mediaType"] == "application/pdf"
-            assert (
-                prefix not in messages[1]["text"]
-                and "images" not in messages[1]
-                and "files" not in messages[1]
-            )
+            messages = [
+                row["params"]["prompt"] for row in rows if row["method"] == "session/prompt"
+            ]
+            assert messages[0][0]["text"].startswith(prefix)
+            assert messages[0][1]["type"] == "image" and messages[0][1]["mimeType"] == "image/png"
+            assert messages[0][2]["resource"]["mimeType"] == "application/pdf"
+            assert prefix not in messages[1][0]["text"] and len(messages[1]) == 1
         finally:
             await engine.close_all()
 
@@ -300,19 +294,8 @@ def test_native_error_completion_is_not_presented_as_a_success(tmp_path):
         engine, _, project = engine_for(tmp_path)
         controller = await engine.open_new(project, model="demo-model")
         try:
-            controller.send_prompt("[hold] wait")
-            await asyncio.sleep(0.05)
-            controller._notification(
-                "droid.session_notification",
-                {
-                    "sessionId": controller.session_id,
-                    "notification": {
-                        "type": "agent_turn_completed",
-                        "reason": "model_authentication_failed",
-                        "tokenUsage": {"inputTokens": 0, "outputTokens": 0},
-                    },
-                },
-            )
+            assert controller.send_prompt("[error] fail this turn")
+            await controller.execution.wait()
             assert controller.state is SessionState.READY
             assert controller.transcript.turns[-1].status is TurnStatus.FAILED
         finally:
@@ -328,16 +311,22 @@ def test_an_unconfirmed_stop_cannot_make_the_connection_ready_again(tmp_path, mo
         try:
             assert controller.send_prompt("[hold] wait")
             turn = controller.transcript.active_turn
-            await until(lambda: controller.prompt_submitted(turn))
-            assert controller.execution is not None and not controller.execution.done()
-            request = controller._client.request
+            await until(lambda: controller.history_ready)
+            assert (
+                turn is not None
+                and controller.execution is not None
+                and not controller.execution.done()
+            )
+            notify = controller.rpc_client.notify
 
             async def fail_stop(method, params, **kwargs):
-                if method == "droid.interrupt_session":
-                    raise TimeoutError("local peer did not confirm")
-                return await request(method, params, **kwargs)
+                from core.provider.acp.errors import DevinProcessError
 
-            monkeypatch.setattr(controller._client, "request", fail_stop)
+                if method == "session/cancel":
+                    raise DevinProcessError("local peer disconnected before stop")
+                return await notify(method, params, **kwargs)
+
+            monkeypatch.setattr(controller.rpc_client, "notify", fail_stop)
             await controller.interrupt()
             assert controller.state is SessionState.DEAD
             assert not controller.send_prompt("must wait for reconnect")
@@ -358,16 +347,8 @@ def test_an_unknown_send_result_requires_reconnect_instead_of_reusing_the_cli(
         engine, _, project = engine_for(tmp_path)
         controller = await engine.open_new(project, model="demo-model")
         try:
-            request = controller._client.request
-
-            async def fail_send(method, params, **kwargs):
-                if method == "droid.add_user_message":
-                    raise TimeoutError("local peer did not acknowledge")
-                return await request(method, params, **kwargs)
-
-            monkeypatch.setattr(controller._client, "request", fail_send)
-            assert controller.send_prompt("uncertain")
-            await until(lambda: not controller._tasks)
+            assert controller.send_prompt("[disconnect] uncertain")
+            await controller.execution.wait()
             assert controller.state is SessionState.DEAD
             assert not controller.send_prompt("must wait for reconnect")
         finally:

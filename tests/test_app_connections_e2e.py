@@ -154,9 +154,23 @@ def test_qt_factory_menu_uses_the_native_peer_and_not_the_own_loop(tmp_path):
             live = rig.core.order[0]
             assert (
                 live.controller.engine == "factory"
-                and live.controller.usage_series()["self"].total == 130
+                and live.controller.context.used == 130
+                and live.controller.usage_series() == {}
             )
             assert await rig.text(".controls .src-tag") == "订阅"
+            await until(lambda: not live.controller.busy)
+            rig.core.updates.flush(live)
+            await rig.wait_text(".ctxmeter .v", "130/64K")
+            await rig.wait_text(".tab", "Factory demo task")
+            await rig.wait_text(".srow .stitle", "Factory demo task")
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.js(
+                    "document.querySelectorAll('.ppath').forEach(e => { e.textContent = 'C:/Demo/project'; e.title = 'C:/Demo/project'; })"
+                )
+                await rig.js(
+                    "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
+                )
+                await rig.capture(Path(evidence) / "factory-acp-window.png")
             await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "共享记忆")

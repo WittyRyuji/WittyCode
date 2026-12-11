@@ -243,7 +243,9 @@ class NativeTurns:
         try:
             assert host.session_id is not None
             result = await host.delivery.submit(
-                host.transport.client, host.session_id, items.prompt_blocks(sent, attachments)
+                host.transport.client,
+                host.session_id,
+                items.prompt_blocks(sent, attachments, extensions=host.profile.extensions),
             )
         except asyncio.CancelledError:
             if host._turn is turn:
@@ -324,7 +326,12 @@ class NativeTurns:
 
         stream = host.manager.rating_stream
         result = (
-            await rating.evaluate_stream(stream, model=model, delivery=delivery, on_usage=account)
+            await rating.evaluate_stream(
+                lambda request: stream(host.project, request),
+                model=model,
+                delivery=delivery,
+                on_usage=account,
+            )
             if stream is not None
             else None
         )
@@ -385,7 +392,7 @@ class NativeTurns:
         if turn.stopping:
             return SteerOutcome(False, message="本轮正在停止")
         try:
-            items.prompt_blocks(text, attachments)
+            items.prompt_blocks(text, attachments, extensions=host.profile.extensions)
         except ValueError as error:
             return SteerOutcome(False, message=f"附件无法发送：{error}")
         context = host.manager.hooks.prompt(

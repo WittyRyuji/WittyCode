@@ -31,3 +31,21 @@ def test_residue_includes_engineering_consumers():
     old = ".".join(("core", "provider", "factory_session"))
     findings = residue(dict.fromkeys(paths, f"import {old}\n"), paths)
     assert findings == {f"reference|{path}|{old}" for path in paths}
+
+
+def test_backend_file_to_package_does_not_report_valid_submodules_as_legacy():
+    old = ".".join(("core", "provider", "factory_engine"))
+    texts = {
+        "core/provider/factory/__init__.py": "",
+        "core/provider/factory/models.py": "",
+        "core/provider/factory/engine.py": (
+            "from core.provider.factory.models import FactoryModels\n"
+            "from core.provider.factory import policy\n"
+        ),
+        "consumer.py": f"from {old} import FactoryEngine\n",
+    }
+    assert residue(texts, texts) == {f"reference|consumer.py|{old}"}
+    texts["core/provider/factory.py"] = ""
+    findings = residue(texts, texts)
+    assert "path|core/provider/factory.py" in findings
+    assert f"reference|consumer.py|{old}" in findings

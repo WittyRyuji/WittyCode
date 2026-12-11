@@ -84,12 +84,9 @@ def test_engine_model_producers_return_the_same_neutral_capabilities(tmp_path):
                 )
                 engine.settings.factory_enabled = engine.settings.devin_enabled = True
                 engine.factory = SimpleNamespace(
-                    model_info=lambda _: {
-                        "displayName": "Factory Fixture",
-                        "supportedReasoningEfforts": ["low", "high"],
-                        "defaultReasoningEffort": "high",
-                        "contextWindow": 4096,
-                    }
+                    model_info=lambda _: ModelInfo(
+                        "native", "Factory Fixture", ("low", "high"), "high", 4096
+                    )
                 )
                 factory = engine.model_info("factory:native")
                 assert factory == ModelInfo(

@@ -44,11 +44,12 @@ def test_factory_handle_does_not_settle_on_submission_receipt(tmp_path) -> None:
             assert session.send_prompt("[hold] check inventory")
             handle, turn = session.execution, session.transcript.active_turn
             assert handle is not None and turn is not None
-            await until(lambda: session.prompt_submitted(turn))
+            await until(lambda: session.history_ready)
             assert not handle.done()
             assert handle.cancel() and not handle.cancel()
             assert await asyncio.wait_for(handle.wait(), 5) == (2, "interrupted")
-            assert [event.kind async for event in handle.events()] == ["terminal"]
+            events = [event.kind async for event in handle.events()]
+            assert events[-1] == "terminal" and events.count("terminal") == 1
             assert session.state is SessionState.READY
             assert session.send_prompt("No network retry")
             assert session.execution is not handle
@@ -71,7 +72,7 @@ def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) ->
 
         rig = make_guarded_engine(tmp_path)
         engine = rig.engine
-        engine.rating_stream = partial(devin_advisory, engine, tmp_path)
+        engine.rating_stream = partial(devin_advisory, engine)
         session = await engine.open_new(tmp_path, model="swe-2-high")
         try:
             assert session.send_prompt("Rate this inventory response.")
@@ -143,7 +144,7 @@ def test_native_rating_runs_after_delivery_without_occupying_the_live_session(
             engine = rig.engine
             session = await engine.open_new(tmp_path, model="swe-2-high")
 
-            async def stream(request):
+            async def stream(project, request):
                 assert request["model"] == "swe-2-high" and not request.get("tools")
                 payloads.append(str(request["input"]))
                 entered.set()

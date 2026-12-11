@@ -39,23 +39,15 @@ from typing import Any, Protocol
 from core.provider.acp import items
 from core.provider.devin.account import DevinAccount, LOGIN_TIMEOUT_SECONDS
 from core.provider.devin.locate import DevinCli, Locate
-from core.provider.acp.session import AcpSession
+from core.provider.acp.session import AcpSessions
 from core.provider.acp.errors import DevinNotFoundError
-from core.provider.acp.connection import AcpProcess
 from core.provider.devin.locate import DevinBinary
 from core.provider.devin.models import DevinModel, DevinModels
 from core.provider.model import ModelInfo
-from core.provider.acp.options import SessionOptions
 from core.provider.devin.session import DevinSessionProfile
-from core.provider.devin.policy import DEFAULT_LEVEL, normalize_level
 from core.provider.acp.ordered import OrderedRpcClient
-from core.prompt.handoff import Handoff
-from core.extension.hooks import Hooks
-from core.memory.launch import MemoryLaunch
 from core.provider.inference import Event
-from core.session.state import SessionState
 from workspace.project import normalize_folder
-from core.session.transcript import Transcript
 
 log = logging.getLogger("desktop.devin")
 
@@ -124,7 +116,7 @@ class EnginePreferences(Protocol):
     devin_enabled: bool
 
 
-class DevinEngine(AcpProcess):
+class DevinEngine(AcpSessions):
     """Owns the ``devin acp`` process, the open Devin sessions, the account and the model list."""
 
     def __init__(
@@ -139,7 +131,7 @@ class DevinEngine(AcpProcess):
         cli_env: Mapping[str, str] | None = None,
         open_url: Callable[[str], Any] | None = None,
     ) -> None:
-        self.rating_stream: Callable[[dict[str, Any]], AsyncIterator[Event]] | None = None
+        self.rating_stream: Callable[[Path, dict[str, Any]], AsyncIterator[Event]] | None = None
         self.settings = settings
         self.session_profile = DevinSessionProfile()
         self._draft_root = profile_root / "devin-drafts"
@@ -162,37 +154,11 @@ class DevinEngine(AcpProcess):
             scratch=self._scratch,
             cli=self.cli,
         )
-        self.controllers: list[AcpSession] = []
-        self.memory: MemoryLaunch | None = None
-        """The shared memory, when there is one: every session opened is given its MCP server."""
-        self.hooks = Hooks()
-        """The application's hooks (``core/hooks``): consulted before each message of every session."""
-        self._listeners: list[Callable[[AcpSession, str], None]] = []
         super().__init__()
 
-    # ------------------------------------------------------------------ listeners
-
-    def add_listener(self, callback: Callable[[AcpSession, str], None]) -> None:
-        self._listeners.append(callback)
-
-    def remove_listener(self, callback: Callable[[AcpSession, str], None]) -> None:
-        if callback in self._listeners:
-            self._listeners.remove(callback)
-
-    def _notify(self, controller: AcpSession, kind: str) -> None:
-        if kind == "state" and controller.state in (SessionState.CLOSED, SessionState.DEAD):
-            self._spawn(self.release_idle())
-        for callback in list(self._listeners):
-            try:
-                callback(controller, kind)
-            except Exception:
-                log.exception("devin listener failed")
-
-    def _spawn(self, coroutine: Any) -> asyncio.Task[Any]:
-        task = asyncio.ensure_future(coroutine)
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
-        return task
+    @property
+    def default_autonomy(self) -> str:
+        return self.settings.devin_autonomy
 
     # ------------------------------------------------------------------ the process
 
@@ -238,28 +204,6 @@ class DevinEngine(AcpProcess):
 
     def model_window(self, model_id: str) -> int | None:
         return self.models.model_window(model_id)
-
-    def memory_servers(self, controller: AcpSession) -> list[dict[str, Any]]:
-        """``mcpServers`` of ``session/new`` and ``session/load``: the shared memory's server (ACP's stdio form; the
-        environment is a list of name / value pairs). Empty when the memory is off."""
-        command = (
-            self.memory.server_for("devin", controller.project, controller.run)
-            if self.memory is not None
-            else None
-        )
-        commands = [command] if command is not None else []
-        connections = getattr(self, "connections", None)
-        if connections is not None:
-            commands += connections.mcp_commands(controller.project)
-        return [
-            {
-                "name": c.name,
-                "command": c.command,
-                "args": list(c.args),
-                "env": [{"name": k, "value": v} for k, v in c.env.items()],
-            }
-            for c in commands
-        ]
 
     # ------------------------------------------------------------------ sessions
 
@@ -310,92 +254,6 @@ class DevinEngine(AcpProcess):
         ordered = sorted(found.values(), key=lambda entry: entry.modified_at, reverse=True)
         return ordered[:limit] if limit else ordered
 
-    def find(self, session_id: str) -> AcpSession | None:
-        return next(
-            (c for c in self.controllers if c.session_id == session_id and not c._close_requested),
-            None,
-        )
-
-    def open_controllers(self) -> list[AcpSession]:
-        return [c for c in self.controllers if c.is_open]
-
-    async def open_new(
-        self,
-        project: str | Path,
-        *,
-        model: str | None = None,
-        reasoning: str | None = None,
-        autonomy: str | None = None,
-        transcript: Transcript | None = None,
-        handoff: Handoff | None = None,
-    ) -> AcpSession:
-        """Start a session in ``project``. ``transcript`` / ``handoff`` continue a conversation from another engine.
-
-        A failure leaves the controller CLOSED with ``last_error`` (and an error block in the transcript), like the own loop's."""
-        controller = AcpSession(
-            manager=self,
-            project=Path(normalize_folder(project)),
-            selection=SessionOptions(
-                self.session_profile,
-                requested=str(model or ""),
-                reasoning=str(getattr(reasoning, "value", reasoning) or ""),
-                autonomy=normalize_level(autonomy)
-                or normalize_level(self.settings.devin_autonomy)
-                or DEFAULT_LEVEL,
-            ),
-            handoff=handoff,
-        )
-        if transcript is not None:
-            controller.transcript = transcript
-        self.controllers.append(controller)
-        try:
-            await controller.open_new()
-        except BaseException as error:
-            controller._abandon(error)
-            raise
-        if controller.state is SessionState.CLOSED:
-            # Configuration can fail after session/new allocated a native ID; close, never delete it.
-            async with self.keep_connection():
-                await controller.close()
-        return controller
-
-    async def open_saved(
-        self,
-        project: str | Path,
-        session_id: str,
-        *,
-        title: str | None = None,
-        modified: float | None = None,
-    ) -> AcpSession:
-        """Resume a session. ``modified`` (epoch seconds): when it last had a message, kept as its activity time."""
-        existing = self.find(session_id)
-        if existing is not None:
-            return existing
-        leaving = next(
-            (c for c in self.controllers if c.session_id == session_id and c._close_requested), None
-        )
-        if leaving is not None:
-            await leaving.close()
-        controller = AcpSession(
-            manager=self,
-            project=Path(normalize_folder(project)),
-            selection=SessionOptions(self.session_profile),
-            session_id=session_id,
-            saved_title=title or None,
-        )
-        if modified is not None:
-            controller.active_at = modified
-        self.controllers.append(controller)
-        try:
-            await controller.open_saved()
-        except BaseException as error:
-            controller._abandon(error)
-            raise
-        return controller
-
-    async def close(self, controller: AcpSession) -> None:
-        await controller.close()
-
     def stop_starting(self) -> None:
         self._closing = True
         self.cli.closing = True
@@ -414,12 +272,6 @@ class DevinEngine(AcpProcess):
         self.endpoints.clear()
         await self.account_service.close()
         await self.close_processes()
-
-    # ------------------------------------------------------------------ bookkeeping (controllers call these)
-
-    def _forget(self, controller: AcpSession) -> None:
-        if controller in self.controllers:
-            self.controllers.remove(controller)
 
 
 __all__ = [

@@ -44,6 +44,8 @@ class SessionProfile(Protocol):
     @property
     def mode_option(self) -> str: ...
     @property
+    def spec_mode(self) -> str: ...
+    @property
     def side_level(self) -> str: ...
     @property
     def account_field(self) -> str: ...
@@ -79,6 +81,19 @@ class SessionOptions:
     model: str = ""
     reasoning: str = ""
     autonomy: str = ""
+    mode: str = "auto"
+
+    @property
+    def native_mode(self) -> str:
+        if self.mode == "spec" and self.profile.spec_mode:
+            return self.profile.spec_mode
+        return self.profile.policy.to_native(self.autonomy)
+
+    def observe_mode(self, native: Any) -> None:
+        if self.profile.spec_mode and native == self.profile.spec_mode:
+            self.mode = "spec"
+        elif level := self.profile.policy.level_of(native):
+            self.autonomy, self.mode = level, "auto"
 
     def __post_init__(self) -> None:
         if not self.autonomy:
@@ -93,18 +108,18 @@ class SessionOptions:
             if adopt:
                 self.requested = model
             self.reasoning = thought_levels(options, self.profile.thought_option)[1]
-        if mode := self.profile.policy.level_of(current_value(options, self.profile.mode_option)):
-            self.autonomy = mode
+        self.observe_mode(current_value(options, self.profile.mode_option))
         return model
 
     async def configure(
         self, client: Any, sid: str, options: Any, notice: Callable[[str], None]
     ) -> Any:
         # Keep the requested selection even if a native options notification arrives between RPCs.
-        wanted, effort, mode = (
+        wanted, effort, mode, level = (
             self.requested,
             self.reasoning,
-            self.profile.policy.to_native(self.autonomy),
+            self.native_mode,
+            self.autonomy,
         )
         if wanted and current_value(options, self.profile.model_option) != wanted:
             try:
@@ -132,6 +147,11 @@ class SessionOptions:
                     else o
                     for o in options or ()
                 ]
+        if (
+            mode == self.profile.spec_mode
+            and current_value(options, self.profile.mode_option) == mode
+        ):
+            self.autonomy = level
         return options
 
     async def restore(self, client: Any, sid: str, options: Any) -> None:
@@ -150,10 +170,8 @@ class SessionOptions:
             )
             if thought_levels(options, self.profile.thought_option)[1] != self.reasoning:
                 raise DevinError(f"{self.profile.name} 未确认原推理档位，未发送消息。")
-        if current_value(options, self.profile.mode_option) != self.profile.policy.to_native(
-            self.autonomy
-        ):
-            await _mode(client, sid, self.profile.policy.to_native(self.autonomy))
+        if current_value(options, self.profile.mode_option) != self.native_mode:
+            await _mode(client, sid, self.native_mode)
 
     async def change(
         self,
@@ -163,17 +181,24 @@ class SessionOptions:
         model: str | None,
         reasoning: Any,
         autonomy: Any,
+        mode: Any = None,
         on_model: Callable[[str], None],
     ) -> None:
         """Apply each acknowledged change, including partial progress before a later refusal."""
 
-        if autonomy is not None:
-            name = str(getattr(autonomy, "value", autonomy) or "")
+        if autonomy is not None or mode is not None and self.profile.spec_mode:
+            name = str(getattr(autonomy, "value", autonomy) or self.autonomy)
             level = self.profile.policy.normalize_level(name)
             if level is None:
                 raise ValueError(f"{self.profile.name} 没有「{name}」这个权限档位。")
-            await _mode(client, sid, self.profile.policy.to_native(level))
-            self.autonomy = level
+            interaction = str(getattr(mode, "value", mode) or self.mode)
+            native = (
+                self.profile.spec_mode
+                if interaction == "spec" and self.profile.spec_mode
+                else self.profile.policy.to_native(level)
+            )
+            await _mode(client, sid, native)
+            self.autonomy, self.mode = level, interaction
         if model:
             options = await _option(client, sid, self.profile.model_option, model)
             self.model = self.requested = model

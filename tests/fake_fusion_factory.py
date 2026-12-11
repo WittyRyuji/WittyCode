@@ -20,6 +20,30 @@ def serve():
     if sys.argv[1:] == ["--version"]:
         print("1.18.0")
         return
+    if "acp" in sys.argv:
+        for line in sys.stdin:
+            message = json.loads(line)
+            method = message["method"]
+            if method == "initialize":
+                result = {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}
+            elif method == "_factory/models/list":
+                result = {
+                    "models": [
+                        {
+                            "id": "demo-wire",
+                            "displayName": "Factory Wire",
+                            "contextWindow": 64000,
+                            "supportedReasoningEfforts": ["low", "medium"],
+                            "defaultReasoningEffort": "low",
+                        }
+                    ]
+                }
+            elif method == "auth/status":
+                result = {"state": "authenticated"}
+            else:
+                raise AssertionError(method)
+            print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}), flush=True)
+        return
     from core.fusion import factory_guard
     from core.fusion.acp_server import SERVER
     from core.session.title import FIRST_SYSTEM, SYSTEM
