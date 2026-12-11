@@ -159,7 +159,8 @@
         "tests/test_devin_items.py::test_configured_nested_extensions_drive_replay_identity_time_tools_and_usage",
         "tests/test_devin_items.py::test_live_session_uses_the_same_nested_extensions_as_replay",
         "tests/test_acp_headless.py::test_permission_metadata_uses_explicit_paths_and_neutral_defaults",
-        "tests/test_s4_native_binding.py::test_native_summary_decodes_its_configured_statistics_without_vendor_defaults"
+        "tests/test_s4_native_binding.py::test_native_summary_decodes_its_configured_statistics_without_vendor_defaults",
+        "tests/provider/test_acp_process.py"
       ]
     },
     "P5": {
@@ -470,6 +471,10 @@
       "test_restore_reports_the_failed_stage_without_rewriting_the_archive",
       "test_retired_l1_check_survives_main_model_change",
       "test_work_order_expert_writer_reader_symmetry"
+    ],
+    "tests/provider/test_acp_process.py": [
+      "test_cancelled_shared_handshake_closes_the_client_before_propagating_cancellation",
+      "test_shared_process_serializes_handshake_routes_by_generation_and_reaps_idle_clients"
     ],
     "tests/provider/test_common_protocols.py": [
       "test_shared_failure_maps_the_wire_fact_used_by_its_reader",

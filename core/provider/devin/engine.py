@@ -30,20 +30,18 @@ import logging
 import tempfile
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
-from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, Protocol
 
-from core.version import __version__
 from core.provider.acp import items
 from core.provider.devin.account import DevinAccount, LOGIN_TIMEOUT_SECONDS
 from core.provider.devin.locate import DevinCli, Locate
 from core.provider.acp.session import AcpSession
-from core.provider.acp.errors import DevinNotFoundError, DevinProcessError
-from core.provider.acp.connection import ClientRoute, Endpoints
+from core.provider.acp.errors import DevinNotFoundError
+from core.provider.acp.connection import AcpProcess
 from core.provider.devin.locate import DevinBinary
 from core.provider.devin.models import DevinModel, DevinModels
 from core.provider.model import ModelInfo
@@ -61,8 +59,6 @@ from core.session.transcript import Transcript
 
 log = logging.getLogger("desktop.devin")
 
-CLIENT_INFO = {"name": "wittycode", "title": "WittyCode", "version": __version__}
-INITIALIZE_SECONDS = 60.0
 REQUEST_SECONDS = 30.0
 SESSION_LIST_LIMIT = 50
 ClientFactory = Callable[..., OrderedRpcClient]
@@ -128,7 +124,7 @@ class EnginePreferences(Protocol):
     devin_enabled: bool
 
 
-class DevinEngine:
+class DevinEngine(AcpProcess):
     """Owns the ``devin acp`` process, the open Devin sessions, the account and the model list."""
 
     def __init__(
@@ -172,16 +168,7 @@ class DevinEngine:
         self.hooks = Hooks()
         """The application's hooks (``core/hooks``): consulted before each message of every session."""
         self._listeners: list[Callable[[AcpSession, str], None]] = []
-        self.endpoints = Endpoints()
-        self._client: OrderedRpcClient | None = None
-        self._retired: list[OrderedRpcClient] = []
-        """Processes that were let go (the path changed, they died): ``close_all`` sees to it that each is really gone."""
-        self._client_lock = asyncio.Lock()
-        self._connection_users = 0
-        self.capabilities: Mapping[str, Any] = {}
-        self.can_park = False
-        self._closing = False
-        self._tasks: set[asyncio.Task[Any]] = set()
+        super().__init__()
 
     # ------------------------------------------------------------------ listeners
 
@@ -213,10 +200,6 @@ class DevinEngine:
     def enabled(self) -> bool:
         return self.settings.devin_enabled
 
-    @property
-    def running(self) -> bool:
-        return self._client is not None and self._client.running
-
     async def path_changed(self) -> bool:
         """``devin_path`` was changed. What was read from the old program (account, model list, windows) is stale, and so
         is its process: it is stopped when no session uses it, so that the next request starts the new program.
@@ -233,102 +216,12 @@ class DevinEngine:
             await client.close()
         return True
 
-    async def connection(self) -> OrderedRpcClient:
-        """``devin acp``, started and initialized on first use (and again after it died)."""
-        async with self._client_lock:
-            if self._closing:
-                raise DevinProcessError("Devin is shutting down", closed=True)
-            client = self._client
-            if client is not None and client.running:
-                return client
-            self._client = None
-            binary = await self.cli.binary()
-            if binary is None:
-                raise DevinNotFoundError()
-            route = ClientRoute(self.endpoints, self._lost)
-            client = self.client(
-                binary,
-                on_notification=route.notification,
-                on_request=route.request,
-                on_exit=route.exit,
-            )
-            route.client = client
-            await client.start()
-            try:
-                initialized = await client.request(
-                    "initialize",
-                    {
-                        "protocolVersion": 1,
-                        # ``elicitation``: Devin asks the user questions (its ``ask_user_question``) only of a client that
-                        # says it can show them (ACP: each mode named explicitly); without it Devin never asks.
-                        "clientCapabilities": {
-                            "fs": {"readTextFile": False, "writeTextFile": False},
-                            "terminal": False,
-                            "elicitation": {"form": {}, "url": {}}
-                            if self.open_url is not None
-                            else {"form": {}},
-                        },
-                        "clientInfo": dict(CLIENT_INFO),
-                    },
-                    timeout=INITIALIZE_SECONDS,
-                )
-            except BaseException:
-                with contextlib.suppress(Exception):
-                    await client.close()
-                raise
-            if self._closing:
-                await client.close()
-                raise DevinProcessError("Devin is shutting down", closed=True)
-            caps = (
-                initialized.get("agentCapabilities") if isinstance(initialized, Mapping) else None
-            )
-            self.capabilities = caps if isinstance(caps, Mapping) else {}
-            self.can_park = self.capabilities.get("loadSession") is True
-            log.info("devin acp %s started (pid %s)", binary.version, client.pid)
-            self._client = client
-            return client
-
-    @asynccontextmanager
-    async def keep_connection(self) -> AsyncIterator[None]:
-        """Keep an in-flight metadata query or side question alive, without starting a process."""
-        self._connection_users += 1
-        try:
-            yield
-        finally:
-            self._connection_users -= 1
-            await self.release_idle()
-
-    @asynccontextmanager
-    async def _metadata_connection(self) -> AsyncIterator[OrderedRpcClient]:
-        async with self.keep_connection():
-            yield await self.connection()
-
-    async def release_idle(self) -> None:
-        """Release the shared process once no open session is attached to it or about to open."""
-        async with self._client_lock:
-            if self._connection_users or any(
-                c.is_open and (not c.transport.parked or c.transport.client is not None)
-                for c in self.controllers
-            ):
-                return
-            client, self._client = self._client, None
-            if client is not None:
-                self._retired.append(
-                    client
-                )  # Shutdown can retry cleanup if this task is cancelled.
-                await client.close()
-                self._retired.remove(client)
-
-    def _lost(self, client: OrderedRpcClient | None, error: Any) -> None:
-        log.warning("devin acp exited: %s %s", error, getattr(error, "stderr", "")[-500:])
-        if self._client is client:
-            self._client = None
-        for controller in list(self.controllers):
-            if controller.transport.client is client:
-                controller._connection_lost(error)
-        if client is not None:
-            self._retired.append(client)
-            self._spawn(client.close())  # releases the dead process's pipes and tasks
+    async def create_client(self, **handlers: Any) -> OrderedRpcClient:
+        """Discover Devin and construct its stdio transport; ACP owns handshake and process lifetime."""
+        binary = await self.cli.binary()
+        if binary is None:
+            raise DevinNotFoundError()
+        return self.client(binary, **handlers)
 
     # ------------------------------------------------------------------ models
 
@@ -520,17 +413,7 @@ class DevinEngine:
         self.controllers.clear()
         self.endpoints.clear()
         await self.account_service.close()
-        if self._tasks:
-            for task in list(self._tasks):
-                task.cancel()
-            await asyncio.gather(*list(self._tasks), return_exceptions=True)
-        async with self._client_lock:
-            client, self._client = self._client, None
-        if client is not None:
-            await client.close()
-        retired, self._retired = self._retired, []
-        if retired:
-            await asyncio.gather(*(old.close() for old in retired), return_exceptions=True)
+        await self.close_processes()
 
     # ------------------------------------------------------------------ bookkeeping (controllers call these)
 
@@ -540,7 +423,6 @@ class DevinEngine:
 
 
 __all__ = [
-    "CLIENT_INFO",
     "DevinEngine",
     "DevinSavedSession",
     "cwd_variants",

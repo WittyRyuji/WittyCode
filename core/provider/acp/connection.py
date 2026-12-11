@@ -16,10 +16,10 @@ close, wake and settings changes and never dispatches a prompt.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Protocol
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from core.provider.acp.errors import DevinRpcError
 from core.provider.acp.values import CANCELLED
 from core.provider.acp.ordered import OrderedRpcClient
@@ -31,6 +31,7 @@ from core.provider.acp.values import _text
 from core.session.lifecycle import HandleLifecycle
 from core.session.state import SessionState
 from core.session.transcript import Transcript
+from core.version import __version__
 
 if TYPE_CHECKING:
     from core.provider.acp.options import SessionProfile
@@ -572,3 +573,136 @@ class WarmConnection:
                 if self.parked:
                     await restore()
                     self.parked = False
+
+
+CLIENT_INFO = {"name": "wittycode", "title": "WittyCode", "version": __version__}
+INITIALIZE_SECONDS = 60.0
+
+
+class AcpProcess:
+    """Shared process ownership for native engines; a backend supplies ``create_client`` and its session profile."""
+
+    def __init__(self) -> None:
+        self.endpoints = Endpoints()
+        self._client: OrderedRpcClient | None = None
+        self._retired: list[OrderedRpcClient] = []
+        """Processes that were let go (the path changed, they died): ``close_all`` sees to it that each is really gone."""
+        self._client_lock = asyncio.Lock()
+        self._connection_users = 0
+        self.capabilities: Mapping[str, Any] = {}
+        self.can_park = False
+        self._closing = False
+        self._tasks: set[asyncio.Task[Any]] = set()
+
+    @property
+    def running(self) -> bool:
+        return self._client is not None and self._client.running
+
+    async def connection(self) -> OrderedRpcClient:
+        """Start and initialize one shared ACP process, including after a previous process exited."""
+        async with self._client_lock:
+            if self._closing:
+                raise DevinProcessError(
+                    f"{self.session_profile.name} is shutting down", closed=True
+                )
+            client = self._client
+            if client is not None and client.running:
+                return client
+            self._client = None
+            route = ClientRoute(self.endpoints, self._lost)
+            client = await self.create_client(
+                on_notification=route.notification,
+                on_request=route.request,
+                on_exit=route.exit,
+            )
+            route.client = client
+            await client.start()
+            try:
+                initialized = await client.request(
+                    "initialize",
+                    {
+                        "protocolVersion": 1,
+                        "clientCapabilities": {
+                            "fs": {"readTextFile": False, "writeTextFile": False},
+                            "terminal": False,
+                            "elicitation": {"form": {}, "url": {}}
+                            if self.open_url is not None
+                            else {"form": {}},
+                        },
+                        "clientInfo": dict(CLIENT_INFO),
+                    },
+                    timeout=INITIALIZE_SECONDS,
+                )
+            except BaseException:
+                with contextlib.suppress(Exception):
+                    await client.close()
+                raise
+            if self._closing:
+                await client.close()
+                raise DevinProcessError(
+                    f"{self.session_profile.name} is shutting down", closed=True
+                )
+            caps = (
+                initialized.get("agentCapabilities") if isinstance(initialized, Mapping) else None
+            )
+            self.capabilities = caps if isinstance(caps, Mapping) else {}
+            self.can_park = self.capabilities.get("loadSession") is True
+            log.info("%s ACP started (pid %s)", self.session_profile.name, client.pid)
+            self._client = client
+            return client
+
+    @asynccontextmanager
+    async def keep_connection(self) -> AsyncIterator[None]:
+        """Keep an in-flight metadata query or side question alive, without starting a process."""
+        self._connection_users += 1
+        try:
+            yield
+        finally:
+            self._connection_users -= 1
+            await self.release_idle()
+
+    @asynccontextmanager
+    async def _metadata_connection(self) -> AsyncIterator[OrderedRpcClient]:
+        async with self.keep_connection():
+            yield await self.connection()
+
+    async def release_idle(self) -> None:
+        """Release the shared process once no open session is attached to it or about to open."""
+        async with self._client_lock:
+            if self._connection_users or any(
+                c.is_open and (not c.transport.parked or c.transport.client is not None)
+                for c in self.controllers
+            ):
+                return
+            client, self._client = self._client, None
+            if client is not None:
+                self._retired.append(
+                    client
+                )  # Shutdown can retry cleanup if this task is cancelled.
+                await client.close()
+                self._retired.remove(client)
+
+    def _lost(self, client: OrderedRpcClient | None, error: Any) -> None:
+        log.warning("%s ACP exited: %s", self.session_profile.name, type(error).__name__)
+        if self._client is client:
+            self._client = None
+        for controller in list(self.controllers):
+            if controller.transport.client is client:
+                controller._connection_lost(error)
+        if client is not None:
+            self._retired.append(client)
+            self._spawn(client.close())  # releases the dead process's pipes and tasks
+
+    async def close_processes(self) -> None:
+        """Drain engine background work, then reap active and retired transports."""
+        if self._tasks:
+            for task in list(self._tasks):
+                task.cancel()
+            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+        async with self._client_lock:
+            client, self._client = self._client, None
+        if client is not None:
+            await client.close()
+        retired, self._retired = self._retired, []
+        if retired:
+            await asyncio.gather(*(old.close() for old in retired), return_exceptions=True)
