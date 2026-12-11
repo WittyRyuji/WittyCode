@@ -99,8 +99,11 @@
       ]
     },
     "F16": {
-      "state": "pending",
-      "cases": []
+      "state": "partial",
+      "cases": [
+        "tests/provider/test_acp_guarded_prompt.py",
+        "tests/test_fusion_acp.py::test_bridge_prompt_updates_revision_when_only_tool_schema_changes"
+      ]
     },
     "F17": {
       "state": "verified",
@@ -481,6 +484,10 @@
       "test_restore_reports_the_failed_stage_without_rewriting_the_archive",
       "test_retired_l1_check_survives_main_model_change",
       "test_work_order_expert_writer_reader_symmetry"
+    ],
+    "tests/provider/test_acp_guarded_prompt.py": [
+      "test_guarded_acp_reuses_confirmed_instruction_sections_after_process_reload",
+      "test_native_snapshot_sends_full_first_then_only_changed_and_removed_sections"
     ],
     "tests/provider/test_acp_process.py": [
       "test_cancelled_shared_handshake_closes_the_client_before_propagating_cancellation",
@@ -2105,6 +2112,7 @@
       "test_acp_stop_closes_its_bridge_without_automatically_replaying",
       "test_acp_turn_fails_when_a_wrapper_call_is_never_completed",
       "test_acp_wrappers_require_an_exact_private_target_at_every_check",
+      "test_bridge_prompt_updates_revision_when_only_tool_schema_changes",
       "test_duplicate_mcp_delivery_does_not_reexecute_or_reuse_an_id_for_other_arguments",
       "test_fusion_preset_switch_recovers_after_a_blocked_native_turn",
       "test_guard_command_uses_posix_quoting_even_for_windows_paths",

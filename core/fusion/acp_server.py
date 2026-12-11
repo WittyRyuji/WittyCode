@@ -13,6 +13,7 @@ The address and ephemeral credential exist only in the child environment. This s
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -55,6 +56,40 @@ NATIVE_IO = (
     "mcp_list_servers",
     "mcp_read_resource",
 )
+
+
+def bridge_prompt(declarations: list[dict[str, Any]]) -> tuple[str, str]:
+    index = []
+    for declaration in declarations:
+        schema = declaration["parameters"]
+        required = schema.get("required", [])
+        optional = [key for key in schema.get("properties", {}) if key not in required]
+        index.append([declaration["name"], required, optional])
+    shell_example = ""
+    if any(name == "shell" for name, _, _ in index):
+        wrapper = {
+            "server_name": SERVER,
+            "tool_name": "shell",
+            "arguments": {"command": "git --version"},
+        }
+        shell_example = f"{MCP_CALL} example: {json.dumps(wrapper)}\n"
+    rules = (
+        f"All filesystem access, commands, questions, plans and delegation MUST use the {SERVER} MCP tools. "
+        f"Use {MCP_CALL} with server_name={SERVER} and the tool_name from the index below. "
+        "Put all tool-specific parameters inside the arguments object, not alongside server_name or tool_name.\n"
+        f"{shell_example}If exposed directly, use {PREFIX}<tool_name>. You do not need to list the tools before calling them. "
+        f"If you need details, {MCP_LIST} with server_name={SERVER} can show schemas. "
+        "If that list is truncated, use the index below; do not call native get_output or read any Devin output file. "
+        "WittyCode's read_output accepts only WittyCode output references, not Devin's. "
+        "Do not use other native tools or MCP servers. Permissions are checked in WittyCode, not by changing ACP modes."
+    )
+    tools = (
+        "Private tool index (tool name, required arguments, optional arguments):\n"
+        + json.dumps(index)
+        + "\nTool schema revision: "
+        + hashlib.sha256(json.dumps(declarations, sort_keys=True).encode("utf-8")).hexdigest()
+    )
+    return rules, tools
 
 
 def private_mcp_name(name: Any, arguments: Any) -> str:

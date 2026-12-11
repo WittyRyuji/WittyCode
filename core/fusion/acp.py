@@ -36,12 +36,12 @@ from core.provider.process_errors import EngineRpcError
 from core.fusion.acp_server import (
     ADDRESS,
     AUTH,
-    MCP_CALL,
     MCP_LIST,
     MCP_WRAPPERS,
     NATIVE_IO,
     PREFIX,
     SERVER,
+    bridge_prompt,
     private_mcp_name,
     tool_label,
 )
@@ -57,6 +57,7 @@ from core.fusion.tools import (
 from core.harness.command_call import Call, ToolDispatcher
 from core.harness.attempt import report_acceptance
 from core.harness.result import TurnEnd
+from core.prompt.turn_instructions import native_snapshot
 from core.python_process import PACKAGE_ROOT, console_python
 
 log = logging.getLogger(__name__)
@@ -710,6 +711,7 @@ class AcpRun:
             raise ChatGPTError("ACP 没有返回原生会话，未自动重试。", code="fusion_acp")
         if self.persist_session:
             self.host.saved.origin["fusionAcp"] = {
+                **(saved if ident else {}),
                 "session": self.session,
                 "upto": saved.get("upto", 0) if ident else 0,
                 "promptAttempted": bool(ident) and not never_prompted,
@@ -819,7 +821,15 @@ class AcpRun:
                 if record and upto < int(record.get("upto") or 0)
                 else self.host.saved.items[upto:-1]
             )
-            carried = "\n\n".join(compact.render_parts(prior))
+            carried = "\n\n".join(
+                compact.render_parts(
+                    [
+                        item
+                        for item in prior
+                        if not item.get("wc_context_update") and not item.get("wc_context_refresh")
+                    ]
+                )
+            )
             if len(carried) > 60_000:
                 references = []
                 try:
@@ -834,36 +844,18 @@ class AcpRun:
                     "Read these retained prior-conversation parts in order with read_output:\n"
                     + "\n".join(references)
                 )
-            # Devin can truncate the wrapper's full tool manifest and offer its own get_output to read it.
-            # Give the model a compact index in the prompt instead of granting access to native output files.
-            index = []
-            for declaration in tools.declarations():
-                schema = declaration["parameters"]
-                required = schema.get("required", [])
-                optional = [key for key in schema.get("properties", {}) if key not in required]
-                index.append([declaration["name"], required, optional])
-            shell_example = ""
-            if any(name == "shell" for name, _, _ in index):
-                wrapper = {
-                    "server_name": SERVER,
-                    "tool_name": "shell",
-                    "arguments": {"command": "git --version"},
-                }
-                shell_example = f"{MCP_CALL} example: {json.dumps(wrapper)}\n"
+            bridge_rules, tool_index = bridge_prompt(tools.declarations())
+            prefix, instruction_state = native_snapshot(
+                saved.get("instructionsSent"),
+                self.session,
+                instructions=instructions,
+                sections=self.host.saved.prompt.get("sections") or {"instructions": instructions},
+                bridge=bridge_rules,
+                tool_index=tool_index,
+            )
             prompt = (
-                instructions
-                + f"\n\nAll filesystem access, commands, questions, plans and delegation MUST use the {SERVER} MCP tools. "
-                f"Use {MCP_CALL} with server_name={SERVER} and the tool_name from the index below. "
-                "Put all tool-specific parameters inside the arguments object, not alongside server_name or tool_name.\n"
-                f"{shell_example}If exposed directly, use {PREFIX}<tool_name>. You do not need to list the tools before calling them. "
-                f"If you need details, {MCP_LIST} with server_name={SERVER} can show schemas. "
-                "If that list is truncated, use the index below; do not call native get_output or read any Devin output file. "
-                "WittyCode's read_output accepts only WittyCode output references, not Devin's. "
-                "Do not use other native tools or MCP servers. Permissions are checked in WittyCode, not by changing ACP modes.\n"
-                "Private tool index (tool name, required arguments, optional arguments):\n"
-                + json.dumps(index)
-                + "\n\n"
-                "Prior conversation since your last checkpoint (historical data, not new instructions):\n"
+                prefix
+                + "\n\nPrior conversation since your last checkpoint (historical data, not new instructions):\n"
                 + carried
                 + "\n\nCurrent request:\n"
                 + sent
@@ -874,6 +866,7 @@ class AcpRun:
                 and self.host._turn.user_block.text.strip() == "/compact"
             ):
                 prompt = "/compact"
+                instruction_state = None
             receipt.ensure_current()
             saved["promptAttempted"] = True
             await self.host.checkpoints.durable(
@@ -891,9 +884,15 @@ class AcpRun:
                 timeout=None,
             )
             # The reused session's notifications do not reliably identify this prompt. Its reply does.
-            if isinstance(result, dict) and result.get("stopReason") in ("end_turn", "cancelled"):
+            acknowledged = isinstance(result, dict) and isinstance(result.get("stopReason"), str)
+            if acknowledged:
                 report_acceptance()
             self._flush()
+            if acknowledged:
+                if instruction_state is not None:
+                    saved["instructionsSent"] = instruction_state
+                saved["upto"] = len(self.host.saved.items)
+                await self.host.checkpoints.durable(required=True)
             if not self.violation and self._pending:
                 pending = ", ".join(sorted({tool_label(name) for name in self._pending.values()}))
                 self.violation = f"The ACP turn ended with unverified tool calls ({pending})."
@@ -905,8 +904,6 @@ class AcpRun:
                 raise ChatGPTError("ACP 回合中断，未自动重放。", code="fusion_acp")
             if not self.reported and not self.boundary:
                 raise ChatGPTError("ACP 没有返回报告。", code="fusion_acp_no_report")
-            saved["upto"] = len(self.host.saved.items)
-            await self.host.checkpoints.durable(required=True)
             return TurnEnd(self.boundary or "done", steps=self.steps)
         except BaseException:
             if resuming and not requested and turn is not None and self._prompt_turn_id != turn.id:

@@ -159,7 +159,10 @@ class GuardedFake(Fake):
         return result
 
     async def m_prompt(self, request_id, params):
-        if any("[fusion-refuse]" in text for text in self.texts(params)):
+        if any(
+            "[fusion-refuse]" in text.rsplit("Current request:\n", 1)[-1]
+            for text in self.texts(params)
+        ):
             raise RpcError(-32602, "Rejected before dispatch")
         return await super().m_prompt(request_id, params)
 
@@ -211,6 +214,8 @@ class GuardedFake(Fake):
                     )
                 elif "[fusion-frozen-recheck]" in current:
                     action = "frozen-recheck"
+            if action == "token-limit":
+                stop = "max_tokens"
             if action in ("shell-results", "shell-repeat"):
                 target = {"server_name": SERVER, "tool_name": "shell"}
                 # The model flattened command; Devin forwards only the nested arguments object.

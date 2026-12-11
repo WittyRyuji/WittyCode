@@ -20,11 +20,39 @@ import pytest
 from core.provider.acp.values import CANCELLED
 from core.provider.devin.session import DevinSessionProfile
 from core.fusion.acp import AcpRun, guard_config
-from core.fusion.acp_server import MCP_CALL, MCP_LIST, MCP_WRAPPERS, PREFIX, SERVER, hook
+from core.fusion.acp_server import (
+    MCP_CALL,
+    MCP_LIST,
+    MCP_WRAPPERS,
+    PREFIX,
+    SERVER,
+    bridge_prompt,
+    hook,
+)
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
 from tests.fakes import until
+
+
+def test_bridge_prompt_updates_revision_when_only_tool_schema_changes():
+    declarations = [
+        {
+            "name": "read_file",
+            "parameters": {
+                "type": "object",
+                "properties": {"offset": {"type": "integer"}},
+            },
+        }
+    ]
+    rules, index = bridge_prompt(declarations)
+    declarations[0]["parameters"]["properties"]["offset"]["description"] = "A line offset"
+    same_rules, changed_index = bridge_prompt(declarations)
+    assert same_rules == rules and changed_index != index
+    assert (
+        changed_index.split("\nTool schema revision:")[0]
+        == index.split("\nTool schema revision:")[0]
+    )
 
 
 def test_guard_denies_native_tools_and_keeps_only_the_private_bridge():
