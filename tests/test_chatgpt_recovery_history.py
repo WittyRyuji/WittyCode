@@ -12,11 +12,11 @@ by a crash, stopped at the step limit, with an answer cut short."""
 from __future__ import annotations
 
 from core.tool.builtin_tools import builtin_registry
-from core.session.replay import build_turns
+from core.session.record.replay import build_turns
 from core.harness.command_call import INTERRUPTED
-from core.session.checkpoint_repair import LOST
-from core.session.record import SavedSession, SavedTurn
-from core.session.turn import ToolStatus, TurnStatus
+from core.session.checkpoint.repair import LOST
+from core.session.record.saved import SavedSession, SavedTurn
+from core.session.turn.record import ToolStatus, TurnStatus
 from core.session.view.transcript import Transcript
 
 USER = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "go"}]}
@@ -52,7 +52,7 @@ def kinds(turn) -> list[str]:
 def test_recovery_keeps_native_thought_revisions_in_the_append_only_log():
     import json
     from core.prompt.history import NativeMessages, replayable
-    from core.session.checkpoint_repair import recover
+    from core.session.checkpoint.repair import recover
 
     messages = NativeMessages()
     messages.update("thinking", "native-message", "interrupted native thought")

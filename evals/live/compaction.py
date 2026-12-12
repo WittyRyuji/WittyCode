@@ -26,7 +26,7 @@ from core.harness import compact
 from core.prompt.input import user_message
 from core.prompt.instructions import build_instructions
 from core.provider.inference import call_output
-from core.session.record import SavedTurn
+from core.session.record.saved import SavedTurn
 from core.session.meter.token_count import Tokens
 from evals.live.single import finish, latest_turn
 

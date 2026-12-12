@@ -35,7 +35,7 @@ from core.prompt.interaction import ActionView, OptionView, QuestionView
 from core.tool.description import Category, plan_steps, tool_category
 
 
-from core.session.turn import (
+from core.session.turn.record import (
     ActivityBlock,
     ActivityEntry,
     Block,

@@ -20,7 +20,7 @@ from core.provider.chatgpt.models import split_speed_model
 from core.session.goal.goal import mark_of
 from core.session.binding.identity import row_id
 from core.session.state import SessionState
-from core.session.turn import Turn, TurnStatus
+from core.session.turn.record import Turn, TurnStatus
 from desktop.setting.catalog import Catalog, OWN_ENGINE, SPEED_PREFIX, speed_choice_id
 from core.session.meter.speed import speed_of
 from desktop.ui.timefmt import format_relative

@@ -17,7 +17,7 @@ from typing import Any
 from core.prompt.output import command_result
 from core.session.meter.context import ContextState
 from core.provider.acp import items
-from core.session.turn import PromptStatus, ToolStatus, Turn, TurnStatus
+from core.session.turn.record import PromptStatus, ToolStatus, Turn, TurnStatus
 from core.provider.acp.values import OUTPUT_KEEP_CHARS, _text
 
 log = logging.getLogger(__name__)

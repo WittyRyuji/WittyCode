@@ -12,7 +12,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from core.session.record import SavedSession, SavedTurn
+from core.session.record.saved import SavedSession, SavedTurn
 from core.prompt.history import bounded_tool_images, prune_tool_images
 
 VERSION = 1
@@ -78,7 +78,7 @@ def decode_turn(raw: Mapping[str, Any]) -> SavedTurn:
 
 
 def encode_session(session: SavedSession) -> dict[str, Any]:
-    from core.session.output_store import PREVIEW_CHARS, hint
+    from core.session.record.output import PREVIEW_CHARS, hint
     from core.harness.command_call import clip_output
 
     # Full results are immutable sidecars written once, not re-encoded at every checkpoint. Remove the reference

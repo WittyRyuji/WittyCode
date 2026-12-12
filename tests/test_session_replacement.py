@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from core.session.conversation_history import ConversationHistory, HistoryUnavailable
+from core.session.record.history import ConversationHistory, HistoryUnavailable
 from core.session.binding.registry import SessionRegistry
 from core.session.binding.replacement import Replacement
 from core.session.state import SessionState

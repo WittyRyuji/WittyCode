@@ -57,7 +57,7 @@ from core.tool.shell import (
 )
 from core.tool.registry import ToolContext, ToolError, ToolSpec
 from core.prompt.interaction import APPROVAL_OPTIONS, OPTION_LABELS, ActionView, OptionView
-from core.session.turn import PromptStatus
+from core.session.turn.record import PromptStatus
 
 LEVELS = ("ask", "code", "full")
 

@@ -13,7 +13,7 @@ from typing import Any
 
 from core.prompt.attachment import DEFAULT_PROMPT
 from core.session.state import SteerOutcome
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 
 
 @dataclass(frozen=True, slots=True)

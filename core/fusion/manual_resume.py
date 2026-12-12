@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from core.fusion.recovery import ResumeTarget, resume_targets, resume_text
 from core.prompt.interaction import QuestionView
-from core.session.turn import QuestionPrompt
+from core.session.turn.record import QuestionPrompt
 
 
 @dataclass(frozen=True)

@@ -21,7 +21,7 @@ from core.provider.acp.ordered import OrderedRpcClient
 from core.provider.factory.engine import ACP_ARGS, FactoryEngine
 from core.session.state import SessionState
 from desktop.setting.profile import AppSettings, settings_from_dict
-from core.session.turn import TextBlockView, TurnStatus
+from core.session.turn.record import TextBlockView, TurnStatus
 from tests.app_support import Events, FakePlatform
 from tests.fakes import until
 from tests.test_desktop_app import png_upload

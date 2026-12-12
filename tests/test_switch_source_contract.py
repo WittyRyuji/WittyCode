@@ -14,7 +14,7 @@ import pytest
 
 from core.harness import compact, native_summary
 from core.harness.switcher import SwitchError
-from core.session.preparation import Preparation
+from core.session.turn.preparation import Preparation
 from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState
 from core.session.summary.commands import summarize_binding

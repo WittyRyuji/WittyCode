@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
 PKG = ROOT / "core" / "importer"
 ZSTD, SPLIT, BASE = PKG / "zstd.py", PKG / "split.py", PKG / "base.py"
-CLAUDE, CODEX, DEVIN, FACTORY, CONVERT = PKG / "claude.py", PKG / "codex.py", PKG / "devin.py", PKG / "factory.py", ROOT / "core/session/import_target.py"
+CLAUDE, CODEX, DEVIN, FACTORY, CONVERT = PKG / "claude.py", PKG / "codex.py", PKG / "devin.py", PKG / "factory.py", ROOT / "core/session/record/import_target.py"
 STORE = ROOT / "desktop" / "core" / "harness" / "store.py"
 TESTS = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "tests").glob("test_importers_*.py")) + ["tests/test_harness_origin.py"]
 

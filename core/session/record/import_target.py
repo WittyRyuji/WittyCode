@@ -27,7 +27,7 @@ from core.importer.base import LABELS, Message, SessionInfo
 from core.importer.ports import Receipt
 from core.prompt.input import user_message
 from core.prompt.output import assistant_item
-from core.session.record import SavedSession, SavedTurn
+from core.session.record.saved import SavedSession, SavedTurn
 
 
 def saved_id(key: str) -> str:

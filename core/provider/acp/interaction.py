@@ -19,7 +19,7 @@ from core.provider.acp.errors import ACPRpcError
 from core.provider.acp.values import CANCELLED, option_views, outcome_for
 from core.prompt.interaction import ActionView
 from core.prompt.interaction import answer_text
-from core.session.turn import PromptStatus, ToolItem, ToolStatus
+from core.session.turn.record import PromptStatus, ToolItem, ToolStatus
 from core.provider.acp.values import METHOD_NOT_FOUND, _text
 
 

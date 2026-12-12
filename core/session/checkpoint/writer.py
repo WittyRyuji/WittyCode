@@ -19,9 +19,9 @@ from copy import deepcopy
 from dataclasses import dataclass
 from core.session.archive.mirror import ArchiveMirror
 from core.provider.openai.errors import ChatGPTError
-from core.session.store import FIRST_PROMPT
-from core.session.checkpoint_repair import paired
-from core.session.record import SavedSession
+from core.session.record.store import FIRST_PROMPT
+from core.session.checkpoint.repair import paired
+from core.session.record.saved import SavedSession
 
 log = logging.getLogger(__name__)
 

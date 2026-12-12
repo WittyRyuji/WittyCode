@@ -113,7 +113,7 @@ def test_source_summary_precedes_model_commit_and_target_gets_fresh_rules_and_re
 def test_switch_into_fusion_archives_an_unanswered_tail_only_after_saving_summary(
     tmp_path, monkeypatch, save_fails
 ):
-    from core.session.turn import NoticeBlock
+    from core.session.turn.record import NoticeBlock
 
     async def go():
         core, fake, _, _, engine = await ready_core(tmp_path)

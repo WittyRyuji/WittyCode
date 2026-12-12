@@ -41,10 +41,10 @@ from core.provider.chatgpt.auth import Endpoints
 from core.provider.chatgpt.transport import ChatGPTTransport, shape_from_env
 from core.provider.common.responses import BASE_URL
 from core.provider.chatgpt.account import ChatGPTAccount
-from core.session.indexed_store import IndexedSessionStore
+from core.session.record.indexed import IndexedSessionStore
 from core.session.binding.owned import OwnedSessions, SessionScopeError
-from core.session.record import SavedRow
-from core.session.store import SessionStore, write_json
+from core.session.record.saved import SavedRow
+from core.session.record.store import SessionStore, write_json
 from core.session.view.transcript import Transcript
 from core.tool.builtin_tools import builtin_registry
 

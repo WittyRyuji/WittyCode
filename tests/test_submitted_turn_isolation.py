@@ -12,7 +12,7 @@ import pytest
 
 from core.provider.inference import Finished, ItemDone, TextDelta, Usage
 from core.provider.openai.errors import ChatGPTError, RequestNotSent, request_refused
-from core.session import turn_lifetime
+from core.session.turn import lifetime as turn_lifetime
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, http_error
 

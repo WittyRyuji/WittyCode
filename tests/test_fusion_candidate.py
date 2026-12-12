@@ -21,7 +21,7 @@ import pytest
 
 from core.fusion.candidate import CANDIDATE, Staging, mark_candidates, unflag
 from core.prompt.history import message_text
-from core.session.turn import TextBlockView, TurnStatus
+from core.session.turn.record import TextBlockView, TurnStatus
 from tests.fake_responses import cut, say
 from tests.fakes import until
 from tests.test_fusion_identity_runtime import _fusion, _turn

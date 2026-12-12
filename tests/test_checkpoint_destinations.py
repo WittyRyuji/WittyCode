@@ -15,8 +15,8 @@ import pytest
 from core.provider.openai.errors import ChatGPTError
 from core.session.archive.mirror import ArchiveMirror
 from core.session.checkpoint.writer import CheckpointWriter, WriteState
-from core.session.record import SavedSession
-from core.session.store import SessionStore
+from core.session.record.saved import SavedSession
+from core.session.record.store import SessionStore
 
 
 def owners(tmp_path):

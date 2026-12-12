@@ -39,7 +39,7 @@ from core.prompt.handoff import (
     clip_message,
 )
 from core.session.view.transcript import Transcript
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 
 ENTRIES_MARK = "Earlier conversation (JSON):\n"
 REQUEST_MARK = "\n\nCurrent request:\n"

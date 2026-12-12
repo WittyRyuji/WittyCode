@@ -16,7 +16,7 @@ import pytest
 
 from core.fusion import checkpoint_evidence, verification_case as ledger
 from core.fusion.expert import Expert
-from core.session.output_store import OutputStore
+from core.session.record.output import OutputStore
 
 
 @pytest.fixture

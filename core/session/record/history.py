@@ -23,7 +23,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
-from core.session import turn as tr
+from core.session.turn import record as tr
 from core.session.view.transcript import Transcript
 from core.prompt.attachment import Attachment
 from core.session.archive.io import atomic_write_text

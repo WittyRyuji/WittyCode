@@ -28,7 +28,7 @@ from core.provider.devin.models import DevinModel
 from core.memory.launch import MemoryLaunch
 from core.session.state import SessionState
 from desktop.setting.profile import AppSettings
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 from tests.devin_support import make_engine, run, until
 
 SIDE_FAKE = Path(__file__).with_name("fake_devin_side.py")

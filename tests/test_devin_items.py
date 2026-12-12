@@ -30,7 +30,7 @@ from core.provider.devin.policy import (
 )
 from core.provider.acp.values import CANCELLED, option_views, outcome_for, reject_option
 from desktop.setting.profile import DEVIN_PERMISSIONS
-from core.session.turn import ActivityBlock, TextBlockView, ToolStatus, TurnStatus, UserBlock
+from core.session.turn.record import ActivityBlock, TextBlockView, ToolStatus, TurnStatus, UserBlock
 from core.session.view.transcript import Transcript
 from core.session.meter.token_count import Tokens
 from tests.support import tiny_png

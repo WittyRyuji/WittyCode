@@ -37,7 +37,7 @@ async def native():
     from core.provider.devin.engine import DevinEngine
     from core.provider.devin.locate import DevinBinary
     from core.session.state import SessionState
-    from core.session.turn import TurnStatus
+    from core.session.turn.record import TurnStatus
 
     work = Path.cwd()
     peer = root / "tests/fake_devin.py"

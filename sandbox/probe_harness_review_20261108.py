@@ -27,7 +27,7 @@ from core.prompt.items import user_message
 from desktop.core.harness import compact
 from core.harness.permissions import decide, git_runs_own_programs
 from core.tool.shell import SHELL
-from core.session.record import SavedTurn
+from core.session.record.saved import SavedTurn
 from desktop.core.harness.tools import ToolContext, ToolRegistry
 from tests.chatgpt_support import finish_turn, until
 from tests.fake_responses import FakeResponses, call, calls, say, usage

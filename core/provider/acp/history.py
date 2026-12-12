@@ -29,7 +29,7 @@ from typing import Any
 from core.prompt.output import command_result
 from core.provider.acp import items
 from core.tool.description import plan_steps
-from core.session.turn import ToolStatus, Turn, TurnStatus
+from core.session.turn.record import ToolStatus, Turn, TurnStatus
 from core.session.view.transcript import Transcript
 from core.session.meter.token_count import Tokens
 

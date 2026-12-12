@@ -19,7 +19,7 @@ from core.session.binding.live import LiveSession
 from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState
 from core.session.input.messages import DeliveryRejected, DeliveryUncertain
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 
 
 @pytest.mark.parametrize("failure", ["write", "refused", "lost", "receipt"])

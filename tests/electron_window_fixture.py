@@ -21,7 +21,7 @@ from typing import Any
 
 from desktop.ui.errors import error_payload
 from core.provider.common.responses import user_item
-from core.session.record import SavedTurn
+from core.session.record.saved import SavedTurn
 from desktop.setting.profile import SETTINGS_ENV
 from desktop.ui.electron_platform import ElectronPlatform
 from desktop.ui.service import Service

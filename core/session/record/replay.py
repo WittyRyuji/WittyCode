@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 """A saved ChatGPT Plan conversation as the turns the page shows.
 
-The saved file holds the Responses items the next request will send (``core.session.store``) and, per turn, where it starts and
+The saved file holds the Responses items the next request will send (``core.session.record.store``) and, per turn, where it starts and
 how it ended. A turn is rebuilt from the items between its start and the next one: the user message (its text, pictures and
 attached files in the form the other engines' histories are read in, so a carried-over conversation and the context WittyCode
 added are taken out the same way), the model's messages and reasoning summaries, and each tool call with its output. What the
@@ -26,12 +26,12 @@ from typing import Any
 
 from core.prompt.input import user_message_parts
 from core.harness.command_call import DECLINED, INTERRUPTED
-from core.session.checkpoint_repair import LOST
+from core.session.checkpoint.repair import LOST
 from core.tool.diffs import diff_from_json
-from core.session.record import CANDIDATE, SavedSession, SavedTurn
+from core.session.record.saved import CANDIDATE, SavedSession, SavedTurn
 from core.tool.registry import ToolRegistry
 from core.harness.toolset import ui_call
-from core.session.turn import NoticeBlock, ToolStatus, Turn, TurnStatus
+from core.session.turn.record import NoticeBlock, ToolStatus, Turn, TurnStatus
 from core.session.view.transcript import Transcript
 
 TURN_STATUS = {

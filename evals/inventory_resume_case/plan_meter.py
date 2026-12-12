@@ -422,7 +422,7 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
     from core.session.harness_engine import ModelSessionEngine
     from core.provider.openai.errors import AuthError
     from core.provider.common.http import HttpClient
-    from core.session.store import SessionStore
+    from core.session.record.store import SessionStore
     from desktop.setting.profile import AppSettings
 
     class _ReadOnlyStore(AccountStore):

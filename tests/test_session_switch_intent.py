@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from core.session.conversation_history import ConversationHistory
+from core.session.record.history import ConversationHistory
 from core.session.input.messages import DeliveryRejected, DeliveryUncertain
 from core.session.binding.switch_intent import SelectionError, SwitchIntent
 

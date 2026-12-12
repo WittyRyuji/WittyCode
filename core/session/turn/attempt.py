@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 import uuid
 
-from core.session.record import SavedSession, SavedTurn
+from core.session.record.saved import SavedSession, SavedTurn
 
 
 class AttemptRecord:

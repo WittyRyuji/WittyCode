@@ -36,7 +36,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 
-from core.session.record import SavedRow, SavedSession
+from core.session.record.saved import SavedRow, SavedSession
 from workspace.project import same_folder
 
 from core.session.checkpoint.codec import SESSION_ID, VERSION, encode_session, decode_session
@@ -79,7 +79,7 @@ class SessionStore:
         return self.root / SESSIONS / f"{session_id}.json"
 
     def outputs(self, session_id: str):
-        from core.session.output_store import OutputStore
+        from core.session.record.output import OutputStore
 
         self._path(session_id)
         return OutputStore(self.root / "outputs" / session_id)

@@ -186,7 +186,7 @@ def _about(
     data.mkdir()
     if chart:
         from types import SimpleNamespace
-        from core.session.indexed_store import IndexedSessionStore
+        from core.session.record.indexed import IndexedSessionStore
         from tests.app_support import save_conversation
         from tests.test_inline_svg import CHART
 

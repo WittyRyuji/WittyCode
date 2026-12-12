@@ -24,7 +24,7 @@ from core.prompt.handoff import (
 )
 from core.prompt.input import InvalidInput
 from core.provider.openai.errors import ChatGPTError
-from core.session.conversation_history import HistoryUnavailable
+from core.session.record.history import HistoryUnavailable
 from core.session.state import SessionState
 from core.provider.sources import SOURCE_BY_ID
 from desktop.localization.messages import message

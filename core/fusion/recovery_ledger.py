@@ -17,7 +17,7 @@ from dataclasses import asdict, replace
 
 from core.fusion import verification_case as ledger
 from core.prompt.interaction import APPROVAL_OPTIONS, ActionView
-from core.session.turn import PermissionPrompt
+from core.session.turn.record import PermissionPrompt
 
 MAX_REQUESTS = 32
 MAX_BACKOFF = 15 * 60

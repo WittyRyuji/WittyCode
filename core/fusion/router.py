@@ -41,11 +41,11 @@ from typing import Any
 from core.fusion.catalog.identity import WORK_ITEM_ROLES
 import asyncio
 from core.harness.command_call import Outcome
-from core.session.turn import Turn
+from core.session.turn.record import Turn
 from core.fusion.recovery import ResumeTarget
 import uuid
 from core.provider.openai.errors import ChatGPTError
-from core.session.record import SavedTurn
+from core.session.record.saved import SavedTurn
 
 
 _LOW_ANCHORS = (Fraction(910, 1000), Fraction(300, 1000), Fraction(190, 1000))

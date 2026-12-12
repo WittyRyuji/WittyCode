@@ -37,7 +37,7 @@ from core.provider.acp import items
 from core.provider.acp.values import _text
 from core.provider.inference import Usage
 from core.session.state import SessionState, SteerOutcome
-from core.session.turn import Turn, TurnStatus, UserBlock
+from core.session.turn.record import Turn, TurnStatus, UserBlock
 
 log = logging.getLogger(__name__)
 

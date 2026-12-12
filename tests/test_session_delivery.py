@@ -16,7 +16,7 @@ from core.prompt.input import SubmittedInput
 from core.session.input.delivery import SessionDelivery
 from core.session.input.messages import DeliveryRejected, DeliveryUncertain, MessageQueue
 from core.session.input.outbox import SessionOutbox
-from core.session.preparation import Preparation
+from core.session.turn.preparation import Preparation
 from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState
 from core.session.binding.switch_intent import SwitchIntent
@@ -151,7 +151,7 @@ def test_steer_receipt_only_wakes_the_same_still_ready_binding(close):
 
 
 def test_disconnect_settles_unsent_and_waiting_inputs_once_in_order_only_for_the_owner():
-    from core.session.turn import Turn, TurnStatus
+    from core.session.turn.record import Turn, TurnStatus
 
     registry, session, delivery, _ = setup()
     source = session.controller

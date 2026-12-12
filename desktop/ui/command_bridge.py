@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from core.session.conversation_history import HistoryUnavailable
+from core.session.record.history import HistoryUnavailable
 from core.session.input.delivery import InputRefused
 from core.session.binding.engines import EngineUnavailable
 from core.session.input.messages import DeliveryUncertain

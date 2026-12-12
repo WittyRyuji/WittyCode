@@ -34,7 +34,7 @@ from desktop.ui.cache import Cache
 from desktop.setting.extension_panel import ExtensionPanel
 from core.extension.connections import ConnectionStore
 from core.extension.connector_auth import ConnectorStore
-from core.session.conversation_history import ConversationHistory
+from core.session.record.history import ConversationHistory
 from desktop.setting.managed_test_hook import MANAGED_TEST_HOOK
 from desktop.ui.memory_view import MemoryBridge
 from core.provider.acp import side as devin_side

@@ -38,17 +38,17 @@ from core.provider.openai.errors import (
 from core.provider.common.responses import user_item
 from core.provider.common.responses import build_request
 from core.provider.acp.errors import ACPRpcError
-from core.session.masking import mask_after_turn
-from core.session.attempt_record import AttemptRecord
-from core.session.record import SavedTurn
+from core.session.turn.masking import mask_after_turn
+from core.session.turn.attempt import AttemptRecord
+from core.session.record.saved import SavedTurn
 from core.session.state import PLAN
-from core.session.store import FIRST_PROMPT
-from core.session.turn import Turn, TurnStatus
+from core.session.record.store import FIRST_PROMPT
+from core.session.turn.record import Turn, TurnStatus
 from core.harness.checkpoint import TurnDispatch
 from core.fusion.router import record_cancellation, sections_for
 from core.fusion.turn_finish import finish_binding
 from core.session.view.observe import TurnObserver
-from core.session.turn_lifetime import release_steers, settle
+from core.session.turn.lifetime import release_steers, settle
 
 log = logging.getLogger(__name__)
 

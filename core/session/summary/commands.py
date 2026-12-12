@@ -19,12 +19,12 @@ from core.harness import compact
 from core.provider.errors import InferenceError
 from core.error.base import WittyError
 from core.provider.openai.errors import ChatGPTError, friendly_failure
-from core.session.attempt_record import AttemptRecord
-from core.session.execution_slot import ExecutionSlot
+from core.session.turn.attempt import AttemptRecord
+from core.session.turn.slot import ExecutionSlot
 from core.session.state import SessionState
-from core.session.turn import Turn, TurnStatus
+from core.session.turn.record import Turn, TurnStatus
 from core.session.summary.source import compact_turn
-from core.session.turn_lifetime import settle
+from core.session.turn.lifetime import settle
 
 log = logging.getLogger(__name__)
 

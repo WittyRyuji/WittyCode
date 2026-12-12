@@ -24,7 +24,7 @@ from typing import Any
 
 from core.error.base import WittyError
 from core.provider.inference import Started
-from core.session.store import FIRST_PROMPT
+from core.session.record.store import FIRST_PROMPT
 
 log = logging.getLogger(__name__)
 

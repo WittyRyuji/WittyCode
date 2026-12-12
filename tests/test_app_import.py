@@ -18,12 +18,12 @@ from types import SimpleNamespace
 import pytest
 
 from desktop.ui.platform import AppError
-from core.session.store import SessionStore
+from core.session.record.store import SessionStore
 from core.importer.workflow import ImportWorkflow
-from core.session.import_target import ImportedHistory
+from core.session.record.import_target import ImportedHistory
 from core.memory.import_target import ImportedNotes
 from core.importer import Message, SessionInfo
-from core.session.import_target import saved_id
+from core.session.record.import_target import saved_id
 from core.memory.launch import MemoryLaunch
 from core.memory.store import MemoryStore
 from tests.app_support import make_core

@@ -13,7 +13,7 @@ from collections.abc import Callable
 
 from core.provider.openai.errors import ChatGPTError
 from core.session.archive.binding import ARCHIVE_ORIGIN, ArchiveBinding
-from core.session.record import SavedSession
+from core.session.record.saved import SavedSession
 
 log = logging.getLogger(__name__)
 Segment = tuple[str, str, str]

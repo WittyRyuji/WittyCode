@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 
-from core.session.record import CANDIDATE, SavedSession
+from core.session.record.saved import CANDIDATE, SavedSession
 
 
 def confirmed_reads(saved: SavedSession, start: int) -> set[str]:

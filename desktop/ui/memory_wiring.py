@@ -19,7 +19,7 @@ from core.memory.import_target import ImportedNotes
 from core.memory.turn_capture import ExtractionChannels
 from core.provider.acp import side as devin_side
 from core.session import side_request as chatgpt_side
-from core.session.import_target import ImportedHistory
+from core.session.record.import_target import ImportedHistory
 from desktop.ui.import_panel import import_defaults
 from desktop.ui.memory_view import MemoryBridge, explain
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from core.session.store import SessionStore
+from core.session.record.store import SessionStore
 from core.importer.workflow import ImportWorkflow
 from core.importer import (
     MemoryCandidate,
@@ -23,7 +23,7 @@ from core.importer import (
     session_key,
     text_digest,
 )
-from core.session.import_target import ImportedHistory, saved_id
+from core.session.record.import_target import ImportedHistory, saved_id
 from core.memory.import_target import ImportedNotes
 from core.memory.store import MemoryStore
 

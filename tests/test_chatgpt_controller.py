@@ -23,7 +23,7 @@ from core.provider.openai.errors import AuthError, PlanNotEnabled
 from core.memory.launch import MemoryLaunch
 from core.memory.store import MemoryStore
 from core.session.state import SessionState
-from core.session.turn import PromptStatus, ToolStatus, TurnStatus
+from core.session.turn.record import PromptStatus, ToolStatus, TurnStatus
 from desktop.ui.session_presentation import status_label
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, calls, fail, say, usage
@@ -929,7 +929,7 @@ def test_an_imported_title_survives_the_first_turn(tmp_path):
             folder = project(tmp_path)
             started = 1_790_000_000.0
             from core.prompt.input import user_message
-            from core.session.record import SavedSession, SavedTurn
+            from core.session.record.saved import SavedSession, SavedTurn
             from core.prompt.output import assistant_item
 
             saved = SavedSession(

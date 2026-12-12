@@ -14,17 +14,17 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from core.session import turn_lifetime
+from core.session.turn import lifetime as turn_lifetime
 from core.session.view.observe import TurnObserver
 from core.prompt.input import user_message
 from core.session.meter.context import format_tokens
 from core.harness import compact
 from core.harness.command_call import INTERRUPTED
 from core.prompt.instructions import build_instructions
-from core.session.record import SavedTurn
+from core.session.record.saved import SavedTurn
 from core.harness.toolset import HarnessTools
 from core.session.state import SessionState
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, http_error, say, usage
 from tests.test_chatgpt_controller import opened, run

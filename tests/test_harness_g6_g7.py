@@ -26,7 +26,7 @@ from core.provider.inference import Usage
 from core.prompt.input import user_message
 from core.harness import compact
 from core.harness.runtime import AgentLoop
-from core.session.record import SavedTurn
+from core.session.record.saved import SavedTurn
 from tests.chatgpt_support import finish_turn, make_engine, until
 from tests.fake_responses import call, say, usage
 from tests.test_chatgpt_controller import opened

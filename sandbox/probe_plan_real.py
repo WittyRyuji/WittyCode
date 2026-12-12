@@ -14,8 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from desktop.core.provider.openai.engine import ChatGPTEngine  # noqa: E402
 from core.prompt.items import user_message  # noqa: E402
 from desktop.core.harness import compact  # noqa: E402
-from core.session.record import SavedTurn
-from core.session.store import SessionStore
+from core.session.record.saved import SavedTurn
+from core.session.record.store import SessionStore
 from desktop.core.session_manager import SessionState  # noqa: E402
 from desktop.setting.profile import AppSettings, default_settings_path  # noqa: E402
 

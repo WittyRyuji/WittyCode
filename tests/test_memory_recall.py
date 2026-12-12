@@ -95,7 +95,7 @@ def test_a_message_that_carried_an_earlier_conversation_and_notes_is_read_back_t
     from core.prompt.input import split_handoff
     from core.prompt.handoff import build_handoff
     from core.session.view.transcript import Transcript
-    from core.session.turn import TurnStatus
+    from core.session.turn.record import TurnStatus
 
     transcript = Transcript()
     turn = transcript.start_turn("earlier?")

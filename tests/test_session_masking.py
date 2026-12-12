@@ -19,7 +19,7 @@ import time
 from typing import Any
 
 from core.harness import compact, mask
-from core.session import masking
+from core.session.turn import masking
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, until
 from tests.fake_responses import FakeResponses, call, say
 from tests.test_chatgpt_compaction import SOL, is_summary_request

@@ -27,12 +27,12 @@ from core.session.goal import goal as goals
 from core.harness.command_call import ALLOW, ASK, DENY, Call
 from core.extension.mcp import McpResult, McpTool
 from core.prompt.instructions import PLAN_RULES, build_instructions
-from core.session.record import SavedSession, SavedTurn
-from core.session.store import SessionStore
+from core.session.record.saved import SavedSession, SavedTurn
+from core.session.record.store import SessionStore
 from core.tool.registry import ToolContext
 from core.harness.toolset import PLAN_REFUSAL, HarnessTools
 from core.session.state import SessionState
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, until
 from tests.fake_responses import FakeResponses, call, cut, http_error, say, usage
 from tests.test_chatgpt_compaction import SOL, assistant, fill, notices

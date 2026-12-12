@@ -51,7 +51,7 @@ from core.importer.base import (
 )
 from core.importer.convert import Builder, subject_of
 from core.importer.convert import split_markdown, tidy
-from core.session.turn import is_hidden_message
+from core.session.turn.record import is_hidden_message
 
 FULL_SCAN = 8 * 1024 * 1024
 HEAD = 1024 * 1024

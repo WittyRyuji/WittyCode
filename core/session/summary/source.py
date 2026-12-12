@@ -22,7 +22,7 @@ from core.provider.inference import Finished, Usage
 from core.provider.sources import GUARDED
 from core.harness import compact
 from core.harness.diagnostics import MAX_RECORDS
-from core.session.turn import Turn
+from core.session.turn.record import Turn
 
 from core.harness.summary_run import reduce_context
 from core.harness.context_limits import MANUAL_WINDOW, summary_effort, too_big, compaction_notice

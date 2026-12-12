@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from core.session.conversation_history import ConversationHistory
+from core.session.record.history import ConversationHistory
 from core.session.input.messages import DeliveryRejected, DeliveryUncertain
 from workspace.project import same_folder
 

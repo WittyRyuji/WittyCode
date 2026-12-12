@@ -29,7 +29,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from core.session.input.messages import DeliveryRejected, DeliveryUncertain
-from core.session.turn import PromptStatus, ToolStatus, TurnStatus
+from core.session.turn.record import PromptStatus, ToolStatus, TurnStatus
 
 ROUNDS = 20
 """Turns a goal may take at most."""

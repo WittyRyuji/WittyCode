@@ -34,7 +34,7 @@ from typing import Any
 
 from core.harness.turn_operations import TurnOperations
 from core.harness import asking, plan_approval, recall_tool
-from core.session import output_store as outputs
+from core.session.record import output as outputs
 from core.harness.command_call import ALLOW, ASK, DENY, Call, Outcome, Verdict
 from core.extension.mcp import McpClient, McpTool
 from core.harness.permissions import (

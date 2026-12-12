@@ -16,7 +16,7 @@ from weakref import WeakKeyDictionary
 
 from core.memory.curator import Exchange
 from core.provider.api import is_api_model
-from core.session.turn import Turn, TurnStatus
+from core.session.turn.record import Turn, TurnStatus
 
 
 class TurnCapture:

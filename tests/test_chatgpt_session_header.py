@@ -22,7 +22,7 @@ from core.provider.inference import Finished, Shape
 from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 from core.harness.compact import prefix_summary_request
-from core.session.import_target import saved_id
+from core.session.record.import_target import saved_id
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, http_error, say
 

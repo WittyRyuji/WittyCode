@@ -64,7 +64,7 @@ from core.session.input.receipt import InputReceipt
 from core.session.state import LiveSettings, SessionState, SteerOutcome
 from core.session.meter.token_count import Tokens, own_output
 from core.session.view.transcript import Transcript
-from core.session.turn import Turn, UserBlock
+from core.session.turn.record import Turn, UserBlock
 from core.extension.hooks import Hooks
 from core.extension.http_mcp import HttpMcp
 from core.provider.acp.connection import AcpProcess

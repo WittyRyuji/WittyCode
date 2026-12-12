@@ -42,8 +42,8 @@ from core.harness import compact
 from core.harness.command_call import Outcome
 from core.harness.runtime import AgentLoop
 from core.prompt.instructions import build_instructions
-from core.session.record import SavedSession, SavedTurn
-from core.session.turn import TurnStatus
+from core.session.record.saved import SavedSession, SavedTurn
+from core.session.turn.record import TurnStatus
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import calls, say, usage
 from tests.test_chatgpt_controller import opened, run

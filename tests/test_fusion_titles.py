@@ -20,7 +20,7 @@ from core.fusion.policy import Policy
 from core.fusion.registry import FusionRegistry
 from core.fusion.title import ATTEMPT
 from core.session.title import FIRST_SYSTEM, SYSTEM, prompt as title_prompt
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 from core.session.meter.token_count import Tokens
 from tests.app_support import MODEL, OTHER_MODEL, ready_core, save_conversation
 from tests.fake_responses import say, usage

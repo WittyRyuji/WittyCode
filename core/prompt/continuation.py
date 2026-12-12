@@ -25,7 +25,7 @@ from core.prompt.handoff import (
     conversation_messages,
 )
 from core.prompt.instructions import load_agents
-from core.session.turn import UserBlock
+from core.session.turn.record import UserBlock
 
 
 def recall_for_switch(memory, engine, project, transcript) -> str:

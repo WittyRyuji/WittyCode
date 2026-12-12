@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from core.session.turn import Turn
+from core.session.turn.record import Turn
 from desktop.ui.turn_window import view_window
 
 

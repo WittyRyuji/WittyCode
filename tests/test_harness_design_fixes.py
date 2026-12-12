@@ -27,8 +27,8 @@ from core.harness.command_call import Call
 from core.harness.runtime import AgentLoop, Observer
 from core.extension.mcp import McpTool
 from core.harness.permissions import decide, remember_key
-from core.session.record import SavedSession, SavedTurn
-from core.session.checkpoint_repair import recover
+from core.session.record.saved import SavedSession, SavedTurn
+from core.session.checkpoint.repair import recover
 from core.tool.registry import ToolContext
 from core.harness.toolset import HarnessTools, mcp_name
 from core.provider.common.anthropic_messages import anthropic_messages

@@ -25,9 +25,9 @@ from core.prompt.input import user_message
 from core.harness import compact
 from core.harness import recall_tool
 from core.harness.command_call import Call
-from core.session.record import SavedTurn
+from core.session.record.saved import SavedTurn
 from core.session.archive.manifest import ArchiveError
-from core.session.turn import Turn, TurnStatus
+from core.session.turn.record import Turn, TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine
 from tests.fake_responses import FakeResponses, call, say, usage
 from tests.test_chatgpt_compaction import assistant, fill, is_summary_request, roomy, WORDS

@@ -17,8 +17,8 @@ import pytest
 from core.provider.common.responses import user_item
 from core.session.conversation import HarnessSession
 from core.provider.openai.errors import ChatGPTError
-from core.session.record import SavedTurn
-from core.session.store import SessionStore
+from core.session.record.saved import SavedTurn
+from core.session.record.store import SessionStore
 from core.session.state import SessionState
 
 

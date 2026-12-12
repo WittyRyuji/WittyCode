@@ -19,7 +19,7 @@ from core.provider.acp import turn as devin_turn
 from core.provider.acp.session import AcpSession
 from core.prompt.handoff import build_handoff
 from core.session.state import LiveSettings, SessionState
-from core.session.turn import (
+from core.session.turn.record import (
     ActivityBlock,
     ErrorBlock,
     NoticeBlock,

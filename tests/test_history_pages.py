@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from core.session.conversation_history import ConversationHistory
+from core.session.record.history import ConversationHistory
 from core.session.binding.registry import SessionRegistry
 from desktop.ui.expert_history import ExpertHistory
 from desktop.ui.history_panel import HistoryPanel

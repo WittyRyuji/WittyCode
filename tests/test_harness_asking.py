@@ -22,7 +22,7 @@ from core.prompt.instructions import BASE
 from core.tool.registry import ToolContext
 from core.harness.toolset import HarnessTools, ui_call
 from core.prompt.interaction import QuestionView
-from core.session.turn import PromptStatus, ToolStatus, TurnStatus
+from core.session.turn.record import PromptStatus, ToolStatus, TurnStatus
 from desktop.ui.session_presentation import status_label
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, say

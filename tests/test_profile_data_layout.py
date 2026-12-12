@@ -100,7 +100,7 @@ def test_assembly_injects_the_selected_paths_without_a_core_dependency(tmp_path,
     assert app.chatgpt.professors.root == selected.professors
     assert app.chatgpt.expert_overrides == selected.professors
     assert app.extensions.connections.extensions == selected.extensions
-    from core.session.indexed_store import IndexedSessionStore
+    from core.session.record.indexed import IndexedSessionStore
 
     assert isinstance(app.chatgpt.sessions, IndexedSessionStore)
     assert app.chatgpt.archive_meter is app.preferences.storage.meter

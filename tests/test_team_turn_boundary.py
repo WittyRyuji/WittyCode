@@ -14,7 +14,7 @@ from core.fusion.title_job import TitleJob
 from core.fusion.router import TurnDeclaration
 from core.harness.command_call import Outcome
 from core.prompt.input import user_message
-from core.session.record import SavedSession, SavedTurn
+from core.session.record.saved import SavedSession, SavedTurn
 
 
 def test_parallel_declaration_spends_once_and_cannot_publish_into_another_turn():

@@ -83,8 +83,8 @@ def test_retired_l1_check_survives_main_model_change(tmp_path):
 def test_l1_check_archive_opens_in_a_fresh_process_without_writing(tmp_path):
     """Reopen a writer-generated session with a Main-model check, preserving its exact bytes."""
 
-    from core.session.record import SavedSession
-    from core.session.store import SessionStore
+    from core.session.record.saved import SavedSession
+    from core.session.record.store import SessionStore
 
     registry = FusionRegistry(
         tmp_path, Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:light", 0)
@@ -103,7 +103,7 @@ def test_l1_check_archive_opens_in_a_fresh_process_without_writing(tmp_path):
 import json, sys
 from pathlib import Path
 from core.fusion.registry import FusionRegistry
-from core.session.store import SessionStore
+from core.session.record.store import SessionStore
 root = Path(sys.argv[1])
 saved = SessionStore(root).load(sys.argv[2])
 restored = FusionRegistry.from_json(root, saved.fusion)

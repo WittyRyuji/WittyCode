@@ -12,7 +12,7 @@ import pytest
 
 from core.provider.openai.errors import ChatGPTError
 from core.session.binding.owned import SessionScopeError
-from core.session.record import SavedSession, SavedTurn
+from core.session.record.saved import SavedSession, SavedTurn
 from tests.chatgpt_support import make_engine
 
 

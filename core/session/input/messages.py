@@ -20,7 +20,7 @@ from weakref import WeakSet
 from core.prompt.attachment import Attachment
 from core.prompt.input import SubmittedInput
 from core.session.state import SessionState, SteerOutcome
-from core.session.turn import Turn, TurnStatus
+from core.session.turn.record import Turn, TurnStatus
 
 
 @dataclass(frozen=True, slots=True, eq=False)

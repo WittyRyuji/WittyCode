@@ -12,15 +12,15 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from core.session.conversation_history import prepend
+from core.session.record.history import prepend
 from core.session.goal.goal import GoalRun
 from core.session.binding.identity import row_id
 from core.session.input.messages import MessageQueue
-from core.session.preparation import Preparation
+from core.session.turn.preparation import Preparation
 from core.session.state import SessionState
 from core.session.binding.switch_intent import SwitchIntent
 from core.session.title import FirstTitle
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 from core.session.meter.token_count import UsageLedger
 
 

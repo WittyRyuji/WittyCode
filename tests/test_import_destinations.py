@@ -27,7 +27,7 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 class NoDestination:
     def find_spec(self, fullname, path, target=None):
-        if fullname.split('.')[0] in {'desktop','workspace'} or fullname in {'core.memory.store','core.session.import_target'}:
+        if fullname.split('.')[0] in {'desktop','workspace'} or fullname in {'core.memory.store','core.session.record.import_target'}:
             raise AssertionError(fullname)
 sys.meta_path.insert(0,NoDestination())
 from core.importer import sources

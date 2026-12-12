@@ -9,7 +9,7 @@
 from types import SimpleNamespace
 
 from core.fusion.order_evidence import evidence
-from core.session.record import CANDIDATE, SavedSession
+from core.session.record.saved import CANDIDATE, SavedSession
 
 
 def test_earlier_calls_failed_edits_and_unpublished_text_are_not_work_order_evidence():

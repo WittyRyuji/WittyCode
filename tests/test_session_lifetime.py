@@ -19,7 +19,7 @@ from core.session.binding.identity import SavedAddress
 from core.session.binding.lifetime import SessionLifetime, StartRequest
 from core.session.binding.live import LiveSession
 from core.session.binding.registry import ResumeError, SessionRegistry
-from core.session.run_control import RunControl
+from core.session.turn.control import RunControl
 from core.session.binding.saved import SavedExecution
 from core.session.state import SessionState
 

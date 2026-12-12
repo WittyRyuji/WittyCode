@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import nullcontext
 
-from core.session.conversation_history import HistoryUnavailable
+from core.session.record.history import HistoryUnavailable
 from core.session.binding.identity import row_id
 from core.session.state import SessionState
 from workspace.project import same_folder

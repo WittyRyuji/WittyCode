@@ -22,12 +22,12 @@ from core.provider.openai.errors import (
     ChatGPTError,
 )
 from core.provider.chatgpt.models import split_speed_model
-from core.session import replay as saved_history
+from core.session.record import replay as saved_history
 from core.session.input.messages import DeliveryRejected
 from core.session.state import PLAN, SessionState
 from core.harness.checkpoint import TurnDispatch
-from core.session.turn_execution import SubmittedTurn
-from core.session.turn_lifetime import discard_unstarted
+from core.session.turn.execution import SubmittedTurn
+from core.session.turn.lifetime import discard_unstarted
 
 
 class PlanRevisionRejected(ChatGPTError, DeliveryRejected):

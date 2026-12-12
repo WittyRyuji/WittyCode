@@ -23,7 +23,7 @@ from core.provider.factory.engine import FactoryEngine
 from core.prompt.handoff import Handoff
 from core.extension.stdio import McpCommand
 from core.session.state import SessionState
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 from tests.fakes import until
 from tests.support import tiny_png
 from tests.test_factory import engine_for, peer_requests

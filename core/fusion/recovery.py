@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from core.fusion import verification_case as ledger
 
 if TYPE_CHECKING:
-    from core.session.record import SavedSession, SavedTurn
+    from core.session.record.saved import SavedSession, SavedTurn
 
 TITLE_ATTEMPT = "fusionTitleAttempt"
 _RESUME_TEXTS = frozenset(
@@ -96,7 +96,7 @@ def _legacy_target(saved: SavedSession, start: int, end: int) -> tuple[str, str]
 def resume_targets(
     saved: SavedSession, *, selected_task: str = ""
 ) -> tuple[ResumeTarget | None, tuple[ResumeTarget, ...]]:
-    from core.session.replay import user_parts
+    from core.session.record.replay import user_parts
 
     # Existing checkpoint metadata wins. Reconstruct only from a bounded suffix of this already-loaded session.
     choices, seen = [], set()

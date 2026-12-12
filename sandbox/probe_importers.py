@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from core.importer import ImportFailed, sources
-from core.session.import_target import to_saved_session
-from core.session.checkpoint_repair import pair_calls  # noqa: E402
+from core.session.record.import_target import to_saved_session
+from core.session.checkpoint.repair import pair_calls  # noqa: E402
 
 
 def counts(report) -> str:

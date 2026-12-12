@@ -15,9 +15,9 @@ import time
 
 from core.harness.attempt import RunHandle
 from core.harness.command_call import INTERRUPTED
-from core.session.checkpoint_repair import pair_in_place
+from core.session.checkpoint.repair import pair_in_place
 from core.session.state import SessionState
-from core.session.turn import Turn, TurnStatus
+from core.session.turn.record import Turn, TurnStatus
 from core.fusion.router import record_cancellation
 
 log = logging.getLogger(__name__)

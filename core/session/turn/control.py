@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from core.session.state import SessionState
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 
 
 class RunControl:

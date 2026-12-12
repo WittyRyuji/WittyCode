@@ -242,7 +242,7 @@ def test_close_cannot_cancel_its_own_request_and_releases_even_if_the_view_fails
 
 
 def test_preparation_cannot_be_stolen_and_cancel_before_start_releases_it():
-    from core.session.preparation import Preparation, PreparationBusy
+    from core.session.turn.preparation import Preparation, PreparationBusy
 
     async def scenario():
         preparation = Preparation()

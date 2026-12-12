@@ -23,7 +23,7 @@ from core.session.binding.replacement import Replacement
 from core.session.state import SessionState
 from core.session.storage.meter import ArchiveMeter
 from core.session.view.transcript import Transcript
-from core.session.turn import Turn
+from core.session.turn.record import Turn
 from core.session.meter.token_count import UsageLedger
 
 

@@ -14,7 +14,7 @@ Layout under an explicitly supplied root (``.../session``)::
     index.sqlite                    rebuildable locator; identities and record positions only, no bodies
     <sid>/manifest.json             bindings, timeline, current instance, committed generations, latest
     <sid>/turn-budget.json          the live user turn's recall ledger (survives switches and restarts)
-    <sid>/output/o-<sha256>.txt     the session's single tool-output store (core.session.output_store)
+    <sid>/output/o-<sha256>.txt     the session's single tool-output store (core.session.record.output)
     <sid>/<backend>/<iid>/events.0001.jsonl, events.0002.jsonl …   the instance's event log, in volumes
     <sid>/<backend>/<iid>/dumps/gNNNNNN.jsonl.gz
 
@@ -57,7 +57,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from core.session.output_store import OutputStore
+from core.session.record.output import OutputStore
 from core.session.archive.journal import EventJournal
 from core.session.archive import index as locator, volumes
 from core.session.archive import io

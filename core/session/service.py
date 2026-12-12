@@ -28,17 +28,17 @@ from core.harness.attempt import RunHandle
 from core.harness.permissions import normalize_level
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.errors import friendly_failure
-from core.session import replay as saved_history
-from core.session.checkpoint_repair import recover
+from core.session.record import replay as saved_history
+from core.session.checkpoint.repair import recover
 from core.session.meter.context import ContextState
 from core.session.lifecycle import HandleLifecycle
 from core.session.binding.owned import require_public
 from core.session.state import LiveSettings
 from core.session.state import PLAN
 from core.session.state import SessionState
-from core.session.store import FIRST_PROMPT
-from core.session.turn import Turn
-from core.session.turn_lifetime import INTERRUPT_GRACE_SECONDS
+from core.session.record.store import FIRST_PROMPT
+from core.session.turn.record import Turn
+from core.session.turn.lifetime import INTERRUPT_GRACE_SECONDS
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -54,7 +54,7 @@ from core.session.goal.execution import GoalExecution
 from core.session.binding.lifetime import SessionLifetime
 from core.session.input.outbox import SessionOutbox
 from core.session.binding.registry import SessionRegistry
-from core.session.run_control import RunControl
+from core.session.turn.control import RunControl
 from core.session.binding.saved import SavedExecution
 from core.session.input.submission import SessionSubmission
 

@@ -17,8 +17,8 @@ from types import SimpleNamespace
 import pytest
 
 from core.fusion.acp import AcpRun
-from core.session.record import SavedTurn
-from core.session.turn import ErrorBlock
+from core.session.record.saved import SavedTurn
+from core.session.turn.record import ErrorBlock
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fakes import until

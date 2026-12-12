@@ -23,7 +23,7 @@ from core.provider.api.models import KINDS
 from core.provider.common.http import HttpClient
 from core.session.binding.identity import row_id
 from core.session.state import SessionState
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 from tests.app_support import MODEL, ready_core
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses, call, say

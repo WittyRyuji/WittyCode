@@ -16,7 +16,7 @@ from typing import Any
 from core.harness import compact, mask
 from core.prompt.input import user_message
 from core.provider.inference import call_output
-from core.session.output_store import hint
+from core.session.record.output import hint
 
 
 def turn(number: int, output: str, *, ref: bool = True) -> list[dict[str, Any]]:

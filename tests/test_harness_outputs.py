@@ -19,8 +19,8 @@ import pytest
 
 from core.prompt.input import user_message
 from core.harness import compact
-from core.session import output_store as outputs
-from core.session.output_store import OutputStore
+from core.session.record import output as outputs
+from core.session.record.output import OutputStore
 from core.tool.read_output import read_output
 from core.tool.registry import ToolContext, ToolError, ToolResult, ToolSpec
 from tests.chatgpt_support import finish_turn, make_engine, until
@@ -437,8 +437,8 @@ def test_cancel_during_retention_keeps_the_completed_reference(tmp_path, monkeyp
 @pytest.mark.parametrize("legacy_preview", [False, True])
 def test_output_preview_is_stable_across_repeated_save_and_load(tmp_path, legacy_preview):
     from core.harness.command_call import clip_output
-    from core.session.store import SessionStore
-    from core.session.record import SavedSession
+    from core.session.record.store import SessionStore
+    from core.session.record.saved import SavedSession
 
     store = SessionStore(tmp_path)
     session = SavedSession(id="a" * 32, project="demo")
@@ -469,8 +469,8 @@ def test_output_preview_is_stable_across_repeated_save_and_load(tmp_path, legacy
 
 
 def test_deleting_a_session_removes_only_its_retained_outputs(tmp_path):
-    from core.session.store import SessionStore
-    from core.session.record import SavedSession
+    from core.session.record.store import SessionStore
+    from core.session.record.saved import SavedSession
 
     store = SessionStore(tmp_path)
     session = SavedSession(id="a" * 32, project=str(tmp_path))

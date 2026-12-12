@@ -139,7 +139,7 @@ def test_withdraw_preserves_order_and_puts_returned_attachments_before_draft() -
 
 def test_failed_delivery_returns_in_order_once_and_is_scoped_to_the_turn_and_binding():
     from core.session.state import SessionState
-    from core.session.turn import Turn, TurnStatus
+    from core.session.turn.record import Turn, TurnStatus
 
     queue = MessageQueue("session")
     old, new = object(), object()
@@ -163,7 +163,7 @@ def test_failed_delivery_returns_in_order_once_and_is_scoped_to_the_turn_and_bin
 
 
 def test_an_accepted_native_prompt_is_not_a_retry_draft_after_a_terminal_error():
-    from core.session.turn import Turn, TurnStatus
+    from core.session.turn.record import Turn, TurnStatus
 
     queue = MessageQueue("session")
     binding, turn = object(), Turn("t1")

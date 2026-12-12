@@ -337,7 +337,7 @@ def real_engine(
     """The engine of a real run: the ChatGPT sign-in kept in ``account`` (the ``chatgpt`` folder beside a settings file),
     or, for an ``api:`` model, the providers of the ``models.json`` given. The conversations are saved in ``sessions``."""
     from core.session.harness_engine import ModelSessionEngine
-    from core.session.store import SessionStore
+    from core.session.record.store import SessionStore
     from core.provider.api.transport import ApiTransport
     from core.provider.api import is_api_model
     from core.provider.api.account import ApiAccount

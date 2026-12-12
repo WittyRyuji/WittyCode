@@ -12,7 +12,7 @@ import asyncio
 from collections.abc import Callable
 from functools import partial
 
-from core.session.conversation_history import ConversationHistory, prepend
+from core.session.record.history import ConversationHistory, prepend
 from desktop.ui.cache import CacheProjectMismatch
 from desktop.ui.turn_window import DiskView
 from desktop.ui.browse_session import BrowseSession

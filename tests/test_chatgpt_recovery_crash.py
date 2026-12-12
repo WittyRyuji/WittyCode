@@ -28,8 +28,8 @@ from typing import Any
 from core.session.checkpoint import writer as controller_module
 from core.harness import toolset
 from core.harness.command_call import DECLINED
-from core.session.checkpoint_repair import LOST
-from core.session.turn import ToolStatus, TurnStatus
+from core.session.checkpoint.repair import LOST
+from core.session.turn.record import ToolStatus, TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, cut, say
 

@@ -39,7 +39,7 @@ from core.tool.description import (
     parse_todos,
     questionnaire_questions,
 )
-from core.session.turn import (
+from core.session.turn.record import (
     ActivityBlock,
     ErrorBlock,
     NoticeBlock,

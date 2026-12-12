@@ -15,16 +15,16 @@ import json
 import re
 
 from core.tool.builtin_tools import builtin_registry
-from core.session.replay import build_turns
+from core.session.record.replay import build_turns
 from core.provider.common.responses import build_request
 from core.prompt.input import user_message
-from core.session.record import SavedSession
-from core.session.store import SessionStore
-from core.session.checkpoint_repair import _pair, pair_calls, recover
+from core.session.record.saved import SavedSession
+from core.session.record.store import SessionStore
+from core.session.checkpoint.repair import _pair, pair_calls, recover
 from core.importer import Message, SessionInfo, session_key
-from core.session.import_target import saved_id, to_saved_session
+from core.session.record.import_target import saved_id, to_saved_session
 from core.session.view.transcript import Transcript
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 
 INFO = SessionInfo(
     key=session_key("claude", "11111111-2222"),
@@ -114,7 +114,7 @@ def test_the_id_is_the_same_for_the_same_conversation_and_valid_for_the_store():
 
 
 def test_old_imports_are_recognized_without_rewriting_the_archive(tmp_path):
-    from core.session.import_target import ImportedHistory
+    from core.session.record.import_target import ImportedHistory
 
     store = SessionStore(tmp_path)
     old = saved()

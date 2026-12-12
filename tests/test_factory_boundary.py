@@ -35,7 +35,7 @@ async def exercise():
     sys.path.insert(0, str(root))
     from core.provider.acp.ordered import OrderedRpcClient
     from core.provider.factory.engine import FactoryEngine
-    from core.session.turn import TurnStatus
+    from core.session.turn.record import TurnStatus
 
     work = Path.cwd()
     starts = []

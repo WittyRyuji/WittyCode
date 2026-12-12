@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from core.prompt.interaction import APPROVAL_OPTIONS
 from core.session.goal import goal as goals
 from core.session.state import SessionState
-from core.session.turn import (
+from core.session.turn.record import (
     ErrorBlock,
     PermissionPrompt,
     PromptStatus,

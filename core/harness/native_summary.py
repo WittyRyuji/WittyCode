@@ -14,7 +14,7 @@ from collections.abc import Callable
 from core.harness import compact
 from core.harness.switcher import SwitchError
 from core.session.state import SessionState
-from core.session.turn import ActivityBlock, TextBlockView, TurnStatus
+from core.session.turn.record import ActivityBlock, TextBlockView, TurnStatus
 
 NATIVE_SUMMARY = (
     "WittyCode model-switch compaction request. Summarise this conversation for the next model; "

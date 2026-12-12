@@ -17,9 +17,9 @@ from types import SimpleNamespace
 import pytest
 
 from desktop.ui.cache import Cache
-from core.session.record import SavedSession, SavedTurn
-from core.session.store import SessionStore
-from core.session.indexed_store import IndexedSessionStore
+from core.session.record.saved import SavedSession, SavedTurn
+from core.session.record.store import SessionStore
+from core.session.record.indexed import IndexedSessionStore
 from tests.app_support import make_core
 from tests.fakes import until
 

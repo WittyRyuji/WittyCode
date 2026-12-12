@@ -25,7 +25,7 @@ def test_staged_notification_belongs_to_the_same_turn_and_handle():
     from types import SimpleNamespace
 
     from core.session.state import SessionState
-    from core.session.turn import Turn, TurnStatus
+    from core.session.turn.record import Turn, TurnStatus
     from desktop.ui.session_presentation import PageActivity
 
     activity = PageActivity()

@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 def _failure(child: Any) -> str:
     """The error that ended the expert's last turn, e.g. a refused first request."""
-    from core.session.turn import ErrorBlock
+    from core.session.turn.record import ErrorBlock
 
     turns = child.transcript.turns
     blocks = turns[-1].blocks if turns else ()

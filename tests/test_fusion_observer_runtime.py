@@ -9,7 +9,7 @@
 from types import SimpleNamespace
 
 from core.session.state import PLAN
-from core.session.turn import Turn
+from core.session.turn.record import Turn
 from core.session.view.observe import TurnObserver
 
 
@@ -38,7 +38,7 @@ def test_only_a_current_plan_or_permission_can_end_an_observation_early():
 
 def test_native_full_snapshots_keep_candidate_staging_and_replace_published_text():
     from tests.transcript_support import Transcript
-    from core.session.turn import TextBlockView
+    from core.session.turn.record import TextBlockView
 
     turn, transcript = Turn("native-turn"), Transcript()
     ctl = SimpleNamespace(

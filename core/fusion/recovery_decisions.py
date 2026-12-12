@@ -16,7 +16,7 @@ from collections.abc import Callable
 from core.fusion import case_budget, recovery_ledger as ledger, verification_case
 from core.harness.command_call import DENY
 from core.prompt.interaction import QuestionView
-from core.session.turn import QuestionPrompt
+from core.session.turn.record import QuestionPrompt
 
 _CHOICES = {
     "budgetRequest": ("批准此次额度", "不增加，改用其他方案"),

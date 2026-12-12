@@ -16,9 +16,9 @@ from dataclasses import dataclass
 from core.session.checkpoint.index import build_index, encoded
 from core.session.archive import page_ranges
 from core.session.archive.io import atomic_write
-from core.session.store import INDEX, SESSIONS, SessionStore
+from core.session.record.store import INDEX, SESSIONS, SessionStore
 from core.session.checkpoint.codec import decode_turn
-from core.session.record import SavedRow, SavedSession, SavedTurn
+from core.session.record.saved import SavedRow, SavedSession, SavedTurn
 from workspace.project import same_folder
 
 log = logging.getLogger("desktop.chatgpt")
