@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 
-from core.session.archive_io import atomic_write_text
+from core.session.archive.io import atomic_write_text
 from workspace.project import normalize_folder, same_folder
 
 

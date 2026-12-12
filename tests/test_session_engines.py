@@ -14,8 +14,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from core.session.engines import EngineUnavailable, SessionEngines, SessionLaunch
-from core.session.registry import ResumeError
+from core.session.binding.engines import EngineUnavailable, SessionEngines, SessionLaunch
+from core.session.binding.registry import ResumeError
 from core.session.state import SessionState
 
 

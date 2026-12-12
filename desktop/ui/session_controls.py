@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import asyncio
 
-from core.session.goal import STOP_WORDS
-from core.session.messages import DeliveryRejected
+from core.session.goal.goal import STOP_WORDS
+from core.session.input.messages import DeliveryRejected
 from desktop.setting.model_handoff import engine_label
 from desktop.ui.browse_session import BrowseSession
 from desktop.ui.platform import AppError

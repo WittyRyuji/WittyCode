@@ -17,12 +17,12 @@ from weakref import WeakSet
 
 from core.prompt.attachment import Attachment
 from core.prompt.handoff import Handoff, build_handoff
-from core.session.archive_binding import adopt_archive
-from core.session.native_handoff import NativeHandoff
-from core.session.replacement import Replacement
+from core.session.archive.binding import adopt_archive
+from core.session.binding.native_handoff import NativeHandoff
+from core.session.binding.replacement import Replacement
 from core.session.state import SessionState
-from core.session.storage_meter import ArchiveMeter
-from core.session.transcript import Transcript
+from core.session.storage.meter import ArchiveMeter
+from core.session.view.transcript import Transcript
 from core.session.turn import Turn
 from core.session.meter.token_count import UsageLedger
 

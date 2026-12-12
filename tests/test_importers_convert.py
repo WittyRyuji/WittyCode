@@ -23,7 +23,7 @@ from core.session.store import SessionStore
 from core.session.checkpoint_repair import _pair, pair_calls, recover
 from core.importer import Message, SessionInfo, session_key
 from core.session.import_target import saved_id, to_saved_session
-from core.session.transcript import Transcript
+from core.session.view.transcript import Transcript
 from core.session.turn import TurnStatus
 
 INFO = SessionInfo(

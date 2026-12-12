@@ -39,7 +39,7 @@ from typing import Any
 from core.session.record import SavedRow, SavedSession
 from workspace.project import same_folder
 
-from core.session.checkpoint_codec import SESSION_ID, VERSION, _session_json, _session_from
+from core.session.checkpoint.codec import SESSION_ID, VERSION, encode_session, decode_session
 
 log = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ FIRST_PROMPT = "firstPromptPending"
 """A new conversation's recovery checkpoint, written before its first request can reach the model."""
 
 
-def _write(path: Path, data: Any) -> None:
+def write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
     try:
@@ -146,8 +146,8 @@ class SessionStore:
             self._save_locked(session)
 
     def _save_locked(self, session: SavedSession) -> dict:
-        raw = _session_json(session)
-        _write(self._path(session.id), raw)
+        raw = encode_session(session)
+        write_json(self._path(session.id), raw)
         index = self._index()
         index[session.id] = self._row_json(session)
         self._write_index(index)
@@ -162,7 +162,7 @@ class SessionStore:
             raw = json.loads(text)
         except (OSError, ValueError):
             return None
-        saved = _session_from(raw)
+        saved = decode_session(raw)
         return saved if saved is not None and saved.id == session_id else None
 
     def discard_first_prompt(self, session_id: str) -> None:
@@ -287,6 +287,6 @@ class SessionStore:
 
     def _write_index(self, index: Mapping[str, Any]) -> None:
         try:
-            _write(self.root / INDEX, {"version": VERSION, "sessions": index})
+            write_json(self.root / INDEX, {"version": VERSION, "sessions": index})
         except OSError:
             log.warning("could not write the session index", exc_info=True)

@@ -13,7 +13,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from core.prompt.interaction import APPROVAL_OPTIONS
-from core.session import goal as goals
+from core.session.goal import goal as goals
 from core.session.state import SessionState
 from core.session.turn import (
     ErrorBlock,
@@ -180,7 +180,7 @@ def test_old_checkpoints_load_and_a_new_one_keeps_the_state():
 def test_a_goal_sent_first_waits_for_its_new_session_and_refuses_a_closed_one():
     import asyncio
 
-    from core.session.goal_execution import GoalExecution
+    from core.session.goal.execution import GoalExecution
 
     async def go():
         source = SimpleNamespace(state=SessionState.OPENING)

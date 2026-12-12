@@ -42,11 +42,11 @@ from pathlib import Path
 from typing import Any
 
 from core.harness import compact
-from core.session.recall_budget import FILENAME, RecallLedger
-from core.session.recall import (
-    _asks_verbatim,
-    _content_terms,
-    _declines_verbatim,
+from core.session.recall.budget import FILENAME, RecallLedger
+from core.session.recall.recall import (
+    asks_verbatim,
+    content_terms,
+    declines_verbatim,
     recall_history,
 )
 from core.tool.registry import ToolContext, ToolError, ToolResult
@@ -248,14 +248,14 @@ class HistoryRecall:
         if reference in this_turn:
             return "free"
         text = self._user_text()
-        if text and _declines_verbatim(text):
+        if text and declines_verbatim(text):
             raise ToolError("[recall] denied: the user declined verbatim recall of this session.")
         if reference not in older:
             raise ToolError(
                 "[recall] denied: this reference is not a tool result the runtime recorded for this "
                 "session; a listed or pasted hash is not authorization to read it."
             )
-        if not _asks_verbatim(text) and not _content_terms(reason):
+        if not asks_verbatim(text) and not content_terms(reason):
             raise ToolError(
                 "[recall] denied: give a concrete reason for reading an earlier turn's retained output; "
                 "without the user's explicit verbatim ask, a vague or missing reason opens nothing."

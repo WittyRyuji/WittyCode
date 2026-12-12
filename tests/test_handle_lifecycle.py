@@ -20,7 +20,7 @@ import pytest
 
 from core.session.lifecycle import HandleLifecycle
 from core.session.state import SessionState
-from core.session.transcript import Transcript
+from core.session.view.transcript import Transcript
 
 
 def host(state=SessionState.READY):

@@ -20,7 +20,7 @@ from core.provider.sources import GROK_PREFIX
 from desktop.ui.cache import Cache
 from desktop.setting.catalog import Catalog
 from desktop.ui.turn_window import DiskView
-from core.session.identity import CHATGPT_ROW_PREFIX
+from core.session.binding.identity import CHATGPT_ROW_PREFIX
 from desktop.sidebar import SavedRow, row_from_cache, row_to_cache
 from workspace.project import normalize_folder
 

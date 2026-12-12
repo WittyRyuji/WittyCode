@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from core.prompt.attachment import text_attachment
-from core.session.messages import EmptyMessage, MessageQueue, QueuedMessage, restored_draft
+from core.session.input.messages import EmptyMessage, MessageQueue, QueuedMessage, restored_draft
 
 
 def test_submitted_input_does_not_drop_a_missing_attachment_or_consume_a_reused_id():
@@ -59,7 +59,7 @@ def test_stale_queue_item_cannot_take_or_replace_its_edit() -> None:
 )
 def test_only_the_checked_queue_head_and_binding_can_start_a_turn(change):
     import asyncio
-    from core.session.messages import DeliveryRejected
+    from core.session.input.messages import DeliveryRejected
 
     async def go():
         q = MessageQueue("tab")

@@ -13,10 +13,10 @@ import time
 from dataclasses import dataclass, field
 from functools import partial
 
-from core.session.identity import ROW_PREFIXES, SavedAddress
-from core.session.live import LiveSession
+from core.session.binding.identity import ROW_PREFIXES, SavedAddress
+from core.session.binding.live import LiveSession
 from core.session.state import SessionState
-from core.session.switch_intent import SwitchIntent
+from core.session.binding.switch_intent import SwitchIntent
 from desktop.sidebar import SavedRow
 from desktop.ui.browse_session import BrowseSession
 from desktop.ui.composer import ComposerDraft

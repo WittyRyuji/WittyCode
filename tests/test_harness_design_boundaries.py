@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.tool.builtin_tools import builtin_registry
-from core.session.observe import TurnObserver as _Watch
+from core.session.view.observe import TurnObserver as _Watch
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import ItemDone, Started, TextDelta
 from core.prompt.input import user_message

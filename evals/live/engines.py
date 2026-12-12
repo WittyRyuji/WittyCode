@@ -79,7 +79,7 @@ async def build(profile: Path, work: Path, campaign, need: set[str], *, settings
     from core.provider.grok.account import SUBSCRIPTION_URL, GrokAccount
     from core.provider.grok.transport import GrokTransport
     from core.provider.sources import GROK_PREFIX
-    from core.session.model_engine import ModelSessionEngine
+    from core.session.harness_engine import ModelSessionEngine
     from desktop.setting.profile import AppSettings
 
     settings = settings or AppSettings(think_chinese=False)

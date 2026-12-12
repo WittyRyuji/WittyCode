@@ -14,12 +14,12 @@ from types import SimpleNamespace
 import pytest
 
 from core.harness.switcher import BackendSwitcher, SwitchError, Transfer
-from core.session.archive import SessionArchive
-from core.session.native_handoff import NativeHandoff
-from core.session.archive_manifest import ArchiveError
+from core.session.archive.store import SessionArchive
+from core.session.binding.native_handoff import NativeHandoff
+from core.session.archive.manifest import ArchiveError
 from core.session.state import SessionState
-from core.session.storage_meter import ArchiveMeter
-from core.session.transcript import Transcript
+from core.session.storage.meter import ArchiveMeter
+from core.session.view.transcript import Transcript
 from core.session.meter.token_count import UsageLedger
 
 

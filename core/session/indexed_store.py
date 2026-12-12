@@ -13,11 +13,11 @@ import logging
 import os
 from dataclasses import dataclass
 
-from core.session.checkpoint_index import build_index, encoded
-from core.session import page_ranges
-from core.session.archive_io import atomic_write
+from core.session.checkpoint.index import build_index, encoded
+from core.session.archive import page_ranges
+from core.session.archive.io import atomic_write
 from core.session.store import INDEX, SESSIONS, SessionStore
-from core.session.checkpoint_codec import _turn_from
+from core.session.checkpoint.codec import decode_turn
 from core.session.record import SavedRow, SavedSession, SavedTurn
 from workspace.project import same_folder
 
@@ -178,7 +178,7 @@ class IndexedSessionStore(SessionStore):
 
                 for i in range(start, end):
                     record = (
-                        _turn_from(value(index["turns"][i]))
+                        decode_turn(value(index["turns"][i]))
                         if index["turns"]
                         else SavedTurn(0, 0, 0)
                     )

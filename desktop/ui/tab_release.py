@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
-from core.session.identity import row_id
+from core.session.binding.identity import row_id
 from core.session.state import SessionState
 
 

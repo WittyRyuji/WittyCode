@@ -513,7 +513,7 @@ class Runner:
 # ------------------------------------------------------------------ the CLI
 
 PRODUCT_MODULES = (
-    "core.session.model_engine",
+    "core.session.harness_engine",
     "core.session.conversation",
     "tests.fake_responses",
     "tests.chatgpt_support",

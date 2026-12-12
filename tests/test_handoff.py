@@ -38,7 +38,7 @@ from core.prompt.handoff import (
     carry_overage,
     clip_message,
 )
-from core.session.transcript import Transcript
+from core.session.view.transcript import Transcript
 from core.session.turn import TurnStatus
 
 ENTRIES_MARK = "Earlier conversation (JSON):\n"

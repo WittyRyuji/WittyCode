@@ -389,7 +389,7 @@ def _fake_account(folder: Path, *, expired: bool = False) -> Path:
 
 
 def test_make_engine_wiring(tmp_path: Path) -> None:
-    from core.session.model_engine import ModelSessionEngine
+    from core.session.harness_engine import ModelSessionEngine
 
     account = _fake_account(tmp_path)
     root, budget = tmp_path / "side-a", tmp_path / "budget.db"

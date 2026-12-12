@@ -32,7 +32,7 @@ from core.session import replay as saved_history
 from core.session.checkpoint_repair import recover
 from core.session.meter.context import ContextState
 from core.session.lifecycle import HandleLifecycle
-from core.session.owned_sessions import require_public
+from core.session.binding.owned import require_public
 from core.session.state import LiveSettings
 from core.session.state import PLAN
 from core.session.state import SessionState
@@ -48,15 +48,15 @@ import uuid
 import logging
 from core.harness.permissions import PendingAnswers
 from core.prompt.interaction import answer_text
-from core.session.delivery import SessionDelivery
-from core.session.events import SessionEvents
-from core.session.goal_execution import GoalExecution
-from core.session.lifetime import SessionLifetime
-from core.session.outbox import SessionOutbox
-from core.session.registry import SessionRegistry
+from core.session.input.delivery import SessionDelivery
+from core.session.view.events import SessionEvents
+from core.session.goal.execution import GoalExecution
+from core.session.binding.lifetime import SessionLifetime
+from core.session.input.outbox import SessionOutbox
+from core.session.binding.registry import SessionRegistry
 from core.session.run_control import RunControl
-from core.session.saved_execution import SavedExecution
-from core.session.submission import SessionSubmission
+from core.session.binding.saved import SavedExecution
+from core.session.input.submission import SessionSubmission
 
 log = logging.getLogger("desktop.chatgpt")
 DEFAULT_LEVEL = "code"

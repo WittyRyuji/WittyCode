@@ -17,8 +17,8 @@ from weakref import WeakKeyDictionary
 
 from core.prompt.attachment import Attachment, Thumbnail
 from core.provider.chatgpt.models import split_speed_model
-from core.session.goal import mark_of
-from core.session.identity import row_id
+from core.session.goal.goal import mark_of
+from core.session.binding.identity import row_id
 from core.session.state import SessionState
 from core.session.turn import Turn, TurnStatus
 from desktop.setting.catalog import Catalog, OWN_ENGINE, SPEED_PREFIX, speed_choice_id

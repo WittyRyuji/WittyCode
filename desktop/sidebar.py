@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, Protocol, TypedDict
 
-from core.session.identity import ROW_PREFIXES, resolve
+from core.session.binding.identity import ROW_PREFIXES, resolve
 from desktop.setting.session_rows import display_keys
 from desktop.ui.sidebar_order import move_relative, pin_mirror
 from desktop.ui.timefmt import format_relative

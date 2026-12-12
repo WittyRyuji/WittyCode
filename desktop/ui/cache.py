@@ -33,8 +33,8 @@ from typing import Any, BinaryIO
 
 from threading import RLock
 
-from core.session import page_ranges
-from core.session.page_ranges import PAGE_SIZE, TurnCursor
+from core.session.archive import page_ranges
+from core.session.archive.page_ranges import PAGE_SIZE, TurnCursor
 from desktop.ui.turn_window import TurnPage
 
 log = logging.getLogger("wittycode.cache")

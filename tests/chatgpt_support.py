@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from core.provider.chatgpt.account import AccountRecord, AccountStore
-from core.session.model_engine import ModelSessionEngine
+from core.session.harness_engine import ModelSessionEngine
 from core.provider.common.http import HttpClient
 from core.provider.chatgpt.auth import PLAN_SCOPE, Endpoints
 from core.session.state import SessionState

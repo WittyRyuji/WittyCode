@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from core.prompt.interaction import ActionView, QuestionView
-from core.session.transcript import Transcript
+from core.session.view.transcript import Transcript
 from core.harness.permissions import ToolApprovals
 from core.session.service import TurnQuestions
 

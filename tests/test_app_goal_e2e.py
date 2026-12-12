@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from core.session import goal as goals
+from core.session.goal import goal as goals
 from core.session.state import SessionState
 from tests.electron_support import open_rig, run
 from tests.fake_responses import say

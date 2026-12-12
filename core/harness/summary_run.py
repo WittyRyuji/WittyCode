@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from core.harness import compact
 from core.provider.errors import InferenceError
-from core.session.summary_commit import SummaryCommit
+from core.session.summary.commit import SummaryCommit
 
 
 async def reduce_context(

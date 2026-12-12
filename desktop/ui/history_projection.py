@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from core.session import replay as saved_history
-from core.session.transcript import Transcript
+from core.session.view.transcript import Transcript
 from desktop.ui.turn_window import TurnPage
 from desktop.ui.viewmodel import turn_json
 

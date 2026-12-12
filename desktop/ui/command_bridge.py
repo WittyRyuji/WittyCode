@@ -12,11 +12,11 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from core.session.conversation_history import HistoryUnavailable
-from core.session.delivery import InputRefused
-from core.session.engines import EngineUnavailable
-from core.session.messages import DeliveryUncertain
-from core.session.registry import ResumeError
-from core.session.switch_intent import SelectionError
+from core.session.input.delivery import InputRefused
+from core.session.binding.engines import EngineUnavailable
+from core.session.input.messages import DeliveryUncertain
+from core.session.binding.registry import ResumeError
+from core.session.binding.switch_intent import SelectionError
 from desktop.ui.platform import AppError
 from workspace.project import ProjectError
 

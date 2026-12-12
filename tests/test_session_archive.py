@@ -6,7 +6,7 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""The new session archive (``core.session.archive``, final spec §1–§4): synthetic sessions only.
+"""The new session archive (``core.session.archive.store``, final spec §1–§4): synthetic sessions only.
 
 Covered: identity bind/recover and the instance timeline, the case-insensitive atomic claim of ids, per-session
 event ownership, committed generation chains with verified snapshots, publish rollback on failure, the thin
@@ -25,11 +25,11 @@ from pathlib import Path
 
 import pytest
 
-from core.session import archive_manifest
-from core.session import archive_index
-from core.session.archive_manifest import ArchiveError, GapError
-from core.session.archive import SessionArchive
-from core.session import archive_io as io
+from core.session.archive import manifest as archive_manifest
+from core.session.archive import index as archive_index
+from core.session.archive.manifest import ArchiveError, GapError
+from core.session.archive.store import SessionArchive
+from core.session.archive import io
 
 
 @pytest.fixture
@@ -52,9 +52,9 @@ class NoHost:
         if fullname.split('.')[0] in {'desktop', 'workspace'}:
             raise AssertionError(fullname)
 sys.meta_path.insert(0, NoHost())
-from core.session.archive import SessionArchive
-from core.session.archive_binding import ArchiveBinding
-from core.session.storage_meter import ArchiveMeter
+from core.session.archive.store import SessionArchive
+from core.session.archive.binding import ArchiveBinding
+from core.session.storage.meter import ArchiveMeter
 root = Path(sys.argv[2])
 meter = ArchiveMeter(root)
 archive = SessionArchive.create(root, meter=meter)
@@ -510,7 +510,7 @@ def test_a_forged_handle_never_reaches_any_path(archive: SessionArchive, tmp_pat
 
 
 def test_handle_ownership_holds_under_the_meter(root: Path):
-    from core.session.storage_meter import ArchiveMeter
+    from core.session.storage.meter import ArchiveMeter
 
     metered = SessionArchive.create(root, meter=ArchiveMeter(root))
     instance = metered.enter("gpt", "conn-m", "n-m")

@@ -20,14 +20,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.session import archive_index
-from core.session import archive_manifest
-from core.session import archive_volumes
-from core.session import archive_io as io
-from core.session.archive_binding import ArchiveBinding
-from core.session.archive_manifest import ArchiveError
-from core.session.archive import SessionArchive
-from core.session.storage_meter import ArchiveMeter
+from core.session.archive import index as archive_index
+from core.session.archive import manifest as archive_manifest
+from core.session.archive import volumes as archive_volumes
+from core.session.archive import io
+from core.session.archive.binding import ArchiveBinding
+from core.session.archive.manifest import ArchiveError
+from core.session.archive.store import SessionArchive
+from core.session.storage.meter import ArchiveMeter
 
 NATIVE = "native-1"
 CONNECTION = "conn-a"

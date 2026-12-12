@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from core.session.goal import NEEDS_USER, Goal
+from core.session.goal.goal import NEEDS_USER, Goal
 from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.fake_responses import say

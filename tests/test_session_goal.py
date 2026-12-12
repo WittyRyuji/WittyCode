@@ -12,13 +12,13 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from core.session.delivery import DeliveryPermit
-from core.session.goal import Goal, GoalCheckpoint, GoalRefused, GoalRun
-from core.session.goal_execution import GoalExecution
-from core.session.live import LiveSession
-from core.session.registry import SessionRegistry
+from core.session.input.delivery import DeliveryPermit
+from core.session.goal.goal import Goal, GoalCheckpoint, GoalRefused, GoalRun
+from core.session.goal.execution import GoalExecution
+from core.session.binding.live import LiveSession
+from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState
-from core.session.messages import DeliveryRejected, DeliveryUncertain
+from core.session.input.messages import DeliveryRejected, DeliveryUncertain
 from core.session.turn import TurnStatus
 
 

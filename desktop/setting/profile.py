@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from core.provider.sources import MEMORY_ENGINES, SOURCE_BY_ID
-from core.session import storage_policy
+from core.session.storage import policy as storage_policy
 from core.fusion.gates import GATES
 from core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT
 from core.fusion.reasoning import reasoning_map

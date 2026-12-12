@@ -19,14 +19,14 @@ from typing import Any
 
 import pytest
 
-from core.session import archive_manifest
-from core.session import archive_index
-from core.session import archive_io
+from core.session.archive import manifest as archive_manifest
+from core.session.archive import index as archive_index
+from core.session.archive import io as archive_io
 from desktop.ui.platform import AppError
 from desktop.setting import preferences
 from desktop.setting.profile import load_settings
-from core.session.archive import SessionArchive
-from core.session.archive_binding import ARCHIVE_ORIGIN
+from core.session.archive.store import SessionArchive
+from core.session.archive.binding import ARCHIVE_ORIGIN
 from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.devin_support import make_engine as make_devin

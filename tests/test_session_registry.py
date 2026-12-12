@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from core.session.registry import ResumeError, SessionRegistry
+from core.session.binding.registry import ResumeError, SessionRegistry
 from core.session.state import SessionState
 
 

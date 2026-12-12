@@ -13,8 +13,8 @@ from unittest.mock import Mock
 import pytest
 
 from core.provider.openai.errors import ChatGPTError
-from core.session.archive_mirror import ArchiveMirror
-from core.session.checkpoint_writer import CheckpointWriter, WriteState
+from core.session.archive.mirror import ArchiveMirror
+from core.session.checkpoint.writer import CheckpointWriter, WriteState
 from core.session.record import SavedSession
 from core.session.store import SessionStore
 

@@ -573,7 +573,7 @@ class Runner:
         }
 
     async def run(self) -> dict[str, Any]:
-        from core.session import checkpoint_writer as controller_module
+        from core.session.checkpoint import writer as controller_module
         from desktop.setting.profile import AppSettings
         from tests.chatgpt_support import ACCESS_TOKEN, make_engine as make_fake_engine
         from tests.fake_responses import DEFAULT_MODELS, FakeResponses
@@ -693,7 +693,7 @@ class Runner:
 
 
 PRODUCT_MODULES = (
-    "core.session.model_engine",
+    "core.session.harness_engine",
     "core.session.conversation",
     "tests.fake_responses",
     "tests.chatgpt_support",

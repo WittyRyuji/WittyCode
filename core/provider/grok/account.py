@@ -22,7 +22,7 @@ from core.provider.grok.auth import CLIENT_ID, TOKEN_URL, GrokSignIn, _Tokens, _
 from core.provider.grok.errors import GrokPlanError
 from core.provider.grok.models import GrokModels, _Model, _models
 from core.provider.model import ModelInfo
-from core.session import archive_io
+from core.session.archive import io as archive_io
 
 SUBSCRIPTION_URL = "https://cli-chat-proxy.grok.com/v1"
 _ENTROPY = b"WittyCode/GrokSubscription/v1"

@@ -39,35 +39,36 @@ from core.provider.api.models import economic_window
 from core.provider.inference import Usage
 from core.provider.openai.errors import ChatGPTError
 from core.provider.common.responses import user_item
-from core.session.archive_binding import ArchiveBinding
-from core.session.archive_mirror import ArchiveMirror, archive_segment
+from core.session.archive.binding import ArchiveBinding
+from core.session.archive.mirror import ArchiveMirror, archive_segment
 from core.session.attempt_record import AttemptRecord
-from core.session.checkpoint_writer import CheckpointWriter, WriteState
+from core.session.checkpoint.writer import CheckpointWriter, WriteState
 from core.session.meter.context import ContextState
 from core.session.execution_slot import ExecutionSlot
-from core.session.goal import GoalCheckpoint
+from core.session.goal.goal import GoalCheckpoint
 from core.session.handle import SessionHandle
 from core.session.plan_mode import PlanMode
-from core.session.input_receipt import InputReceipt
+from core.session.input.receipt import InputReceipt
 from core.session.record import SavedSession
 from core.session.service import DEFAULT_LEVEL, SessionLifecycle, TurnQuestions
 from core.session.state import PLAN, LiveSettings, SessionState, SteerOutcome
 from core.provider.sources import GUARDED, SOURCE_BY_ID, source_for
-from core.session.steering import LiveSteers
+from core.session.input.steering import LiveSteers
 from core.session.store import FIRST_PROMPT
 from core.session.meter.token_count import Tokens
-from core.session.transcript import Transcript
+from core.session.view.transcript import Transcript
 from core.session.turn import Turn, TurnStatus
 from core.session.meter.token_count import TurnMeter
 from core.harness.permissions import ToolApprovals, normalize_level
 from core.tool.registry import ToolContext
 from core.tool.shell_watch import ShellStatus
 from core.fusion.native_seat import NativeSeat
-from core.session import summary_commands, turn_flow, turn_lifetime
+from core.session.summary import commands as summary_commands
+from core.session import turn_flow, turn_lifetime
 
 if TYPE_CHECKING:
     from core.fusion.catalog.identity import Identity
-    from core.session.model_engine import ModelSessionEngine
+    from core.session.harness_engine import ModelSessionEngine
 
 log = logging.getLogger("desktop.chatgpt")
 

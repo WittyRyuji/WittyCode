@@ -60,10 +60,10 @@ from core.session.handle import SessionHandle
 from core.provider.acp.options import SessionOptions, SessionProfile
 from core.provider.acp.connection import NativeLifecycle, WarmConnection
 from core.session.meter.context import ContextState
-from core.session.input_receipt import InputReceipt
+from core.session.input.receipt import InputReceipt
 from core.session.state import LiveSettings, SessionState, SteerOutcome
 from core.session.meter.token_count import Tokens, own_output
-from core.session.transcript import Transcript
+from core.session.view.transcript import Transcript
 from core.session.turn import Turn, UserBlock
 from core.extension.hooks import Hooks
 from core.extension.http_mcp import HttpMcp

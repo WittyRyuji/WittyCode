@@ -29,7 +29,7 @@ from core.harness import recall_tool
 from core.session import output_store as outputs
 from core.tool.read_output import read_output
 from core.harness.command_call import ALLOW, DENY, Call
-from core.session.recall_budget import FILENAME, RecallLedger
+from core.session.recall.budget import FILENAME, RecallLedger
 from core.tool.registry import ToolContext
 from core.harness.toolset import IDENTITY_REFUSAL, HarnessTools
 

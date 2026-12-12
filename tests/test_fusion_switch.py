@@ -18,12 +18,12 @@ from types import SimpleNamespace
 import pytest
 
 from desktop.ui.platform import AppError
-from core.session.archive_binding import archive_sid_of
+from core.session.archive.binding import archive_sid_of
 from core.provider.openai.errors import ChatGPTError
 from core.fusion.policy import Policy
-from core.session.archive_io import INDEX_NAME
-from core.session.archive import SessionArchive
-from core.session.archive_io import ArchiveIOError
+from core.session.archive.io import INDEX_NAME
+from core.session.archive.store import SessionArchive
+from core.session.archive.io import ArchiveIOError
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say

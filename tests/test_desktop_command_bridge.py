@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from core.session.messages import DeliveryUncertain
+from core.session.input.messages import DeliveryUncertain
 from desktop.ui.command_bridge import CommandBridge
 from desktop.ui.platform import AppError
 

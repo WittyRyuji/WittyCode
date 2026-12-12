@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from core.provider.sources import native_model
 from core.fusion.expert import Expert
-from core.session.transcript import Transcript
+from core.session.view.transcript import Transcript
 
 if TYPE_CHECKING:
     from core.session.conversation import HarnessSession

@@ -13,13 +13,13 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from core.prompt.input import SubmittedInput
-from core.session.delivery import SessionDelivery
-from core.session.messages import DeliveryRejected, DeliveryUncertain, MessageQueue
-from core.session.outbox import SessionOutbox
+from core.session.input.delivery import SessionDelivery
+from core.session.input.messages import DeliveryRejected, DeliveryUncertain, MessageQueue
+from core.session.input.outbox import SessionOutbox
 from core.session.preparation import Preparation
-from core.session.registry import SessionRegistry
+from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState
-from core.session.switch_intent import SwitchIntent
+from core.session.binding.switch_intent import SwitchIntent
 from core.session.title import FirstTitle
 
 

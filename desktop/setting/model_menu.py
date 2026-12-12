@@ -14,10 +14,10 @@ from core.provider.sources import GUARDED, PREFIXES, SOURCE_BY_ID, native_model
 from core.fusion.preferences import fusion_light_pool
 from core.fusion.policy import FusionError
 from core.fusion.reasoning import configured_effort
-from core.session.lifetime import StartRequest
+from core.session.binding.lifetime import StartRequest
 from desktop.setting.fusion_preferences import session_policy
 from core.provider.discovery import ModelSources
-from core.session.engines import SessionLaunch
+from core.session.binding.engines import SessionLaunch
 from core.provider.openai.errors import ChatGPTError
 from core.provider.chatgpt.models import split_speed_model
 from desktop.setting.catalog import (

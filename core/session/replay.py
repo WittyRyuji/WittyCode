@@ -32,7 +32,7 @@ from core.session.record import CANDIDATE, SavedSession, SavedTurn
 from core.tool.registry import ToolRegistry
 from core.harness.toolset import ui_call
 from core.session.turn import NoticeBlock, ToolStatus, Turn, TurnStatus
-from core.session.transcript import Transcript
+from core.session.view.transcript import Transcript
 
 TURN_STATUS = {
     "done": TurnStatus.DONE,

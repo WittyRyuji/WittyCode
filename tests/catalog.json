@@ -4821,6 +4821,7 @@
       "test_full_write_deletes_only_the_oldest_eligible_generation",
       "test_history_write_cannot_borrow_dump_share",
       "test_latest_and_staging_are_never_deleted",
+      "test_reclaim_skips_busy_dump_and_reports_only_the_removed_path",
       "test_stop_policy_and_unauthorized_dump_never_delete",
       "test_tampered_snapshot_is_never_deleted",
       "test_unattested_file_is_never_deleted",

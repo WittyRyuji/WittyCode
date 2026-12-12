@@ -18,15 +18,15 @@ import json
 from pathlib import Path
 from typing import Any
 
-from core.session import archive_manifest
-from core.session.archive_binding import ArchiveBinding
-from core.session.archive_binding import ARCHIVE_ORIGIN
+from core.session.archive import manifest as archive_manifest
+from core.session.archive.binding import ArchiveBinding
+from core.session.archive.binding import ARCHIVE_ORIGIN
 from core.prompt.input import user_message
 from core.harness import compact
 from core.harness import recall_tool
 from core.harness.command_call import Call
 from core.session.record import SavedTurn
-from core.session.archive_manifest import ArchiveError
+from core.session.archive.manifest import ArchiveError
 from core.session.turn import Turn, TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine
 from tests.fake_responses import FakeResponses, call, say, usage

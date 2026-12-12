@@ -64,7 +64,7 @@ def make_chatgpt(
 ) -> Any:
     """Build the existing own-harness engine with its plan and API-backed models."""
 
-    from core.session.model_engine import ModelSessionEngine
+    from core.session.harness_engine import ModelSessionEngine
     from core.provider.api.transport import ApiTransport
     from core.provider.grok.account import GrokAccount
     from core.provider.grok.transport import GrokTransport

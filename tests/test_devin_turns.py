@@ -30,7 +30,7 @@ from core.session.turn import (
     TurnStatus,
     UserBlock,
 )
-from core.session.transcript import Transcript
+from core.session.view.transcript import Transcript
 from core.session.meter.token_count import Tokens
 from desktop.ui.session_presentation import status_label
 from tests.devin_support import finish_turn, make_engine, run, until

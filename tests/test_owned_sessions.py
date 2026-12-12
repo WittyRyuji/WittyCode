@@ -11,7 +11,7 @@ import asyncio
 import pytest
 
 from core.provider.openai.errors import ChatGPTError
-from core.session.owned_sessions import SessionScopeError
+from core.session.binding.owned import SessionScopeError
 from core.session.record import SavedSession, SavedTurn
 from tests.chatgpt_support import make_engine
 

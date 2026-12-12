@@ -70,7 +70,7 @@ async def native():
 def test_native_permission_can_be_answered_synchronously_but_not_after_a_rebind():
     from core.provider.acp.interaction import AcpInteraction
     from core.provider.acp.values import CANCELLED
-    from core.session.transcript import Transcript
+    from core.session.view.transcript import Transcript
 
     async def exercise():
         current = Transcript()
@@ -115,7 +115,7 @@ def test_native_permission_can_be_answered_synchronously_but_not_after_a_rebind(
 def test_permission_metadata_uses_explicit_paths_and_neutral_defaults():
     from core.provider.acp.interaction import AcpInteraction
     from core.provider.acp.items import AcpExtensions
-    from core.session.transcript import Transcript
+    from core.session.view.transcript import Transcript
     from tests.acp_extension_support import EXTENSIONS
 
     async def exercise(extensions, expected_command, expected_reason):

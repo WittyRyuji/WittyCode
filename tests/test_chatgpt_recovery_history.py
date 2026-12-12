@@ -17,7 +17,7 @@ from core.harness.command_call import INTERRUPTED
 from core.session.checkpoint_repair import LOST
 from core.session.record import SavedSession, SavedTurn
 from core.session.turn import ToolStatus, TurnStatus
-from core.session.transcript import Transcript
+from core.session.view.transcript import Transcript
 
 USER = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "go"}]}
 ANSWER = {

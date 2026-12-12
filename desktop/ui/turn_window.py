@@ -18,7 +18,7 @@ from typing import Any, Generic, TypeVar
 
 from desktop.ui.turn_delta import changed_blocks
 
-from core.session.page_ranges import PAGE_SIZE, TurnCursor
+from core.session.archive.page_ranges import PAGE_SIZE, TurnCursor
 
 
 @dataclass

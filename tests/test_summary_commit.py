@@ -15,7 +15,7 @@ from core.harness import compact
 from core.prompt.input import user_message
 from core.provider.errors import InferenceError
 from core.session.record import SavedSession
-from core.session.summary_commit import SummaryCommit
+from core.session.summary.commit import SummaryCommit
 
 
 def setup_transaction():

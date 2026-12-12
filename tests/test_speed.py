@@ -17,7 +17,7 @@ from core.prompt.interaction import OptionView
 from core.session.meter.speed import MIN_SECONDS, MIN_TOKENS, speed_of, speed_of_turn
 from core.tool.description import Category
 from core.session.turn import PromptStatus, ToolStatus, TurnStatus
-from core.session.transcript import Transcript
+from core.session.view.transcript import Transcript
 from core.session.meter.token_count import Tokens, own_output
 
 ALLOW = OptionView("proceed_once", "允许", "accept", "primary")

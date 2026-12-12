@@ -17,7 +17,7 @@ from core.importer.workflow import ImportWorkflow
 from desktop.setting.catalog import Catalog
 from core.provider.chatgpt.models import split_speed_model
 from desktop.setting.profile import AppSettings
-from core.session.identity import CHATGPT_ROW_PREFIX
+from core.session.binding.identity import CHATGPT_ROW_PREFIX
 from desktop.ui.platform import AppError
 from workspace.project import Workspace
 

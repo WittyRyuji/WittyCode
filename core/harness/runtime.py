@@ -73,7 +73,7 @@ from core.provider.inference import (
     declare_tools,
     history_item,
 )
-from core.session.steering import Steer
+from core.session.input.steering import Steer
 
 log = logging.getLogger("desktop.harness")
 

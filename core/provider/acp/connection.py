@@ -30,7 +30,7 @@ from core.provider.acp.history import Replay
 from core.provider.acp.values import _text
 from core.session.lifecycle import HandleLifecycle
 from core.session.state import SessionState
-from core.session.transcript import Transcript
+from core.session.view.transcript import Transcript
 from core.version import __version__
 
 if TYPE_CHECKING:

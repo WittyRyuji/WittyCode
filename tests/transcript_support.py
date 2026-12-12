@@ -14,7 +14,7 @@ from typing import Any
 
 from core.prompt.interaction import APPROVAL_OPTIONS, ActionView, QuestionView
 from core.session.turn import PermissionPrompt, QuestionPrompt, ToolItem, Turn, TurnStatus
-from core.session.transcript import Transcript
+from core.session.view.transcript import Transcript
 
 
 def _turn(transcript: Transcript) -> Turn:

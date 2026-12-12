@@ -22,13 +22,13 @@ from pathlib import Path
 
 import pytest
 
-from core.session import archive_manifest
-from core.session import archive_index
-from core.session import archive_io
-from core.session import archive_volumes
-from core.session.archive_binding import ArchiveBinding
-from core.session.archive import SessionArchive
-from core.session.storage_meter import ArchiveMeter
+from core.session.archive import manifest as archive_manifest
+from core.session.archive import index as archive_index
+from core.session.archive import io as archive_io
+from core.session.archive import volumes as archive_volumes
+from core.session.archive.binding import ArchiveBinding
+from core.session.archive.store import SessionArchive
+from core.session.storage.meter import ArchiveMeter
 
 
 @pytest.fixture
@@ -185,7 +185,7 @@ def test_process_loss_at_repack_commit_replays_only_this_instance(root, archive,
 import os, sys
 from contextlib import contextmanager
 from pathlib import Path
-from core.session import archive as a, archive_io, archive_volumes
+from core.session.archive import store as a, io as archive_io, volumes as archive_volumes
 root, sid, iid, side = sys.argv[1:]
 archive_volumes.VOLUME_HARD = 700
 marker = Path(root, sid, "gpt", iid, archive_volumes.REPACK, archive_volumes.REPACK_DONE)

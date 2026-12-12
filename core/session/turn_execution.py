@@ -47,7 +47,7 @@ from core.session.turn import Turn, TurnStatus
 from core.harness.checkpoint import TurnDispatch
 from core.fusion.router import record_cancellation, sections_for
 from core.fusion.turn_finish import finish_binding
-from core.session.observe import TurnObserver
+from core.session.view.observe import TurnObserver
 from core.session.turn_lifetime import release_steers, settle
 
 log = logging.getLogger(__name__)

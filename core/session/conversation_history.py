@@ -24,10 +24,10 @@ from threading import Lock
 from typing import Any
 
 from core.session import turn as tr
-from core.session.transcript import Transcript
+from core.session.view.transcript import Transcript
 from core.prompt.attachment import Attachment
-from core.session.archive_io import atomic_write_text
-from core.session.native_handoff import NativeHandoff
+from core.session.archive.io import atomic_write_text
+from core.session.binding.native_handoff import NativeHandoff
 from workspace.project import same_folder
 from core.tool.diffs import DiffLine, FileDiff
 from core.prompt.handoff import Handoff

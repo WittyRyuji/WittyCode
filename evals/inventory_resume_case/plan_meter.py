@@ -419,7 +419,7 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
     - ``model`` and ``reasoning`` are frozen into the transport guard: a request carrying anything
       else never reaches the wire."""
     from core.provider.chatgpt.account import AccountStore, TokenProvider
-    from core.session.model_engine import ModelSessionEngine
+    from core.session.harness_engine import ModelSessionEngine
     from core.provider.openai.errors import AuthError
     from core.provider.common.http import HttpClient
     from core.session.store import SessionStore

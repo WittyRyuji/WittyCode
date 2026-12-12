@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.session.messages import MessageQueue
+from core.session.input.messages import MessageQueue
 from core.session.meter.token_count import UsageLedger
 from desktop.setting.catalog import Catalog
 from desktop.ui.browse_session import BrowseSession

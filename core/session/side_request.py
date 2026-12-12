@@ -23,7 +23,7 @@ from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 
 if TYPE_CHECKING:
-    from core.session.model_engine import ModelSessionEngine
+    from core.session.harness_engine import ModelSessionEngine
 
 log = logging.getLogger(__name__)
 

@@ -16,7 +16,7 @@ import pytest
 
 from core.harness import recall_tool
 from core.harness.command_call import DENY, Call
-from core.session.archive import SessionArchive
+from core.session.archive.store import SessionArchive
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import FakeResponses, say

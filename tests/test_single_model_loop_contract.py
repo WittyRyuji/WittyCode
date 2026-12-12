@@ -21,7 +21,7 @@ from core.provider.grok.transport import GrokTransport
 from core.provider.api.transport import ApiTransport
 from core.provider.api.models import KINDS
 from core.provider.common.http import HttpClient
-from core.session.identity import row_id
+from core.session.binding.identity import row_id
 from core.session.state import SessionState
 from core.session.turn import TurnStatus
 from tests.app_support import MODEL, ready_core

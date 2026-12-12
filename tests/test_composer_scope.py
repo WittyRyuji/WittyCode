@@ -13,8 +13,8 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from core.prompt.attachment import text_attachment
-from core.session.registry import SessionRegistry
-from core.session.transcript import Transcript
+from core.session.binding.registry import SessionRegistry
+from core.session.view.transcript import Transcript
 from desktop.ui import composer
 from desktop.ui.browse_session import BrowseSession
 from desktop.ui.platform import AppError

@@ -23,7 +23,7 @@ from core.tool.builtin_tools import builtin_registry
 from core.provider.openai.errors import ChatGPTError
 from core.prompt.input import user_message
 from core.harness import compact
-from core.session import goal as goals
+from core.session.goal import goal as goals
 from core.harness.command_call import ALLOW, ASK, DENY, Call
 from core.extension.mcp import McpResult, McpTool
 from core.prompt.instructions import PLAN_RULES, build_instructions

@@ -16,7 +16,7 @@ from functools import partial
 from typing import Any
 
 from core.provider.sources import SOURCES
-from core.session.switch_intent import staged_sources
+from core.session.binding.switch_intent import staged_sources
 from desktop.setting.provider_panel import ProviderPanel
 from desktop.ui.command_bridge import CommandBridge
 from desktop.ui.composer import ComposerPanel, ComposerSend

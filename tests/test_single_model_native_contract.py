@@ -13,7 +13,7 @@ import json
 import pytest
 
 from core.harness.runtime import AgentLoop
-from core.session.identity import row_id
+from core.session.binding.identity import row_id
 from core.session.state import SessionState
 from core.session.turn import TurnStatus
 from desktop.setting.catalog import ENGINE_PREFIXES, OWN_ENGINE
