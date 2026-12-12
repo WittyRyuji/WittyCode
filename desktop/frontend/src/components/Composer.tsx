@@ -65,7 +65,7 @@ function Controls({ values, disabled, fixedModel, fusion, live, onChoose }: { va
         extra="chip-model"
         value={fusion?.selected ? "Fusion" : shown(modelName)}
         valueSuffix={fusion?.selected ? undefined : speed}
-        tag={!fusion?.selected && model ? sourceTag(model.source) : undefined}
+        tag={!fusion?.selected && values.model ? sourceTag(model?.source ?? "") : undefined}
         title={fusion?.selected ? `Fusion · 主模型：${shown(modelName)}${speed ? ` ${speed}` : ""}` : model ? `${model.label}${speed ? ` ${speed}` : ""}${billing ? ` · ${billing}` : ""}` : unavailable}
         disabled={disabled || fixedModel}
         items={buildModelMenu({
@@ -343,10 +343,8 @@ export function Composer() {
   } : baseValues;
   const fusionSelected = session ? !!session.fusion : !!landing.fusion;
   const chipsDisabled = !!session && dead;
-  // An open session knows its engine even before the model list has arrived (the demo's sessions do not say: their model does).
   const modelSource = findModel(models, values.model)?.source;
-  // (the own loop also runs the API providers' models: the plan's badge and usage are for the plan's models only)
-  const onPlan = !!session && (session.engine ?? engineOfSource(modelSource ?? "chatgpt")) === "chatgpt" && !modelSource?.startsWith("api:");
+  const onPlan = !!session && modelSource === "chatgpt";
 
   const scene: Scene = { session: !!session, engine: session?.engine ?? engineOfSource(modelSource ?? "chatgpt"), running, plan: values.mode === "spec" };
   // The skills and commands of the user's come from the files, read again whenever a slash is started (one made a moment ago is there).

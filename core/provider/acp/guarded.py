@@ -21,7 +21,7 @@ from core.provider.acp.errors import friendly_failure
 from core.provider.acp.options import SessionProfile, current_value
 from core.provider.acp.turn import PromptRequest, PromptTurn
 from core.provider.contracts import GuardedSessionError, GuardedState, GuardedToolCall
-from core.provider.process_errors import EngineRpcError
+from core.provider.acp.errors import ACPRpcError
 
 
 class GuardedProfile(Protocol):
@@ -143,8 +143,8 @@ class AcpGuardedRunner:
                 {"cwd": str(root), "mcpServers": mcp, **({"sessionId": ident} if ident else {})},
                 timeout=120,
             )
-        except EngineRpcError as error:
-            if not ident or error.code not in self.profile.missing_session_codes:
+        except ACPRpcError as error:
+            if not ident or error.rpc_code not in self.profile.missing_session_codes:
                 raise
             if not replace_empty:
                 raise GuardedSessionError("lost") from None
@@ -376,7 +376,7 @@ class AcpGuardedRunner:
                         timeout=None,
                     )
                 )
-            except EngineRpcError as error:
+            except ACPRpcError as error:
                 if on_rejected is None or (request is not None and request.admitted):
                     raise
                 on_rejected(

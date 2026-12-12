@@ -73,12 +73,10 @@ class AntigravityEngine(AcpSessions):
         return str(self._project())
 
     async def account(self, *, refresh=False):
-        if refresh and self.cli.binary() is not None:
-            if self.enabled:
+        if refresh and not self._closing:
+            current = await self.account_service.refresh_cli()
+            if current and not self._closing and self.enabled and self.cli.binary() is not None:
                 await self.list_models(refresh=True)
-            else:
-                async with self.keep_connection():
-                    await self.connection()
         return self.account_service.snapshot()
 
     async def list_models(self, *, refresh=False):
@@ -155,4 +153,7 @@ class AntigravityEngine(AcpSessions):
             await asyncio.gather(*(controller.close() for controller in tuple(self.controllers)))
         finally:
             self.endpoints.clear()
-            await self.close_processes()
+            try:
+                await self.cli.cancel_probes()
+            finally:
+                await self.close_processes()

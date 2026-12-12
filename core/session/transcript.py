@@ -851,7 +851,12 @@ class Transcript:
         return prompt
 
     def add_question_prompt(
-        self, tool_call_id: str, questions: Sequence[QuestionView], *, who: str = ""
+        self,
+        tool_call_id: str,
+        questions: Sequence[QuestionView],
+        *,
+        who: str = "",
+        source: str = "",
     ) -> QuestionPrompt | None:
         """``add_question`` from display data; the questions belong to an ``AskUser`` item of the active turn."""
         turn = self.active_turn
@@ -859,7 +864,11 @@ class Transcript:
             return None
         item = self.ensure_tool(turn, tool_call_id, "AskUser")
         prompt = QuestionPrompt(
-            id=self.new_id("p"), tool_call_id=tool_call_id, questions=tuple(questions), who=who
+            id=self.new_id("p"),
+            tool_call_id=tool_call_id,
+            questions=tuple(questions),
+            who=who,
+            source=source,
         )
         if item.terminal:
             prompt.status = PromptStatus.EXPIRED

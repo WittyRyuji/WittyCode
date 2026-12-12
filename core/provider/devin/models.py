@@ -27,7 +27,7 @@ from typing import Any
 
 from core.provider.model import ModelInfo
 from core.provider.acp.options import SessionProfile, model_entries, thought_levels
-from core.provider.acp.errors import DevinError, DevinRpcError
+from core.provider.acp.errors import ACPError, ACPRpcError
 from core.provider.acp.ordered import OrderedRpcClient
 from core.provider.devin.locate import DevinCli
 
@@ -242,7 +242,7 @@ class DevinModels:
                                     },
                                     timeout=REQUEST_SECONDS,
                                 )
-                            except DevinRpcError:
+                            except ACPRpcError:
                                 continue
                             levels[model_id] = thought_levels(
                                 after.get("configOptions") if isinstance(after, Mapping) else None,
@@ -250,7 +250,7 @@ class DevinModels:
                             )
                     finally:
                         if session_id:
-                            with contextlib.suppress(DevinError):
+                            with contextlib.suppress(ACPError):
                                 await client.request(
                                     "session/delete",
                                     {"sessionId": session_id},
@@ -264,7 +264,7 @@ class DevinModels:
         try:
             code, text = await self.cli.run("models", "list", "--format", "json")
             return cli_info(json.loads(text)) if code == 0 else {}
-        except (DevinError, ValueError):
+        except (ACPError, ValueError):
             return {}
 
     def _with_window(self, model: DevinModel) -> DevinModel:

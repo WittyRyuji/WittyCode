@@ -29,6 +29,7 @@ from tests.fake_devin import is_title_prompt
 from tests.fake_responses import call, fail, http_error, say, usage
 from tests.fakes import until
 from tests.support import tiny_png
+from tests.test_app_fusion_e2e import build_page
 from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
@@ -462,10 +463,46 @@ def test_the_message_box_changes_only_the_session_not_the_saved_defaults(tmp_pat
     run(scenario())
 
 
+def test_plan_badge_tracks_the_confirmed_model_source_not_the_session_engine(tmp_path):
+    page = build_page(tmp_path)
+
+    async def scenario():
+        rig = await open_rig(tmp_path, page_file=page)
+        try:
+            assert not await rig.exists(".plan-badge")
+            await new_conversation(rig)
+            await rig.wait_text(".plan-badge", "Using ChatGPT Plan")
+            folder = Path(os.environ["WITTYCODE_TEST_EVIDENCE"])
+            await rig.shot(".composer-wrap", folder / "confirmed-plan.png")
+            model = rig.core.catalog.find("chatgpt:gpt-6.1-sol")
+            assert model and model["source"] == "chatgpt"
+            for source, tag in [
+                (None, "未知"),
+                ("api:other", "API"),
+                ("api:grok-subscription", "订阅"),
+                ("unregistered", "未知"),
+            ]:
+                models = [] if source is None else [{**model, "source": source}]
+                rig.core.emit("models", {"models": models, "defaults": rig.core.menu.defaults()})
+                await rig.wait_text(".chip-model .src-tag", tag)
+                assert not await rig.exists(".plan-badge, .hint .inline-link")
+                if source is None:
+                    await rig.shot(".composer-wrap", folder / "unresolved-source.png")
+            rig.core.emit("models", {"models": [model], "defaults": rig.core.menu.defaults()})
+            await rig.wait_text(".plan-badge a", "Manage usage")
+            assert not rig.plan.requests
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
 def test_the_conversation_can_move_to_devin_and_back(tmp_path):
+    page = build_page(tmp_path)
+
     async def scenario():
         harness = make_devin(tmp_path)
-        rig = await open_rig(tmp_path, devin_engine=harness.engine)
+        rig = await open_rig(tmp_path, devin_engine=harness.engine, page_file=page)
         await devin_listed(rig)
         model = await new_conversation(rig)
         model.next(say("first answer"), hold=False)
@@ -482,12 +519,22 @@ def test_the_conversation_can_move_to_devin_and_back(tmp_path):
         await rig.wait_for(".block.engine-switch", 1, timeout=15)
         assert await rig.count(".tab") == 1, "the same tab"
         assert "Devin" in await rig.text(".block.engine-switch .sw-main")
+        assert "WittyHarness" in await rig.text(".block.engine-switch .sw-main")
+        assert not await rig.exists(".plan-badge")
         await rig.wait_text(".transcript", "echo:")
         await rig.wait_text(".statusbar .st-left", "就绪")
+        await rig.js(
+            "document.querySelector('.block.engine-switch').scrollIntoView({block:'center'})"
+        )
+        await rig.shot(
+            ".block.engine-switch",
+            Path(os.environ["WITTYCODE_TEST_EVIDENCE"]) / "harness-handoff.png",
+        )
         await rig.click(".controls .chip", 0)
         await rig.click_text(".menu-item", "GPT-6.1-Sol")
         await rig.wait_text(".chip-model .chip-v", "GPT-6.1-Sol")
         assert rig.core.order[0].engine == "devin"
+        await rig.wait_text(".plan-badge", "Using ChatGPT Plan")
         model.next(say("Back on ChatGPT."), hold=False)
         await rig.send("Return to ChatGPT")
         await rig.wait_for(".block.engine-switch", 2, timeout=15)
@@ -1450,18 +1497,22 @@ def test_the_weekly_review_lists_what_the_application_wrote_and_one_confirmation
 def test_importing_from_another_application_previews_what_it_has_before_writing_anything(tmp_path):
     import sys
 
-    from core.importer.workflow import ImportWorkflow
-    from core.memory.import_target import ImportedNotes
+    from core.importer import Message
     from core.memory.launch import MemoryLaunch
     from core.memory.store import MemoryStore
-    from tests.test_import_bridge import FakeSource, candidate
+    from tests.test_import_bridge import FakeSource, bridge, candidate, conversation
+
+    page = build_page(tmp_path)
 
     async def scenario():
         launch = MemoryLaunch(tmp_path / "memory", python=sys.executable)
-        rig = await open_rig(tmp_path, memory=launch)
+        rig = await open_rig(tmp_path, memory=launch, page_file=page)
+        info = conversation("claude:example", rig.project)
         source = FakeSource(
             "claude",
             label="Claude Code",
+            sessions=[info],
+            messages={info.key: [Message("user", "你好"), Message("assistant", "已收到")]},
             memories=[
                 candidate(
                     "a", "回答用中文", "和我说话用中文；命令和报错原文保持英文。", app="claude"
@@ -1469,9 +1520,7 @@ def test_importing_from_another_application_previews_what_it_has_before_writing_
                 candidate("b", "提交前跑测试", "提交之前必须跑完整的测试。", app="claude"),
             ],
         )
-        rig.core.import_panel.workflow = ImportWorkflow(
-            ImportedNotes(MemoryStore(launch.root)), None, make_sources=lambda: [source]
-        )
+        rig.core.import_panel.workflow, _, _ = bridge(tmp_path, source)
         changes_ready = asyncio.Event()
         call = rig.core.call
 
@@ -1505,8 +1554,20 @@ def test_importing_from_another_application_previews_what_it_has_before_writing_
         assert await rig.texts(".imp-item .mem-title") == ["回答用中文", "提交前跑测试"]
         assert await rig.exists(".imp-source input:disabled") is False, "the only app is there"
         assert MemoryStore(launch.root).entries() == [], "a preview writes nothing"
+        await rig.click_text(".imp-tabs button", "会话")
+        await rig.wait_text(".imp-help", "WittyHarness")
+        session_option = '.imp-item input[aria-label="导入会话「修缓存」"]'
+        await rig.wait_for(session_option)
+        await rig.click(session_option)
         await rig.click_text(".imp-foot .btn.primary", "导入所选")
-        await rig.wait_for(".imp-done", 1, timeout=10)
+        await rig.wait_text(".imp-done", "WittyHarness", timeout=10)
+        assert "ChatGPT Plan" not in await rig.text(".imp")
+        if evidence:
+            await rig.js("document.querySelector('.imp-done').scrollIntoView({block:'center'})")
+            await rig.js(
+                "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
+            )
+            await rig.shot(".imp-done", Path(evidence) / "harness-import.png")
         entries = MemoryStore(launch.root).entries()
         assert [(entry.title, entry.source["engine"]) for entry in entries] == [
             ("提交前跑测试", "claude"),
@@ -2188,15 +2249,14 @@ async def chatgpt_rig(tmp_path, fake, *, welcomed: bool = True, **options):
 
 
 def test_a_chatgpt_plan_model_can_ask_a_question_mid_turn_and_goes_on_with_the_answer(tmp_path):
-    async def scenario():
-        import os
-        from pathlib import Path
+    page = build_page(tmp_path)
 
+    async def scenario():
         from tests.chatgpt_support import ACCESS_TOKEN
         from tests.fake_responses import FakeResponses, call, say
 
         with FakeResponses(token=ACCESS_TOKEN) as fake:
-            rig = await chatgpt_rig(tmp_path, fake)
+            rig = await chatgpt_rig(tmp_path, fake, page_file=page)
             try:
                 await wait_for(
                     lambda: any(m["id"] == "chatgpt:gpt-6.1-sol" for m in rig.core.catalog.models),

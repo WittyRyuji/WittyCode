@@ -5,6 +5,7 @@ import { bridge } from "../bridge-instance";
 import { messageOf } from "../lib/errors";
 import { formatRelative } from "../lib/time";
 import { kindLabel } from "../lib/memory";
+import { t } from "../lib/locale";
 import type { ImportApp, ImportMemory, ImportResult, ImportSession, ImportSource } from "../../types";
 import { Seg } from "./formkit";
 
@@ -13,7 +14,7 @@ const say = (text: string) => useStore.getState().say(text);
 type Tab = "memories" | "sessions";
 
 /** Bring in what other applications keep. The memory files become notes (split by heading, previewed and ticked first), the
- *  conversations become conversations of the ChatGPT plan engine that can be continued. Nothing is written before the click. */
+ *  conversations can be continued in WittyHarness. Nothing is written before the click. */
 export function ImportWizard({ onClose }: { onClose: () => void }) {
   const [sources, setSources] = useState<ImportSource[] | null>(null);
   const [apps, setApps] = useState<ImportApp[]>([]);
@@ -175,7 +176,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
                 { id: "sessions", label: `会话${sessions ? `（${sessions.length}）` : ""}` },
               ]}
             />
-            <span className="imp-help">{tab === "memories" ? "记忆文件按标题拆成笔记，勾上的才会导入，导入后标着来源。" : "导入后成为 ChatGPT Plan 的会话：只带你说的话、回答和每个工具调用的一行摘要，可以接着聊。"}</span>
+            <span className="imp-help">{tab === "memories" ? "记忆文件按标题拆成笔记，勾上的才会导入，导入后标着来源。" : t("import.session_help")}</span>
           </div>
           {tab === "memories" && (
             <div className="imp-list">
@@ -257,7 +258,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
               <div>
                 已导入 <b>{done.notes.length}</b> 条笔记、<b>{done.sessions.length}</b> 个会话
                 {done.skipped.length > 0 && `；跳过 ${done.skipped.length} 个`}。
-                {done.sessions.length > 0 && "会话在侧栏里（ChatGPT Plan），打开后可以接着聊。"}
+                {done.sessions.length > 0 && t("import.session_done")}
               </div>
               {done.skipped.length > 0 && <div className="mem-meta">{done.skipped.slice(0, 4).map((s) => `「${s.title}」${s.reason}`).join("；")}{done.skipped.length > 4 ? " …" : ""}</div>}
               {done.notes.length > 0 && (

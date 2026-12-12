@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 if TYPE_CHECKING:
     from core.provider.sources import Source
 
-from core.provider.acp.errors import DevinError, DevinRpcError
+from core.provider.acp.errors import ACPError, ACPRpcError
 from core.provider.acp.items import AcpExtensions
 from core.provider.acp.values import _text
 
@@ -124,21 +124,21 @@ class SessionOptions:
         if wanted and current_value(options, self.profile.model_option) != wanted:
             try:
                 options = await _option(client, sid, self.profile.model_option, wanted, options)
-            except DevinRpcError as error:
+            except ACPRpcError as error:
                 notice(
-                    f"{self.profile.name} 不接受模型「{wanted}」（{error.message.strip() or error.code}），用默认模型。"
+                    f"{self.profile.name} 不接受模型「{wanted}」（{error.message.strip() or error.rpc_code}），用默认模型。"
                 )
                 self.requested = ""
         levels, current = thought_levels(options, self.profile.thought_option)
         if effort and effort in levels and effort != current:
-            with contextlib.suppress(DevinRpcError):
+            with contextlib.suppress(ACPRpcError):
                 options = await _option(client, sid, self.profile.thought_option, effort, options)
         if mode != current_value(options, self.profile.mode_option):
             try:
                 await _mode(client, sid, mode)
-            except DevinRpcError as error:
+            except ACPRpcError as error:
                 notice(
-                    f"{self.profile.name} 不接受权限档位「{self.profile.policy.level_of(mode) or mode}」（{error.message.strip() or error.code}）。"
+                    f"{self.profile.name} 不接受权限档位「{self.profile.policy.level_of(mode) or mode}」（{error.message.strip() or error.rpc_code}）。"
                 )
             else:
                 options = [
@@ -160,7 +160,9 @@ class SessionOptions:
         if self.model and current_value(options, self.profile.model_option) != self.model:
             options = await _option(client, sid, self.profile.model_option, self.model, options)
             if current_value(options, self.profile.model_option) != self.model:
-                raise DevinError(f"{self.profile.name} 未确认原模型，未发送消息。")
+                raise ACPError(
+                    "acp.session.model_unconfirmed", backend=self.profile.source.id, sent="no"
+                )
         if (
             self.reasoning
             and thought_levels(options, self.profile.thought_option)[1] != self.reasoning
@@ -169,7 +171,9 @@ class SessionOptions:
                 client, sid, self.profile.thought_option, self.reasoning, options
             )
             if thought_levels(options, self.profile.thought_option)[1] != self.reasoning:
-                raise DevinError(f"{self.profile.name} 未确认原推理档位，未发送消息。")
+                raise ACPError(
+                    "acp.session.effort_unconfirmed", backend=self.profile.source.id, sent="no"
+                )
         if current_value(options, self.profile.mode_option) != self.native_mode:
             await _mode(client, sid, self.native_mode)
 

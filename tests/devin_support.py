@@ -22,6 +22,7 @@ from typing import Any
 from core.provider.devin.engine import DevinEngine
 from core.provider.devin.locate import DevinBinary
 from core.provider.acp.ordered import OrderedRpcClient
+from desktop.localization.messages import message
 from desktop.setting.profile import AppSettings, default_settings_path
 
 FAKE = Path(__file__).with_name("fake_devin.py")
@@ -118,6 +119,7 @@ def make_engine(
         cli_env=environment,
         open_url=harness.opened.append,
     )
+    harness.engine.translate_error = message
     harness.engine.account_service.add_listener(harness.accounts.append)
     _ENGINES.append(harness.engine)
     return harness

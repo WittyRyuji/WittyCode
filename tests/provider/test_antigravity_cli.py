@@ -155,6 +155,125 @@ def test_antigravity_bootstrap_uses_real_cwd_add_dirs_and_ordered_eof_cleanup(
     asyncio.run(scenario())
 
 
+def test_antigravity_cli_checks_version_and_help_without_opening_a_session(tmp_path, monkeypatch):
+    from tests.antigravity_support import make_engine
+
+    async def scenario():
+        harness = make_engine(tmp_path)
+        engine = harness.engine
+        engine.settings.antigravity_enabled = False
+        spawned = []
+        original = asyncio.create_subprocess_exec
+
+        async def capture(*argv, **options):
+            child = await original(*argv, **options)
+            spawned.append((argv, options, child))
+            return child
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", capture)
+        try:
+            assert (await engine.account())["acp"] is None and not spawned
+            result = await engine.account(refresh=True)
+            assert result["version"] == "1.5.28" and result["acp"] is True
+            assert result["auth"] == "unknown" and not result["enabled"]
+            assert not harness.clients and not (harness.home / "startup.json").exists()
+            assert [
+                json.loads(line)
+                for line in (harness.home / "checks.jsonl").read_text().splitlines()
+            ] == [["--version"], ["acp", "--help"]]
+            assert len(spawned) == 2
+            for argv, options, child in spawned:
+                assert Path(argv[0]).is_absolute() and child.returncode == 0
+                assert options["stdin"] == asyncio.subprocess.DEVNULL
+                assert options["env"] == engine.cli.env
+                if sys.platform == "win32":
+                    assert options["creationflags"] & CREATE_NO_WINDOW
+            engine.settings.antigravity_path = str(tmp_path / "missing.exe")
+            await engine.path_changed()
+            result = await engine.account(refresh=True)
+            assert result["cli"] == "missing" and not result["version"] and result["acp"] is None
+            assert len(spawned) == 2
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_antigravity_probe_failures_are_independent_and_do_not_block_acp(tmp_path):
+    from tests.antigravity_support import make_engine, received
+
+    async def scenario():
+        missing = await agy.probe([str(tmp_path / "missing.exe")])
+        assert missing == agy.CliProbe("", False)
+        failed_version = await agy.probe(
+            [sys.executable, "-c", "import sys; print('error'); sys.exit('--version' in sys.argv)"]
+        )
+        assert failed_version == agy.CliProbe("", True)
+        harness = make_engine(tmp_path, FAKE_AGY_HELP_ERROR="1")
+        engine = harness.engine
+        try:
+            result = await engine.account(refresh=True)
+            assert result["acp"] is False and result["version"] == "1.5.28"
+            assert result["auth"] == "unknown" and engine.model_info("test-other")
+            methods = [row["method"] for row in received(harness)]
+            assert "session/new" in methods and "session/prompt" not in methods
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("action", ["timeout", "cancel", "close_during_spawn"])
+def test_antigravity_probe_reaps_each_owned_child_on_interruption(tmp_path, monkeypatch, action):
+    from tests.antigravity_support import make_engine
+
+    async def scenario():
+        harness = make_engine(tmp_path)
+        engine = harness.engine
+        started, release = asyncio.Event(), asyncio.Event()
+        children = []
+        original = asyncio.create_subprocess_exec
+
+        async def delayed(*argv, **options):
+            child = await original(sys.executable, "-c", "import time; time.sleep(60)", **options)
+            children.append(child)
+            started.set()
+            if action == "close_during_spawn":
+                await release.wait()
+            return child
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", delayed)
+        request = asyncio.create_task(
+            agy.probe([sys.executable], timeout=0.05)
+            if action == "timeout"
+            else engine.account(refresh=True)
+        )
+        try:
+            await asyncio.wait_for(started.wait(), 10)
+            if action == "timeout":
+                assert await request == agy.CliProbe("", False)
+            else:
+                if action == "cancel":
+                    await asyncio.sleep(0)
+                    await asyncio.sleep(0)
+                    request.cancel()
+                else:
+                    asyncio.get_running_loop().call_later(0.05, release.set)
+                    await engine.close_all()
+                    assert (await engine.account(refresh=True))["acp"] is None
+                with pytest.raises(asyncio.CancelledError):
+                    await request
+        finally:
+            release.set()
+            await engine.close_all()
+            await asyncio.gather(request, return_exceptions=True)
+        assert len(children) == (2 if action == "timeout" else 1)
+        assert all(child.returncode is not None for child in children)
+        assert not engine.cli._probes and not harness.clients
+
+    asyncio.run(scenario())
+
+
 def test_antigravity_cancelled_start_acquires_and_reaps_its_own_process(tmp_path, monkeypatch):
     async def scenario():
         spawned, release = asyncio.Event(), asyncio.Event()

@@ -8,7 +8,7 @@ import { useStore } from "../store";
 import { Field, Switch, TextInput } from "./formkit";
 import { ModelVisibility } from "./ModelVisibility";
 
-const EMPTY: AntigravityState = { cli: "missing", cliPath: "", path: "", enabled: false, version: "", auth: "unknown", loginCommand: "agy acp --login" };
+const EMPTY: AntigravityState = { cli: "missing", cliPath: "", path: "", enabled: false, version: "", acp: null, auth: "unknown", loginCommand: "agy acp --login" };
 
 export function AntigravitySettings() {
   const [state, setState] = useState<AntigravityState>(EMPTY);
@@ -50,6 +50,7 @@ export function AntigravitySettings() {
         <button type="button" className="btn small" disabled={busy} onClick={() => void configure({ path })}>{t("antigravity.save")}</button>
       </Field>
       <Field label={t("antigravity.version")}><span>{state.version || t("antigravity.version_unknown")}</span></Field>
+      <Field label={t("antigravity.acp")}><span>{t(state.acp === null ? "antigravity.acp_unknown" : state.acp ? "antigravity.acp_found" : "antigravity.acp_failed")}</span></Field>
       <Field label={t("antigravity.enable")}><Switch on={state.enabled} onChange={(enabled) => void configure({ enabled })} label={t("antigravity.enable")} disabled={busy} /></Field>
       {state.error && <p className="pcard-note">{state.errorCode}: {t(`error.${state.error}`)}</p>}
       <ModelVisibility source="antigravity" />

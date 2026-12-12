@@ -2,7 +2,9 @@ import { useState } from "react";
 import { AlertTriangle, HelpCircle } from "lucide-react";
 import type { PermissionPrompt, QuestionPrompt } from "../../../types";
 import { useStore } from "../../store";
-import { engineLabel, engineOfSession, findModel, runtimeEngineLabel } from "../../lib/models";
+import { engineLabel, findModel } from "../../lib/models";
+import { sourceOf } from "../../lib/sources";
+import { t } from "../../lib/locale";
 import { CodeBlock } from "./Markdown";
 import { Diff } from "./Diff";
 
@@ -50,12 +52,10 @@ export function QuestionCard({ sessionId, prompt }: { sessionId: string; prompt:
   const answer = useStore((s) => s.answerQuestion);
   const stop = useStore((s) => s.stop);
   const who = useStore((s) => {
-    if (prompt.who) return prompt.who;
-    const session = s.sessions[sessionId];
-    if (!session) return "模型";
-    const model = findModel(s.models, session.settings.model);
-    const label = model ? engineLabel(model.source) : runtimeEngineLabel(engineOfSession(s.models, session));
-    return label === "API" ? "API 模型" : label;
+    if (!prompt.source && prompt.who) return prompt.who;
+    const modelId = s.sessions[sessionId]?.settings.model;
+    const source = prompt.source ?? (modelId && findModel(s.models, modelId)?.source) ?? "";
+    return sourceOf(source)?.id === "api" ? t("question.api") : engineLabel(source);
   });
   const [picked, setPicked] = useState<Record<number, string[]>>({});
   const [other, setOther] = useState<Record<number, string>>({});

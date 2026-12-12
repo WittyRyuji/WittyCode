@@ -120,9 +120,10 @@ def test_merged_settings_geometry_languages_and_rules_are_really_editable(
             await rig.click_text(".customization-page .btn", "重新加载")
             await rig.wait_for(".dialog")
             await rig.click_text(".dialog .btn", "放弃并重新加载")
-            await rig.wait_for(".rules-editor")
-            assert await rig.js(
-                "document.querySelector('.rules-editor').value.startsWith('# External rules')"
+            await wait_for(
+                lambda: rig.js(
+                    "document.querySelector('.rules-editor')?.value.startsWith('# External rules')"
+                )
             )
             assert (
                 customization.global_rules_path(rig.core.profile_root)
@@ -137,7 +138,7 @@ def test_merged_settings_geometry_languages_and_rules_are_really_editable(
                     "document.querySelector('[aria-label=\"规则作用范围\"]').value !== ''"
                 )
             )
-            await rig.wait_for(".rules-editor")
+            await rig.wait_text(".customization-page .pathbox", str(rig.project / "AGENTS.md"))
             await fill(rig, ".rules-editor", "# Project rules\nRun the tests.")
             await rig.click_text(".customization-page .btn", "保存规则")
             await rig.wait_text(".customization-page [role=status]", "已保存")

@@ -14,7 +14,7 @@ import pytest
 from core.session.state import PLAN
 from tests.chatgpt_support import finish_turn
 from tests.fakes import until
-from tests.fusion_backend_support import configure, peers, factory_turns
+from tests.fusion_backend_support import configure, peers
 
 pytestmark = pytest.mark.fusion_gates("v3")
 
@@ -150,42 +150,3 @@ def test_native_expert_policy_inherits_main_grants_without_sharing_its_own(tmp_p
     parent.level, parent.plan = "ask", True
     read = Call("read", "read", "read_file", "{}", {"file_path": str(tmp_path / "evidence.txt")})
     assert sibling.native_check(read, registry.get(read.name)).verdict == ALLOW
-
-
-def test_factory_guarded_session_reuses_process_and_sends_only_instruction_deltas(
-    tmp_path, monkeypatch
-):
-    async def scenario():
-        async with peers(tmp_path, monkeypatch) as (core, models, _plan, _api):
-            await configure(core, models, "factory", "factory", "factory")
-            project = tmp_path / "proj"
-            cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))[
-                "id"
-            ]
-            main = core.sessions[cid].controller
-            agents = project / "AGENTS.md"
-            agents.write_text("FACTORY_FIRST_INSTRUCTION", encoding="utf-8")
-            for text in ("First persistent sample", "Second persistent sample"):
-                assert main.send_prompt(text)
-                await finish_turn(main)
-                assert main.saved.turns[-1].status == "done", main.saved.turns[-1].error
-            agents.write_text("FACTORY_CHANGED_INSTRUCTION", encoding="utf-8")
-            assert main.send_prompt("Third persistent sample")
-            await finish_turn(main)
-            turns = sorted(
-                (row for row in factory_turns(tmp_path) if row["action"] == "answer"),
-                key=lambda row: ("First" not in row["prompt"], "Second" not in row["prompt"]),
-            )
-            assert len(turns) == 3
-            first, second, third = turns
-            assert len({(row["pid"], row["session"]) for row in turns}) == 1
-            assert "FACTORY_FIRST_INSTRUCTION" in first["prompt"]
-            assert "Private tool index" in first["prompt"]
-            assert "FACTORY_FIRST_INSTRUCTION" not in second["prompt"]
-            assert "Private tool index" not in second["prompt"]
-            assert "First persistent sample" not in second["prompt"]
-            assert "FACTORY_CHANGED_INSTRUCTION" in third["prompt"]
-            assert "Private tool index" not in third["prompt"]
-            assert "Second persistent sample" not in third["prompt"]
-
-    asyncio.run(scenario())

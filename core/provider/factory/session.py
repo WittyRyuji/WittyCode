@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import inspect
 
 from core.provider.acp.items import AcpExtensions, wire_value
-from core.provider.acp.errors import DevinRpcError
+from core.provider.acp.errors import ACPRpcError
 from core.provider.acp.options import PermissionModes
 from core.provider.factory import policy as factory_policy
 from core.provider.sources import SOURCE_BY_ID, Source
@@ -165,7 +165,9 @@ class FactoryWire:
                     raise result
                 if isinstance(result.get("error"), dict):
                     error = result["error"]
-                    raise DevinRpcError(error["code"], error["message"], error.get("data"))
+                    raise ACPRpcError(
+                        error["code"], error["message"], error.get("data"), backend="factory"
+                    )
             return self.options(result)
         finally:
             if future is not None:

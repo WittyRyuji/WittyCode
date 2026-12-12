@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any
 from core.session.side_policy import cheapness, finish, lowest_effort, reason, settle
 from core.provider.acp.options import CONFIG_SECONDS
 from core.provider.acp.connection import NEW_SESSION_SECONDS
-from core.provider.acp.errors import DevinError, DevinRpcError
+from core.provider.acp.errors import ACPError, ACPRpcError
 from core.provider.acp.items import prompt_blocks
 from core.provider.acp.options import current_value, thought_levels
 from core.provider.acp.values import outcome_for
@@ -109,23 +109,24 @@ class _Question:
         created = await asyncio.shield(self.creating)
         self.session_id = _session_id(created) or None
         if self.session_id is None:
-            raise DevinError("session/new returned no session id")
+            raise ACPError("acp.session.missing_id", backend=profile.source.id, sent="no")
         engine.endpoints.attach(self)
         options = created.get("configOptions")
         model = side_model([entry[0] for entry in engine.models.entries(options)], engine)
         if model and model != current_value(options, profile.model_option):
             try:
                 options = await self._set(profile.model_option, model, options)
-            except DevinRpcError as error:
+            except ACPRpcError as error:
                 log.info(
-                    "Devin did not take %s for the side question (%s): its default model answers",
+                    "%s did not take %s for the side question (%s): its default model answers",
+                    profile.name,
                     model,
-                    error.message or error.code,
+                    error.rpc_code,
                 )
         levels, level = thought_levels(options, profile.thought_option)
         lowest = lowest_effort(levels)
         if lowest and lowest != level:
-            with contextlib.suppress(DevinRpcError):
+            with contextlib.suppress(ACPRpcError):
                 options = await self._set(profile.thought_option, lowest, options)
         mode = profile.policy.to_native(profile.side_level)
         if current_value(options, profile.mode_option) != mode:
@@ -181,7 +182,7 @@ class _Question:
         self, method: str, params: Mapping[str, Any], request_id: Any
     ) -> Any:
         if method != "session/request_permission":
-            raise DevinRpcError(
+            raise ACPRpcError(
                 METHOD_NOT_FOUND, f"a WittyCode side question does not handle {method}"
             )
         log.info("Devin asked the side question for a permission: refused")
@@ -199,14 +200,14 @@ class _Question:
             if self.session_id is None or not client.running:
                 return
             if self.asking is not None and not self.asking.done():
-                with contextlib.suppress(DevinError):
+                with contextlib.suppress(ACPError):
                     await client.notify("session/cancel", {"sessionId": self.session_id})
                 await settle(self.asking, CANCEL_SECONDS)
             try:
                 await client.request(
                     "session/delete", {"sessionId": self.session_id}, timeout=DELETE_SECONDS
                 )
-            except DevinError as error:
+            except ACPError as error:
                 log.info("the side question's session could not be deleted: %s", error)
         finally:
             self.engine.endpoints.detach(self)

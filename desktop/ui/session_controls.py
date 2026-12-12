@@ -55,7 +55,7 @@ class SessionControls:
         tab = self._find(params["id"])
         await self._tabs.activate(tab)
         problem = self._control.compact(
-            tab, unsupported=f"{engine_label(tab.engine, None)} 没有提供手动压缩：它自己管上下文。"
+            tab, unsupported=f"{engine_label(tab.engine)} 没有提供手动压缩：它自己管上下文。"
         )
         if problem:
             return {"ok": False, "text": problem}

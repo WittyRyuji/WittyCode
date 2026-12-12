@@ -320,6 +320,7 @@ class QuestionPrompt:
     who: str = ""
     """The actual asker, captured when asked rather than inferred from a later model selection."""
     options_only: bool = False
+    source: str = ""
     kind: ClassVar[str] = "question"
 
 

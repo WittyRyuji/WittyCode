@@ -86,6 +86,32 @@ def test_antigravity_desktop_has_its_own_models_session_and_visibility(tmp_path)
     asyncio.run(scenario())
 
 
+def test_antigravity_panel_reports_cli_facts_when_the_native_server_fails(tmp_path):
+    from desktop.setting.antigravity_panel import AntigravityPanel
+
+    async def scenario():
+        harness = make_engine(tmp_path, FAKE_AGY_HELP_ERROR="1", FAKE_AGY_START_ERROR="1")
+        panel = AntigravityPanel(
+            harness.engine,
+            harness.settings,
+            save=None,
+            catalog=None,
+            reload_projects=None,
+            error=None,
+        )
+        try:
+            result = await panel.account({"refresh": True})
+            assert result["version"] == "1.5.28" and result["acp"] is False
+            assert result["error"] == "acp.connection.failed" and result["errorCode"] == 503
+            assert result["auth"] == "unknown" and not harness.engine.running
+            panel.engine = None
+            assert (await panel.account({}))["acp"] is None
+        finally:
+            await harness.engine.close_all()
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("fusion", [False, True])
 @pytest.mark.fusion_gates("v3")
 def test_antigravity_searches_shared_memory_through_real_mcp(tmp_path, fusion):

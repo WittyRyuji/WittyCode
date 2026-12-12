@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from core.prompt.elicitation import plan_of, reply_for
 from core.provider.acp import items
-from core.provider.acp.errors import DevinRpcError
+from core.provider.acp.errors import ACPRpcError
 from core.provider.acp.values import CANCELLED, option_views, outcome_for
 from core.prompt.interaction import ActionView
 from core.prompt.interaction import answer_text
@@ -60,7 +60,7 @@ class AcpInteraction:
             return await self._permission(params, request_id)
         if method == "elicitation/create":
             return await self._elicitation(params, request_id)
-        raise DevinRpcError(METHOD_NOT_FOUND, f"WittyCode does not handle {method}")
+        raise ACPRpcError(METHOD_NOT_FOUND, f"WittyCode does not handle {method}")
 
     async def _elicitation(self, params: Mapping[str, Any], request_id: Any) -> dict[str, Any]:
         """Devin asks the user something (its ``ask_user_question``): ACP's ``elicitation/create``, the MCP data model (a

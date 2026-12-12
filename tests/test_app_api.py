@@ -249,13 +249,12 @@ def test_an_api_question_names_the_api_model_as_its_asker(tmp_path):
             try:
                 cid = await new_session(core, events, tmp_path, api_model_id(events))
                 await core.call("session.send", {"id": cid, "text": "先确认方案"})
-                controller = core.sessions[cid].controller
-                await until(lambda: controller.transcript.pending_prompts())
-                (prompt,) = controller.transcript.pending_prompts()
-                assert prompt.who == "API 模型"
+                await until(lambda: meta(events, cid).get("mark") == "attention")
+                (prompt,) = events.visible_turns(cid)[-1]["prompts"]
+                assert (prompt["source"], prompt["who"]) == ("api", "API 模型")
                 assert await core.call(
                     "session.answerQuestion",
-                    {"id": cid, "promptId": prompt.id, "answers": ["先测试"]},
+                    {"id": cid, "promptId": prompt["id"], "answers": ["先测试"]},
                 ) == {"ok": True}
                 await until(
                     lambda: meta(events, cid).get("mark") == "ready"

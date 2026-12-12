@@ -26,6 +26,25 @@ def activity_of(turn_data):
     return next(block for block in turn_data["blocks"] if block["kind"] == "activity")
 
 
+def test_question_cards_label_the_captured_source_and_keep_native_askers():
+    from desktop.ui.viewmodel import prompt_json
+
+    for source, label in (
+        ("chatgpt", "ChatGPT Plan"),
+        ("api", "API 模型"),
+        ("grok", "Grok 订阅"),
+        ("antigravity", "Antigravity"),
+        ("factory", "Factory"),
+        ("devin", "Devin"),
+        ("unknown", "未知"),
+        ("", "Fusion"),
+    ):
+        transcript = Transcript()
+        transcript.start_turn("question")
+        card = prompt_json(transcript.add_question_prompt("ask", (), who="Fusion", source=source))
+        assert (card.get("source", ""), card["who"]) == (source, label)
+
+
 def test_a_finished_turn_has_user_text_activity_and_a_summary():
     transcript = Transcript()
     transcript.start_turn("List the files")

@@ -13,6 +13,7 @@ import contextlib
 from hashlib import sha256
 from pathlib import Path
 
+from core.provider.acp.errors import ACPError
 from core.provider.acp.ordered import OrderedRpcClient
 from core.provider.acp.session import AcpSessions
 from core.provider.factory import locate as factory_locate
@@ -62,13 +63,12 @@ class FactoryEngine(AcpSessions):
 
     def client(self, project, **handlers):
         handlers["adapter"] = FactoryWire()
+        handlers["backend"] = "factory"
         if self._client_factory is not None:
             return self._client_factory(project, **handlers)
         binary = self.binary()
         if not binary:
-            raise RuntimeError(
-                "没有找到 Factory CLI：在外部程序中指定 droid，使用前先在终端登录 Factory。"
-            )
+            raise ACPError("acp.cli.missing", backend="factory", sent="no")
         return OrderedRpcClient([binary, *ACP_ARGS], cwd=project, name="Factory CLI", **handlers)
 
     def _scratch(self):

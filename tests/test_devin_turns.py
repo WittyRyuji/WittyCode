@@ -638,7 +638,7 @@ def test_an_approval_for_a_session_nobody_shows_is_cancelled(tmp_path):
                 client, "fs/read_text_file", {"sessionId": controller.session_id}, 2
             )
         except Exception as error:
-            assert getattr(error, "code", None) == -32601
+            assert error.rpc_code == -32601 and error.code == 502
         else:
             raise AssertionError("an unknown request must be refused")
 

@@ -5,8 +5,16 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | Reason | Code | Domain | Localization key | Parameters | Default English |
 |---|---|---|---|---|---|
 | `acp.auth.required` | 401 | acp | `error.acp.auth.required` | — | Native backend sign-in is required |
+| `acp.cli.missing` | 503 | acp | `error.acp.cli.missing` | — | Native backend CLI was not found |
+| `acp.connection.closed` | 503 | acp | `error.acp.connection.closed` | — | Native backend connection closed |
 | `acp.connection.failed` | 503 | acp | `error.acp.connection.failed` | — | Native backend connection failed |
 | `acp.prompt.no_report` | 502 | acp | `error.acp.prompt.no_report` | — | Native backend ended without a report |
+| `acp.request.timeout` | 504 | acp | `error.acp.request.timeout` | — | Native backend did not respond in time |
+| `acp.rpc.failed` | 502 | acp | `error.acp.rpc.failed` | — | Native backend returned an RPC error |
+| `acp.session.effort_unconfirmed` | 502 | acp | `error.acp.session.effort_unconfirmed` | — | Native backend did not confirm the original reasoning effort; message not sent |
+| `acp.session.load_unavailable` | 409 | acp | `error.acp.session.load_unavailable` | — | Native session cannot be restored |
+| `acp.session.missing_id` | 502 | acp | `error.acp.session.missing_id` | — | Native backend did not return a session ID |
+| `acp.session.model_unconfirmed` | 502 | acp | `error.acp.session.model_unconfirmed` | — | Native backend did not confirm the original model; message not sent |
 | `app.host.disconnected` | 503 | app | `error.app.host.disconnected` | — | Desktop service disconnected |
 | `app.host.start_failed` | 503 | app | `error.app.host.start_failed` | — | Desktop startup failed |
 | `app.internal` | 500 | app | `error.app.internal` | — | Application internal error |

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 
-from core.provider.acp.errors import DevinRpcError
+from core.provider.acp.errors import ACPError
 
 
 class FactoryAccount:
@@ -31,4 +31,4 @@ class FactoryAccount:
 
     async def ensure_signed_in(self) -> None:
         if (await self.status()).get("state") == "unauthenticated":
-            raise DevinRpcError(-32000, "Factory CLI 尚未登录，请先在终端运行 droid 登录。")
+            raise ACPError("acp.auth.required", backend="factory", sent="no")

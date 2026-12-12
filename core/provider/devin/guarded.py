@@ -91,4 +91,6 @@ class DevinGuardedProfile:
         if self.engine._closing:
             raise GuardedSessionError("closing")
         options = {"acp_args": acp_args} if acp_args else {}
-        return self.engine.client(binary, env=environment, cwd=root, **options, **handlers)
+        return self.engine.client(
+            binary, backend="devin", env=environment, cwd=root, **options, **handlers
+        )

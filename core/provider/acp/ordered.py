@@ -22,8 +22,8 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from core.provider.process_errors import EngineRpcError
-from core.provider.acp.jsonrpc import INTERNAL_ERROR, JsonRpcClient
+from core.provider.acp.errors import ACPRpcError, ACPTimeoutError
+from core.provider.acp.jsonrpc import JsonRpcClient
 
 log = logging.getLogger("core.provider.acp.ordered")
 
@@ -38,7 +38,7 @@ class OrderedRpcClient(JsonRpcClient):
         env: Mapping[str, str] | None = None,
         cwd: str | Path | None = None,
         name: str = "native RPC",
-        rpc_error: Callable[[EngineRpcError], BaseException | None] | None = None,
+        rpc_error: Callable[[ACPRpcError], BaseException | None] | None = None,
         on_result: Callable[[str, Any], None] | None = None,
         adapter: Any = None,
         **handlers: Any,
@@ -46,6 +46,7 @@ class OrderedRpcClient(JsonRpcClient):
         super().__init__(argv, env=env, cwd=cwd, name=name, **handlers)
         self._rpc_error, self._on_result = rpc_error, on_result
         self.adapter = adapter
+        self._admissions: dict[str | int, asyncio.Event] = {}
         self._dispatch_done = False
 
     @property
@@ -72,14 +73,18 @@ class OrderedRpcClient(JsonRpcClient):
             else:
                 async with asyncio.timeout(timeout):
                     result = await self.adapter.request(
-                        super().request,
+                        self._send_for_admission if on_admitted is not None else super().request,
                         method,
                         params,
                         timeout=None,
                         request_id=request_id,
                         on_admitted=on_admitted,
                     )
-        except EngineRpcError as error:
+        except ACPTimeoutError:
+            raise
+        except TimeoutError as error:
+            raise ACPTimeoutError(backend=self.backend) from error
+        except ACPRpcError as error:
             replacement = self._rpc_error(error) if self._rpc_error is not None else None
             if replacement is not None:
                 raise replacement from error
@@ -87,6 +92,17 @@ class OrderedRpcClient(JsonRpcClient):
         if self._on_result is not None:
             self._on_result(method, result)
         return result
+
+    async def _send_for_admission(self, method, params, *, timeout, request_id):
+        if request_id is None:
+            request_id = next(self._ids)
+        consumed = self._admissions[request_id] = asyncio.Event()
+        try:
+            return await super().request(method, params, timeout=timeout, request_id=request_id)
+        finally:
+            self._admissions.pop(request_id, None)
+            # The adapter now records admission in this task before its first checkpoint await.
+            consumed.set()
 
     async def _deliver(self, message: Mapping[str, Any]) -> None:
         messages = self.adapter.notifications(message) if self.adapter is not None else [message]
@@ -118,27 +134,6 @@ class OrderedRpcClient(JsonRpcClient):
             kind = "response"
         self._inbox.put_nowait((kind, message))
 
-    def _resolve(self, message: Mapping[str, Any]) -> None:
-        future = self._pending.pop(message.get("id"), None)
-        if future is None or future.done():
-            log.debug("%s answered request %r that nobody waits for", self.name, message.get("id"))
-            return
-        error = message.get("error")
-        if error is not None:
-            details = error if isinstance(error, Mapping) else {"message": str(error)}
-            code = details.get("code")
-            future.set_exception(
-                EngineRpcError(
-                    code
-                    if isinstance(code, int) and not isinstance(code, bool)
-                    else INTERNAL_ERROR,
-                    str(details.get("message") or ""),
-                    details.get("data"),
-                )
-            )
-        else:
-            future.set_result(message.get("result"))
-
     def _fail_pending(self, error: Any) -> None:
         # When the stream ends, the answers it still holds are in the inbox: they are delivered first.
         if self._closing or self._dispatch_done or self._inbox is None:
@@ -154,7 +149,10 @@ class OrderedRpcClient(JsonRpcClient):
             while True:
                 kind, payload = await self._inbox.get()
                 if kind == "response":
+                    consumed = self._admissions.get(payload.get("id"))
                     self._resolve(payload)
+                    if consumed is not None:
+                        await consumed.wait()
                 elif kind == "notification":
                     await self._deliver(payload)
                 elif kind == "request":

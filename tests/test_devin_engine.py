@@ -17,10 +17,9 @@ from desktop.setting.catalog import build_catalog
 from core.provider.devin.account import DevinStatus, account_json, parse_status
 from core.provider.devin.engine import DevinEngine, cwd_variants, saved_session
 from core.provider.acp.errors import (
-    DevinNotFoundError,
-    DevinProcessError,
-    DevinRpcError,
-    DevinSignedOutError,
+    ACPError,
+    ACPProcessError,
+    ACPRpcError,
     friendly_failure,
 )
 from core.provider.devin.locate import DevinBinary, devin_candidates, locate, probe_version
@@ -372,19 +371,19 @@ def test_default_thought_suffixes_are_not_part_of_display_names():
 
 
 def test_failures_are_put_into_words_with_devins_name():
-    assert "Devin" in friendly_failure(DevinNotFoundError()) and "登录" in friendly_failure(
-        DevinSignedOutError()
-    )
+    assert "Devin" in friendly_failure(
+        ACPError("acp.cli.missing", backend="devin", sent="no"), backend="Devin"
+    ) and "登录" in friendly_failure(ACPError("acp.auth.required", backend="devin", sent="no"))
     assert (
-        friendly_failure(DevinProcessError("x", exit_code=3), backend="Devin")
+        friendly_failure(ACPProcessError(backend="devin", exit_code=3), backend="Devin")
         == "Devin 进程异常退出（exit code 3）。"
     )
     assert (
-        friendly_failure(DevinProcessError("x", closed=True), backend="Devin")
+        friendly_failure(ACPProcessError(backend="devin", closed=True), backend="Devin")
         == "与 Devin 的连接已关闭。"
     )
     assert (
-        friendly_failure(DevinRpcError(-32000, "Insufficient credits"), backend="Devin")
+        friendly_failure(ACPRpcError(-32000, "Insufficient credits"), backend="Devin")
         == "Devin 报错：Insufficient credits"
     )
     assert friendly_failure(ValueError("boom")) == "ValueError: boom"

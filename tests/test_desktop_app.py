@@ -1324,7 +1324,7 @@ def test_changing_engine_continues_the_same_conversation_with_the_text_handed_ov
         assert turns["all"] is False and turns["turns"][-1]["blocks"][0]["kind"] == "switch"
         switch = turns["turns"][-1]["blocks"][0]
         assert (
-            switch["from"] == {"model": "GPT-6.1-Sol", "engine": "ChatGPT Plan"}
+            switch["from"] == {"model": "GPT-6.1-Sol", "engine": "WittyHarness"}
             and switch["to"]["engine"] == "Devin"
             and switch["carried"] == 2
         )

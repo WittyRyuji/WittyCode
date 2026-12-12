@@ -33,6 +33,8 @@ CAPABILITIES = {
     "auth": {"logout": {}},
     "_meta": {"antigravity": {"tier": True, "systemPrompt": {"append": True}, "autoReview": True}},
 }
+if os.environ.get("FAKE_AGY_DECLARE_STEERING") == "1":
+    CAPABILITIES["_meta"]["test.invalid/steering"] = True
 MODELS = (
     ("test-gemini", "Synthetic Gemini", ("low", "high")),
     ("test-other", "Synthetic Other", ("medium", "max")),
@@ -54,6 +56,7 @@ class Fake:
         self.bridges = {}
         self.waiting = {}
         self.running = {}
+        self.followups = {}
         self.tasks = set()
         self.server_ids = 0
 
@@ -309,14 +312,15 @@ class Fake:
             await self.close_bridges(session)
             await self.bridge(session, params.get("mcpServers", []))
             if method == "session/load":
-                for user, answer in row["turns"]:
-                    self.update(
-                        session,
-                        {
-                            "sessionUpdate": "user_message_chunk",
-                            "content": {"type": "text", "text": user},
-                        },
-                    )
+                for *users, answer in row["turns"]:
+                    for user in users:
+                        self.update(
+                            session,
+                            {
+                                "sessionUpdate": "user_message_chunk",
+                                "content": {"type": "text", "text": user},
+                            },
+                        )
                     self.update(
                         session,
                         {
@@ -361,8 +365,16 @@ class Fake:
             title = text.startswith("Write a concise conversation title")
             if "[auth]" in text and not title:
                 raise RpcError(-32000, "Authentication required")
+            if session in self.running:
+                if "[refuse]" in text:
+                    raise RpcError(-32602, "Rejected before dispatch")
+                self.followups[session].append(text)
+                self.running[session].set()
+                return {"stopReason": "end_turn"}
             event = self.running[session] = asyncio.Event()
+            followups = self.followups[session] = []
             try:
+                answer = "合成原生验收" if title else "echo: " + text
                 if "[hold]" in text and not title:
                     self.update(
                         session,
@@ -372,8 +384,9 @@ class Fake:
                         },
                     )
                     await event.wait()
-                    return {"stopReason": "cancelled"}
-                answer = "合成原生验收" if title else "echo: " + text
+                    if not followups:
+                        return {"stopReason": "cancelled"}
+                    answer = "got: " + followups[-1]
                 if "[mcp-read]" in text and not title:
                     result = await self.mcp(
                         session,
@@ -429,11 +442,12 @@ class Fake:
                         "size": 98765,
                     },
                 )
-                row["turns"].append([text, answer])
+                row["turns"].append([text, *followups, answer])
                 self.save()
                 return {"stopReason": "end_turn"}
             finally:
                 self.running.pop(session, None)
+                self.followups.pop(session, None)
         raise RpcError(-32601, "Method not found")
 
     async def serve(self, message):
@@ -468,6 +482,18 @@ class Fake:
 def main():
     home = Path(os.environ["FAKE_AGY_HOME"])
     home.mkdir(parents=True, exist_ok=True)
+    if sys.argv[1:] in (["--version"], ["acp", "--help"]):
+        with (home / "checks.jsonl").open("a", encoding="utf-8") as checks:
+            checks.write(json.dumps(sys.argv[1:]) + "\n")
+        if sys.argv[1] == "--version":
+            print("1.5.28")
+            return
+        if os.environ.get("FAKE_AGY_HELP_ERROR"):
+            raise SystemExit(1)
+        print("Usage: agy acp [flags]")
+        return
+    if os.environ.get("FAKE_AGY_START_ERROR"):
+        raise SystemExit(1)
     (home / "startup.json").write_text(
         json.dumps({"cwd": str(Path.cwd()), "argv": sys.argv[1:]}), encoding="utf-8"
     )

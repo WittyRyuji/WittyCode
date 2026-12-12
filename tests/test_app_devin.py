@@ -21,7 +21,7 @@ import pytest
 from desktop.ui.platform import AppError
 from desktop.ui.cache import Cache
 from core.provider.acp.options import SessionOptions
-from core.provider.acp.errors import DevinError
+from core.provider.acp.errors import ACPError
 from core.provider.devin.models import DevinModel
 from core.session.state import SessionState
 from tests.app_support import make_core, ready_core, without_numbered_reply
@@ -280,10 +280,10 @@ def test_a_devin_startup_failure_after_allocation_leaves_no_project_row(tmp_path
 
             async def rejected(options, client, sid, *args):
                 allocated.append(sid)
-                raise DevinError("demo configuration failure")
+                raise ACPError("acp.session.model_unconfirmed", backend="devin", sent="no")
 
             monkeypatch.setattr(SessionOptions, "configure", rejected)
-            with pytest.raises(AppError, match="demo configuration failure"):
+            with pytest.raises(AppError, match="未确认原模型"):
                 await core.call(
                     "session.new", {"projectId": project, "modelId": "devin:swe-2-high"}
                 )

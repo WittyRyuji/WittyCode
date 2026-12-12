@@ -7,10 +7,11 @@
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
 import asyncio
+import json
 
 import pytest
 
-from core.provider.acp.errors import DevinRpcError
+from core.provider.acp.errors import ACPRpcError
 from core.provider.contracts import GuardedState
 from tests.fakes import until
 from tests.test_factory import engine_for, peer_requests
@@ -184,6 +185,48 @@ def test_v2_tool_output_snapshots_and_terminal_status_survive_native_replay(
     asyncio.run(scenario())
 
 
+def test_batched_sdk_reply_records_admission_before_thought_and_answer(tmp_path, monkeypatch):
+    async def scenario():
+        engine, _, project = engine_for(tmp_path, peer="fake_factory_v2.py")
+        try:
+            controller = await engine.open_new(project)
+            client = controller.rpc_client
+            receive = client._receive
+            lines, events = [], []
+
+            def batch(line):
+                lines.append(line)
+                update = json.loads(line).get("params", {}).get("update", {})
+                if update.get("state") == "idle":
+                    for buffered in lines:
+                        receive(buffered)
+                    lines.clear()
+                    monkeypatch.setattr(client, "_receive", receive)
+
+            def observe(method, params):
+                update = params.get("update", {})
+                if update.get("sessionUpdate") in ("agent_thought", "agent_message"):
+                    events.append(update["sessionUpdate"])
+
+            monkeypatch.setattr(client, "_receive", batch)
+            monkeypatch.setattr(client, "on_notification", observe)
+            result = await client.request(
+                "session/prompt",
+                {
+                    "sessionId": controller.session_id,
+                    "prompt": [{"type": "text", "text": "[finish] reply in a single batch"}],
+                },
+                timeout=5,
+                on_admitted=lambda _mid: events.append("admitted"),
+            )
+            assert result["stopReason"] == "end_turn"
+            assert list(dict.fromkeys(events)) == ["admitted", "agent_thought", "agent_message"]
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
 def test_v2_request_timeout_still_covers_native_completion_after_sdk_admission(tmp_path):
     async def scenario():
         engine, _, project = engine_for(tmp_path, peer="fake_factory_v2.py")
@@ -299,7 +342,7 @@ def test_completed_sdk_turn_does_not_accept_late_steering_while_admission_is_set
         runner = profile.create_runner(GuardedState())
         admitted, release = asyncio.Event(), asyncio.Event()
         tasks, rejected = [], []
-        failure = DevinRpcError(-32099, "Synthetic receipt checkpoint failure")
+        failure = ACPRpcError(-32099, "Synthetic receipt checkpoint failure")
 
         async def checkpoint(message_id):
             assert message_id
@@ -347,7 +390,7 @@ def test_completed_sdk_turn_does_not_accept_late_steering_while_admission_is_set
             release.set()
             assert (await main)[0]["stopReason"] == "end_turn"
             if checkpoint_error:
-                with pytest.raises(DevinRpcError) as caught:
+                with pytest.raises(ACPRpcError) as caught:
                     await finishing
                 assert caught.value is failure
             else:

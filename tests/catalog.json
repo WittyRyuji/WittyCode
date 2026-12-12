@@ -106,7 +106,7 @@
         "tests/provider/test_acp_guarded.py",
         "tests/provider/test_acp_guarded_prompt.py",
         "tests/test_fusion_acp.py::test_bridge_prompt_updates_revision_when_only_tool_schema_changes",
-        "tests/fusion/test_native_permissions.py::test_factory_guarded_session_reuses_process_and_sends_only_instruction_deltas",
+        "tests/provider/test_acp_guarded_prompt.py::test_guarded_session_reuses_process_and_sends_only_instruction_deltas",
         "tests/test_fusion_backend_contract.py::test_single_backend_lifecycle"
       ]
     },
@@ -169,6 +169,7 @@
         "tests/test_acp_headless.py::test_permission_metadata_uses_explicit_paths_and_neutral_defaults",
         "tests/test_s4_native_binding.py::test_native_summary_decodes_its_configured_statistics_without_vendor_defaults",
         "tests/provider/test_acp_process.py",
+        "tests/test_devin_rpc.py::test_acp_errors_keep_wire_identity_and_delivery_separate_from_safe_status",
         "tests/provider/test_acp_guarded.py",
         "tests/provider/test_factory_acp.py",
         "tests/test_factory.py",
@@ -195,6 +196,8 @@
       "cases": [
         "tests/provider/test_antigravity_cli.py",
         "tests/provider/test_antigravity_acp.py",
+        "tests/provider/test_steering.py",
+        "tests/test_app_native_steering_e2e.py",
         "tests/test_custom_mcp.py::test_real_http_mcp_handshake_session_headers_tool_call_and_close",
         "tests/test_antigravity.py",
         "tests/test_app_antigravity_e2e.py",
@@ -215,7 +218,9 @@
         "tests/test_devin_turns.py::test_reserved_steer_keeps_the_turn_alive_before_its_task_starts",
         "tests/test_devin_turns.py::test_late_unsent_steer_returns_its_input_without_settling_the_new_turn",
         "tests/provider/test_acp_guarded.py::test_guarded_turn_waits_for_reserved_steer_and_its_history_receipt",
-        "tests/provider/test_acp_guarded_steering.py",
+        "tests/provider/test_steering.py",
+        "tests/provider/test_antigravity_acp.py",
+        "tests/provider/test_factory_v2.py",
         "tests/test_app_native_steering_e2e.py"
       ]
     },
@@ -251,8 +256,16 @@
       "cases": []
     },
     "U": {
-      "state": "pending",
-      "cases": []
+      "state": "partial",
+      "cases": [
+        "tests/test_app_e2e.py::test_plan_badge_tracks_the_confirmed_model_source_not_the_session_engine",
+        "tests/test_app_e2e.py::test_the_conversation_can_move_to_devin_and_back",
+        "tests/test_app_e2e.py::test_importing_from_another_application_previews_what_it_has_before_writing_anything",
+        "tests/test_chatgpt_controller.py::test_question_captures_the_running_source_not_the_next_selection",
+        "tests/test_chatgpt_controller.py::test_a_picture_is_refused_for_a_model_that_cannot_read_it_and_a_pdf_without_text_for_every_model",
+        "tests/test_viewmodel.py::test_question_cards_label_the_captured_source_and_keep_native_askers",
+        "tests/test_app_native_steering_e2e.py"
+      ]
     },
     "U1": {
       "state": "pending",
@@ -485,7 +498,6 @@
       "test_non_all_maps_mcp_tools_to_their_configured_category"
     ],
     "tests/fusion/test_native_permissions.py": [
-      "test_factory_guarded_session_reuses_process_and_sends_only_instruction_deltas",
       "test_fusion_creation_keeps_main_permission_scale_for_native_models",
       "test_native_expert_policy_inherits_main_grants_without_sharing_its_own",
       "test_native_operations_execute_under_main_policy",
@@ -525,17 +537,15 @@
     ],
     "tests/provider/test_acp_guarded_prompt.py": [
       "test_guarded_acp_reuses_confirmed_instruction_sections_after_process_reload",
+      "test_guarded_session_reuses_process_and_sends_only_instruction_deltas",
       "test_native_snapshot_sends_full_first_then_only_changed_and_removed_sections"
-    ],
-    "tests/provider/test_acp_guarded_steering.py": [
-      "test_guarded_completed_prompt_routes_a_racing_steer_to_one_following_turn",
-      "test_guarded_steer_joins_current_handle_rejects_without_loss_and_settles_all_replies"
     ],
     "tests/provider/test_acp_process.py": [
       "test_cancelled_shared_handshake_closes_the_client_before_propagating_cancellation",
       "test_shared_process_serializes_handshake_routes_by_generation_and_reaps_idle_clients"
     ],
     "tests/provider/test_antigravity_acp.py": [
+      "test_antigravity_delayed_probe_cannot_replace_new_facts_or_restart_models",
       "test_antigravity_discovers_runtime_models_efforts_and_windows_without_prompts",
       "test_antigravity_guarded_profile_reuses_project_session_and_incremental_instructions",
       "test_antigravity_interrupts_the_same_native_turn",
@@ -544,14 +554,18 @@
       "test_antigravity_native_permission_roundtrip_uses_offered_option_ids",
       "test_antigravity_ordinary_sessions_use_shared_acp_then_load_and_replay",
       "test_antigravity_permission_modes_match_reported_modes",
-      "test_antigravity_prompt_auth_refusal_restores_the_unsent_first_draft"
+      "test_antigravity_prompt_auth_refusal_restores_the_unsent_first_draft",
+      "test_antigravity_running_input_follows_initialize_and_replays_one_turn"
     ],
     "tests/provider/test_antigravity_cli.py": [
       "test_antigravity_bootstrap_uses_real_cwd_add_dirs_and_ordered_eof_cleanup",
       "test_antigravity_cancelled_start_acquires_and_reaps_its_own_process",
+      "test_antigravity_cli_checks_version_and_help_without_opening_a_session",
       "test_antigravity_finds_only_the_official_default_location",
       "test_antigravity_honors_localappdata_install_location",
       "test_antigravity_missing_cli_reports_its_backend_without_sending",
+      "test_antigravity_probe_failures_are_independent_and_do_not_block_acp",
+      "test_antigravity_probe_reaps_each_owned_child_on_interruption",
       "test_antigravity_reads_the_current_path_setting_and_inherits_environment",
       "test_antigravity_uses_path_before_official_install_directory",
       "test_explicit_antigravity_path_is_absolute_and_never_falls_back"
@@ -579,6 +593,7 @@
       "test_factory_signed_out_starts_no_session_or_prompt"
     ],
     "tests/provider/test_factory_v2.py": [
+      "test_batched_sdk_reply_records_admission_before_thought_and_answer",
       "test_completed_sdk_turn_does_not_accept_late_steering_while_admission_is_settling",
       "test_guarded_v2_withdrawal_waits_for_sdk_receipt_and_does_not_cancel_main",
       "test_native_failure_after_admission_does_not_return_an_already_consumed_sdk_input",
@@ -591,6 +606,10 @@
     "tests/provider/test_model_info.py": [
       "test_engine_model_producers_return_the_same_neutral_capabilities",
       "test_model_info_is_backend_independent_and_preserves_descriptor_fields"
+    ],
+    "tests/provider/test_steering.py": [
+      "test_guarded_completed_prompt_routes_a_racing_steer_to_one_following_turn",
+      "test_guarded_steer_joins_current_handle_rejects_without_loss_and_settles_all_replies"
     ],
     "tests/test_about.py": [
       "test_about_page"
@@ -619,6 +638,7 @@
     "tests/test_antigravity.py": [
       "test_antigravity_desktop_has_its_own_models_session_and_visibility",
       "test_antigravity_fusion_main_uses_native_permissions_and_not_plan_transport",
+      "test_antigravity_panel_reports_cli_facts_when_the_native_server_fails",
       "test_antigravity_preferences_are_optional_and_decode_native_levels",
       "test_antigravity_searches_shared_memory_through_real_mcp"
     ],
@@ -801,6 +821,7 @@
       "test_importing_from_another_application_previews_what_it_has_before_writing_anything",
       "test_it_starts_with_the_saved_sessions_and_nothing_made_up",
       "test_models_hidden_in_the_settings_leave_the_conversations_model_menu",
+      "test_plan_badge_tracks_the_confirmed_model_source_not_the_session_engine",
       "test_sidebar_clicks_keep_order_but_messages_and_answers_promote_the_session",
       "test_the_app_menu_and_shortcuts",
       "test_the_chatgpt_plan_card_shows_the_account_and_its_switch_takes_the_models_out_of_the_menu",
@@ -1422,6 +1443,7 @@
       "test_inline_interpreter_approval_is_not_reused_for_other_code",
       "test_nobody_signed_in_means_no_conversation",
       "test_other_binding_can_finish_and_old_approval_cannot_release_a_new_attempt",
+      "test_question_captures_the_running_source_not_the_next_selection",
       "test_steering_with_no_turn_running_says_the_turn_is_over",
       "test_stopping_a_turn_kills_the_command_that_was_running",
       "test_stopping_a_turn_that_is_streaming_drops_the_connection_and_the_conversation_goes_on",
@@ -1985,6 +2007,7 @@
       "test_status_from_a_replaced_program_cannot_authorize_a_session"
     ],
     "tests/test_devin_rpc.py": [
+      "test_acp_errors_keep_wire_identity_and_delivery_separate_from_safe_status",
       "test_an_answer_is_handled_after_the_notifications_that_came_before_it",
       "test_every_message_carries_the_protocol_version",
       "test_what_a_process_said_before_it_left_is_delivered_and_only_then_are_the_waiting_failed"
@@ -3623,6 +3646,7 @@
       "test_a_key_whose_file_changed_is_skipped",
       "test_a_note_the_memory_holds_is_shown_once_however_many_files_say_it",
       "test_a_source_that_fails_on_one_app_does_not_take_the_others_with_it",
+      "test_import_failure_names_the_local_archive_not_a_subscription",
       "test_scan_says_what_each_app_has_and_why_it_cannot_be_read",
       "test_the_preview_gives_each_note_a_name_the_memory_would_not_refuse",
       "test_the_preview_marks_what_the_memory_already_holds_and_drops_a_repeated_text",
@@ -3630,7 +3654,7 @@
       "test_two_notes_of_the_same_name_are_written_under_names_of_their_own",
       "test_undo_forgets_what_the_import_made_and_it_can_be_restored",
       "test_what_is_already_in_the_memory_is_skipped_with_a_sentence",
-      "test_without_a_chatgpt_plan_engine_conversations_are_skipped_with_a_sentence"
+      "test_without_a_harness_conversations_are_skipped_with_a_sentence"
     ],
     "tests/test_import_destinations.py": [
       "test_repeated_confirmation_keeps_local_continuation_without_reading_source_again",
@@ -4928,6 +4952,7 @@
       "test_fusion_feedback_is_separate_from_blocks_and_does_not_add_steps",
       "test_long_output_is_cut_at_the_end_for_commands_and_the_start_otherwise",
       "test_prompts_are_listed_while_pending_and_settled_ones_are_dropped",
+      "test_question_cards_label_the_captured_source_and_keep_native_askers",
       "test_usage_and_context_figures"
     ],
     "tests/test_winframe.py": [

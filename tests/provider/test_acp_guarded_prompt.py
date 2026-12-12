@@ -9,11 +9,14 @@
 import asyncio
 import json
 
+import pytest
+
 from core.prompt.turn_instructions import native_snapshot
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fakes import until
 from tests.fusion_acp_support import make_guarded_engine
+from tests.fusion_backend_support import configure, peers, factory_turns
 
 
 def packet(previous=None, session="native-one", **changes):
@@ -72,7 +75,10 @@ def test_native_snapshot_sends_full_first_then_only_changed_and_removed_sections
     assert snapshot["session"] == "native-one" and "AGENT_UPDATED" not in json.dumps(snapshot)
 
 
-def test_guarded_acp_reuses_confirmed_instruction_sections_after_process_reload(tmp_path):
+@pytest.mark.parametrize("replace_missing", [False, True])
+def test_guarded_acp_reuses_confirmed_instruction_sections_after_process_reload(
+    tmp_path, replace_missing
+):
     async def scenario():
         harness = make_guarded_engine(tmp_path)
         core, *_ = await ready_core(tmp_path, devin_engine=harness.engine)
@@ -108,12 +114,23 @@ def test_guarded_acp_reuses_confirmed_instruction_sections_after_process_reload(
             assert not main.saved.turns
             assert main.transcript.turns[-1].status.value == "failed"
             assert "instructionsSent" not in main.saved.origin["fusionAcp"]
+            original = main.saved.origin["fusionAcp"]["session"]
+            (rejected,) = prompts(original)
+            if replace_missing:
+                await main.native_seat.acp.close()
+                harness.engine.cli.env["FAKE_FUSION_MISSING_SESSION"] = "1"
             await send("First native instruction probe")
             native = main.saved.origin["fusionAcp"]["session"]
+            if replace_missing:
+                del harness.engine.cli.env["FAKE_FUSION_MISSING_SESSION"]
+                assert native != original
+                assert main.saved.origin["fusionAcp"]["previousEmptySession"] == original
+            else:
+                assert native == original
             await send("Second native instruction probe")
-            rejected, first, second = prompts(native)
+            first, second = prompts(native)[-2:]
             assert rejected.count("NATIVE_RULE_INITIAL") == 1
-            assert first.count("NATIVE_RULE_INITIAL") == 1
+            assert first.count("NATIVE_RULE_INITIAL") == 1 and "Private tool index" in first
             assert "NATIVE_RULE_INITIAL" not in second and "Private tool index" not in second
             history = second.split("Prior conversation since your last checkpoint", 1)[1].rsplit(
                 "Current request:\n", 1
@@ -153,5 +170,46 @@ def test_guarded_acp_reuses_confirmed_instruction_sections_after_process_reload(
             assert "[fusion-token-limit]" not in continued
         finally:
             await core.shutdown()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.fusion_gates("v3")
+@pytest.mark.parametrize("backend", ["factory", "antigravity"])
+def test_guarded_session_reuses_process_and_sends_only_instruction_deltas(
+    tmp_path, monkeypatch, backend
+):
+    async def scenario():
+        async with peers(tmp_path, monkeypatch) as (core, models, _plan, _api):
+            await configure(core, models, backend, backend, backend)
+            project = tmp_path / "proj"
+            cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))[
+                "id"
+            ]
+            main = core.sessions[cid].controller
+            agents = project / "AGENTS.md"
+            agents.write_text("NATIVE_FIRST_INSTRUCTION", encoding="utf-8")
+            for text in ("First persistent sample", "Second persistent sample"):
+                assert main.send_prompt(text)
+                await finish_turn(main)
+                assert main.saved.turns[-1].status == "done", main.saved.turns[-1].error
+            agents.write_text("NATIVE_CHANGED_INSTRUCTION", encoding="utf-8")
+            assert main.send_prompt("Third persistent sample")
+            await finish_turn(main)
+            turns = sorted(
+                (row for row in factory_turns(tmp_path, backend) if row["action"] == "answer"),
+                key=lambda row: ("First" not in row["prompt"], "Second" not in row["prompt"]),
+            )
+            assert len(turns) == 3
+            first, second, third = turns
+            assert len({(row["pid"], row["session"]) for row in turns}) == 1
+            assert "NATIVE_FIRST_INSTRUCTION" in first["prompt"]
+            assert "Private tool index" in first["prompt"]
+            assert "NATIVE_FIRST_INSTRUCTION" not in second["prompt"]
+            assert "Private tool index" not in second["prompt"]
+            assert "First persistent sample" not in second["prompt"]
+            assert "NATIVE_CHANGED_INSTRUCTION" in third["prompt"]
+            assert "Private tool index" not in third["prompt"]
+            assert "Second persistent sample" not in third["prompt"]
 
     asyncio.run(scenario())

@@ -37,7 +37,10 @@ def test_antigravity_settings_and_native_permission_roundtrip(tmp_path):
             await rig.js(
                 "document.querySelector('.antigravity-card').scrollIntoView({block:'center'})"
             )
+            await rig.wait_text(".antigravity-card .pstate", "已检测到 CLI")
+            await rig.wait_text(".antigravity-card", "尚未检测")
             await rig.click_text(".antigravity-card button", "重新检测")
+            await rig.wait_text(".antigravity-card", "已检测到 agy acp")
             await rig.wait_text(".antigravity-card", "1.5.28")
             assert "不另行拦截" in await rig.text(".antigravity-card")
             assert await rig.count('.antigravity-card input[aria-label="agy 程序路径"]') == 1

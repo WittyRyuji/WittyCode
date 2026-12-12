@@ -33,11 +33,11 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from core.provider.process_errors import (
-    EngineError,
-    EngineProcessError,
-    EngineRpcError,
-    EngineTimeoutError,
+from core.provider.acp.errors import (
+    ACPError,
+    ACPProcessError,
+    ACPRpcError,
+    ACPTimeoutError,
 )
 
 __all__ = ["CREATE_NO_WINDOW", "INTERNAL_ERROR", "METHOD_NOT_FOUND", "JsonRpcClient"]
@@ -54,8 +54,8 @@ METHOD_NOT_FOUND = -32601
 
 NotificationHandler = Callable[[str, Any], "Awaitable[None] | None"]
 RequestHandler = Callable[[str, Any, Any], Awaitable[Any]]
-"""``(method, params, request id) -> result``; raising ``EngineRpcError`` answers with that error."""
-ExitHandler = Callable[[EngineProcessError], None]
+"""``(method, params, request id) -> result``; raising ``ACPRpcError`` answers with that error."""
+ExitHandler = Callable[[ACPProcessError], None]
 
 
 class _ProcessProtocol(asyncio.subprocess.SubprocessStreamProtocol):
@@ -86,7 +86,7 @@ class _ProcessProtocol(asyncio.subprocess.SubprocessStreamProtocol):
 
 
 class JsonRpcClient:
-    """One ``codex app-server`` process and the JSON-RPC conversation with it.
+    """One native process and the JSON-RPC conversation with it.
 
     Server notifications are handed to ``on_notification`` one at a time, in the order they arrived (an async handler is
     awaited before the next one); server requests are served concurrently by ``on_request`` (an approval can wait for the
@@ -103,7 +103,8 @@ class JsonRpcClient:
         on_notification: NotificationHandler | None = None,
         on_request: RequestHandler | None = None,
         on_exit: ExitHandler | None = None,
-        name: str = "codex app-server",
+        name: str = "native RPC",
+        backend: str = "",
     ) -> None:
         self.argv = [str(part) for part in argv]
         self.env = dict(env) if env is not None else None
@@ -111,7 +112,7 @@ class JsonRpcClient:
         self.on_notification = on_notification
         self.on_request = on_request
         self.on_exit = on_exit
-        self.name = name
+        self.name, self.backend = name, backend
         self.exit_code: int | None = None
         self._process: asyncio.subprocess.Process | None = None
         self._protocol: _ProcessProtocol | None = None
@@ -125,7 +126,7 @@ class JsonRpcClient:
         self._stderr: collections.deque[str] = collections.deque(maxlen=STDERR_LINES)
         self._stderr_task: asyncio.Task[None] | None = None
         self._write_lock: asyncio.Lock | None = None
-        self._ended: EngineProcessError | None = None
+        self._ended: ACPProcessError | None = None
         self._closing = False
         self._close_task: asyncio.Task[None] | None = None
 
@@ -156,13 +157,13 @@ class JsonRpcClient:
         task.add_done_callback(self._tasks.discard)
         return task
 
-    def _gone(self) -> EngineProcessError:
+    def _gone(self) -> ACPProcessError:
         """A fresh error saying why requests cannot be sent (one instance per raise keeps tracebacks apart)."""
         ended = self._ended
         if ended is None:
-            return EngineProcessError(f"{self.name} is not running", closed=self._closing)
-        return EngineProcessError(
-            ended.message, exit_code=ended.exit_code, stderr=ended.stderr, closed=ended.closed
+            return ACPProcessError(backend=self.backend, closed=self._closing, sent="no")
+        return ACPProcessError(
+            backend=self.backend, exit_code=ended.exit_code, closed=ended.closed, sent="no"
         )
 
     # ------------------------------------------------------------------ start
@@ -202,9 +203,7 @@ class JsonRpcClient:
                 **options,
             )
         except (OSError, ValueError) as error:
-            raise EngineProcessError(
-                f"cannot start {self.name} ({self.argv[0]}): {error}"
-            ) from error
+            raise ACPProcessError(backend=self.backend, sent="no") from error
         self._process = asyncio.subprocess.Process(transport, protocol, loop)
         self._protocol = protocol
         self._inbox = asyncio.Queue()
@@ -240,7 +239,7 @@ class JsonRpcClient:
             try:
                 return await asyncio.wait_for(future, timeout)
             except asyncio.TimeoutError:
-                raise EngineTimeoutError(f"{method} got no answer within {timeout:g} s") from None
+                raise ACPTimeoutError(backend=self.backend) from None
         finally:
             self._pending.pop(request_id, None)
 
@@ -261,12 +260,12 @@ class JsonRpcClient:
             if self._ended is not None:
                 raise self._gone()
             if process.stdin.is_closing():
-                raise EngineProcessError(f"{self.name} is closing", closed=True)
+                raise ACPProcessError(backend=self.backend, closed=True, sent="no")
             try:
                 process.stdin.write(data)
                 await process.stdin.drain()
             except (ConnectionError, OSError, RuntimeError) as error:
-                raise EngineProcessError(f"cannot write to {self.name}: {error}") from error
+                raise ACPProcessError(backend=self.backend) from error
 
     # ------------------------------------------------------------------ incoming
 
@@ -314,7 +313,6 @@ class JsonRpcClient:
                     text = line.decode("utf-8", "replace").rstrip()
                     if text:
                         self._stderr.append(text)
-                        log.debug("%s: %s", self.name, text)
             if pending.strip():
                 self._stderr.append(pending.decode("utf-8", "replace").rstrip())
 
@@ -325,7 +323,7 @@ class JsonRpcClient:
         try:
             message = json.loads(text)
         except ValueError:
-            log.warning("%s sent a line that is not JSON: %.200s", self.name, text)
+            log.warning("%s sent a line that is not JSON", self.name)
             return
         if not isinstance(message, dict):
             return
@@ -334,6 +332,9 @@ class JsonRpcClient:
             kind = "request" if message.get("id") is not None else "notification"
             self._inbox.put_nowait((kind, message))
             return
+        self._resolve(message)
+
+    def _resolve(self, message: Mapping[str, Any]) -> None:
         future = self._pending.pop(message.get("id"), None)
         if future is None or future.done():
             log.debug("%s answered request %r that nobody waits for", self.name, message.get("id"))
@@ -343,12 +344,13 @@ class JsonRpcClient:
             details = error if isinstance(error, Mapping) else {"message": str(error)}
             code = details.get("code")
             future.set_exception(
-                EngineRpcError(
+                ACPRpcError(
                     code
                     if isinstance(code, int) and not isinstance(code, bool)
                     else INTERNAL_ERROR,
                     str(details.get("message") or ""),
                     details.get("data"),
+                    backend=self.backend,
                 )
             )
         else:
@@ -363,28 +365,21 @@ class JsonRpcClient:
         if self._stderr_task is not None and not self._stderr_task.done():
             await asyncio.wait({self._stderr_task}, timeout=0.5)
         self.exit_code = process.returncode
-        if self._closing:
-            error = EngineProcessError(
-                f"{self.name} was closed", exit_code=self.exit_code, closed=True
-            )
-        else:
-            code = f" with code {self.exit_code}" if self.exit_code is not None else ""
-            error = EngineProcessError(
-                f"{self.name} exited{code}", exit_code=self.exit_code, stderr=self.stderr_tail
-            )
+        error = ACPProcessError(
+            backend=self.backend, exit_code=self.exit_code, closed=self._closing
+        )
         self._ended = error
         self._fail_pending(error)
         self._inbox.put_nowait(("exit", error))
 
-    def _fail_pending(self, error: EngineProcessError) -> None:
+    def _fail_pending(self, error: ACPProcessError) -> None:
         pending, self._pending = self._pending, {}
         for future in pending.values():
             if not future.done():
                 future.set_exception(
-                    EngineProcessError(
-                        error.message,
+                    ACPProcessError(
+                        backend=error.backend,
                         exit_code=error.exit_code,
-                        stderr=error.stderr,
                         closed=error.closed,
                     )
                 )
@@ -427,11 +422,11 @@ class JsonRpcClient:
         reply: dict[str, Any]
         try:
             if self.on_request is None:
-                raise EngineRpcError(METHOD_NOT_FOUND, f"this client does not handle {method}")
+                raise ACPRpcError(METHOD_NOT_FOUND, f"this client does not handle {method}")
             result = await self.on_request(method, message.get("params"), request_id)
             reply = {"id": request_id, "result": result}
-        except EngineRpcError as error:
-            reply = {"id": request_id, "error": {"code": error.code, "message": error.message}}
+        except ACPRpcError as error:
+            reply = {"id": request_id, "error": {"code": error.rpc_code, "message": error.message}}
         except asyncio.CancelledError:
             raise  # closing: there is nobody left to answer
         except Exception as error:
@@ -440,7 +435,7 @@ class JsonRpcClient:
                 "id": request_id,
                 "error": {"code": INTERNAL_ERROR, "message": f"{type(error).__name__}: {error}"},
             }
-        with contextlib.suppress(EngineError):
+        with contextlib.suppress(ACPError):
             await self._write(reply)
 
     # ------------------------------------------------------------------ close
@@ -469,7 +464,7 @@ class JsonRpcClient:
 
     async def _shut_down(self, grace: float) -> None:
         if self._start_task is not None:
-            with contextlib.suppress(EngineProcessError):
+            with contextlib.suppress(ACPProcessError):
                 await asyncio.shield(self._start_task)
         process, protocol = self._process, self._protocol
         try:
@@ -497,8 +492,8 @@ class JsonRpcClient:
                             process.kill()
                         await asyncio.wait_for(asyncio.shield(protocol.exited), KILL_WAIT_SECONDS)
                 self.exit_code = process.returncode
-            self._ended = self._ended or EngineProcessError(
-                f"{self.name} was closed", exit_code=self.exit_code, closed=True
+            self._ended = self._ended or ACPProcessError(
+                backend=self.backend, exit_code=self.exit_code, closed=True
             )
             self._fail_pending(self._ended)
             # Do not wait for a handler that is itself awaiting close(). asyncio.wait does not cancel a gather and

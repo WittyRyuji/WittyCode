@@ -28,6 +28,8 @@ from core.prompt.attachment import (
     image_size,
 )
 from core.prompt.handoff import AS_TEXT, CarryOption, attachment_text
+from core.provider.sources import SOURCE_BY_ID
+from desktop.localization.messages import message
 from core.tool.diffs import FileDiff
 from core.prompt.interaction import ActionView, QuestionView
 from core.tool.description import (
@@ -311,7 +313,12 @@ def prompt_json(prompt: Prompt) -> dict[str, Any]:
         "status": status,
         "questions": [_question_json(q) for q in prompt.questions],
     }
-    if prompt.who:
+    if prompt.source:
+        source = SOURCE_BY_ID.get(prompt.source)
+        key = source.label_key if source else "source.unknown"
+        out["source"] = prompt.source
+        out["who"] = message("question.api" if prompt.source == "api" else key)
+    elif prompt.who:
         out["who"] = prompt.who
     if prompt.options_only:
         out["optionsOnly"] = True

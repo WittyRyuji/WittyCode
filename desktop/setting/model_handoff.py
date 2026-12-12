@@ -26,17 +26,20 @@ from core.prompt.input import InvalidInput
 from core.provider.openai.errors import ChatGPTError
 from core.session.conversation_history import HistoryUnavailable
 from core.session.state import SessionState
-from desktop.setting.catalog import API_PREFIX, OWN_ENGINE
+from core.provider.sources import SOURCE_BY_ID
+from desktop.localization.messages import message
+from desktop.setting.catalog import OWN_ENGINE
 from desktop.ui.viewmodel import carry_choices
 from desktop.ui.errors import error_text
 from desktop.setting.fusion_preferences import retained_snapshot
 from desktop.ui.platform import AppError
 
 
-def engine_label(engine, model):
-    if str((model or {}).get("source") or "").startswith(API_PREFIX):
-        return "API"
-    return {"devin": "Devin", "chatgpt": "ChatGPT Plan", "factory": "Factory"}.get(engine, engine)
+def engine_label(engine):
+    if engine == OWN_ENGINE:
+        return message("engine.wittyharness")
+    source = SOURCE_BY_ID.get(engine)
+    return message(source.label_key if source else "source.unknown")
 
 
 def _notice(label, engine, fusion, handoff):
@@ -108,7 +111,7 @@ class ModelHandoff:
         options = carry_options(
             session.controller.transcript.turns,
             images_problem=f"「{unsupported}」不支持图片输入。" if unsupported else "",
-            scans_problem=f"{engine_label(target.engine, catalog.find(model))} 只能读 PDF 里的文字，这个 PDF 里没有提取到文字。",
+            scans_problem="交接时只能带上 PDF 里的文字，这个 PDF 里没有提取到文字。",
         )
         drafts = overage(session.composer.attachments)
         if options and ids is None:
@@ -228,9 +231,9 @@ class ModelHandoff:
                 was.get("label", ""),
                 "Fusion"
                 if getattr(source, "active_team", None) is not None
-                else engine_label(source.engine, was),
+                else engine_label(source.engine),
                 model["label"],
-                "Fusion" if fusion else engine_label(target.engine, model),
+                "Fusion" if fusion else engine_label(target.engine),
             )
             launch = self._menu.launch(page_model, settings, fusion=fusion)
 
@@ -274,6 +277,6 @@ class ModelHandoff:
             session,
             source,
             settings,
-            _notice(model["label"], engine_label(controller.engine, model), fusion, handoff),
+            _notice(model["label"], engine_label(controller.engine), fusion, handoff),
         )
         return {"ok": True, "switched": True}

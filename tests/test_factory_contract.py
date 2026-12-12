@@ -97,10 +97,10 @@ def test_an_unconfirmed_stop_cannot_make_the_connection_ready_again(tmp_path, mo
             notify = controller.rpc_client.notify
 
             async def fail_stop(method, params, **kwargs):
-                from core.provider.acp.errors import DevinProcessError
+                from core.provider.acp.errors import ACPProcessError
 
                 if method == "session/cancel":
-                    raise DevinProcessError("local peer disconnected before stop")
+                    raise ACPProcessError(backend="factory")
                 return await notify(method, params, **kwargs)
 
             monkeypatch.setattr(controller.rpc_client, "notify", fail_stop)

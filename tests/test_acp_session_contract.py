@@ -16,7 +16,7 @@ import pytest
 
 from core.provider.contracts import Account
 from core.provider.devin.session import DevinSessionProfile
-from core.provider.acp.errors import DevinError, DevinProcessError, DevinRpcError
+from core.provider.acp.errors import ACPError, ACPProcessError, ACPRpcError
 from core.provider.acp.turn import PromptDelivery
 from core.provider.acp.options import (
     SessionOptions,
@@ -180,14 +180,14 @@ def test_shared_failure_wording_uses_the_supplied_backend_name():
     from core.provider.acp.errors import friendly_failure
 
     assert (
-        friendly_failure(DevinProcessError("closed", closed=True), backend="Native test agent")
+        friendly_failure(ACPProcessError(backend="test", closed=True), backend="Native test agent")
         == "与 Native test agent 的连接已关闭。"
     )
     assert (
-        friendly_failure(DevinRpcError(-32000, "wire detail"), backend="Native test agent")
+        friendly_failure(ACPRpcError(-32000, "wire detail"), backend="Native test agent")
         == "Native test agent 报错：wire detail"
     )
-    assert friendly_failure(DevinProcessError("closed", closed=True)) == "与 ACP 的连接已关闭。"
+    assert friendly_failure(ACPProcessError(backend="test", closed=True)) == "与 ACP 的连接已关闭。"
 
 
 def test_shared_permission_values_preserve_foreign_ids_names_and_native_kinds():
@@ -239,13 +239,13 @@ def test_rejected_first_prompt_is_a_draft_but_unknown_delivery_never_is():
         client = SimpleNamespace(
             running=True,
             request=AsyncMock(
-                side_effect=[DevinRpcError(-1, "refused"), DevinProcessError("lost reply")]
+                side_effect=[ACPRpcError(-1, "refused"), ACPProcessError(backend="test")]
             ),
         )
-        with pytest.raises(DevinRpcError):
+        with pytest.raises(ACPRpcError):
             await delivery.submit(client, "native", [])
         assert changes == [("native", False), ("native", True)] and not delivery.history_ready
-        with pytest.raises(DevinProcessError):
+        with pytest.raises(ACPProcessError):
             await delivery.submit(client, "native", [])
         delivery.keep_possible_delivery()
         assert changes[2:] == [("native", False), "visible"] and delivery.history_ready
@@ -295,11 +295,13 @@ def test_unconfirmed_model_or_effort_refuses_restore_before_the_prompt():
         selection = SessionOptions(DevinSessionProfile(), model="kept", reasoning="high")
         current = [{"id": "model", "currentValue": "other"}]
         client = SimpleNamespace(request=AsyncMock(return_value={}))
-        with pytest.raises(DevinError, match="未确认原模型"):
+        with pytest.raises(ACPError) as failed:
             await selection.restore(client, "original", current)
+        assert (failed.value.reason, failed.value.sent) == ("acp.session.model_unconfirmed", "no")
         current[0]["currentValue"] = "kept"
-        with pytest.raises(DevinError, match="未确认原推理档位"):
+        with pytest.raises(ACPError) as failed:
             await selection.restore(client, "original", current)
+        assert (failed.value.reason, failed.value.sent) == ("acp.session.effort_unconfirmed", "no")
         assert [
             (call.args[0], call.args[1]["configId"]) for call in client.request.await_args_list
         ] == [

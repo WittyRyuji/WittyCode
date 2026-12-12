@@ -37,7 +37,7 @@ from core.provider.openai.errors import (
 )
 from core.provider.common.responses import user_item
 from core.provider.common.responses import build_request
-from core.provider.process_errors import EngineRpcError
+from core.provider.acp.errors import ACPRpcError
 from core.session.masking import mask_after_turn
 from core.session.attempt_record import AttemptRecord
 from core.session.record import SavedTurn
@@ -458,8 +458,8 @@ class SubmittedTurn:
             message = f"出现内部错误：{type(error).__name__}: {error}"
         acp = session.saved.origin.get("fusionAcp")
         if (
-            isinstance(error, EngineRpcError)
-            and error.code in (-32600, -32601, -32602)
+            isinstance(error, ACPRpcError)
+            and error.rpc_code in (-32600, -32601, -32602)
             and isinstance(acp, dict)
             and session.saved.origin.get(FIRST_PROMPT) is True
             and len(session.saved.items) == self.record.start + 1

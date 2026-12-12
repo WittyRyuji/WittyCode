@@ -21,12 +21,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from core.provider.acp.errors import DevinRpcError
 from core.provider.acp.values import CANCELLED
 from core.provider.acp.ordered import OrderedRpcClient
 import contextlib
 import logging
-from core.provider.acp.errors import DevinError, DevinProcessError, friendly_failure
+from core.provider.acp.errors import ACPError, ACPProcessError, ACPRpcError
 from core.provider.acp.history import Replay
 from core.provider.acp.values import _text
 from core.session.lifecycle import HandleLifecycle
@@ -105,7 +104,7 @@ class Endpoints:
                 return reply
         if method == "session/request_permission":
             return CANCELLED
-        raise DevinRpcError(-32601, f"no open WittyCode session for {method}")
+        raise ACPRpcError(-32601, f"no open WittyCode session for {method}")
 
 
 class SessionManager(Protocol):
@@ -116,6 +115,7 @@ class SessionManager(Protocol):
     hooks: Any
     settings: Any
     session_profile: SessionProfile
+    translate_error: Callable[..., str] | None
     capabilities: Mapping[str, Any]
     enabled: bool
     account_service: Any
@@ -163,7 +163,7 @@ log = logging.getLogger(__name__)
 
 
 async def close_native(client: Any, sid: str) -> None:
-    with contextlib.suppress(DevinError):
+    with contextlib.suppress(ACPError):
         await client.request("session/close", {"sessionId": sid}, timeout=CLOSE_SECONDS)
 
 
@@ -172,7 +172,7 @@ async def release_native(client: Any, session_id: str, *, running: bool) -> None
     if client is None or not client.running or not session_id:
         return
     if running:
-        with contextlib.suppress(DevinError):
+        with contextlib.suppress(ACPError):
             await client.notify("session/cancel", {"sessionId": session_id})
     await close_native(client, session_id)
 
@@ -194,13 +194,15 @@ class NativeLifecycle:
     async def restore(self, *, show_history: bool = False) -> None:
         host = self.host
         if host._close_requested:
-            raise DevinError("会话正在关闭。")
+            raise ACPError("acp.connection.closed", backend=host.profile.source.id, sent="no")
         kept = replace(host.selection)
         async with host.manager.keep_connection():
             client = await host.manager.connection(project=host.project)
             try:
                 if not host.manager.can_park:
-                    raise DevinError(f"当前 {host.profile.name} 不支持恢复原生会话。")
+                    raise ACPError(
+                        "acp.session.load_unavailable", backend=host.profile.source.id, sent="no"
+                    )
                 if host.manager.authorize is not None:
                     await host.manager.authorize()
                 loaded = await self.load(client, show=show_history, strict=True)
@@ -210,7 +212,9 @@ class NativeLifecycle:
                     kept = replace(host.selection)
                 await kept.restore(client, host.session_id, loaded.get("configOptions"))
                 if not client.running or host._close_requested:
-                    raise DevinError(f"{host.profile.name} 连接未就绪。")
+                    raise ACPError(
+                        "acp.connection.failed", backend=host.profile.source.id, sent="no"
+                    )
             except BaseException:
                 host.manager.endpoints.detach(host)
                 host.transport.client = None
@@ -260,7 +264,7 @@ class NativeLifecycle:
             )
             session_id = _text(result.get("sessionId")) if isinstance(result, Mapping) else ""
             if not session_id:
-                raise DevinError("session/new returned no session id")
+                raise ACPError("acp.session.missing_id", backend=host.profile.source.id, sent="no")
             host.session_id, host.transport.client = session_id, client
             host.manager._set_new_draft(session_id, True)
             host.manager.endpoints.attach(host)
@@ -276,7 +280,7 @@ class NativeLifecycle:
                     await close_native(client, session_id)
                 return
             host.state = SessionState.CLOSED
-            host.last_error = friendly_failure(error, backend=host.profile.name)
+            host.last_error = host.describe_error(error)
             host.transcript.add_error(host.last_error)
             host._notify("state")
             return
@@ -297,7 +301,7 @@ class NativeLifecycle:
             raise
         except Exception as error:
             if not host._close_requested:
-                self.give_up(friendly_failure(error, backend=host.profile.name))
+                self.give_up(host.describe_error(error))
             return
         result = await self.load(client, show=True)
         if result is None:
@@ -337,7 +341,7 @@ class NativeLifecycle:
             if strict:
                 raise
             if not host._close_requested:
-                self.give_up(friendly_failure(error, backend=host.profile.name))
+                self.give_up(host.describe_error(error))
             return None
         finally:
             host._replay = None
@@ -380,9 +384,7 @@ class NativeLifecycle:
             host.manager._forget(host)
 
         self.states.abandoned(
-            ""
-            if isinstance(error, asyncio.CancelledError)
-            else friendly_failure(error, backend=host.profile.name),
+            "" if isinstance(error, asyncio.CancelledError) else host.describe_error(error),
             release=host.interaction.expire,
             after=forget,
         )
@@ -435,7 +437,7 @@ class NativeLifecycle:
         host.delivery.keep_possible_delivery()
         host.interaction.expire()
         self.states.lost(
-            friendly_failure(error, backend=host.profile.name),
+            host.describe_error(error),
             host._turn,
             end_turn=lambda turn: host._end_turn(turn, quiet=True),
         )
@@ -452,9 +454,7 @@ class NativeLifecycle:
             async with host.transport.gate:
                 await self.restore(show_history=not host._history_loaded)
 
-        await self.states.reconnect(
-            restore, describe=lambda error: friendly_failure(error, backend=host.profile.name)
-        )
+        await self.states.reconnect(restore, describe=host.describe_error)
 
     async def update_settings(
         self,
@@ -473,10 +473,8 @@ class NativeLifecycle:
                 return await self.apply_settings(
                     model=model, reasoning=reasoning, autonomy=autonomy, mode=mode
                 )
-        except DevinError as error:
-            host.transcript.add_notice(
-                f"设置更新失败：{friendly_failure(error, backend=host.profile.name)}"
-            )
+        except ACPError as error:
+            host.transcript.add_notice(f"设置更新失败：{host.describe_error(error)}")
             host._changed()
             return False
         finally:
@@ -507,7 +505,7 @@ class NativeLifecycle:
             host.transcript.add_notice(f"设置更新失败：{error}")
             host._changed()
             return False
-        except DevinProcessError as error:
+        except ACPProcessError as error:
             self.lost(error)
             return False
         host._changed()
@@ -566,7 +564,7 @@ class WarmConnection:
             try:
                 if client.running and sid:
                     await client.request("session/close", {"sessionId": sid}, timeout=CLOSE_SECONDS)
-            except DevinError:
+            except ACPError:
                 if client.running:
                     log.warning("Devin did not confirm idle session close; keeping its connection")
                     self.parked = False
@@ -593,6 +591,7 @@ class AcpProcess:
 
     def __init__(self) -> None:
         self.endpoints = Endpoints()
+        self.translate_error: Callable[..., str] | None = None
         self._client: OrderedRpcClient | None = None
         self._retired: list[OrderedRpcClient] = []
         """Processes that were let go (the path changed, they died): ``close_all`` sees to it that each is really gone."""
@@ -611,8 +610,8 @@ class AcpProcess:
         """Start and initialize one shared ACP process, including after a previous process exited."""
         async with self._client_lock:
             if self._closing:
-                raise DevinProcessError(
-                    f"{self.session_profile.name} is shutting down", closed=True
+                raise ACPProcessError(
+                    backend=self.session_profile.source.id, closed=True, sent="no"
                 )
             client = self._client
             if client is not None and client.running:
@@ -649,8 +648,8 @@ class AcpProcess:
                 raise
             if self._closing:
                 await client.close()
-                raise DevinProcessError(
-                    f"{self.session_profile.name} is shutting down", closed=True
+                raise ACPProcessError(
+                    backend=self.session_profile.source.id, closed=True, sent="no"
                 )
             caps = (
                 initialized.get("agentCapabilities") if isinstance(initialized, Mapping) else None

@@ -23,7 +23,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from core.provider.acp.errors import ACPError, DevinProcessError, DevinRpcError
+from core.provider.acp.errors import ACPError, ACPProcessError, ACPRpcError
 
 import time
 from collections.abc import Mapping
@@ -34,7 +34,6 @@ from core.prompt.attachment import DEFAULT_PROMPT, Attachment
 from core.prompt.context_envelope import wrap as wrap_context
 from core.prompt.outgoing import assemble
 from core.provider.acp import items
-from core.provider.acp.errors import DevinError, friendly_failure
 from core.provider.acp.values import _text
 from core.provider.inference import Usage
 from core.session.state import SessionState, SteerOutcome
@@ -89,8 +88,8 @@ class PromptRequest:
         return (
             self.retracting
             and not self.admitted
-            and isinstance(error, DevinRpcError)
-            and error.code == -32800
+            and isinstance(error, ACPRpcError)
+            and error.rpc_code == -32800
         )
 
     async def retract(self):
@@ -123,7 +122,7 @@ class PromptDelivery:
         self, client: Any, sid: str, prompt: Sequence[dict[str, Any]], *, request=None
     ) -> Any:
         if client is None or not client.running:
-            raise DevinProcessError("devin acp is not running")
+            raise ACPProcessError(backend=getattr(client, "backend", ""), sent="no")
         if request is None and getattr(client, "request_cancellation", False):
             request = PromptRequest(
                 client, on_admitted=lambda _message_id: self.keep_possible_delivery()
@@ -144,7 +143,7 @@ class PromptDelivery:
             )
         except (Exception, asyncio.CancelledError) as error:
             refused = (request is None or not request.admitted) and (
-                isinstance(error, DevinRpcError)
+                isinstance(error, ACPRpcError)
                 or (isinstance(error, ACPError) and error.sent == "no")
             )
             if refused:
@@ -348,7 +347,7 @@ class NativeTurns:
                         host.transcript.abort_turn("已停止恢复，消息没有发出。")
                     else:
                         host.transcript.fail_turn(
-                            f"恢复 {host.profile.name} 会话失败，消息没有发出：{friendly_failure(error, backend=host.profile.name)}"
+                            f"恢复 {host.profile.name} 会话失败，消息没有发出：{host.describe_error(error)}"
                         )
                     self.end_turn(turn)
                 prompts.settle()
@@ -391,7 +390,7 @@ class NativeTurns:
 
     def prompt_failed(self, turn: Turn, error: BaseException, steer: UserBlock | None) -> None:
         host = self.host
-        if isinstance(error, DevinProcessError):
+        if isinstance(error, ACPProcessError):
             host._connection_lost(error)
             return
         request = self.inputs.get(steer.id) if steer is not None else None
@@ -402,7 +401,7 @@ class NativeTurns:
             host.transcript.add_notice(
                 "引导已撤回，内容已放回输入框。"
                 if request is not None and request.was_withdrawn(error)
-                else f"引导没有送达：{friendly_failure(error, backend=host.profile.name)}"
+                else f"引导没有送达：{host.describe_error(error)}"
             )
             host._notify("steer")
             host._changed()
@@ -411,10 +410,10 @@ class NativeTurns:
             return
         if isinstance(error, ValueError):
             message = f"附件无法发送：{error}。"
-        elif isinstance(error, (DevinError, ACPError)):
-            message = friendly_failure(error, backend=host.profile.name)
+        elif isinstance(error, ACPError):
+            message = host.describe_error(error)
         else:
-            log.error("a Devin prompt failed", exc_info=error)
+            log.error("a %s prompt failed", host.profile.name, exc_info=error)
             message = f"出现内部错误：{type(error).__name__}: {error}"
         host.transcript.fail_turn(message)
         self.end_turn(turn)
@@ -593,14 +592,12 @@ class NativeTurns:
         if client is not None and host.session_id:
             try:
                 await client.notify("session/cancel", {"sessionId": host.session_id})
-            except DevinProcessError as error:
+            except ACPProcessError as error:
                 host._connection_lost(error)
                 return
-            except DevinError as error:
+            except ACPError as error:
                 host.transcript.clear_stopping()
-                host.transcript.add_notice(
-                    f"停止失败：{friendly_failure(error, backend=host.profile.name)}"
-                )
+                host.transcript.add_notice(f"停止失败：{host.describe_error(error)}")
                 host._changed()
                 return
         done = host._turn_done

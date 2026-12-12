@@ -29,6 +29,7 @@ from core.fusion.profile_refresh import ProfileRefresh
 from desktop.setting.factory_panel import FactoryPanel
 from desktop.setting.antigravity_panel import AntigravityPanel
 from desktop.ui.platform import Platform
+from desktop.localization.messages import message
 from desktop.ui.cache import Cache
 from desktop.setting.extension_panel import ExtensionPanel
 from core.extension.connections import ConnectionStore
@@ -265,6 +266,8 @@ def assemble_desktop(
         if engine is None:
             continue
         engine.connections = connections
+        if hasattr(engine, "translate_error"):
+            engine.translate_error = message
         if hasattr(engine, "hooks"):
             engine.hooks = hooks
         if memory is not None and hasattr(engine, "memory"):

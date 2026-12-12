@@ -23,6 +23,7 @@ from types import SimpleNamespace
 from core.provider.sources import BACKENDS
 from core.provider.api.transport import ApiTransport
 from core.provider.api.account import ApiAccount
+from tests.antigravity_support import synthetic_steering
 from tests.app_support import ready_core
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses
@@ -104,7 +105,7 @@ def private_peer_home(engine, folder):
     return engine
 
 
-def antigravity_peer(tmp_path):
+def antigravity_peer(tmp_path, *, steering=False):
     root = tmp_path / "antigravity-peer"
     root.mkdir()
 
@@ -120,19 +121,19 @@ def antigravity_peer(tmp_path):
     settings = SimpleNamespace(
         antigravity_enabled=True, antigravity_path=sys.executable, antigravity_autonomy="code"
     )
-    return private_peer_home(
-        AntigravityEngine(
-            settings,
-            tmp_path / "antigravity-index",
-            project=lambda: tmp_path / "proj",
-            client_factory=client,
-        ),
-        root,
+    engine = AntigravityEngine(
+        settings,
+        tmp_path / "antigravity-index",
+        project=lambda: tmp_path / "proj",
+        client_factory=client,
     )
+    if steering:
+        synthetic_steering(engine)
+    return private_peer_home(engine, root)
 
 
 @asynccontextmanager
-async def peers(tmp_path, monkeypatch):
+async def peers(tmp_path, monkeypatch, *, agy_steering=False):
     terra = {**DEFAULT_MODELS[0], "slug": PROFILES["plan"][0], "display_name": "Terra 6.1"}
     with FakeResponses(models=[*DEFAULT_MODELS, terra]) as plan, FakeApi() as api:
         profile = tmp_path / "models.json"
@@ -170,7 +171,7 @@ async def peers(tmp_path, monkeypatch):
             chatgpt_engine=engine,
             devin_engine=devin.engine,
             factory_engine=factory_peer(tmp_path, monkeypatch),
-            antigravity_engine=antigravity_peer(tmp_path),
+            antigravity_engine=antigravity_peer(tmp_path, steering=agy_steering),
             providers=providers,
         )
         try:
@@ -206,8 +207,8 @@ async def configure(core, models, main, worker, light):
         await core.call("settings.set", {"key": key, "value": value})
 
 
-def factory_turns(tmp_path):
+def factory_turns(tmp_path, backend="factory"):
     return [
         json.loads(path.read_text(encoding="utf-8"))
-        for path in (tmp_path / "factory-peer").glob("*.turn")
+        for path in (tmp_path / f"{backend}-peer").glob("*.turn")
     ]

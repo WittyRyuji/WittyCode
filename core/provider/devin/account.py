@@ -22,10 +22,8 @@ from typing import Any
 
 from core.provider.devin.locate import DevinCli
 from core.provider.acp.errors import (
-    DevinError,
-    DevinNotFoundError,
-    DevinProcessError,
-    DevinSignedOutError,
+    ACPError,
+    ACPProcessError,
     friendly_failure,
 )
 
@@ -164,10 +162,8 @@ class DevinAccount:
             try:
                 code, text = await self.cli.run("auth", "status")
                 if code != 0:
-                    raise DevinProcessError(
-                        "Devin CLI could not check authentication", exit_code=code
-                    )
-            except (DevinError, OSError) as error:
+                    raise ACPProcessError(backend="devin", exit_code=code, sent="no")
+            except (ACPError, OSError) as error:
                 self._status_at = float(
                     "-inf"
                 )  # Last known display status is not current authorization.
@@ -196,11 +192,11 @@ class DevinAccount:
         if not recent:
             latest = await self.account()
             if latest.get("error"):
-                raise DevinProcessError(latest["error"])
+                raise ACPProcessError(backend="devin", sent="no")
             if latest["auth"] != "signed-in":
-                raise DevinSignedOutError()
+                raise ACPError("acp.auth.required", backend="devin", sent="no")
         if self._status is None or not self._status.signed_in:
-            raise DevinSignedOutError()
+            raise ACPError("acp.auth.required", backend="devin", sent="no")
 
     async def login(self) -> dict[str, Any]:
         """Use the CLI's interactive login picker, not a hidden process with closed stdin.
@@ -217,7 +213,7 @@ class DevinAccount:
                     return account
                 binary = await self.cli.binary()
                 if binary is None:
-                    raise DevinNotFoundError()
+                    raise ACPError("acp.cli.missing", backend="devin", sent="no")
                 options: dict[str, Any] = (
                     {"creationflags": subprocess.CREATE_NEW_CONSOLE}
                     if sys.platform == "win32"

@@ -10,8 +10,6 @@ from core.error.base import WittyError
 from desktop.localization.messages import message
 from core.provider.api.models import ProviderError
 from core.provider.openai.errors import ChatGPTError, friendly_failure as plan_failure
-from core.provider.acp.errors import friendly_failure as native_failure
-from core.provider.process_errors import EngineError
 from core.session.state import SessionLimitError
 from desktop.ui.platform import AppError
 
@@ -32,6 +30,4 @@ def error_text(error: BaseException) -> str:
         return str(error)
     if isinstance(error, ChatGPTError):
         return plan_failure(error)
-    if isinstance(error, EngineError):
-        return native_failure(error)
     return f"{type(error).__name__}: {error}"

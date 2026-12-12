@@ -52,7 +52,7 @@ from core.session.input_receipt import InputReceipt
 from core.session.record import SavedSession
 from core.session.service import DEFAULT_LEVEL, SessionLifecycle, TurnQuestions
 from core.session.state import PLAN, LiveSettings, SessionState, SteerOutcome
-from core.provider.sources import GUARDED
+from core.provider.sources import GUARDED, SOURCE_BY_ID, source_for
 from core.session.steering import LiveSteers
 from core.session.store import FIRST_PROMPT
 from core.session.meter.token_count import Tokens
@@ -664,7 +664,7 @@ class HarnessSession(SessionHandle):
                 return f"当前模型「{info.display_name}」不支持图片输入：请先移除图片，或换一个支持图片的模型。"
         for item in attachments:
             if item.kind == PDF and not (item.parsed_text or "").strip():
-                return f"ChatGPT 只能读 PDF 里的文字，「{item.name}」里没有提取到文字：请换成图片或文本文件再发送。"
+                return f"WittyHarness 未能从 PDF「{item.name}」中提取文字，请换成图片或文本文件再发送。"
         return None
 
     def _live(self) -> Turn | None:
@@ -672,8 +672,11 @@ class HarnessSession(SessionHandle):
         return turn if turn is not None and turn.status is TurnStatus.RUNNING else None
 
     async def _ask_questions(self, call: Call, views: tuple[QuestionView, ...]):
-        who = "API 模型" if self.running_model.startswith("api:") else "ChatGPT Plan"
-        return await self.questions.question(call, views, who)
+        model = self.running_model
+        source = source_for(model)
+        if source is None and self.manager.plan_directory.model_info(model) is not None:
+            source = SOURCE_BY_ID["chatgpt"]
+        return await self.questions.question(call, views, source.id if source else "unknown")
 
     def answer_permission(self, prompt_id: str, value: str) -> bool:
         return self.approvals.answer_permission(prompt_id, value)

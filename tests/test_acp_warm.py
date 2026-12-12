@@ -61,7 +61,7 @@ def test_shared_devin_wakes_the_same_native_session_after_idle(tmp_path, monkeyp
 
 
 def test_failed_native_load_returns_new_message_without_dispatch(tmp_path, monkeypatch):
-    from core.provider.acp.errors import DevinError
+    from core.provider.acp.errors import ACPError
 
     monkeypatch.setattr(acp_connection, "ACP_WARM_SECONDS", 0.1)
 
@@ -83,7 +83,7 @@ def test_failed_native_load_returns_new_message_without_dispatch(tmp_path, monke
             count = len(harness.requests("session/prompt"))
 
             async def missing(*_args, **_kwargs):
-                raise DevinError("Original test session unavailable")
+                raise ACPError("acp.session.load_unavailable", backend="devin", sent="no")
 
             monkeypatch.setattr(ctl.lifecycle, "load", missing)
             await core.call("session.send", {"id": cid, "text": "Keep this draft"})

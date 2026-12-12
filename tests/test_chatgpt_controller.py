@@ -76,6 +76,46 @@ async def opened(
     return engine, controller
 
 
+@pytest.mark.parametrize(
+    "running,source",
+    [
+        ("gpt-6.1-sol", "chatgpt"),
+        ("api:demo:m", "api"),
+        ("api:grok-subscription:m", "grok"),
+        ("antigravity:m", "antigravity"),
+        ("factory:m", "factory"),
+        ("devin:m", "devin"),
+        ("unlisted", "unknown"),
+    ],
+)
+def test_question_captures_the_running_source_not_the_next_selection(tmp_path, running, source):
+    from types import SimpleNamespace
+    from core.prompt.interaction import QuestionView
+
+    async def scenario():
+        with FakeResponses(token=ACCESS_TOKEN) as fake:
+            engine, controller = await opened(tmp_path, fake)
+            try:
+                await engine.list_models()
+                controller.slot.model = running
+                controller.slot.turn = controller.transcript.start_turn("question")
+                views = (QuestionView(0, "Choice", "Which?", ("A", "B"), False),)
+                asking = asyncio.create_task(
+                    controller._ask_questions(SimpleNamespace(call_id="ask"), views)
+                )
+                await until(lambda: controller.transcript.pending_prompts())
+                (prompt,) = controller.transcript.pending_prompts()
+                controller.slot.model = "api:next:m"
+                assert prompt.source == source
+                assert controller.answer_question(prompt.id, ["A"])
+                assert await asking == ["A"]
+            finally:
+                controller.slot.turn = None
+                await engine.close_all()
+
+    run(scenario())
+
+
 @pytest.mark.parametrize("approved", [False, True])
 def test_advisory_rating_never_blocks_or_replaces_the_finished_answer(tmp_path, approved):
     """Exercise both ordinary rating triggers and finish a later turn while the rating waits."""
@@ -752,7 +792,8 @@ def test_a_picture_is_refused_for_a_model_that_cannot_read_it_and_a_pdf_without_
             problem = controller.attachment_problem([picture])
             assert problem is not None and "Text only" in problem and "图片" in problem
             problem = controller.attachment_problem([scan])
-            assert problem is not None and "scan.pdf" in problem
+            assert problem is not None and "scan.pdf" in problem and "提取文字" in problem
+            assert "WittyHarness" in problem and "ChatGPT" not in problem and "登录" not in problem
             assert controller.attachment_problem([text_attachment("n.txt", "hi")]) is None
             await controller.update_settings(model="gpt-6.1-sol")
             assert controller.attachment_problem([picture]) is None

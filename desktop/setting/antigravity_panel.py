@@ -27,6 +27,7 @@ class AntigravityPanel:
                 "cli": "missing",
                 "cliPath": "",
                 "version": "",
+                "acp": None,
                 "auth": "unknown",
                 "enabled": False,
                 "path": self.settings.antigravity_path,
@@ -35,9 +36,13 @@ class AntigravityPanel:
         try:
             view = await self.engine.account(refresh=params.get("refresh") is True)
         except ACPError as error:
+            view = {
+                **self.engine.account_service.snapshot(),
+                "error": error.reason,
+                "errorCode": error.code,
+            }
             if error.reason != "acp.auth.required":
-                raise
-            view = self.engine.account_service.snapshot()
+                return {**view, "path": self.settings.antigravity_path}
         if params.get("refresh") is True and view["enabled"]:
             self._catalog()
         return {**view, "path": self.settings.antigravity_path}

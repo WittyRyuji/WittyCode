@@ -269,7 +269,7 @@ class ImportWorkflow:
                     {
                         "key": key,
                         "title": "",
-                        "reason": "这个版本里没有 ChatGPT Plan 引擎，会话没地方放。",
+                        "reason": "这个版本没有 WittyHarness，无法保存导入的会话。",
                     }
                 )
             return
@@ -312,7 +312,7 @@ class ImportWorkflow:
                     {
                         "key": key,
                         "title": info.title,
-                        "reason": "没能写进 ChatGPT Plan 的存档，请稍后再试。",
+                        "reason": "无法写入 WittyHarness 的本地会话存档，请稍后再试。",
                     }
                 )
                 continue

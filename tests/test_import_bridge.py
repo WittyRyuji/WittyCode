@@ -326,14 +326,27 @@ def test_a_conversation_with_no_project_is_skipped_rather_than_saved_out_of_sigh
     assert conversations.load(saved_id("claude:n2")) is None
 
 
-def test_without_a_chatgpt_plan_engine_conversations_are_skipped_with_a_sentence(tmp_path):
+def test_import_failure_names_the_local_archive_not_a_subscription(tmp_path, monkeypatch):
+    info = conversation("claude:n1", tmp_path)
+    source = FakeSource("claude", sessions=[info], messages={info.key: [Message("user", "你好")]})
+    made, _, _ = bridge(tmp_path, source)
+
+    def failed(*_):
+        raise OSError("synthetic write failure")
+
+    monkeypatch.setattr(made.histories, "add", failed)
+    result = made.commit({"sessions": [info.key]})
+    assert not result["sessions"] and "WittyHarness" in result["skipped"][0]["reason"]
+
+
+def test_without_a_harness_conversations_are_skipped_with_a_sentence(tmp_path):
     info = conversation("claude:n1", tmp_path)
     source = FakeSource("claude", sessions=[info], messages={info.key: [Message("user", "你好")]})
     made = ImportWorkflow(
         ImportedNotes(MemoryStore(tmp_path / "memory")), None, make_sources=lambda: [source]
     )
     result = made.commit({"sessions": ["claude:n1"]})
-    assert result["sessions"] == [] and "没有 ChatGPT Plan 引擎" in result["skipped"][0]["reason"]
+    assert result["sessions"] == [] and "没有 WittyHarness" in result["skipped"][0]["reason"]
 
 
 def test_undo_forgets_what_the_import_made_and_it_can_be_restored(tmp_path):

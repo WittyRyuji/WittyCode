@@ -352,7 +352,7 @@ export interface SkillInstallPreview { preview: string; source: SkillSource; nam
 export interface RulesDocument { path: string; text: string; revision: string; exists: boolean }
 
 export interface FactoryState { cli: "found" | "missing"; cliPath: string; path: string; enabled: boolean }
-export interface AntigravityState extends FactoryState { version: string; auth: "unknown" | "signed-out" | "available"; loginCommand: string; error?: string; errorCode?: number }
+export interface AntigravityState extends FactoryState { version: string; acp: boolean | null; auth: "unknown" | "signed-out" | "available"; loginCommand: string; error?: string; errorCode?: number }
 
 export interface InlineImageInfo { url: string; animation?: string }
 export type VideoCommand = { id: string; token: string } & (

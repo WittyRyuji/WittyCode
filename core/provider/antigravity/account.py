@@ -17,9 +17,21 @@ class AntigravityAccount:
     def __init__(self, cli, enabled) -> None:
         self.cli, self._enabled = cli, enabled
         self.version = ""
+        self.acp: bool | None = None
         self.auth = "unknown"
         self.error: ACPError | None = None
         self._listeners = []
+        self._revision = 0
+
+    async def refresh_cli(self) -> bool:
+        self._revision += 1
+        revision = self._revision
+        result = await self.cli.probe()
+        if revision != self._revision:
+            return False
+        self.version, self.acp = result.version, result.acp
+        self._publish()
+        return True
 
     def snapshot(self) -> dict:
         binary = self.cli.binary()
@@ -28,6 +40,7 @@ class AntigravityAccount:
             "cliPath": str(binary) if binary is not None else "",
             "enabled": self._enabled(),
             "version": self.version,
+            "acp": self.acp,
             "auth": self.auth,
             "loginCommand": "agy acp --login",
             **({"error": self.error.reason, "errorCode": self.error.code} if self.error else {}),
@@ -46,11 +59,12 @@ class AntigravityAccount:
             callback(view)
 
     def reset(self) -> None:
-        self.version, self.auth, self.error = "", "unknown", None
+        self._revision += 1
+        self.version, self.acp, self.auth, self.error = "", None, "unknown", None
         self._publish()
 
     def rpc_error(self, error) -> ACPError | None:
-        if error.code != -32000:
+        if error.rpc_code != -32000:
             return None
         self.auth = "signed-out"
         self.error = ACPError("acp.auth.required", backend="antigravity", sent="no")
@@ -60,11 +74,12 @@ class AntigravityAccount:
     def observe(self, method: str, result) -> None:
         if not isinstance(result, Mapping):
             return
-        if method == "initialize":
+        if method == "initialize" and not self.version:
             info = result.get("agentInfo")
             version = info.get("version") if isinstance(info, Mapping) else None
-            self.version = version if isinstance(version, str) else ""
-            self._publish()
+            if isinstance(version, str):
+                self.version = version
+                self._publish()
         elif method in ("session/new", "session/load", "session/resume") and self.error:
             self.auth, self.error = "unknown", None
             self._publish()

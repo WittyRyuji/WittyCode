@@ -1,5 +1,5 @@
 # --------------------------------------------------------------------------
-# Info      :   Running native Fusion prompts share steering and settlement through both ACP profiles.
+# Info      :   Running native Fusion prompts share steering and settlement through all three ACP profiles.
 # Author    :   WittyCode contributors
 # Date      :   2026-12-12
 # Guide     :   Local scripted stdio peers and MCP only; no real model calls.
@@ -18,13 +18,26 @@ from tests.fakes import until
 from tests.fusion_backend_support import configure, peers
 
 
-@pytest.mark.parametrize("backend", ["devin", "factory"])
+@pytest.mark.parametrize("backend", ["devin", "factory", "antigravity"])
 @pytest.mark.parametrize("role", ["main", "expert"])
+@pytest.mark.parametrize("declared", [True, False])
 def test_guarded_steer_joins_current_handle_rejects_without_loss_and_settles_all_replies(
-    tmp_path, monkeypatch, backend, role
+    tmp_path, monkeypatch, backend, role, declared
 ):
     async def scenario():
-        async with peers(tmp_path, monkeypatch) as (core, models, *_):
+        if not declared and backend == "factory":
+            monkeypatch.setenv("FAKE_FACTORY_CAPABILITIES", '{"loadSession":true}')
+        async with peers(
+            tmp_path, monkeypatch, agy_steering=declared and backend == "antigravity"
+        ) as (
+            core,
+            models,
+            *_,
+        ):
+            if not declared and backend == "devin":
+                monkeypatch.setitem(
+                    core.devin.cli.env, "FAKE_DEVIN_CAPABILITIES", '{"loadSession":true}'
+                )
             await configure(core, models, backend, backend, backend)
             project = tmp_path / "proj"
             cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))[
@@ -54,7 +67,20 @@ def test_guarded_steer_joins_current_handle_rejects_without_loss_and_settles_all
             await until(lambda: main.native_seat.acp is not None and main.native_seat.acp.active)
             actor = main.native_seat.acp
             native, client, handle, turn = actor.session, actor.client, main.execution, main._turn
-            assert main.can_steer, (actor.capabilities, actor.extensions, actor.client.running)
+            assert main.can_steer is declared, (
+                actor.capabilities,
+                actor.extensions,
+                actor.client.running,
+            )
+            if not declared:
+                assert actor.runner.prompt_turn.pending == 1 and main.execution is handle
+                await main.interrupt()
+                await until(lambda: not main.busy)
+                assert main.send_prompt("next ordinary request")
+                await finish_turn(main, timeout=30)
+                assert main.saved.turns[-1].status == "done" and main.execution is not handle
+                assert main.transcript.turns[-1].user_block.text == "next ordinary request"
+                return
             assert (await main.steer("[fusion-refuse] rejected follow-up")).ok
             await until(lambda: not actor._steering_tasks)
             if role == "main":
@@ -89,12 +115,16 @@ def test_guarded_steer_joins_current_handle_rejects_without_loss_and_settles_all
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("backend", ["devin", "factory"])
+@pytest.mark.parametrize("backend", ["devin", "factory", "antigravity"])
 def test_guarded_completed_prompt_routes_a_racing_steer_to_one_following_turn(
     tmp_path, monkeypatch, backend
 ):
     async def scenario():
-        async with peers(tmp_path, monkeypatch) as (core, models, *_):
+        async with peers(tmp_path, monkeypatch, agy_steering=backend == "antigravity") as (
+            core,
+            models,
+            *_,
+        ):
             await configure(core, models, backend, backend, backend)
             cid = (
                 await core.call(

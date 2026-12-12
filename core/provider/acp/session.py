@@ -51,6 +51,7 @@ from core.memory.launch import new_run
 from core.prompt.attachment import Attachment
 from core.prompt.handoff import Handoff
 from core.provider.acp import items
+from core.provider.acp.errors import friendly_failure
 from core.provider.acp.events import AcpEvents
 from core.provider.acp.history import Replay
 from core.provider.acp.interaction import AcpInteraction
@@ -155,6 +156,11 @@ class AcpSession(AcpEvents, SessionHandle):
         return (
             items.wire_value(self.manager.capabilities, self.profile.extensions.steer_capability)
             is True
+        )
+
+    def describe_error(self, error: BaseException) -> str:
+        return friendly_failure(
+            error, backend=self.profile.name, translate=self.manager.translate_error
         )
 
     def __post_init__(self) -> None:

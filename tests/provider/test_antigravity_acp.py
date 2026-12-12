@@ -22,7 +22,7 @@ from core.provider.antigravity.models import AntigravityModels
 from core.provider.contracts import Engine, GuardedState, Models
 from core.provider.sources import SOURCE_BY_ID
 from core.session.state import SessionState
-from tests.antigravity_support import make_engine, received
+from tests.antigravity_support import make_engine, received, synthetic_steering
 from tests.fakes import until
 
 
@@ -69,6 +69,52 @@ def test_antigravity_discovers_runtime_models_efforts_and_windows_without_prompt
         finally:
             await engine.close_all()
         assert not any(client.running for client in harness.clients)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("invalidate", ["path", "refresh", "shutdown"])
+def test_antigravity_delayed_probe_cannot_replace_new_facts_or_restart_models(tmp_path, invalidate):
+    from core.provider.antigravity.locate import CliProbe
+
+    async def scenario():
+        harness = make_engine(tmp_path)
+        engine = harness.engine
+        started, release = asyncio.Event(), asyncio.Event()
+        probe = engine.cli.probe
+        published = []
+        engine.account_service.add_listener(published.append)
+
+        async def delayed():
+            started.set()
+            await release.wait()
+            return CliProbe("old", False)
+
+        engine.cli.probe = delayed
+        pending = asyncio.create_task(engine.account(refresh=True))
+        try:
+            await until(started.is_set)
+            if invalidate == "path":
+                engine.settings.antigravity_path = str(tmp_path / "missing")
+                await engine.path_changed()
+            elif invalidate == "refresh":
+                engine.cli.probe = probe
+                engine.settings.antigravity_enabled = False
+                await engine.account(refresh=True)
+                engine.settings.antigravity_enabled = True
+            else:
+                engine.stop_starting()
+            release.set()
+            result = await pending
+            assert not harness.clients
+            if invalidate != "shutdown":
+                assert all(view["version"] != "old" for view in published)
+                assert result["version"] == ("1.5.28" if invalidate == "refresh" else "")
+                assert result["acp"] is (True if invalidate == "refresh" else None)
+        finally:
+            release.set()
+            await asyncio.gather(pending, return_exceptions=True)
+            await engine.close_all()
 
     asyncio.run(scenario())
 
@@ -153,6 +199,64 @@ def test_antigravity_ordinary_sessions_use_shared_acp_then_load_and_replay(tmp_p
             assert sum(row.get("method") == "session/prompt" for row in received(harness)) == 2
             startup = json.loads((harness.home / "startup.json").read_text("utf-8"))
             assert startup["cwd"] == str(project)
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("declaration", ["native", "missing", "synthetic"])
+def test_antigravity_running_input_follows_initialize_and_replays_one_turn(tmp_path, declaration):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        engine, project = harness.engine, harness.project
+        supported = declaration == "synthetic"
+        if declaration != "native":
+            synthetic_steering(engine, declared=supported)
+
+        def prompts():
+            return [r["params"] for r in received(harness) if r.get("method") == "session/prompt"]
+
+        try:
+            controller = await engine.open_new(project)
+            assert controller.can_steer is supported
+            assert controller.send_prompt("[hold] first")
+            handle, turn, native = (
+                controller.execution,
+                controller.transcript.active_turn,
+                controller.session_id,
+            )
+            await until(lambda: controller.history_ready)
+            rejected = await controller.steer("[refuse] draft")
+            assert rejected.ok is supported and not rejected.over
+            if not supported:
+                assert len(prompts()) == 1 and not handle.done()
+                await controller.interrupt()
+                await handle.wait()
+                assert (await controller.steer("next")).over
+                assert controller.send_prompt("next")
+                assert await controller.execution.wait() == (0, "done")
+                assert len(prompts()) == 2 and len(controller.transcript.turns) == 2
+                return
+            await until(lambda: bool(controller._unadopted))
+            assert controller.take_unadopted() == [("[refuse] draft", ())]
+            assert controller.take_unadopted() == [] and not handle.done()
+            assert (await controller.steer("accepted input")).ok
+            assert await handle.wait() == (0, "done")
+            assert controller.execution is handle and controller.transcript.turns == [turn]
+            assert (await controller.steer("late")).over
+            assert len(prompts()) == 3 and {p["sessionId"] for p in prompts()} == {native}
+            await controller.close()
+            restored = await engine.open_saved(project, native)
+            (replayed,) = restored.transcript.turns
+            for current in (turn, replayed):
+                assert [(b.text, b.steer) for b in current.blocks if b.kind == "user"] == [
+                    ("[hold] first", False),
+                    ("accepted input", True),
+                ]
+                assert any(
+                    b.kind == "text" and b.text == "got: accepted input" for b in current.blocks
+                )
         finally:
             await engine.close_all()
 

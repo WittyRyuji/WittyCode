@@ -40,7 +40,7 @@ from core.provider.acp import items
 from core.provider.devin.account import DevinAccount, LOGIN_TIMEOUT_SECONDS
 from core.provider.devin.locate import DevinCli, Locate
 from core.provider.acp.session import AcpSessions
-from core.provider.acp.errors import DevinNotFoundError
+from core.provider.acp.errors import ACPError
 from core.provider.devin.locate import DevinBinary
 from core.provider.devin.models import DevinModel, DevinModels
 from core.provider.devin.guarded import DevinGuardedProfile
@@ -191,8 +191,8 @@ class DevinEngine(AcpSessions):
         """Discover Devin and construct its stdio transport; ACP owns handshake and process lifetime."""
         binary = await self.cli.binary()
         if binary is None:
-            raise DevinNotFoundError()
-        return self.client(binary, **handlers)
+            raise ACPError("acp.cli.missing", backend="devin", sent="no")
+        return self.client(binary, backend="devin", **handlers)
 
     # ------------------------------------------------------------------ models
 

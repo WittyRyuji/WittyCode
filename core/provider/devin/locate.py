@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from core.provider.acp.jsonrpc import CREATE_NO_WINDOW
-from core.provider.acp.errors import DevinNotFoundError, DevinProcessError
+from core.provider.acp.errors import ACPError, ACPProcessError, ACPTimeoutError
 
 VERSION_SECONDS = 15.0
 _VERSION = re.compile(r"\d+(?:\.\d+)+[0-9A-Za-z.+-]*")
@@ -178,7 +178,7 @@ class DevinCli:
         """Run the CLI to the end: ``(exit code, what it printed)``."""
         binary = await self.binary()
         if binary is None:
-            raise DevinNotFoundError()
+            raise ACPError("acp.cli.missing", backend="devin", sent="no")
         options: dict[str, Any] = (
             {"creationflags": CREATE_NO_WINDOW} if sys.platform == "win32" else {}
         )
@@ -193,9 +193,7 @@ class DevinCli:
             out, _ = await asyncio.wait_for(process.communicate(), timeout)
         except asyncio.TimeoutError:
             await self.reap(process)
-            raise DevinProcessError(
-                f"devin {' '.join(arguments)} did not finish within {timeout:g} s"
-            ) from None
+            raise ACPTimeoutError(backend="devin") from None
         except BaseException:
             # (cancelled, e.g. at shutdown: a process left running keeps its pipes open past the end of the event loop)
             await self.reap(process)
@@ -204,7 +202,7 @@ class DevinCli:
 
     async def start(self, argv: list[str], **options: Any) -> asyncio.subprocess.Process:
         if self.closing:
-            raise DevinProcessError("Devin is shutting down", closed=True)
+            raise ACPProcessError(backend="devin", closed=True, sent="no")
         # Windows can launch the child before create_subprocess_exec returns. Cancellation must still acquire it.
         starting = asyncio.create_task(
             asyncio.create_subprocess_exec(*argv, env=self.env, **options)

@@ -14,32 +14,33 @@ import pytest
 
 from tests.electron_support import open_rig, run
 from tests.fusion_acp_support import make_guarded_engine
-from tests.fusion_backend_support import configure, factory_peer
+from tests.fusion_backend_support import PROFILES, antigravity_peer, configure, factory_peer
 from tests.test_app_fusion_e2e import build_page, select_fusion
 from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 
 
-@pytest.mark.parametrize("backend", ["devin", "factory"])
+@pytest.mark.parametrize("backend", ["devin", "factory", "antigravity"])
 @pytest.mark.parametrize("supported", [True, False])
 def test_native_steering_capability_controls_buttons_shortcuts_and_returned_input(
     tmp_path, monkeypatch, backend, supported
 ):
     async def scenario():
-        options = {} if supported else {"FAKE_DEVIN_CAPABILITIES": '{"loadSession":true}'}
-        if not supported:
-            monkeypatch.setenv("FAKE_FACTORY_CAPABILITIES", '{"loadSession":true}')
-        engine = (
-            make_guarded_engine(tmp_path, **options).engine
-            if backend == "devin"
-            else factory_peer(tmp_path, monkeypatch)
-        )
+        if backend == "antigravity":
+            engine = antigravity_peer(tmp_path, steering=supported)
+        elif backend == "devin":
+            options = {} if supported else {"FAKE_DEVIN_CAPABILITIES": '{"loadSession":true}'}
+            engine = make_guarded_engine(tmp_path, **options).engine
+        else:
+            if not supported:
+                monkeypatch.setenv("FAKE_FACTORY_CAPABILITIES", '{"loadSession":true}')
+            engine = factory_peer(tmp_path, monkeypatch)
         rig = await open_rig(
             tmp_path, page_file=build_page(tmp_path), **{backend + "_engine": engine}
         )
         try:
-            model = "devin:swe-2-high" if backend == "devin" else "factory:demo-wire"
+            model = backend + ":" + PROFILES[backend][0]
             await wait_for(lambda: rig.core.catalog.find(model))
             await configure(rig.core, {backend: model}, backend, backend, backend)
             await rig.core.call(
@@ -56,6 +57,7 @@ def test_native_steering_capability_controls_buttons_shortcuts_and_returned_inpu
             main = rig.core.order[0].controller
             handle = main.execution
             assert main.can_steer is supported
+            assert not await rig.exists(".plan-badge, .hint .inline-link")
             await rig.focus_composer()
             await rig.type("[fusion-refuse] return this draft" if supported else "queue this draft")
             await rig.wait_for('.send[aria-label="引导"]', 1 if supported else 0)
@@ -66,7 +68,7 @@ def test_native_steering_capability_controls_buttons_shortcuts_and_returned_inpu
                 await rig.mouse("mouseMoved", point)
                 await rig.wait_text(".tip", "steer.not_declared")
                 await rig.shot(
-                    ".composer-wrap",
+                    ".main",
                     Path(os.environ["WITTYCODE_TEST_EVIDENCE"])
                     / (backend + "-steer-unsupported.png"),
                 )

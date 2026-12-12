@@ -8,6 +8,7 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -31,7 +32,7 @@ def make_engine(tmp_path, **environment):
     )
 
     def client(argv, **options):
-        result = OrderedRpcClient([sys.executable, str(FAKE), *argv[1:]], **options)
+        result = OrderedRpcClient(argv, **options)
         clients.append(result)
         return result
 
@@ -42,9 +43,23 @@ def make_engine(tmp_path, **environment):
         client_factory=client,
         cli_env={**os.environ, "FAKE_AGY_HOME": str(home), **environment},
     )
+    command = engine.cli.command
+    engine.cli.command = lambda: [*argv, str(FAKE)] if (argv := command()) else []
     return SimpleNamespace(
         engine=engine, clients=clients, project=project, home=home, settings=settings
     )
+
+
+def synthetic_steering(engine, *, declared=True):
+    """Exercise an explicit test-only extension; agy 1.5.28 advertises no steering field."""
+    profile = engine.session_profile
+    extensions = replace(profile.extensions, steer_capability=("_meta", "test.invalid/steering"))
+    engine.session_profile = replace(profile, extensions=extensions)
+    engine.models.profile = engine.guarded_profile.session_profile = engine.session_profile
+    engine.cli.env = {
+        **(os.environ if engine.cli.env is None else engine.cli.env),
+        "FAKE_AGY_DECLARE_STEERING": "1" if declared else "0",
+    }
 
 
 def received(harness):

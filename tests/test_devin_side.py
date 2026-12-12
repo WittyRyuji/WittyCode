@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from core.provider.acp import side
-from core.provider.acp.errors import DevinRpcError
+from core.provider.acp.errors import ACPRpcError
 from core.provider.devin.locate import DevinBinary
 from core.provider.devin.models import DevinModel
 from core.memory.launch import MemoryLaunch
@@ -194,9 +194,9 @@ def test_the_side_question_answers_only_permission_requests(tmp_path):
         assert refused == {"outcome": {"outcome": "cancelled"}}, (
             "no option to say no with: cancelled"
         )
-        with pytest.raises(DevinRpcError) as raised:
+        with pytest.raises(ACPRpcError) as raised:
             await question._on_server_request("fs/read_text_file", {}, 2)
-        assert raised.value.code == -32601
+        assert raised.value.rpc_code == -32601
 
     run(scenario())
 

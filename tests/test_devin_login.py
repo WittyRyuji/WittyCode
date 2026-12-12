@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from core.provider.devin.account import DevinStatus
-from core.provider.acp.errors import DevinProcessError, DevinSignedOutError
+from core.provider.acp.errors import ACPProcessError, ACPError
 from core.provider.devin.locate import DevinBinary
 from tests.devin_support import make_engine, run, until
 
@@ -137,8 +137,9 @@ def test_cancel_during_cli_spawn_acquires_and_reaps_the_process(tmp_path, monkey
 def test_signed_out_account_cannot_cache_guest_models(tmp_path):
     async def go():
         harness = make_engine(tmp_path, account="signed-out")
-        with pytest.raises(DevinSignedOutError):
+        with pytest.raises(ACPError) as failed:
             await harness.engine.list_models()
+        assert (failed.value.reason, failed.value.backend) == ("acp.auth.required", "devin")
         assert harness.engine.models._models is None
         assert not harness.requests("session/new")
 
@@ -174,7 +175,7 @@ def test_status_failure_is_not_misreported_as_signed_out(tmp_path, monkeypatch):
         result = await harness.engine.account_service.account()
         assert result["auth"] == "signed-in" and result["error"]
         assert harness.engine.account_service.snapshot()["auth"] == "signed-in"
-        with pytest.raises(DevinProcessError):
+        with pytest.raises(ACPProcessError):
             await harness.engine.account_service.ensure_signed_in()
         assert not harness.requests("session/new")
 
@@ -197,7 +198,7 @@ def test_status_from_a_replaced_program_cannot_authorize_a_session(tmp_path, mon
         await started.wait()
         await harness.engine.path_changed()
         release.set()
-        with pytest.raises(DevinProcessError):
+        with pytest.raises(ACPProcessError):
             await pending
         assert service.snapshot()["auth"] == "checking" and not harness.requests("session/new")
 
