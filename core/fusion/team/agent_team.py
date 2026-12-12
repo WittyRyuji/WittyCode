@@ -43,7 +43,7 @@ class AgentTeam:
         self.resume = ManualResume()
         self.title = TitleJob()
 
-    def restore(self, saved):
+    async def restore(self, saved):
         host = self._host
         registry = FusionRegistry.from_json(host.project, saved.fusion)
         enabled = saved.fusion.get("enabled", True)
@@ -59,6 +59,23 @@ class AgentTeam:
         except FusionError as error:
             raise WittyFusionRestoreError("fusion.restore.owner") from error
         self.active, self.paused = (runtime, None) if enabled else (None, runtime)
+        if registry.plans:
+            from core.fusion.recovery.checkpoint_evidence import reconcile
+
+            def commit(case, updates, agent):
+                case.update(updates)
+                if agent is not None:
+                    agent.status = "done"
+
+            for key in tuple(registry.plans):
+                await reconcile(
+                    lambda key=key: (key, registry.plans.get(key)),
+                    project=host.project,
+                    store=host._outputs,
+                    drive=runtime.drive_io,
+                    expert_for=registry.agents.get,
+                    commit=commit,
+                )
         runtime.checkpoint()
 
     def _check_fusion_switch(self) -> None:

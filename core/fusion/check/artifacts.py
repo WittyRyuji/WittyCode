@@ -11,27 +11,20 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 
-from core.fusion.plan.verification_case import progress_id
 from core.fusion.task.write_scope import canonical, logical
+from core.tool.local_file import open_local
 
 
 def file_fact(project, relative):
-    """A bounded read-only observation, not proof that an interrupted operation succeeded."""
+    """Stream the same digest as the delivery baseline, without claiming authorship."""
 
     try:
         raw = logical(relative)
-        if canonical(project, raw) != raw:
-            return None
-        path = project / raw
-        with path.open("rb") as stream:
-            data = stream.read(512 * 1024 + 1)
-        if len(data) <= 512 * 1024:
-            return {
-                "path": Path(path.relative_to(project)).as_posix(),
-                "fingerprint": progress_id(relative, data),
-            }
+        with os.fdopen(open_local(project, tuple(raw.split("/"))), "rb") as stream:
+            return {"path": raw, "fingerprint": hashlib.file_digest(stream, "sha256").hexdigest()}
     except FileNotFoundError:
         return {"path": relative, "fingerprint": "absent"}
     except (OSError, ValueError, RuntimeError):

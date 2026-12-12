@@ -21,7 +21,7 @@ from core.tool.registry import ToolError
 
 
 def _binding(agent):
-    if agent is not None:
+    if agent is not None and agent.status not in ("running", "retired"):
         return (
             agent.plan,
             agent.workstream,
@@ -34,7 +34,32 @@ def _binding(agent):
     return None
 
 
-def _observations(project, store, key, name, case, journal):
+LOST_RUN = "fusion.order.lost_run"
+
+
+def observe_file(project, store, drive, path, before, **context):
+    now = file_fact(project, path)
+    if now is None:
+        return None
+    body = recovery_ledger.page(
+        {
+            **context,
+            "reason": LOST_RUN,
+            "before": before,
+            "observedAfter": now,
+            "provesCompletion": False,
+        }
+    )
+    ref = drive.retain_observation(body) if drive is not None else ""
+    if not ref:
+        try:
+            ref = store.put(body)
+        except (OSError, ToolError):
+            return None
+    return now, ref
+
+
+def _observations(project, store, drive, key, name, case, journal):
     last = case["history"][-1]
     calls = journal.get("calls", {})
     rows = dict(calls)
@@ -42,26 +67,23 @@ def _observations(project, store, key, name, case, journal):
         before = row.get("before")
         if row["status"] != "started" or not before or row.get("observedAfter"):
             continue
-        now = file_fact(project, before["path"])
-        if now is None:
-            continue
-        record = {
-            "plan": key,
-            "unit": name,
-            "revision": case["revision"],
-            "stage": case["next"],
-            "attempt": journal["attempt"],
-            "expert": journal["expert"],
-            "call": cid,
-            "before": before,
-            "observedAfter": now,
-            "provesCompletion": False,
-        }
-        try:
-            ref = store.put(recovery_ledger.page(record))
-        except (OSError, ToolError):
-            continue
-        rows[cid] = {**row, "observedAfter": now, "observation": ref}
+        observed = observe_file(
+            project,
+            store,
+            drive,
+            before["path"],
+            before,
+            plan=key,
+            unit=name,
+            revision=case["revision"],
+            stage=case["next"],
+            attempt=journal["attempt"],
+            expert=journal["expert"],
+            call=cid,
+        )
+        if observed:
+            now, ref = observed
+            rows[cid] = {**row, "observedAfter": now, "observation": ref}
     if rows == calls:
         return {}
     handoff = case.get("handoff") or {}
@@ -80,28 +102,27 @@ def _observations(project, store, key, name, case, journal):
     }
 
 
-def _inspect(project, store, key, name, case, unit, binding):
+def _inspect(project, store, drive, key, name, case, unit, binding):
     stage, revision = case["next"], case["revision"]
     last = case["history"][-1]
     journal = last["journal"]
-    if recovery_ledger.incomplete_evidence(journal):
-        return _observations(project, store, key, name, case, journal)
     expert = journal.get("expert")
+    if last.get("reason") != "interrupted; inspect before resuming" or binding != (
+        key,
+        name,
+        revision,
+        stage,
+        expert,
+        journal.get("session", expert),
+        journal.get("generation", 0),
+    ):
+        return {}
+    if recovery_ledger.incomplete_evidence(journal):
+        return _observations(project, store, drive, key, name, case, journal)
     if (
-        last.get("reason") != "interrupted; inspect before resuming"
-        or case.get("budgetReview")
+        case.get("budgetReview")
         or recovery_ledger.awaiting_user(case)
         or recovery_ledger.waiting(case)
-        or binding
-        != (
-            key,
-            name,
-            revision,
-            stage,
-            expert,
-            journal.get("session", expert),
-            journal.get("generation", 0),
-        )
     ):
         return {}
     for row in journal.get("calls", {}).values():
@@ -147,7 +168,7 @@ def _inspect(project, store, key, name, case, unit, binding):
     return {}
 
 
-async def reconcile(current, *, project, store, expert_for, commit):
+async def reconcile(current, *, project, store, expert_for, commit, drive=None):
     """Read detached inputs off-thread; commit only if plan, case and binding are still current."""
     key, plan = current()
     if not plan or not plan.get("activated") or plan.get("cancelled"):
@@ -155,8 +176,14 @@ async def reconcile(current, *, project, store, expert_for, commit):
     for name, case in tuple(plan["cases"].items()):
         if case["next"] not in ledger.STAGES or case.get("reserved") or not case.get("history"):
             continue
-        journal = case["history"][-1].get("journal") or {}
-        if (journal.get("stage"), journal.get("revision")) != (case["next"], case["revision"]):
+        last = case["history"][-1]
+        journal = last.get("journal") or {}
+        if (
+            last["stage"] != case["next"]
+            or (journal.get("stage"), journal.get("revision")) != (case["next"], case["revision"])
+            or journal.get("attempt")
+            != case.get("attempts", {}).get(case["next"], journal.get("attempt"))
+        ):
             continue
         selected, active = current()
         if selected != key or active is not plan or plan.get("cancelled"):
@@ -169,7 +196,7 @@ async def reconcile(current, *, project, store, expert_for, commit):
         unit = deepcopy(plan["spec"]["units"][name])
         before = deepcopy(case)
         updates = await asyncio.to_thread(
-            _inspect, project, store, key, name, before, unit, binding
+            _inspect, project, store, drive, key, name, before, unit, binding
         )
         if not updates:
             continue

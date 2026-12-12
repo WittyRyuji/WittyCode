@@ -91,7 +91,8 @@ async def _resume_plan(api: TaskContext, plan_id: str) -> int:
                 409, "An in-flight expert is unconfirmed; new dispatch remains paused"
             )
         seen[ticket] = observed
-    notices: list[tuple[str, str, str, int]] = []
+    notices = []
+    settled = []
     activated = False
     with api.store.transaction(write=True) as db:
         source = plan_of(db, api.owner, plan_id)
@@ -125,6 +126,8 @@ async def _resume_plan(api: TaskContext, plan_id: str) -> int:
                     from core.fusion.task.contract_receipts import attest
 
                     attest(db, api, current, turn, observation.result)
+                    if observation.on_settled is not None:
+                        settled.append(observation.on_settled)
                     notices.append(
                         ("turn_ended", plan_id, ticket.task, turn, observation.result["outcome"])
                     )
@@ -134,10 +137,12 @@ async def _resume_plan(api: TaskContext, plan_id: str) -> int:
             db.execute("UPDATE plans SET held=0 WHERE id=?", (plan_id,))
         else:
             successor = _transfer(db, source, api.user_turn)
+    for publish in settled:
+        publish()
     if activated:
         api.notices("plan_active", plan_id)
     for note in notices:
-        api.notices(*note)
+        api.notices(*note, reconciled=note[0] == "turn_ended")
     if successor != plan_id:
         api.notices("plan_superseded", plan_id)
         api.notices("plan_taken_over", successor)

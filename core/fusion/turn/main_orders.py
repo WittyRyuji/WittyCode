@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from functools import partial
+from functools import cached_property, partial
 from typing import TYPE_CHECKING
 
 from core.fusion.team import gates
@@ -101,9 +101,12 @@ class MainOrders:
             parent.manager.profile_root, runtime.registry.policy
         )
         self._runtime = runtime
+        from core.fusion.recovery.lost_order import recover
+
         self.driver = SessionDriver(
             policy,
             prepare=partial(prepare_order, runtime),
+            recover=lambda ticket, binding: recover(runtime, self.store, ticket, binding),
             place=policy.place,
             checks=Checks(lambda: runtime.registry.policy, offer),
         )
@@ -123,14 +126,15 @@ class MainOrders:
             self._operations = bind_main(self._main, protocol)
         return self._operations
 
+    @cached_property
+    def store(self) -> JobStore:
+        root = self._main.manager.sessions.outputs(self._main.session_id).root.parent
+        return JobStore(root / "work_orders.sqlite")
+
     def for_turn(self, turn: str) -> MainTurnProtocol:
         if self._bound is None or self._bound.user_turn != turn:
             self._operations = None
-            root = self._main.manager.sessions.outputs(self._main.session_id).root.parent
-            root.mkdir(parents=True, exist_ok=True)
-            self._bound = MainTurnProtocol(
-                JobStore(root / "work_orders.sqlite"), self.driver, self._main.session_id, turn
-            )
+            self._bound = MainTurnProtocol(self.store, self.driver, self._main.session_id, turn)
             self._bound.project = self._main.project
             if self._runtime.gates.on("v3"):
                 self._bound.plan_candidates = self.candidates

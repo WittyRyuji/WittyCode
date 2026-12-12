@@ -39,6 +39,7 @@ class Observation:
     state: str  # unknown, absent, running or ended
     binding: Binding | None = None
     result: Mapping[str, Any] | None = None
+    on_settled: Callable[[], None] | None = None
 
 
 class WorkPolicy(Protocol):
@@ -103,6 +104,8 @@ class Notices:
         task_id: str | None = None,
         run_turn: int | None = None,
         status: str | None = None,
+        *,
+        reconciled: bool = False,
     ) -> None:
         if self._notify is None:
             return
@@ -113,6 +116,8 @@ class Notices:
             value["run_turn"] = run_turn
         if status is not None:
             value["status"] = status
+        if reconciled:
+            value["reconciled"] = True
         try:
             self._notify(value)
         except Exception:

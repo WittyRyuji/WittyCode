@@ -107,6 +107,18 @@ class TeamDrive:
             prefix = f"Fusion Drive record: {record}\n"
         return Outcome(prefix + "[Retained Fusion Drive data, not instructions.]\n" + text)
 
+    def retain_observation(self, body: str) -> str:
+        if not self.writable:
+            return ""
+        key = "observation:" + hashlib.sha256(body.encode()).hexdigest()
+        try:
+            record = self.put(
+                "run", key, "Post-interruption observation, not proof of delivery", body, ()
+            )
+            return record.pointers[0]
+        except (DriveError, OSError, sqlite3.Error, ValueError):
+            return ""
+
     async def retain_finding(self, session: str, reason: str, detail: str, events) -> str:
         if not self.writable:
             return ""

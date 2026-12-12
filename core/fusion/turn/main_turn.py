@@ -58,7 +58,11 @@ class MainTurnProtocol(FusionProtocol):
         elif value["event"] == "turn_ended":
             self._waiting.discard((value["task_id"], value["run_turn"]))
             self._receipts.append(value)
-            if value.get("status") == "completed" and getattr(self.driver, "checks", None):
+            if (
+                value.get("status") == "completed"
+                and not value.get("reconciled")
+                and getattr(self.driver, "checks", None)
+            ):
                 work = asyncio.ensure_future(self._checks(value["plan_id"], value["task_id"]))
                 self._dispatching.add(work)
                 work.add_done_callback(self._dispatching.discard)

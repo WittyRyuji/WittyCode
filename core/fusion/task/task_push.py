@@ -287,6 +287,7 @@ async def task_push(api: TaskContext, ticket: Ticket, *, approach: str = "") -> 
             (ticket.task, ticket.generation),
         )
         packet = execution_view(db, task)
+        packet["generation"] = ticket.generation
         if approach:
             packet["approach"] = approach
     delivery = Delivery(api, ticket)

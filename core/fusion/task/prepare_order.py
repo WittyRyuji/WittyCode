@@ -37,7 +37,6 @@ def _formal(
     expert: Expert,
     child: Any,
     spent: int,
-    writes: bool,
     facts: ExecutionFacts,
     status: Status,
     *,
@@ -56,13 +55,36 @@ def _formal(
     )
     if code == 1 and (turns := child.transcript.turns):
         reason = turns[-1].last_error or reason
-    done = code == 0 and facts.committed
-    used = getattr(child, "usage", None)
-    steps = facts.end.steps if facts.end is not None else 0
-    answer, wrote, remaining, refused, written_paths = evidence(
-        child.saved, child.execution_log_start, child._tools.registry
+    used = child.usage
+    result = formal_result(
+        runtime,
+        child.saved,
+        child.execution_log_start,
+        child._tools.registry,
+        code=code,
+        reason=reason,
+        committed=facts.committed,
+        stop=facts.end.reason if facts.end else "",
+        usage={
+            "tokens": max((used.total if used else 0) - spent, 0),
+            "tokens_known": int(used is not None and child.execution.usage_known),
+            "steps": facts.end.steps if facts.end else 0,
+        },
+        capture=lambda: order_checkpoint.capture(runtime.parent, expert, child),
+        paths=paths,
+        check=check,
     )
-    root = Path(child.project).resolve()
+    publish_result(runtime, expert, result["outcome"], time.time())
+    return result
+
+
+def formal_result(
+    runtime, saved, start, registry, *, code, reason, committed, stop, usage, capture, paths, check
+):
+    """Apply the same evidence and review rules to a live or recovered attempt."""
+    done = code == 0 and committed
+    answer, wrote, remaining, refused, written_paths = evidence(saved, start, registry)
+    root = Path(runtime.parent.project).resolve()
     planned = tuple((root / path).resolve() for path in paths)
     outside = []
     for path in written_paths:
@@ -72,7 +94,7 @@ def _formal(
                 target.relative_to(root).as_posix() if target.is_relative_to(root) else str(target)
             )
     review = (
-        review_order(answer, wrote, remaining, refused, writes=writes)
+        review_order(answer, wrote, remaining, refused, writes=bool(paths))
         if done and gates.enabled(runtime.parent.manager.settings, "order_review")
         else None
     )
@@ -82,7 +104,7 @@ def _formal(
     if check is not None and done:
         found = check_verdict.verdict(answer)
         if found and found["status"] == "passed" and (required := check.get("files")):
-            missing = set(required) - confirmed_reads(child.saved, child.execution_log_start)
+            missing = set(required) - confirmed_reads(saved, start)
             if missing:
                 found = {
                     "status": "failed",
@@ -99,19 +121,14 @@ def _formal(
                 root=runtime.parent.manager.profile_root,
             )
     checkpoint = None
-    pause = (
-        order_checkpoint.observer_pause(child.saved)
-        if facts.end and facts.end.reason == "observer"
-        else None
-    )
+    pause = order_checkpoint.observer_pause(saved) if stop == "observer" else None
     if pause or (
         code == 0
         and not remaining
-        and facts.end is not None
-        and facts.end.reason == "step_limit"
+        and stop == "step_limit"
         and gates.enabled(runtime.parent.manager.settings, "order_adaptive")
     ):
-        checkpoint = order_checkpoint.capture(runtime.parent, expert, child)
+        checkpoint = capture()
     outcome = "completed" if done else "cancelled" if code == 2 else "failed"
     if pause:
         outcome, answer, reason = "paused", "", pause[0]
@@ -123,15 +140,6 @@ def _formal(
         remaining.append("Finish the acceptance work that is not confirmed in this checkpoint")
     elif not done:
         remaining.append("Inspect the attempt before retrying")
-    expert.status = {
-        "completed": "done",
-        "cancelled": "interrupted",
-        "paused": "interrupted",
-        "failed": "failed",
-    }[outcome]
-    expert.finished_at = time.time()
-    runtime.checkpoint()
-    runtime.parent._changed()
     return {
         "outcome": outcome,
         "reason": (
@@ -139,11 +147,7 @@ def _formal(
             or str(reason)
             or ("The expert attempt finished" if done else "The expert attempt did not finish")
         ),
-        "usage": {
-            "tokens": max(int(getattr(used, "total", 0) or 0) - spent, 0),
-            "tokens_known": int(used is not None and child.execution.usage_known),
-            "steps": int(steps or 0),
-        },
+        "usage": usage,
         "completed": wrote,
         "remaining": remaining,
         **({"out_of_scope": list(dict.fromkeys(outside))} if outside else {}),
@@ -152,6 +156,30 @@ def _formal(
         **({"checkpoint": checkpoint} if checkpoint is not None else {}),
         **({"watch_report": pause[1]} if pause and pause[1] else {}),
         **({"review": judged} if judged is not None else {}),
+    }
+
+
+def publish_result(runtime, expert, outcome, finished):
+    expert.status = {
+        "completed": "done",
+        "cancelled": "interrupted",
+        "paused": "interrupted",
+        "failed": "failed",
+    }[outcome]
+    expert.finished_at = finished
+    runtime.checkpoint()
+    runtime.parent._changed()
+
+
+def check_for(task, model):
+    if not task.get("check"):
+        return None
+    subject = task.get("subject") or {}
+    return {
+        "kind": str(task["check"]),
+        "files": [o["artifact"] for o in subject.get("contracts", [])],
+        "model": model,
+        "author": str(subject.get("author", "")),
     }
 
 
@@ -248,6 +276,13 @@ async def prepare_order(
     view.controller = child
     parent._changed()
     spent = child.usage.total if child.usage is not None else 0
+    if "generation" in task:
+        child.saved.origin["fusionOrder"] = {
+            "task": task["task_id"],
+            "generation": task["generation"],
+            "turn": len(child.saved.turns),
+            "spent": spent,
+        }
     return PreparedOrder(
         expert.id,
         child,
@@ -258,16 +293,8 @@ async def prepare_order(
             expert,
             child,
             spent,
-            bool(task.get("paths")),
             paths=tuple(task.get("paths") or ()),
-            check={
-                "kind": str(task["check"]),
-                "files": [o["artifact"] for o in task.get("subject", {}).get("contracts", [])],
-                "model": model,
-                "author": str((task.get("subject") or {}).get("author", "")),
-            }
-            if task.get("check")
-            else None,
+            check=check_for(task, model),
         ),
         release=release,
     )

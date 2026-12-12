@@ -51,6 +51,14 @@ async def settle(session, turn: Turn) -> None:
     )
     if turn.status is TurnStatus.DONE:
         session._hook_context.consumed()
+    if session._fusion_parent is not None and (order := session.saved.origin.get("fusionOrder")):
+        handle = session.execution
+        if handle is not None and session.slot.record.current:
+            order.update(
+                steps=session.slot.end.steps if session.slot.end else 0,
+                approvalSeconds=handle.approval_seconds,
+                tokensKnown=handle.usage_known,
+            )
     signal = session.slot.release(turn)
     session._proposed_plan = ""
     session.active_at = time.time()

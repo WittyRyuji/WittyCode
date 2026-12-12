@@ -34,6 +34,7 @@ class WorkTeam(Protocol):
     registry: FusionRegistry
     agents: dict[str, ExpertView]
     checkpoint: StateCheckpoint
+    drive_io: TeamDrive
 
     def expert_view(self, record: Expert, controller: TeamHost | None = None) -> ExpertView: ...
 
@@ -44,7 +45,6 @@ class WatchOrders(Protocol):
 
 
 class WatchedTeam(WorkTeam, Protocol):
-    drive_io: TeamDrive
     metrics: TurnMetrics
 
     @property

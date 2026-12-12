@@ -14,7 +14,6 @@ next stage and receipts. A restored in-flight stage pauses; it never replays its
 
 from __future__ import annotations
 
-import hashlib
 import math
 
 from core.fusion.recovery.ledger import digest, validate_owner
@@ -57,10 +56,6 @@ def stage_proof(key, unit, revision, stage, expert, status, summary, evidence):
         "summary": summary,
         "evidence": list(evidence),
     }
-
-
-def progress_id(path, data):
-    return digest([path, hashlib.sha256(data).hexdigest()])
 
 
 def journal_facts(journal):

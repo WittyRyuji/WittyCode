@@ -294,7 +294,7 @@ class SessionLifecycle:
             from core.fusion.errors import WittyFusionRestoreError
 
             try:
-                host.team.restore(saved)
+                await host.team.restore(saved)
             except WittyFusionRestoreError:
                 log.exception(
                     "Fusion restore failed",

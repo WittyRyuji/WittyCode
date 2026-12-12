@@ -143,6 +143,25 @@ def test_late_evidence_cannot_commit_into_a_changed_binding(interrupted, monkeyp
     assert not f.commits and f.case["receipts"] == {} and f.case["next"] == "worker"
 
 
+@pytest.mark.parametrize(
+    "change", ["retired", "running", "later_attempt", "waiting", "pending", "budget"]
+)
+def test_completed_report_does_not_replace_another_owner_or_pending_decision(interrupted, change):
+    f = interrupted
+    if change in ("running", "retired"):
+        f.agent.status = change
+    elif change == "later_attempt":
+        f.case["attempts"] = {"worker": 2}
+    elif change == "waiting":
+        f.case["externalWait"] = {"status": "waiting", "version": ledger.owner_version(f.case)}
+    elif change == "pending":
+        f.case["recoveryRequest"] = {"status": "pending"}
+    else:
+        f.case["budgetReview"] = {"stage": "worker"}
+    asyncio.run(f.inspect())
+    assert not f.commits and not f.case["receipts"]
+
+
 def test_observation_is_not_completion_even_beside_a_positive_report(interrupted):
     f = interrupted
     before = {"path": "notes.txt", "fingerprint": "absent"}

@@ -43,20 +43,27 @@ def boundary(saved):
     return sha256(encode(parts).encode()).hexdigest()
 
 
-def matches(parent, expert, saved, checkpoint) -> bool:
+def belongs_to(parent, expert, saved) -> bool:
     return bool(
         saved is not None
-        and saved.id == expert.session_id == checkpoint.get("session")
+        and saved.id == expert.session_id
         and saved.origin.get("app") == "fusion"
         and saved.origin.get("parent") == parent.session_id
         and saved.origin.get("expert") == expert.id
         and saved.model == native_model(expert.model)
+        and saved.project
+        and same_folder(saved.project, parent.project)
+    )
+
+
+def matches(parent, expert, saved, checkpoint) -> bool:
+    return bool(
+        belongs_to(parent, expert, saved)
+        and saved.id == checkpoint.get("session")
         and (
             not expert.model.startswith(GUARDED)
             or observer_pause(saved) and saved.origin.get("fusionAcp", {}).get("session")
         )
-        and saved.project
-        and same_folder(saved.project, parent.project)
         and (fingerprint := boundary(saved)) is not None
         and fingerprint == checkpoint.get("boundary")
     )

@@ -62,11 +62,13 @@ class SessionDriver:
         prepare: Callable[[Mapping[str, Any], Mapping[str, Any] | None], Awaitable[Order]],
         place: Callable[[int], tuple[str, str, str | None, str]] | None = None,
         checks: Any = None,
+        recover: Callable[[Ticket, Binding], Awaitable[Observation]] | None = None,
     ) -> None:
         """Share the existing workspace, tool permissions and Session supervisor."""
 
         self._policy = policy
         self._prepare = prepare
+        self._recover = recover
         self.place = place
         self.checks = checks
         """The Runner and QualitySampler checks of this driver's work orders (``checks.Checks``)."""
@@ -191,6 +193,8 @@ class SessionDriver:
             and not live.handle.done()
         ):
             return Observation("running", live.binding)
+        if live is None and self._recover is not None and binding is not None:
+            return await self._recover(ticket, binding)
         return Observation("unknown")
 
     async def _settle(

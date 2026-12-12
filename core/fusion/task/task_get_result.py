@@ -70,6 +70,14 @@ def _result_view(
     ).fetchone()
     if finding:
         data["watch_report"] = finding[0]
+    observations = db.execute(
+        """SELECT o.call,o.path,o.before,o.after,o.ref FROM observations o
+           JOIN dispatch d USING(task,generation) WHERE o.task=? AND d.run_turn=?
+           ORDER BY o.call,o.path""",
+        (task["id"], run_turn),
+    ).fetchall()
+    if observations:
+        data["observations"] = [{**dict(row), "provesCompletion": False} for row in observations]
     if project is not None:
         root = project.resolve()
         planned = tuple(
@@ -160,6 +168,7 @@ def settle(
         "review",
         "out_of_scope",
         "watch_report",
+        "observations",
     }:
         raise DomainError(400, "Formal result has unsupported fields")
     judged = data.get("review")
@@ -197,6 +206,21 @@ def settle(
         or not data["watch_report"]
     ):
         raise DomainError(400, "An Observer report requires its pause reason and Drive reference")
+    observations = data.pop("observations", [])
+    if observations:
+        if not isinstance(observations, list) or not all(
+            isinstance(row, dict)
+            and row.get("provesCompletion") is False
+            and all(
+                isinstance(row.get(k), str) and row[k] for k in ("call", "path", "after", "ref")
+            )
+            and (row.get("before") is None or isinstance(row["before"], str))
+            for row in observations
+        ):
+            raise DomainError(
+                400, "An observation needs a call, path, fingerprint and evidence reference"
+            )
+        observations = sorted(observations, key=lambda row: (row["call"], row["path"]))
     document = {"task_id": task["id"], "run_turn": run_turn, **data}
     if len(encode(document)) > 32_000:
         raise DomainError(400, "Formal result is too large; retain large evidence by reference")
@@ -219,6 +243,8 @@ def settle(
         ):
             raise DomainError(409, f"Formal result for turn {run_turn} has already been committed")
         saved = _result_view(db, task, run_turn, project, previous)
+        if saved.get("observations", []) != observations:
+            raise DomainError(409, f"Observations for turn {run_turn} have already been committed")
         if saved.get("watch_report") != data.get("watch_report"):
             raise DomainError(
                 409, f"Observer finding for turn {run_turn} has already been committed"
@@ -236,6 +262,22 @@ def settle(
     db.execute(
         "INSERT INTO results(task,run_turn,facts) VALUES(?,?,?)", (ticket.task, run_turn, encoded)
     )
+    if observations:
+        db.executemany(
+            "INSERT INTO observations(task,generation,call,path,before,after,ref) VALUES(?,?,?,?,?,?,?)",
+            (
+                (
+                    ticket.task,
+                    ticket.generation,
+                    row["call"],
+                    row["path"],
+                    row.get("before"),
+                    row["after"],
+                    row["ref"],
+                )
+                for row in observations
+            ),
+        )
     if "watch_report" in data:
         db.execute(
             "INSERT INTO watch_reports(task,run_turn,kind,ref) VALUES(?,?,?,?)",

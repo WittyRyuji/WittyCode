@@ -18,11 +18,11 @@ def test_changed_bytes_alone_do_not_prove_a_delivery(tmp_path):
     unit = {"paths": [name], "artifacts": [name]}
     case = {"revision": 2, "artifactBaseline": artifact_facts(project, unit)}
     assert case["artifactBaseline"] == {name: "absent"}
-    data = b"verified result"
+    data = b"verified result" * 40_000
     (project / name).write_bytes(data)
-    assert file_fact(project, name)["fingerprint"]
-    assert verify_delivery(project, unit, case, "worker", None)[1]
     digest = hashlib.sha256(data).hexdigest()
+    assert file_fact(project, name)["fingerprint"] == digest
+    assert verify_delivery(project, unit, case, "worker", None)[1]
     write = {"before": "absent", "after": digest, "path": name}
     run = {
         "expert": "author",

@@ -66,8 +66,12 @@
       ]
     },
     "F10": {
-      "state": "pending",
-      "cases": []
+      "state": "verified",
+      "cases": [
+        "tests/fusion/test_interrupt_evidence.py",
+        "tests/test_fusion_checkpoint_evidence.py",
+        "tests/test_fusion_artifact_receipts.py"
+      ]
     },
     "F11": {
       "state": "pending",
@@ -515,6 +519,10 @@
       "test_builtin_tools_are_versioned_and_can_be_changed_to_all",
       "test_legacy_markdown_and_existing_work_type_changes_keep_user_selected_tools",
       "test_non_all_maps_mcp_tools_to_their_configured_category"
+    ],
+    "tests/fusion/test_interrupt_evidence.py": [
+      "test_archived_usage_excludes_waits_and_does_not_invent_missing_measurements",
+      "test_restart_reconciles_only_its_own_archived_attempt"
     ],
     "tests/fusion/test_native_permissions.py": [
       "test_fusion_creation_keeps_main_permission_scale_for_native_models",
@@ -2313,6 +2321,7 @@
     ],
     "tests/test_fusion_checkpoint_evidence.py": [
       "test_bound_report_advances_once_without_refunding_the_interruption",
+      "test_completed_report_does_not_replace_another_owner_or_pending_decision",
       "test_inapplicable_evidence_does_not_advance",
       "test_late_evidence_cannot_commit_into_a_changed_binding",
       "test_observation_is_not_completion_even_beside_a_positive_report"
