@@ -67,6 +67,7 @@ def model_values(profile):
             "fusion_lights",
             "fusion_preference",
             "fusion_reasoning",
+            "fusion_affinities",
             "fusion_max_seconds",
             "fusion_max_seconds_adaptive",
             "fusion_steps_min",

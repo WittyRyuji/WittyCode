@@ -21,6 +21,7 @@ from core.fusion.team.expert import Expert
 from core.fusion.team.policy import FusionError, Policy
 from core.fusion.team.reasoning import configured_effort
 from core.fusion.team.registry import FusionRegistry
+from core.fusion.routing.affinity import affinity_json
 from core.fusion.routing.router import expert_context
 from core.fusion.team.team_edits import TeamEdits
 from core.fusion.errors import WittyFusionRestoreError
@@ -213,6 +214,7 @@ class AgentTeam:
                     "workers": list(settings.fusion_workers),
                     "light": settings.fusion_light,
                     "reasoning": dict(settings.fusion_reasoning),
+                    "affinities": affinity_json(settings.fusion_affinities),
                     "preference": settings.fusion_preference,
                     "maxSeconds": settings.fusion_max_seconds,
                     "maxSecondsAdaptive": settings.fusion_max_seconds_adaptive,
@@ -318,6 +320,7 @@ class TeamSettings:
             "maxSecondsAdaptive": settings.fusion_max_seconds_adaptive,
             "preference": settings.fusion_preference,
             "reasoning": dict(settings.fusion_reasoning),
+            "affinities": affinity_json(settings.fusion_affinities),
         }
 
     def pending(self) -> Policy | None:
@@ -328,10 +331,11 @@ class TeamSettings:
         if not all(desired[key] for key in ("main", "workers", "light")):
             return None
         previous = team.parent.saved.origin.get("fusionSettings", policy_snapshot(current))
+        defaults = {"maxSecondsAdaptive": False, "affinities": {}}
         delta = {
             key: value
             for key, value in desired.items()
-            if value != previous.get(key, False if key == "maxSecondsAdaptive" else None)
+            if value != previous.get(key, defaults.get(key))
         }
         return Policy.from_json({**current.to_json(), **delta}) if delta else None
 

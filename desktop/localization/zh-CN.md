@@ -80,6 +80,11 @@ steer.withdraw_hint: "仅撤回原生 SDK 尚未采纳的这条消息，当前�
 
 # Fusion
 fusion.drive_unavailable: "Fusion Drive 暂不可用；委派仍可继续。"
+fusion.affinity.label: "身份亲和"
+fusion.affinity.none: "无亲和"
+fusion.affinity.exclusive: "仅限该身份"
+fusion.affinity.unavailable: "{identity} 已停用或删除，按无亲和选席。"
+fusion.affinity.hint: "优先将工作模型分配给所选身份。开启「仅限该身份」后，其他身份不会使用该模型的工作席位。"
 fusion.expert.research: "研究"
 fusion.expert.researcher: "用实验和证据回答研究与算法问题，提供数据和结论，不交付生产代码。"
 

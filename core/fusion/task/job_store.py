@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from core.fusion.routing.affinity import CHECK_IDENTITIES
 from core.fusion.task.job_schema import migrate
 
 _LOG = logging.getLogger(__name__)
@@ -216,9 +217,6 @@ def plan_of(db: sqlite3.Connection, owner: str, plan_id: str) -> sqlite3.Row:
     if row is None:
         raise DomainError(404, f"Plan {plan_id} not found")
     return row
-
-
-CHECK_IDENTITIES = {"runner": "Runner", "qs": "QualitySampler"}
 
 
 def bind_identity(

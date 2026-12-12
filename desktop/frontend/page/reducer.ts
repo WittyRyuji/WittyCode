@@ -22,7 +22,7 @@ import type {
   Turn,
   TurnHistory,
 } from "../types";
-import type { Events, FollowUp, InitResult, SavedRow, SettingsView } from "../protocol";
+import type { Events, FollowUp, FusionAffinities, InitResult, SavedRow, SettingsView } from "../protocol";
 import { pinnedOrder } from "./sessionOrder.ts"; // (with the extension: check/unit.mjs runs this file in Node)
 import { memoryEngines } from "../src/lib/sources.ts";
 
@@ -76,6 +76,7 @@ export interface LiveData {
   fusionLights: string[];
   fusionLight: string;
   fusionReasoning: Record<string, string>;
+  fusionAffinities: FusionAffinities;
   fusionPreference: number;
   fusionMaxSeconds: number;
   fusionMaxSecondsAdaptive: boolean;
@@ -188,6 +189,7 @@ export function emptyLiveData(theme: ThemeChoice = "system", fontScale: FontScal
     fusionLights: [],
     fusionLight: "",
     fusionReasoning: {},
+    fusionAffinities: {},
     fusionPreference: 50,
     fusionMaxSeconds: 900,
     fusionMaxSecondsAdaptive: true,
@@ -297,6 +299,7 @@ export function settingsFields(v: SettingsView): Partial<LiveData> {
     fusionLights: v.fusionLights ?? (v.fusionLight ? [v.fusionLight] : []),
     fusionLight: (v.fusionLights ?? (v.fusionLight ? [v.fusionLight] : []))[0] ?? "",
     fusionReasoning: v.fusionReasoning ?? {},
+    fusionAffinities: v.fusionAffinities ?? {},
     fusionPreference: v.fusionPreference ?? 50,
     fusionMaxSeconds: v.fusionMaxSeconds ?? 900,
     fusionMaxSecondsAdaptive: v.fusionMaxSecondsAdaptive ?? (v.fusionMaxSeconds === undefined),

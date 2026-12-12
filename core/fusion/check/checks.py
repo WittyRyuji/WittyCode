@@ -25,10 +25,10 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from core.fusion.check import review
-from core.fusion.routing import review_seat
+from core.fusion.routing import affinity, review_seat
+from core.fusion.routing.affinity import CHECK_IDENTITIES
 from core.fusion.task.types import TaskContext
 from core.fusion.task.job_store import (
-    CHECK_IDENTITIES,
     DomainError,
     bind_identity,
     encode,
@@ -130,7 +130,9 @@ class Checks:
             model, seat, offer.get("score"), offer.get("cost"), str(offer.get("actual_model") or "")
         )
 
-    def seat(self, author: str, author_seat: str) -> tuple[str, str, str | None, str] | None:
+    def seat(
+        self, author: str, author_seat: str, kind: str, versions: Mapping[str, int]
+    ) -> tuple[str, str, str | None, str] | None:
         """``(seat, model, effort, reason)`` of a check of ``author``'s delivery; ``None`` when no configured model
         other than the author's can check it."""
 
@@ -142,7 +144,13 @@ class Checks:
         ]
         pool = [c for seat, model in seats if (c := self._candidate(model, seat)) is not None]
         writer = self._candidate(author, author_seat) or review_seat.Candidate(author, author_seat)
-        choice = review_seat.choose(writer, pool, policy.preference)
+        choice = review_seat.choose(
+            writer,
+            pool,
+            policy.preference,
+            kind=kind,
+            affinities=affinity.active(policy.workers, policy.affinities, versions),
+        )
         if choice is None:
             return None
         picked = choice.candidate
@@ -167,7 +175,11 @@ class Checks:
         """Freeze a check against the author's selected seat; return False without an independent seat."""
 
         author = db.execute("SELECT seat,model FROM order_seats WHERE task=?", (target,)).fetchone()
-        chosen = self.seat(author["model"], author["seat"]) if author is not None else None
+        chosen = (
+            self.seat(author["model"], author["seat"], kind, versions)
+            if author is not None
+            else None
+        )
         if chosen is None:
             return False
         if not reseat:

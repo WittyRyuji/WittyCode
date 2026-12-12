@@ -15,12 +15,17 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pytest
+
+from core.fusion import SeatAffinity
+from core.fusion.reference import profiles
 from core.fusion.check import verdict as check_verdict
 from core.fusion.routing import review_seat
 from core.fusion.check.checks import Checks
 from core.fusion.routing.review_seat import Candidate
 from tests.fake_responses import call, say, usage
 from tests.test_fusion_identity_runtime import LIGHT, WORKER, _fusion
+from tests.test_fusion_order_strategies import _change_policy
 
 
 def test_the_vendor_of_a_model_comes_from_its_route_or_its_name():
@@ -96,9 +101,26 @@ async def _plan(api, tasks):
     return {task["name"] if "name" in task else task["goal"]: task for task in plan["tasks"]}, plan
 
 
-def test_a_qs_check_starts_by_itself_on_another_model_and_reports_a_fixed_review(tmp_path):
+@pytest.mark.parametrize("seat_name", ["L3", "L2"])
+def test_a_qs_check_starts_by_itself_on_another_model_and_reports_a_fixed_review(
+    tmp_path, seat_name
+):
     async def scenario():
         async with _fusion(tmp_path) as (main, fake):
+            if seat_name == "L2":
+                _change_policy(
+                    main,
+                    workers=(WORKER, LIGHT),
+                    affinities={LIGHT: SeatAffinity("QualitySampler", True)},
+                )
+            folder = main.manager.profile_root / profiles.FOLDER
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / profiles.FILE).write_text(
+                json.dumps(
+                    {"models": {WORKER: {"score": 80, "cost": 10}, LIGHT: {"score": 50, "cost": 1}}}
+                ),
+                encoding="utf-8",
+            )
             api = main.active_team.orders.for_turn("first")
             code, plan = await api.plan_init(
                 "Count stock",
@@ -124,6 +146,7 @@ def test_a_qs_check_starts_by_itself_on_another_model_and_reports_a_fixed_review
                 seat = db.execute(
                     "SELECT seat,model FROM check_seats WHERE task=?", (check["task_id"],)
                 ).fetchone()
+            assert seat["seat"] == seat_name
             assert seat["model"] == LIGHT and seat["model"] != WORKER, "never the author's model"
             assert api.task_join(check["task_id"])[0] == 403, "Main cannot start a check"
             assert api.task_join(writer["task_id"]) == 0
@@ -151,6 +174,7 @@ def test_a_qs_check_starts_by_itself_on_another_model_and_reports_a_fixed_review
             )
             assert review["model"] == LIGHT.rsplit(":", 1)[-1]
             assert review["author_model"] == WORKER.rsplit(":", 1)[-1]
+            assert (review["iindex"], review["author_iindex"]) == (50, 80)
             assert set(review) == {
                 "kind",
                 "status",

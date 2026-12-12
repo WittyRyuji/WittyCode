@@ -202,6 +202,19 @@ def test_research_entries_inherit_the_new_role_without_changing_their_document(
     assert resolved.identity.tools == {"all"}
     assert resolved.summary.content_hash == before.content_hash
     assert current.resolve_version("lab", before.version) == resolved
+    changed = current.update("lab", name="New Lab", markdown=_markdown(header="tools: read\n"))
+    disabled = current.set_enabled("lab", False)
+    reopened = _catalog(tmp_path)
+    assert reopened.snapshot().get("lab") == disabled
+    assert reopened.resolve_version("lab", changed.version).identity.tools == {"read"}
+    assert not reopened.resolve_version("lab", disabled.version).summary.enabled
+    enabled = reopened.set_enabled("lab", True)
+    assert _catalog(tmp_path).resolve("New Lab").summary == enabled
+    reopened.delete("lab")
+    archived = _catalog(tmp_path)
+    assert archived.snapshot().get("lab") is None
+    assert archived.resolve_version("lab", before.version) == resolved
+    assert archived.resolve_version("lab", enabled.version).identity.tools == {"read"}
 
 
 def test_create_list_get_snapshot_and_work_type_tag_index_are_lightweight(tmp_path, monkeypatch):

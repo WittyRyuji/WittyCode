@@ -6,22 +6,21 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Who checks a work order's delivery (a Runner or a QualitySampler): never its author's model, preferably another
-vendor, and not one far weaker than the author by the Artificial Analysis intelligence index (``iindex``).
+"""Choose an independent Runner or QualitySampler for a work order.
 
-The order: drop the author's own model; keep the candidates whose index is at most ``TOLERANCE`` below the author's;
-among them another vendor first, at any seat; with none, a different model of the same vendor, L1 on a
-quality-leaning session and L3 otherwise; when no candidate is close enough, the strongest one still checks, and its
-receipt shows both indices so Main can weigh the verdict. With no other model there is no independent check.
+Neither check can use the author or an L2 model reserved for another identity. Runner keeps the
+index-first ordering. QS selects a vendor and identity tier in L2, falling back to L1 or L3 by
+preference before considering index tolerance. Both indices are included in the verdict.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from core.provider.sources import GROK_PREFIX
+from core.fusion.routing.affinity import CHECK_IDENTITIES, SeatAffinity, eligible
+from core.provider.sources import GROK_PREFIX, split_speed_model
 
 TOLERANCE = 5
 """Index points a reviewer may lie below the author and still count as its peer."""
@@ -68,7 +67,8 @@ class Candidate:
 
     @property
     def key(self) -> str:
-        return (self.actual or self.model.rsplit(":", 1)[-1]).casefold()
+        speed = split_speed_model(self.model)
+        return (self.actual or (speed[0] if speed else self.model.rsplit(":", 1)[-1])).casefold()
 
     @property
     def vendor(self) -> str:
@@ -87,34 +87,85 @@ def _strongest(pool: Sequence[Candidate]) -> Candidate:
     return max(pool, key=lambda c: (c.iindex if c.iindex is not None else -1.0, -(c.cost or 0)))
 
 
-def _by_preference(pool: Sequence[Candidate], preference: int, seat: str) -> Candidate:
-    seated = [c for c in pool if c.seat == seat] or list(pool)
+def _by_preference(pool: Sequence[Candidate], preference: int) -> Candidate:
     if preference >= QUALITY_LEAN:
-        return _strongest(seated)
+        return _strongest(pool)
     return min(
-        seated, key=lambda c: (c.cost if c.cost is not None else float("inf"), -(c.iindex or 0))
+        pool, key=lambda c: (c.cost if c.cost is not None else float("inf"), -(c.iindex or 0))
     )
 
 
-def choose(author: Candidate, candidates: Sequence[Candidate], preference: int) -> Choice | None:
-    """The reviewer for ``author``'s delivery among ``candidates`` (every configured seat), or ``None``."""
-    pool = [c for c in candidates if c.key != author.key]
+def choose(
+    author: Candidate,
+    candidates: Sequence[Candidate],
+    preference: int,
+    *,
+    kind: str = "runner",
+    affinities: Mapping[str, SeatAffinity] | None = None,
+) -> Choice | None:
+    """Runner ranks comparable peers first; QS chooses its vendor and identity tier first."""
+    items = affinities or {}
+    identity = CHECK_IDENTITIES[kind]
+    pool = [
+        c
+        for c in candidates
+        if c.key != author.key and (c.seat != "L2" or eligible(c.model, identity, items))
+    ]
     if not pool:
         return None
-    if author.iindex is None:
-        peers = list(pool)
-    else:
-        peers = [c for c in pool if c.iindex is not None and c.iindex >= author.iindex - TOLERANCE]
-    others = [c for c in peers if c.vendor and c.vendor != author.vendor]
+    preferred = "L1" if preference >= QUALITY_LEAN else "L3"
+
+    def matching(group):
+        return [
+            c
+            for c in group
+            if c.seat == "L2" and c.model in items and items[c.model].identity == identity
+        ]
+
+    def peers(group):
+        if author.iindex is None:
+            return group
+        return [c for c in group if c.iindex is not None and c.iindex >= author.iindex - TOLERANCE]
+
+    if kind == "qs":
+        workers = [c for c in pool if c.seat == "L2"]
+        different = [c for c in workers if author.vendor and c.vendor and c.vendor != author.vendor]
+        group = matching(different) or different or matching(workers)
+        reason = "another vendor in L2" if different else "L2 QualitySampler affinity"
+        if not group:
+            for seat in (preferred, "L3" if preferred == "L1" else "L1"):
+                group = [c for c in pool if c.seat == seat]
+                if group:
+                    group = [
+                        c for c in group if author.vendor and c.vendor and c.vendor != author.vendor
+                    ] or group
+                    reason = f"independent {seat} at preference {preference}"
+                    break
+            else:
+                return None
+        picked = _by_preference(peers(group) or group, preference)
+        weaker = (
+            author.iindex is not None
+            and picked.iindex is not None
+            and picked.iindex < author.iindex - TOLERANCE
+        )
+        return Choice(picked, reason, weaker)
+
+    comparable = peers(pool)
+    others = [c for c in comparable if c.vendor and c.vendor != author.vendor]
     if others:
         return Choice(
-            _by_preference(others, preference, ""), "another vendor at a comparable index", False
-        )
-    if peers:
-        seat = "L1" if preference >= QUALITY_LEAN else "L3"
-        return Choice(
-            _by_preference(peers, preference, seat),
-            f"same vendor only: another model, {seat} preferred at preference {preference}",
+            _by_preference(matching(others) or others, preference),
+            "another vendor at a comparable index",
             False,
         )
-    return Choice(_strongest(pool), "no comparable model: the strongest other model", True)
+    if comparable:
+        group = [c for c in comparable if c.seat == preferred] or comparable
+        return Choice(
+            _by_preference(matching(group) or group, preference),
+            f"same vendor only: another model, {preferred} preferred at preference {preference}",
+            False,
+        )
+    return Choice(
+        _strongest(matching(pool) or pool), "no comparable model: the strongest other model", True
+    )

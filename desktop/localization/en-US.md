@@ -80,6 +80,11 @@ steer.withdraw_hint: "Withdraw only this input before the native SDK adopts it; 
 
 # Fusion
 fusion.drive_unavailable: "Fusion Drive is temporarily unavailable; delegation can continue."
+fusion.affinity.label: "Identity affinity"
+fusion.affinity.none: "No affinity"
+fusion.affinity.exclusive: "Only this identity"
+fusion.affinity.unavailable: "{identity} is disabled or deleted. Treated as no affinity."
+fusion.affinity.hint: "Prefer this worker for the selected identity. Turn on Only this identity to reserve its worker seat for that identity."
 fusion.expert.research: "Research"
 fusion.expert.researcher: "Uses experiments and evidence to answer research and algorithm questions. Reports data and conclusions, not production code."
 

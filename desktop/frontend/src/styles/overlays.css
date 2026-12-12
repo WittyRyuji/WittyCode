@@ -104,6 +104,11 @@
 .fusion-seats .selectbox > span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .fusion-seats .selectbox > svg { flex: none; }
 .fusion-model-remove { align-self: center; width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.fusion-affinity { grid-column: 1 / -1; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fusion-affinity > .selectbox { flex: 1 1 120px; }
+.fusion-affinity > span { font-size: 12px; color: var(--muted); }
+.fusion-affinity > .field-hint { flex-basis: 100%; overflow-wrap: anywhere; }
+.fusion-model-row:has(.fusion-affinity) { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .fusion-model-add { grid-column: 2; }
 .fusion-model-add .selectbox { gap: 1px; padding-inline: 2px; }
 .fusion-model-add .selectbox > svg { width: 12px; height: auto; }

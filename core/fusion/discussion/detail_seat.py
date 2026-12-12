@@ -14,6 +14,8 @@ import logging
 
 from core.error.base import WittyError
 from core.provider.sources import GUARDED, native_model
+from core.fusion.routing import affinity
+from core.fusion.routing.model_selection import rank_order_pool
 from core.fusion.discussion.detail_evidence import ReadEvidence
 from core.fusion.discussion.detail_query import DECLARATION, REPLY_CHARS, DetailQuery, decode
 from core.harness.side_stream import request as side_request, seat_stream
@@ -43,9 +45,22 @@ async def investigate(main, level, question, dependencies, *, queries=None):
         return unknown("No eligible investigation context")
     policy = team.registry.policy
     role, pool = ("worker", policy.workers) if level == "L2" else ("light", policy.lights)
-    page = next(
-        (p for p in pool if not p.startswith(GUARDED) and team.orders.eligible(p, role)), None
-    )
+    bindings = {}
+    if level == "L2" and policy.affinities:
+        versions = await asyncio.to_thread(team.orders.identity_versions)
+        bindings = affinity.active(pool, policy.affinities, versions)
+    direct = [p for p in pool if not p.startswith(GUARDED)]
+    if bindings:
+        offers = {p: offer for p in direct if (offer := team.orders.offer(p, role)) is not None}
+        candidates = affinity.tier(list(offers), "Researcher", bindings)
+        ranked = (
+            rank_order_pool(policy.preference, level, [offers[p] for p in candidates])
+            if candidates
+            else []
+        )
+        page = ranked[0]["model"] if ranked else None
+    else:
+        page = next((p for p in direct if team.orders.eligible(p, role)), None)
     if not page:
         return unknown(f"No directly controlled {level} available")
     effort, model = team.experts.reasoning_for(page, role), native_model(page)

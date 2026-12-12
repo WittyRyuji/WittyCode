@@ -26,6 +26,7 @@ from core.fusion.recovery.decisions import RecoveryDecisions
 from core.fusion.recovery.manual import resume_notice
 from core.fusion.recovery.restore import ResumeTarget
 from core.fusion.reference.refresh import ProfileRefresh
+from core.fusion.routing.affinity import SeatAffinity, affinity_json, affinity_map
 from core.fusion.routing.router import record_cancellation, sections_for
 from core.fusion.team.agent_model_selection import change_main
 from core.fusion.team.agent_team import AgentTeam
@@ -58,10 +59,13 @@ __all__ = [
     "RecoveryDecisions",
     "ResumeTarget",
     "RetainedTeam",
+    "SeatAffinity",
     "Staging",
     "UnknownExpertError",
     "WORK_TYPES",
     "WORK_TYPE_LABELS",
+    "affinity_json",
+    "affinity_map",
     "change_main",
     "configured_effort",
     "finish_binding",
@@ -89,6 +93,7 @@ def session_policy(settings) -> Policy:
             max_seconds=settings.fusion_max_seconds,
             preference=settings.fusion_preference,
             reasoning=settings.fusion_reasoning,
+            affinities=settings.fusion_affinities,
             max_seconds_adaptive=settings.fusion_max_seconds_adaptive,
         )
     except FusionError as error:

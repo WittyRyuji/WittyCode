@@ -116,9 +116,8 @@ async function expertCall(method: string, params: Record<string, unknown> = {}):
 
 /** Versioned expert catalog editor. It edits application data directly (not session state), so it intentionally talks to
  *  the application API instead of adding another copy to the live-data reducer. */
-export function ExpertCatalog() {
+export function ExpertCatalog({ view, setView }: { view: ExpertCatalogView | null; setView: (next: ExpertCatalogView) => void }) {
   const s = useStore();
-  const [view, setView] = useState<ExpertCatalogView | null>(null);
   const [detail, setDetail] = useState<ExpertDetail | null>(null);
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);

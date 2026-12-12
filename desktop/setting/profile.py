@@ -21,7 +21,7 @@ from typing import Any
 
 from core.provider.sources import MEMORY_ENGINES, SOURCE_BY_ID
 from core.session.storage import policy as storage_policy
-from core.fusion import FUSION_SEAT_MODEL_LIMIT, GATES, reasoning_map
+from core.fusion import FUSION_SEAT_MODEL_LIMIT, GATES, SeatAffinity, affinity_map, reasoning_map
 from core.limits import (
     DEFAULT_MAX_STEPS,
     DEFAULT_RECONNECT_INTERVAL,
@@ -154,6 +154,7 @@ class AppSettings:
     """Legacy scalar mirror of the first L3 model; kept written so an older build does not lose the setting."""
     fusion_reasoning: dict[str, str] = field(default_factory=dict)
     """Role:page-model-id -> effort for new Fusion sessions; legacy per-model keys remain readable."""
+    fusion_affinities: dict[str, SeatAffinity] = field(default_factory=dict)
     fusion_preference: int = 50
     fusion_max_seconds: int = 900  # Remembered manual limit, not an adaptive ceiling.
     fusion_max_seconds_adaptive: bool = True
@@ -386,6 +387,10 @@ def settings_from_dict(raw: object) -> AppSettings:
         fusion_reasoning = reasoning_map(raw.get("fusion_reasoning", {}))
     except ValueError:
         fusion_reasoning = {}
+    try:
+        fusion_affinities = affinity_map(raw.get("fusion_affinities", {}))
+    except ValueError:
+        fusion_affinities = {}
     raw_gates = raw.get("fusion_gates")
     fusion_gates = (
         {name: raw_gates[name] for name in GATES if isinstance(raw_gates.get(name), bool)}
@@ -623,6 +628,7 @@ def settings_from_dict(raw: object) -> AppSettings:
         fusion_lights=fusion_lights,
         fusion_light=fusion_lights[0] if fusion_lights else "",
         fusion_reasoning=fusion_reasoning,
+        fusion_affinities=fusion_affinities,
         fusion_preference=raw.get("fusion_preference")
         if isinstance(raw.get("fusion_preference"), int)
         and not isinstance(raw.get("fusion_preference"), bool)

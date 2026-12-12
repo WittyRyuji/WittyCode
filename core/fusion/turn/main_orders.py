@@ -154,6 +154,13 @@ class MainOrders:
         if task_id is not None:
             self._main._changed()
 
+    def identity_versions(self) -> dict[str, int]:
+        return {
+            entry.stable_id: entry.version
+            for entry in self._main.manager.professors.open().snapshot().entries
+            if entry.enabled
+        }
+
     def for_turn(self, turn: str) -> MainTurnProtocol:
         if self._bound is None or self._bound.user_turn != turn:
             self._operations = None
@@ -161,11 +168,7 @@ class MainOrders:
             self._bound.refresh_card = self.refresh_cards
             self._bound.project = self._main.project
             self._bound.user_quote_turn = self._main.transcript.user_quote_turn
-            self._bound.identity_versions = lambda: {
-                entry.stable_id: entry.version
-                for entry in self._main.manager.professors.open().snapshot().entries
-                if entry.enabled
-            }
+            self._bound.identity_versions = self.identity_versions
             if self._runtime.gates.on("v3"):
                 self._bound.plan_candidates = self.candidates
                 self._bound.plan_quality = lambda: self._runtime.registry.policy.preference

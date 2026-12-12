@@ -19,6 +19,7 @@ from core.fusion.budget import step as step_budget
 from core.fusion.team.policy import SEAT_ROLES
 from core.provider.sources import GUARDED
 from core.fusion.task.job_store import DomainError
+from core.fusion.routing import affinity
 from core.fusion.routing.model_selection import rank_order_pool
 from core.fusion.team.reasoning import requested_effort
 from core.harness import compact
@@ -60,7 +61,9 @@ class RuntimeWorkPolicy:
         self._step_settings, self._checkpoint = step_settings, checkpoint
         self._record_request = record_request
 
-    def place(self, ordinal: int, identity: str) -> tuple[str, str, str | None, str]:
+    def place(
+        self, ordinal: int, identity: str, versions: Mapping[str, int] | None = None
+    ) -> tuple[str, str, str | None, str]:
         """Rank eligible candidates before freezing the binding; never reroute a frozen task."""
 
         policy = self._policy()
@@ -72,27 +75,43 @@ class RuntimeWorkPolicy:
         ]
         seat, model = roster[ordinal % len(roster)]
         reason = "fixed configured order"
-        if self._offers is not None and self._enabled("order_selection"):
+        bindings = affinity.active(policy.workers, policy.affinities, versions)
+        rank = self._offers is not None and self._enabled("order_selection")
+        if rank or bindings:
             original = seat
             pools = {"L2": policy.workers, "L3": policy.lights}
             for candidate in (seat, "L3" if seat == "L2" else "L2"):
                 pool = pools[candidate]
                 pivot = pool.index(model) if candidate == original else 0
-                # When profiles are missing, keep the baseline's turn through the configured pool.
-                offers = [
-                    offer
-                    for member in (*pool[pivot:], *pool[:pivot])
-                    if (offer := self._offers(member, SEAT_ROLES[candidate])) is not None
-                ]
-                if not offers:
+                role = SEAT_ROLES[candidate]
+                rotated = (*pool[pivot:], *pool[:pivot])
+                if rank:
+                    offers = {
+                        member: offer
+                        for member in rotated
+                        if (offer := self._offers(member, role)) is not None
+                    }
+                    available = list(offers)
+                else:
+                    available = [member for member in rotated if self._eligible(member, role)]
+                if candidate == "L2":
+                    available = affinity.tier(available, identity, bindings)
+                if not available:
                     continue
-                choice = rank_order_pool(policy.preference, candidate, offers)[0]
-                seat, model = candidate, choice["model"]
-                reason = f"preference {policy.preference}: {choice['rank_basis']}"
+                seat, model = candidate, available[0]
+                if rank:
+                    choice = rank_order_pool(
+                        policy.preference, candidate, [offers[m] for m in available]
+                    )[0]
+                    model = choice["model"]
+                    reason = f"preference {policy.preference}: {choice['rank_basis']}"
                 if seat != original:
                     reason = f"{original} has no eligible candidate; {reason}"
                 break
             else:
+                if bindings:
+                    code = "fusion.seat.no_eligible_affinity"
+                    raise DomainError(409, code, reason=code)
                 raise DomainError(409, "No configured expert is eligible for this work order")
         return seat, model, requested_effort(policy.reasoning, model, SEAT_ROLES[seat]), reason
 

@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from core.provider.sources import backend_for
+from core.fusion.routing.affinity import SeatAffinity, affinity_json, affinity_map
 from core.fusion.team.reasoning import reasoning_map
 
 SEAT_ROLES = {"L1": "main", "L2": "worker", "L3": "light"}
@@ -42,6 +43,8 @@ class Policy:
         str, ...
     ] = ()  # The L3 pool; when given it is authoritative and ``light`` mirrors its first entry.
 
+    affinities: Mapping[str, SeatAffinity] = field(default_factory=dict)
+
     def __post_init__(self) -> None:
         if not isinstance(self.lights, (list, tuple)) or not all(
             valid_model(model) for model in self.lights
@@ -53,6 +56,7 @@ class Policy:
         object.__setattr__(self, "light", lights[0])
         try:
             object.__setattr__(self, "reasoning", reasoning_map(self.reasoning))
+            object.__setattr__(self, "affinities", affinity_map(self.affinities))
         except ValueError as error:
             raise FusionError(str(error)) from error
         if not valid_model(self.main):
@@ -107,6 +111,7 @@ class Policy:
             "preference": self.preference,
             "lights": list(self.lights),
             "reasoning": dict(self.reasoning),
+            "affinities": affinity_json(self.affinities),
         }
 
     @classmethod
@@ -124,4 +129,5 @@ class Policy:
             raw.get("reasoning", {}),
             raw.get("maxSecondsAdaptive", "maxSeconds" not in raw),
             raw.get("lights", ()),
+            raw.get("affinities", {}),
         )

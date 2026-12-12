@@ -146,6 +146,13 @@ def test_fusion_efforts_are_per_model_and_default_clears_only_that_model(tmp_pat
                 )
             )
             assert len(bounds) == 3
+            assert await rig.js(
+                "(() => {const row = document.querySelector('.fusion-model-row[data-role=worker]');"
+                "const affinity = row.querySelector('.fusion-affinity .selectbox').getBoundingClientRect();"
+                "const model = row.querySelector('.fusion-model-picker').getBoundingClientRect();"
+                "return affinity.top >= model.bottom && affinity.left >= model.left && "
+                "affinity.right <= row.getBoundingClientRect().right;})()"
+            )
             assert {item["pool"] for item in adds} == {"worker", "light"}
             assert all(
                 abs(item["leftDelta"]) < 1 and abs(item["rightDelta"]) < 1 for item in adds
@@ -159,7 +166,7 @@ def test_fusion_efforts_are_per_model_and_default_clears_only_that_model(tmp_pat
             for key in ("modelLeft", "modelRight", "effortLeft", "effortRight"):
                 assert all(abs(item[key] - first[key]) < 1 for item in bounds), key
             assert all(
-                item["count"] == 2
+                item["count"] == (3 if item["role"] == "worker" else 2)
                 and 0 <= item["left"] < item["right"] <= width
                 and item["right"] <= item["ctlRight"] + 1
                 and item["ctlRight"] <= width

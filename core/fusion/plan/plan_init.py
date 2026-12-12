@@ -322,7 +322,7 @@ async def plan_init(
                 )
             bind_identity(db, ids[name], identity, versions)
             if place is not None:
-                seat, model, effort, reason = place(slots.get(name, next_slot), identity)
+                seat, model, effort, reason = place(slots.get(name, next_slot), identity, versions)
                 db.execute(
                     """INSERT INTO order_seats(task,seat,model,effort) VALUES(?,?,?,?)
                        ON CONFLICT(task) DO UPDATE SET seat=excluded.seat,model=excluded.model,effort=excluded.effort""",

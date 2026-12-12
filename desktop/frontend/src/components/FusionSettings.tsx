@@ -4,8 +4,9 @@ import { useStore } from "../store";
 import { baseModelForChoice, findModel, planSpeedChoice, sourceLabel, unavailablePlanSpeed } from "../lib/models";
 import { effortLabel, reasoningChoices } from "../lib/vocab";
 import { fusionEffort, withFusionEffort, type FusionRole } from "../lib/fusionReasoning";
-import type { FusionSettingKey, SettingValue } from "../../protocol";
-import { Field, Select } from "./formkit";
+import { t } from "../lib/locale";
+import type { ExpertCatalogView, FusionSettingKey, SettingValue } from "../../protocol";
+import { Field, Select, Switch } from "./formkit";
 import { fusionChoices, fusionDisabledReason } from "./fusionModels";
 import { FusionStepBudget, SideRow } from "./FusionStepBudget";
 import type { MenuItem } from "./ui";
@@ -55,6 +56,7 @@ function PreferenceInput({ value, onChange }: { value: number; onChange: (value:
 
 export function FusionSettings() {
   const s = useStore();
+  const [catalog, setCatalog] = useState<ExpertCatalogView | null>(null);
   const name = (id: string) => findModel(s.models, id)?.label ?? unavailablePlanSpeed(s.models, id) ?? (id || "请选择");
   const available = fusionChoices(s.models, s.hiddenModels);
   const items = (selected: string[], choose: (id: string) => void, main = false, current = ""): MenuItem[] => available.map((model) => ({
@@ -68,6 +70,36 @@ export function FusionSettings() {
   }));
   const set = (key: FusionSettingKey, value: SettingValue) => s.setFusionSetting(key, value);
   const setReasoning = (role: FusionRole, id: string, effort: string) => set("fusionReasoning", withFusionEffort(s.fusionReasoning, role, id, effort));
+
+  const affinityRow = (id: string, label: string) => {
+    const saved = s.fusionAffinities[id];
+    const selected = catalog?.experts.find((e) => e.stableId === saved?.identity && e.enabled);
+    const save = (identity: string, exclusive: boolean) => {
+      const next = { ...s.fusionAffinities };
+      if (identity) next[id] = { identity, exclusive };
+      else delete next[id];
+      set("fusionAffinities", next);
+    };
+    const none = t("fusion.affinity.none");
+    const exclusive = t("fusion.affinity.exclusive");
+    return <div className="fusion-affinity">
+      <span>{t("fusion.affinity.label")}</span>
+      <Select value={selected?.name ?? none} disabled={!catalog} ariaLabel={`${label} ${t("fusion.affinity.label")}`} items={[
+        { id: "", label: none, checked: !selected, onSelect: () => save("", false) },
+        ...(catalog?.experts ?? []).map((entry) => ({
+          id: entry.stableId, label: entry.name, description: entry.name === entry.stableId ? undefined : entry.stableId,
+          checked: selected?.stableId === entry.stableId, disabled: !entry.enabled,
+          onSelect: () => save(entry.stableId, !!selected && saved.exclusive),
+        })),
+      ]} />
+      <span>{exclusive}</span>
+      <Switch label={`${label} ${exclusive}`} disabled={!selected} on={!!selected && saved.exclusive}
+        onChange={(on) => selected && save(selected.stableId, on)} />
+      {catalog && saved && !selected && <div className="field-hint err" role="status">
+        {t("fusion.affinity.unavailable", { identity: saved.identity })}
+      </div>}
+    </div>;
+  };
 
   const modelRow = (id: string, role: FusionRole, modelItems: MenuItem[], index = 0, remove?: () => void) => {
     const base = role === "main" ? "主模型" : role === "worker" ? "工作模型" : "轻量模型";
@@ -91,6 +123,7 @@ export function FusionSettings() {
       {remove && <button type="button" className="btn danger fusion-model-remove" title={removeLabel} aria-label={removeLabel} onClick={remove}>
         <X size={16} aria-hidden="true" />
       </button>}
+      {role === "worker" && id && affinityRow(id, label)}
     </div>;
   };
 
@@ -143,7 +176,7 @@ export function FusionSettings() {
         <Field label="主模型" hint="主代理负责任务分析、分配和最终验收。更换基础模型时，下轮发送前交接上下文；只换速度档不交接。">
           {modelRow(s.fusionMain, "main", items([s.fusionMain], (id) => set("fusionMain", id), true, s.fusionMain))}
         </Field>
-        <Field label="工作模型" hint="供 Sub-Agent 执行工单；可以添加多位候选，由 Fusion 绑定具体模型。">
+        <Field label="工作模型" hint={t("fusion.affinity.hint")}>
           {poolRows("worker")}
         </Field>
         <Field label="轻量模型" hint="供简单任务使用，不会为了保活定时调用；顺序保留优先级，第一个仍写入旧版兼容字段。">
@@ -161,7 +194,7 @@ export function FusionSettings() {
         <FusionStepBudget min={s.fusionStepsMin} minAdaptive={s.fusionStepsMinAdaptive} max={s.fusionStepsMax} maxAdaptive={s.fusionStepsMaxAdaptive}
           onSave={(lo, loAd, hi, hiAd) => set("fusionSteps", { min: lo, minAdaptive: loAd, max: hi, maxAdaptive: hiAd })} />
       </Field>
-      <ExpertCatalog />
+      <ExpertCatalog view={catalog} setView={setCatalog} />
       <p className="page-note">主代理决定委派次数；首次启用不设调用次数或 Token 上限，实际费用取决于模型和用量。已隐藏的模型不会出现在选择菜单；已选模型仍保留。</p>
       <p className="page-note">主代理和专家共用 WittyCode 权限、Plan 审批与证据保存。Devin 和 Factory 通过受控工具桥接入。Factory 还需要兼容的 CLI、机器托管策略和独立鉴权；无法确认时拒绝运行，不会改用其他模型。</p>
     </>

@@ -237,6 +237,22 @@ def test_fusion_settings_multi_pools_and_expert_editor_use_real_bridge(tmp_path)
             await rig.wait_text(".connection-result", "专家已创建")
             await rig.wait_text(".expert-editor .pstate", "v1 · 启用")
             await rig.wait_for('input[aria-label="专家显示名"]:enabled')
+            first = f'[data-role="worker"][data-model="{luna}"] .fusion-affinity'
+            second = f'[data-role="worker"][data-model="{sol}"] .fusion-affinity'
+            await choose(first, "Researcher")
+            await rig.wait_text(first, "Researcher")
+            await choose(second, "界面检查")
+            await rig.wait_text(second, "界面检查")
+            await rig.click(second + ' [role="switch"]')
+            await until(lambda: rig.core.settings.fusion_affinities[sol].exclusive)
+            assert rig.core.settings.fusion_affinities[sol].identity == "review-ui"
+            assert rig.core.settings.fusion_affinities[luna].identity == "Researcher"
+            assert not rig.core.settings.fusion_affinities[luna].exclusive
+            assert (
+                await rig.count('.fusion-model-row:not([data-role="worker"]) .fusion-affinity') == 0
+            )
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot('[data-pool="worker"]', Path(evidence) / "fusion-affinities.png")
 
             await rig.click('input[aria-label="专家显示名"]')
             await rig.js("document.querySelector('input[aria-label=\"专家显示名\"]').select()")
@@ -255,6 +271,8 @@ def test_fusion_settings_multi_pools_and_expert_editor_use_real_bridge(tmp_path)
             assert rig.core.expert_panel.source.open().get("review-ui").name == "界面复核"
             await rig.wait_text(".connection-result", "已保存版本 2")
             await rig.wait_text(".expert-editor .pstate", "v2 · 启用")
+            await rig.wait_text(second, "界面复核")
+            assert rig.core.settings.fusion_affinities[sol].identity == "review-ui"
 
             await wait_for(
                 lambda: enabled_button("停用"),
@@ -266,6 +284,19 @@ def test_fusion_settings_multi_pools_and_expert_editor_use_real_bridge(tmp_path)
             assert not rig.core.expert_panel.source.open().get("review-ui").enabled
             await rig.wait_text(".connection-result", "专家已停用")
             await rig.wait_text(".expert-editor .pstate", "v3 · 停用")
+            await rig.wait_text(second, "review-ui 已停用或删除，按无亲和选席。")
+            await rig.wait_for(second + ' [role="switch"]:disabled[aria-checked="false"]')
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.js(
+                    'document.querySelector(\'[data-pool="worker"]\').scrollIntoView({block:"center"})'
+                )
+                await rig.shot('[data-pool="worker"]', Path(evidence) / "fusion-stale-affinity.png")
+            await choose(second, "无亲和")
+            await until(lambda: sol not in rig.core.settings.fusion_affinities)
+            await rig.wait_for(second + ' [role="status"]', 0)
+            await rig.js(
+                'document.querySelector(".expert-editor").scrollIntoView({block:"center"})'
+            )
             await wait_for(
                 lambda: enabled_button("启用"),
                 10,

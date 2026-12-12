@@ -70,7 +70,8 @@ class SessionDriver:
         policy: WorkPolicy,
         *,
         prepare: Callable[[Mapping[str, Any], Mapping[str, Any] | None], Awaitable[Order]],
-        place: Callable[[int, str], tuple[str, str, str | None, str]] | None = None,
+        place: Callable[[int, str, Mapping[str, int]], tuple[str, str, str | None, str]]
+        | None = None,
         checks: Any = None,
         recover: Callable[[Ticket, Binding], Awaitable[Observation]] | None = None,
     ) -> None:

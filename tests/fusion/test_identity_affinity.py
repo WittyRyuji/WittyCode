@@ -10,15 +10,258 @@
 
 import asyncio
 import json
+from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
+from core.fusion import Policy, SeatAffinity, session_policy
+from core.fusion.discussion.detail_seat import investigate
 from core.fusion.errors import WittyFusionRestoreError
+from core.fusion.routing.review_seat import Candidate, choose
+from core.fusion.task.job_store import DomainError
+from core.fusion.task.work_policy import RuntimeWorkPolicy
+from core.fusion.team.continuity import RetainedTeam, snapshot
 from core.fusion.team.registry import FusionRegistry
+from desktop.setting.profile import load_settings, save_settings, settings_from_dict
 from tests.fake_responses import call, say, usage
-from tests.test_fusion_identity_runtime import _fusion, _manual_steps
-from tests.test_fusion_order_strategies import _result
+from tests.test_fusion_identity_runtime import LIGHT, WORKER, _fusion, _manual_steps
+from tests.test_fusion_order_strategies import _change_policy, _result
 from tests.test_fusion_v12_contract import _Driver, _api, _get_plan
+
+
+def test_settings_policy_and_retained_team_keep_model_and_stable_id(tmp_path):
+    bindings = {
+        WORKER: {"identity": "Researcher", "exclusive": True},
+        LIGHT: {"identity": "lab-a", "exclusive": False},
+    }
+    settings = settings_from_dict(
+        {
+            "fusion_main": WORKER,
+            "fusion_workers": [WORKER, LIGHT],
+            "fusion_light": LIGHT,
+            "fusion_affinities": bindings,
+        }
+    )
+    path = save_settings(settings, tmp_path / "settings.json")
+    assert json.loads(path.read_text(encoding="utf-8"))["fusion_affinities"] == bindings
+    reopened = load_settings(path)
+    policy = session_policy(reopened)
+    reopened.fusion_affinities.clear()
+    assert policy.affinities == {
+        WORKER: SeatAffinity("Researcher", True),
+        LIGHT: SeatAffinity("lab-a"),
+    }
+    raw = policy.to_json()
+    assert raw["maxTokens"] == raw["maxCalls"] == 0 and raw["affinities"] == bindings
+    registry = FusionRegistry(tmp_path, policy)
+    retained = snapshot(
+        registry,
+        owner="test",
+        main_tokens=0,
+        settings=raw,
+        ledger=SimpleNamespace(seen={}, model_seen={}),
+    )
+    team = RetainedTeam.decode(tmp_path, json.loads(json.dumps(retained)))
+    assert team.registry.policy == policy and team.settings["affinities"] == bindings
+    raw.pop("affinities")
+    assert Policy.from_json(raw) == replace(policy, affinities={})
+    assert settings_from_dict({}).fusion_affinities == {}
+
+
+@pytest.mark.parametrize("rank", [False, True])
+def test_unconfigured_and_inactive_affinities_preserve_rotation_and_ranking(rank):
+    a, b, light, removed = [f"chatgpt:{m}" for m in "abld"]
+    plain = Policy(a, (a, b), light, preference=100)
+    selector = RuntimeWorkPolicy(
+        lambda: policy,
+        None,
+        offers=lambda m, _: {"id": m, "score": 90 if m == b else 50, "cost": 1},
+        eligible=lambda *_: False,
+        enabled=lambda _: rank,
+    )
+    for bindings in ({}, {a: SeatAffinity("gone", True)}, {removed: SeatAffinity("Coder")}):
+        policy = replace(plain, affinities=bindings)
+        selected = [selector.place(i, "Coder", {"Coder": 0})[1] for i in range(6)]
+        assert selected == [b if rank else a, light, b] * 2
+
+
+def test_order_affinity_filters_before_utility_and_uses_only_available_models():
+    a, b, c, d, light = [f"chatgpt:{m}" for m in "abcdl"]
+    scores = {a: 95, b: 52, c: 55, d: 90, light: 80}
+    policy = Policy(a, (a, b, c, d), light, preference=100)
+
+    def offer(model, role):
+        if model in scores:
+            return {"id": model, "score": scores[model], "cost": 1 if model == b else 3}
+
+    selector = RuntimeWorkPolicy(lambda: policy, None, offers=offer, enabled=lambda _: True)
+    assert selector.place(0, "Coder")[:2] == ("L2", a)
+    assert selector.place(1, "Coder")[:2] == ("L3", light)
+    policy = replace(
+        policy,
+        affinities={
+            a: SeatAffinity("Runner"),
+            b: SeatAffinity("lab-a", True),
+            c: SeatAffinity("lab-a"),
+        },
+    )
+    assert selector.place(0, "lab-a")[1] == c
+    policy = replace(policy, preference=0)
+    assert selector.place(0, "lab-a")[1] == b
+    assert selector.place(0, "Coder")[1] == d
+    scores.pop(d)
+    assert selector.place(0, "Coder")[1] == a
+    scores.pop(a)
+    scores.pop(c)
+    assert selector.place(0, "Coder")[:2] == ("L3", light)
+    scores.pop(light)
+    assert selector.place(1, "lab-a")[:2] == ("L2", b)
+    with pytest.raises(DomainError) as failure:
+        selector.place(0, "Coder")
+    assert (failure.value.code, failure.value.reason) == (409, "fusion.seat.no_eligible_affinity")
+
+
+def test_custom_catalog_disablement_and_deletion_release_exclusive_seat(tmp_path):
+    async def scenario():
+        async with _fusion(tmp_path) as (main, _):
+            catalog = main.manager.professors.open()
+            catalog.create(
+                stable_id="lab-a",
+                name="Median",
+                work_type="research",
+                markdown="---\ntools: read\n---\nFind the median.",
+            )
+            _change_policy(
+                main, workers=(WORKER, LIGHT), affinities={WORKER: SeatAffinity("lab-a", True)}
+            )
+            api = main.active_team.orders.for_turn("first")
+
+            async def seat(identity):
+                code, plan = await api.plan_init(
+                    "Measure", {"tasks": [{"id": "a", "goal": "Research", "identity": identity}]}
+                )
+                assert code == 0, plan
+                with api.store.transaction() as db:
+                    return db.execute(
+                        "SELECT model FROM order_seats WHERE task=?", (plan["tasks"][0]["task_id"],)
+                    ).fetchone()[0]
+
+            assert await seat("lab-a") == WORKER
+            assert await seat("Coder") == LIGHT
+            catalog.set_enabled("lab-a", False)
+            assert await seat("Coder") == WORKER
+            catalog.set_enabled("lab-a", True)
+            assert await seat("Coder") == LIGHT
+            catalog.delete("lab-a")
+            assert await seat("Coder") == WORKER
+
+    asyncio.run(scenario())
+
+
+def test_detail_uses_researcher_then_neutral_and_never_a_reserved_or_native_worker(tmp_path):
+    async def scenario():
+        async with _fusion(tmp_path, active=("v3",)) as (main, fake):
+            question = {"id": "q", "question": "Measure"}
+
+            async def check(items, wanted):
+                _change_policy(main, workers=(WORKER, LIGHT), affinities=items)
+                fake.script(say('{"facts":[],"unknown":["Not enough data"]}'))
+                await investigate(main, "L2", question, [])
+                assert fake.requests[-1]["model"] == wanted.split(":")[1]
+
+            await check({}, WORKER)
+            await check({LIGHT: SeatAffinity("Researcher"), WORKER: SeatAffinity("Coder")}, LIGHT)
+            await check({WORKER: SeatAffinity("Coder")}, LIGHT)
+            await check(
+                {WORKER: SeatAffinity("Coder"), LIGHT: SeatAffinity("Runner", True)}, WORKER
+            )
+            reg = main.active_team.registry
+            native = "devin:swe-2-high"
+            reg.policy = replace(
+                reg.policy,
+                workers=(native, WORKER),
+                affinities={
+                    native: SeatAffinity("Researcher"),
+                    WORKER: SeatAffinity("Coder", True),
+                },
+            )
+            assert (await investigate(main, "L2", question, []))["status"] == "unknown"
+            assert len(fake.requests) == 4
+
+    asyncio.run(scenario())
+
+
+def test_qs_selects_cross_vendor_then_affinity_before_index_tolerance():
+    author = Candidate("chatgpt:gpt-a", "L2", 80)
+    alias = Candidate("api:alias", "L2", 100, actual="gpt-a")
+    speed = Candidate("chatgpt:gpt-a@priority", "L1", 99)
+    same = Candidate("chatgpt:gpt-b", "L2", 95)
+    different = Candidate("api:claude", "L2", 82, 3)
+    weaker = Candidate("api:gemini", "L2", 60, 1)
+    qs = SeatAffinity("QualitySampler")
+
+    def select(pool, items, preference=50):
+        return choose(
+            author, [author, alias, speed, *pool], preference, kind="qs", affinities=items
+        )
+
+    pool = [same, different, weaker]
+    assert select([], {}) is None
+    assert select(pool, {same.model: qs}).candidate == different
+    assert select(pool, {weaker.model: qs}).candidate == weaker
+    assert select(pool, {weaker.model: qs}).weaker
+    assert select(pool, {weaker.model: qs, different.model: qs}, 0).candidate == different
+    assert select(pool, {different.model: SeatAffinity("Coder", True)}).candidate == weaker
+    assert select([same], {same.model: qs}).candidate == same
+    assert select([same], {}) is None
+    unknown = Candidate("api:local", "L2", 80)
+    assert select([same, unknown], {unknown.model: qs}).candidate == unknown
+    assert (
+        choose(unknown, [different, same], 75, kind="qs", affinities={same.model: qs}).candidate
+        == same
+    )
+
+
+@pytest.mark.parametrize("preference,seat", [(49, "L3"), (50, "L1")])
+def test_qs_fallback_ignores_other_seat_affinities_and_prefers_different_vendor(preference, seat):
+    author = Candidate("chatgpt:gpt-a", "L2", 90)
+    worker = Candidate("chatgpt:gpt-b", "L2", 99)
+    same = Candidate("chatgpt:gpt-c", seat, 100, 0)
+    other = Candidate("api:claude", seat, 55, 2)
+    alternate = Candidate("api:gemini", "L1" if seat == "L3" else "L3", 93, 1)
+    exclusive = {other.model: SeatAffinity("Coder", True)}
+    picked = choose(
+        author, [worker, same, other, alternate], preference, kind="qs", affinities=exclusive
+    )
+    assert picked.candidate == other and picked.weaker
+    assert choose(author, [author, worker, alternate], preference, kind="qs").candidate == alternate
+
+
+def test_runner_keeps_peer_vendor_and_preferred_seat_order():
+    author = Candidate("chatgpt:gpt-a", "L2", 80)
+    runner = SeatAffinity("Runner")
+    same = Candidate("chatgpt:gpt-b", "L2", 95)
+    main = Candidate("chatgpt:gpt-c", "L1", 78)
+    strong = Candidate("api:claude", "L2", 90)
+    close = Candidate("api:gemini", "L2", 75)
+    weak = Candidate("api:qwen", "L2", 68)
+    pool = [author, same, main, strong, close, weak]
+    assert choose(author, pool, 50).candidate == strong
+    assert choose(author, pool, 50, affinities={close.model: runner}).candidate == close
+    assert (
+        choose(author, pool, 50, affinities={same.model: runner, weak.model: runner}).candidate
+        == strong
+    )
+    assert (
+        choose(
+            author,
+            [same, main, strong],
+            50,
+            affinities={strong.model: SeatAffinity("Coder", True), same.model: runner},
+        ).candidate
+        == main
+    )
 
 
 def test_plan_freezes_stable_id_once_and_rebinds_only_before_join(tmp_path):
@@ -64,7 +307,7 @@ def test_identity_change_rechecks_independence_of_existing_checks(tmp_path):
             api = main.active_team.orders.for_turn("first")
             policy = main.active_team.registry.policy
 
-            def place(ordinal, identity):
+            def place(ordinal, identity, versions):
                 if identity == "Researcher":
                     return "L3", policy.light, None, "test placement"
                 return "L2", policy.workers[0], "medium", "test placement"

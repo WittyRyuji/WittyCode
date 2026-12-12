@@ -19,6 +19,8 @@ from core.fusion import (
     FUSION_SEAT_MODEL_LIMIT,
     Policy,
     RetainedTeam,
+    affinity_json,
+    affinity_map,
     fusion_light_pool,
     reasoning_map,
     reasoning_model,
@@ -56,6 +58,7 @@ def view(settings: AppSettings) -> dict:
         "fusionLights": lights,
         "fusionLight": lights[0] if lights else "",
         "fusionReasoning": dict(settings.fusion_reasoning),
+        "fusionAffinities": affinity_json(settings.fusion_affinities),
         "fusionPreference": settings.fusion_preference,
         "fusionMaxSeconds": settings.fusion_max_seconds,
         "fusionMaxSecondsAdaptive": settings.fusion_max_seconds_adaptive,
@@ -111,6 +114,11 @@ async def apply(
         else:
             s.fusion_lights = chosen
             s.fusion_light = chosen[0] if chosen else ""
+    elif key == "fusionAffinities":
+        try:
+            s.fusion_affinities = affinity_map(value)
+        except ValueError as error:
+            raise AppError("这个设置的值不合法。") from error
     elif key == "fusionReasoning":
         try:
             levels = reasoning_map(value)

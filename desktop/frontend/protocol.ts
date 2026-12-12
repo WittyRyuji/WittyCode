@@ -76,6 +76,7 @@ export interface SettingsView {
   fusionLights?: string[];
   fusionLight?: string;
   fusionReasoning?: Record<string, string>;
+  fusionAffinities?: FusionAffinities;
   fusionPreference?: number;
   fusionMaxSeconds?: number;
   fusionMaxSecondsAdaptive?: boolean;
@@ -129,11 +130,12 @@ export interface SettingsView {
 }
 export type FollowUp = "queue" | "steer";
 export type Language = "auto" | "zh-CN" | "en";
-export type FusionSettingKey = "fusionMain" | "fusionWorkers" | "fusionLights" | "fusionLight" | "fusionReasoning" | "fusionPreference" | "fusionMaxSeconds" | "fusionSteps";
+export type FusionAffinities = Record<string, { identity: string; exclusive: boolean }>;
+export type FusionSettingKey = "fusionMain" | "fusionWorkers" | "fusionLights" | "fusionLight" | "fusionReasoning" | "fusionAffinities" | "fusionPreference" | "fusionMaxSeconds" | "fusionSteps";
 export type SettingKey = "theme" | "fontScale" | "followUp" | "maxOpen" | "maxSteps" | "reconnectInterval" | "reconnectLimit" | "sidebarWidth" | "conversationWidth" | "inspectorWidth" | "devinPath" | "memoryEnabled" | "memoryRecall" | "memoryCapture" | "memoryCurate" | "memoryEngines" | "compactAuto" | "compactAt" | "maskAuto" | "maskKeep" | "maskAt" | "thinkChinese" | "answerLanguage" | "thinkingLanguage" | "numberedReply" | "soundEnabled" | SoundKey | FusionSettingKey;
 export type SoundKind = "question" | "complete" | "error";
 export type SoundKey = "soundQuestion" | "soundComplete" | "soundError";
-export type SettingValue = string | number | boolean | string[] | Record<string, string> | Record<string, number | boolean>;
+export type SettingValue = string | number | boolean | string[] | Record<string, string> | Record<string, number | boolean> | FusionAffinities;
 
 /** StorageSettings.view(): the managed-data split, the global cap, and real occupancy where the
  *  application measures it. `used`/`total.used` is `null` for what is not measured — an unknown is

@@ -57,6 +57,15 @@ test("live settings hydrate and explicitly clear Fusion effort overrides, includ
   assert.deepEqual(applyEvent(updated, "settings", { settings: {} }).patch.fusionReasoning, {});
 });
 
+test("worker affinities keep stable ids and exclusive flags; an older settings payload clears them", () => {
+  const initial = emptyLiveData();
+  assert.deepEqual(initial.fusionAffinities, {});
+  const fusionAffinities = { "chatgpt:visible": { identity: "lab-a", exclusive: true } };
+  const updated = { ...initial, ...applyEvent(initial, "settings", { settings: { fusionAffinities } }).patch };
+  assert.deepEqual(updated.fusionAffinities, fusionAffinities);
+  assert.deepEqual(applyEvent(updated, "settings", { settings: {} }).patch.fusionAffinities, {});
+});
+
 test("Fusion light pools hydrate canonical values and the legacy scalar fallback", () => {
   const initial = emptyLiveData();
   assert.deepEqual(initial.fusionLights, []);

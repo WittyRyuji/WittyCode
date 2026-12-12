@@ -50,6 +50,32 @@ async def open_fusion(core, tmp_path):
     return cid, core.sessions[cid].controller
 
 
+def test_affinity_changes_apply_on_the_next_turn_and_survive_retention(tmp_path):
+    from core.fusion import RetainedTeam, SeatAffinity
+
+    async def go():
+        core, fake, _, _, _ = await ready_core(tmp_path)
+        try:
+            cid, main = await open_fusion(core, tmp_path)
+            desired = {LUNA: {"identity": "Researcher", "exclusive": True}}
+            await core.call("settings.set", {"key": "fusionAffinities", "value": desired})
+            assert not main.active_team.registry.policy.affinities
+            fake.script(say("Ready."))
+            await core.call("session.send", {"id": cid, "text": "Start"})
+            await finish_turn(main)
+            policy = main.active_team.registry.policy
+            assert policy.affinities == {LUNA: SeatAffinity("Researcher", True)}
+            retained = main.team.snapshot(core.sessions[cid].ledger)
+            restored = RetainedTeam.decode(main.project, json.loads(json.dumps(retained)))
+            assert restored.registry.policy == policy and restored.settings["affinities"] == desired
+            await core.call("settings.set", {"key": "fusionAffinities", "value": {}})
+            assert not main.active_team.settings.pending().affinities
+        finally:
+            await core.shutdown()
+
+    asyncio.run(go())
+
+
 def test_main_only_change_keeps_all_34_experts_and_session_authorisations(tmp_path):
     async def go():
         core, fake, _, _, _ = await ready_core(tmp_path)

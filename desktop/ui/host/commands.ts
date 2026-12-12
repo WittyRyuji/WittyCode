@@ -25,6 +25,9 @@ const sound = fields({ kind: oneOf("question", "complete", "error") });
 const settingScalar: Check = value => text(value) || flag(value) || finite(value);
 const settingValue: Check = value => settingScalar(value) || strings(value)
   || (record(value) && Object.values(value).every(settingScalar));
+const seatAffinity = fields({ identity: text, exclusive: flag });
+const setAffinities = fields({ key: oneOf("fusionAffinities"), value: value => record(value) && Object.values(value).every(seatAffinity) });
+const setPreference = fields({ key: text, value: settingValue });
 const upload = fields({ name: text, type: text, data: text });
 const settingsDraft = { model: text, reasoning: text, autonomy: text, mode: text };
 const provider = fields({ draft: record });
@@ -71,7 +74,7 @@ export const commands = {
   "attachments.pick": session,
   "attachments.remove": fields({ id: text, attachmentId: text }),
   "attachments.full": fields({ id: text, attachmentId: text }),
-  "settings.set": fields({ key: text, value: settingValue }),
+  "settings.set": (params: unknown) => record(params) && params.key === "fusionAffinities" ? setAffinities(params) : setPreference(params),
   "sounds.pick": sound,
   "sounds.preview": sound,
   "window.minimize": empty,

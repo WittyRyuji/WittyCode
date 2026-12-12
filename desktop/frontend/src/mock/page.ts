@@ -100,6 +100,7 @@ export function mockData(): LiveData {
     fusionLights: [],
     fusionLight: "",
     fusionReasoning: {},
+    fusionAffinities: {},
     fusionPreference: 50,
     fusionMaxSeconds: 900,
     fusionMaxSecondsAdaptive: true,
