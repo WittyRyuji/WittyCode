@@ -180,11 +180,7 @@ def _inspect(project, store, drive, key, name, case, unit, binding):
         return {}
     if recovery_ledger.incomplete_evidence(journal):
         return _observations(project, store, drive, key, name, case, journal)
-    if (
-        case.get("budgetReview")
-        or recovery_ledger.awaiting_user(case)
-        or recovery_ledger.waiting(case)
-    ):
+    if recovery_ledger.awaiting_user(case) or recovery_ledger.waiting(case):
         return {}
     for row in journal.get("calls", {}).values():
         ref = row.get("report")
@@ -215,7 +211,12 @@ def _inspect(project, store, drive, key, name, case, unit, binding):
         receipt = {k: proof[k] for k in ("revision", "expert", "summary", "evidence")}
         if artifacts:
             receipt["artifacts"] = artifacts
+        request = case.get("budgetRequest") or {}
+        updates = {}
+        if request.get("status") == "pending":
+            updates["budgetRequest"] = {**request, "status": "stale"}
         return {
+            **updates,
             "receipts": {**case["receipts"], stage: {**receipt, "detail": ref}},
             "next": "runner"
             if stage == "worker"

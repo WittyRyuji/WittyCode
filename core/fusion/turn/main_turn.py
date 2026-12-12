@@ -15,6 +15,7 @@ import logging
 from collections import deque
 from typing import Any
 
+from core.fusion.plan.verification_case import budget_review
 from core.fusion.task.job_store import JobStore, task_of
 from core.fusion.task.task_budget import continuation_brake
 from core.fusion.task.task_get_result import latest_result
@@ -52,11 +53,8 @@ class MainTurnProtocol(FusionProtocol):
                 if result is None or not result.get("handoff"):
                     continue
                 brake = continuation_brake(db, task_of(db, self.owner, ident), result, self.project)
-                action = (
-                    brake
-                    or "Recompute with task_budget(task_id, 0, last_run_result), then resume(1, task_id)."
-                )
-                lines.append(f"{ident} run_turn={result['run_turn']} {result['reason']}: {action}")
+                review = budget_review(result["handoff"], brake)
+                lines.append(f"{ident} run_turn={result['run_turn']} {review}")
         if not lines:
             return ""
         return (

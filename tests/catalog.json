@@ -502,6 +502,8 @@
       "test_bad_handoff_keeps_a_checkpoint_and_never_retries_or_executes",
       "test_explicit_token_bound_stops_before_tools_and_closes_once",
       "test_forced_handoff_follows_settlement_and_is_separately_accounted",
+      "test_frozen_rounds_and_repairs_keep_usage_but_do_not_deduct_the_next_allowance",
+      "test_frozen_seat_continues_past_four_productive_handoffs",
       "test_interrupted_edit_is_observed_but_not_a_receipt",
       "test_legacy_limits_are_not_grants_and_accounting_survives_a_rewrite",
       "test_long_handoff_survives_settlement_and_is_readable_from_the_resumed_session",

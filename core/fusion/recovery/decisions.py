@@ -10,33 +10,27 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable
 
-from core.fusion.budget import case as case_budget
 from core.fusion.recovery import ledger
 from core.fusion.plan import verification_case
 from core.harness.command_call import DENY
 from core.prompt.interaction import QuestionPrompt, QuestionView
 
-_CHOICES = {
-    "budgetRequest": ("批准此次额度", "不增加，改用其他方案"),
-    "recoveryRequest": ("已完成必要操作", "无法提供，改用其他方案"),
-}
+_CHOICES = ("已完成必要操作", "无法提供，改用其他方案")
 
 
 def _pending_questions(plan):
     for name, case in plan["cases"].items():
         if case.get("reserved") or case["next"] not in verification_case.STAGES:
             continue
-        for field in _CHOICES:
-            request = case.get(field) or {}
-            if (
-                request.get("status") == "pending"
-                and request.get("revision", case["revision"]) == case["revision"]
-                and request.get("stage", case["next"]) == case["next"]
-            ):
-                yield name, case, field, request
+        request = case.get("recoveryRequest") or {}
+        if (
+            request.get("status") == "pending"
+            and request.get("revision", case["revision"]) == case["revision"]
+            and request.get("stage", case["next"]) == case["next"]
+        ):
+            yield name, case, request
 
 
 class RecoveryDecisions:
@@ -47,10 +41,9 @@ class RecoveryDecisions:
         closing: Callable[[], bool],
         update: Callable,
         changed: Callable[[], None],
-        limits: Callable[[], dict[str, int]],
     ):
         self._current, self._closing = current, closing
-        self._update, self._changed, self._limits = update, changed, limits
+        self._update, self._changed = update, changed
 
     def _active(self):
         if self._closing():
@@ -118,22 +111,6 @@ class RecoveryDecisions:
         if tools:
             tools.recovery_ask = tools.recovery_guard = tools.recovery_pause = None
 
-    @staticmethod
-    def _grant_update(case, event):
-        stage = event["stage"]
-        totals = case.get("budgetTotals", {})
-        return {
-            "grant": event["budget"],
-            "budgetReview": None,
-            "budgetTotals": {
-                **totals,
-                stage: {
-                    **totals.get(stage, {}),
-                    **{d: quote["new"] for d, quote in event["changes"].items()},
-                },
-            },
-        }
-
     def answer_permission(self, prompt_id, value):
         _, plan = self._active()
         if plan is None or value not in ("proceed_once", "cancel"):
@@ -175,24 +152,13 @@ class RecoveryDecisions:
             for _, owner in ledger.owners(plan)
             for row in ledger.pending_permissions(owner)
         ]
-        for name, _, field, request in _pending_questions(plan):
-            if field == "budgetRequest":
-                lines = [
-                    f"{verification_case.LIMIT_LABELS[d]}：上限 {c['old']} → {c['new']}（可用 {c['left']}，续做需 {c['needed']}）"
-                    for d, c in request["event"]["changes"].items()
-                ]
-                question = (
-                    f"{name} 需要提高本工单的固定额度。"
-                    + "；".join(lines)
-                    + "。只批准本次额度，不授予其他权限。"
-                )
-            else:
-                question = f"{name}：{request['question']}"
+        for name, _, request in _pending_questions(plan):
+            question = f"{name}：{request['question']}"
             prompts.append(
                 QuestionPrompt(
                     request["id"],
                     request["id"],
-                    (QuestionView(0, "Fusion 续作", question, _CHOICES[field], False),),
+                    (QuestionView(0, "Fusion 续作", question, _CHOICES, False),),
                     who="Fusion",
                     options_only=True,
                 )
@@ -203,59 +169,27 @@ class RecoveryDecisions:
         _, plan = self._active()
         if plan is None:
             return False
-        for name, case, field, request in _pending_questions(plan):
+        for _, case, request in _pending_questions(plan):
             if request.get("id") != prompt_id:
                 continue
-            choices = _CHOICES[field]
             if answers is not None and (
                 not isinstance(answers, (tuple, list))
                 or len(answers) != 1
-                or answers[0] not in choices
+                or answers[0] not in _CHOICES
             ):
                 return False
-            approved = bool(answers and answers[0] == choices[0])
+            approved = bool(answers and answers[0] == _CHOICES[0])
             status = "approved" if approved else "declined"
-            updates = {
-                field: {**request, "status": status},
-                "answeredRequests": {**case.get("answeredRequests", {}), prompt_id: status},
-                "resumeSignal": {"id": prompt_id, "approved": approved, "requestKind": field},
-            }
-            if field == "budgetRequest":
-                event = request["event"]
-                review = case.get("budgetReview") or {}
-                if (review.get("id"), case["next"], case["revision"]) != (
-                    event["review"],
-                    event["stage"],
-                    event["revision"],
-                ):
-                    return False
-                if approved:
-                    caps = self._limits()
-                    unit = plan["spec"]["units"][name]
-                    current = case_budget.hard_limits(unit, case=case, stage=case["next"], **caps)
-                    consumed = case_budget.usage(case, case["next"])
-                    stale = any(
-                        current[d] != c["old"] or math.ceil(consumed[d] + c["needed"]) != c["new"]
-                        for d, c in event["changes"].items()
-                    )
-                    if (
-                        stale
-                        or event["budget"].get("steps", 0) > caps["step_cap"]
-                        or event.get("secondsPolicy") != caps["seconds_cap"]
-                    ):
-                        self._update(
-                            case,
-                            budgetRequest={**request, "status": "stale"},
-                            resumeSignal={"id": prompt_id, "approved": False},
-                        )
-                        self._changed()
-                        return True  # Reforecast; a settings change must not approve a stale quote.
-                    updates.update(self._grant_update(case, event))
-                    updates["decisions"] = [
-                        *case.get("decisions", ()),
-                        {**event, "userApproval": prompt_id},
-                    ]
-            self._update(case, **updates)
+            self._update(
+                case,
+                recoveryRequest={**request, "status": status},
+                answeredRequests={**case.get("answeredRequests", {}), prompt_id: status},
+                resumeSignal={
+                    "id": prompt_id,
+                    "approved": approved,
+                    "requestKind": "recoveryRequest",
+                },
+            )
             self._changed()
             return True
         return False

@@ -17,14 +17,7 @@ from __future__ import annotations
 import math
 
 from core.fusion.recovery.ledger import digest, validate_owner
-from core.fusion.budget.case import (
-    usage,
-    remaining,
-    DIMENSIONS,
-    MAX_DIMENSION,
-    MAX_ATTEMPTS,
-    MAX_REPAIRS,
-)
+from core.fusion.budget.case import MAX_DIMENSION, round_limits, usage
 
 STAGES = ("worker", "runner", "review")
 DECISION_LABELS = {"continue": "继续（已批准新一轮额度）", "pause": "暂停", "stop": "停止"}
@@ -71,6 +64,14 @@ def journal_facts(journal):
     ]
 
 
+def budget_review(handoff, brake):
+    """U04 uses the settled handoff; only the regular work-order protocol can resume it."""
+    action = brake or (
+        "Recompute with task_budget(task_id, 0, last_run_result), then resume(1, task_id)."
+    )
+    return f"U04 {handoff['reason']}: {action}"
+
+
 def handoff(
     case,
     unit,
@@ -109,17 +110,21 @@ def handoff(
             "missing_evidence",
             "Supplement this stage only; do not redo the deliverable.",
         )
-    elif cause.startswith("soft limit") or cause == "time limit":
-        code, kind, action = (
-            "U04",
-            "soft_budget",
-            "Inspect the retained progress before approving more steps.",
-        )
     elif cause.startswith("Observer:"):
         code, kind, action = (
             "U08",
             "observer",
             "Inspect the recorded finding before deciding whether to resume.",
+        )
+    elif (
+        cause.startswith(("soft limit", "budget."))
+        or cause == "time limit"
+        or case.get("budgetReview")
+    ):
+        code, kind, action = (
+            "U04",
+            "soft_budget",
+            "Use the formal handoff and its continuation checks, not the archived budget request.",
         )
     else:
         code, kind, action = (
@@ -133,7 +138,7 @@ def handoff(
         stages_left = [
             s for s in STAGES if s in unit["roster"]
         ]  # None of the old receipts certify a repair.
-    hard, soft, _ = remaining(case, unit, stage)
+    allowance = round_limits(unit)
     refs = [r["detail"] for r in case["receipts"].values() if r.get("detail")]
     refs.extend(p["result"] for p in progress if p.get("result"))
     if detail:
@@ -144,7 +149,6 @@ def handoff(
     review = case.get("budgetReview")
     if review:
         refs.extend(f["ref"] for f in review["facts"])
-    start = case.get("grant", {}).get("start", 0)
     history = case.get("history", [])
     last = history[-1] if history else {}
     journal = last.get("journal", {})
@@ -179,36 +183,24 @@ def handoff(
         or kind == "observer"
         else None,
         "remaining": stages_left,
-        "stepsLeft": max(0, min(hard["steps"], soft.get("steps", math.inf))),
+        "stepsLeft": allowance["steps"],
         "usage": {
             "lastAttempt": {
                 k: last[k]
                 for k in ("steps", "seconds", "tokens", "applied_budget", "stepsReserved")
                 if k in last
             },
-            "round": {s: usage(case, s, start) for s in unit["roster"]},
             "total": {s: usage(case, s) for s in unit["roster"]},
-            "roundLimits": {
-                d: case.get("grant", {}).get(d, unit["budget"][d])
-                for d in ("steps", "seconds")
-                if unit["budget"].get("adaptive_" + d)
-            },
-            "attemptLimit": MAX_ATTEMPTS,
-            "repairLimit": MAX_REPAIRS,
-            "roundRepairs": case["repairs"] - case.get("grant", {}).get("repairs", 0),
+            "roundLimits": allowance,
             "repairs": case["repairs"],
         },
         "finding": finding,
         "budgetReview": review,
         "limits": list(limits),
-        "recommendation": (
-            "Stop; this frozen unit cannot run."
-            if terminal
-            else "Main must explicitly continue, pause or stop; continue requires a new retained fact."
-            if review
-            else action
-        ),
-        "nextOwner": "Main" if terminal or review else unit["roster"][next_stage]["expert"],
+        "recommendation": "Stop; this frozen unit cannot run." if terminal else action,
+        "nextOwner": "Main"
+        if terminal or code in ("U06", "U08")
+        else unit["roster"][next_stage]["expert"],
         "nextExpert": None
         if terminal
         else expert
@@ -218,8 +210,8 @@ def handoff(
         "confirmation": (
             "new_plan_required"
             if terminal
-            else "budget_decision"
-            if review
+            else "formal_handoff"
+            if code == "U04"
             else "one_evidence_supplement"
             if automatic
             else "explicit_resume"
@@ -327,7 +319,7 @@ def restore(key, plan):
         for event in grants:
             for d, quote in event.get("changes", {}).items():
                 if (
-                    d not in DIMENSIONS
+                    d not in MAX_DIMENSION
                     or type(quote.get("new")) is not int
                     or not 1 <= quote["new"] <= MAX_DIMENSION[d]
                     or quote.get("source") not in ("adaptive", "fixed")

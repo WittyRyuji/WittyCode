@@ -229,6 +229,92 @@ def _handoff(**updates):
     }
 
 
+def test_frozen_rounds_and_repairs_keep_usage_but_do_not_deduct_the_next_allowance():
+    from types import SimpleNamespace
+
+    from core.fusion.plan import verification_case
+    from core.fusion.recovery import ledger
+    from tests.test_fusion_recovery_decisions import decisions
+
+    unit = {
+        "id": "stock",
+        "budget": {"high": 5, "seconds": MAX_SECONDS},
+        "roster": {"worker": {"expert": "author"}, "runner": {"expert": "checker"}},
+    }
+    case = {
+        "revision": 4,
+        "next": "runner",
+        "receipts": {},
+        "paused": "time limit",
+        "attempts": {"worker": 4, "runner": 4},
+        "spent": {"worker": 20, "runner": 20},
+        "history": [{"stage": "runner", "steps": 5, "seconds": MAX_SECONDS} for _ in range(4)],
+        "repairs": 3,
+        "budgetReview": {"facts": [{"ref": "previous"}]},
+        "budgetRequest": {"id": "old", "status": "pending"},
+    }
+    changes = []
+    controls = decisions({"activated": True, "cases": {"stock": case}}, changes)
+    assert not controls.questions() and not ledger.awaiting_user(case)
+    assert not controls.answer_question("old", None) and not changes
+    pause = verification_case.handoff(case, unit, "runner", expert="checker")
+    assert pause["diagnostic"] == "U04" and pause["confirmation"] == "formal_handoff"
+    assert pause["usage"]["roundLimits"] == {"steps": 5, "seconds": MAX_SECONDS}
+    assert pause["usage"]["total"]["runner"] == {
+        "steps": 20,
+        "seconds": MAX_SECONDS * 4,
+        "attempts": 4,
+    }
+    assert pause["evidenceRefs"] == ["previous"] and pause["nextExpert"] == "checker"
+    report = SimpleNamespace(status="concerns", summary="Incorrect total", evidence=["count"])
+    verification_case.advance(
+        case,
+        unit,
+        "runner",
+        report,
+        accepted=True,
+        interrupted=False,
+        reason="",
+        steps=1,
+        expert="checker",
+    )
+    repair = verification_case.handoff(case, unit, "runner", expert="checker")
+    assert repair["diagnostic"] == "U03" and repair["nextOwner"] == "author"
+    assert repair["usage"]["repairs"] == 4 and repair["stepsLeft"] == 5
+    assert repair["remaining"] == ["worker", "runner"] and repair["nextRevision"] == 5
+
+
+def test_frozen_seat_continues_past_four_productive_handoffs(tmp_path):
+    async def scenario():
+        async with _fusion(tmp_path) as (main, fake):
+            _manual_steps(main)
+            api, task, initial = await _order(main, fake)
+            for turn in range(4):
+                todo = [f"item {n}" for n in range(turn, 4)]
+                fake.script(
+                    call("list_dir", {"directory_path": "."}, call_id=f"read{turn}"),
+                    call("budget_handoff", _handoff(remaining=todo), call_id=f"close{turn}"),
+                )
+                assert (await api.task_push(task) if turn == 0 else await api.resume(1, task)) == 0
+                result = await _result(api, task, turn)
+                assert result["handoff"]["remaining"] == todo
+                reminder = api.budget_reminder()
+                assert "U04 budget.steps" in reminder and "resume(1" in reminder
+                assert api.task_budget(task, 0, result) == [0, initial]
+            fake.script(say("Four."))
+            assert await api.resume(1, task) == 0
+            assert (await _result(api, task, 4))["outcome"] == "completed"
+            with api.store.transaction() as db:
+                assert tuple(
+                    db.execute(
+                        "SELECT COUNT(*),COUNT(DISTINCT session),COUNT(DISTINCT professor) FROM delivery_bindings WHERE task=?",
+                        (task,),
+                    ).fetchone()
+                ) == (5, 1, 1)
+
+    asyncio.run(scenario())
+
+
 def test_forced_handoff_follows_settlement_and_is_separately_accounted(tmp_path, monkeypatch):
     from core.fusion.task.task_get_result import total_usage
     from core.fusion.task import work_policy

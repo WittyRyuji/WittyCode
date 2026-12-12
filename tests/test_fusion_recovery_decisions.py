@@ -9,8 +9,6 @@
 from copy import deepcopy
 from types import SimpleNamespace
 
-import pytest
-
 from core.fusion.recovery.decisions import RecoveryDecisions
 from core.harness.command_call import ASK, DENY, Call
 from core.prompt.interaction import ActionView
@@ -22,7 +20,6 @@ def decisions(plan, changed):
         closing=lambda: False,
         update=lambda owner, **fields: owner.update(fields),
         changed=lambda: changed.append(True),
-        limits=pytest.fail,
     )
 
 

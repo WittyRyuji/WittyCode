@@ -170,10 +170,9 @@ def pending_permissions(owner):
 
 
 def awaiting_user(case):
-    return any(
-        (case.get(field) or {}).get("status") == "pending"
-        for field in ("budgetRequest", "recoveryRequest")
-    ) or any(pending_permissions(case))
+    return (case.get("recoveryRequest") or {}).get("status") == "pending" or any(
+        pending_permissions(case)
+    )
 
 
 def waiting(owner):

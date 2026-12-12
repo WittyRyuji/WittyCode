@@ -96,6 +96,23 @@ async def _crash(root, mode):
         ids = {"main": main.session_id}
         if mode.startswith("frozen"):
             ids["plan"], ids["expert"] = _frozen(main, incomplete=mode == "frozen_pending")
+            if mode == "frozen_review":
+                key = ids["plan"]
+                case = main.active_team.registry.plans[key]["cases"]["stock"]
+                review = ledger.digest([key, "stock", 1, "worker", 1])
+                case["budgetReview"] = {
+                    "id": review,
+                    "stage": "worker",
+                    "thresholds": ["steps"],
+                    "facts": [],
+                }
+                event = {"review": review, "stage": "worker", "revision": 1}
+                case["budgetRequest"] = {
+                    "id": "fusion-budget-" + ledger.digest([key, "stock", event]),
+                    "event": event,
+                    "status": "pending",
+                }
+                main.active_team.checkpoint()
         else:
             api, task, _ = await _order(main, fake, paths=("delivery.txt",))
             ids["task"] = task
@@ -132,6 +149,7 @@ def _stamp(path):
     "mode",
     [
         "frozen_report",
+        "frozen_review",
         "frozen_pending",
         "claimed",
         "during_edit",
@@ -166,7 +184,10 @@ def test_restart_reconciles_only_its_own_archived_attempt(tmp_path, mode, monkey
                     if mode.startswith("frozen"):
                         case = team.registry.plans[ids["plan"]]["cases"]["stock"]
                         assert case["spent"] == {"worker": 4}
-                        if mode == "frozen_report":
+                        if mode == "frozen_review":
+                            assert case["budgetRequest"]["status"] == "stale"
+                            assert not ledger.awaiting_user(case) and not case["budgetReview"]
+                        if mode != "frozen_pending":
                             assert case["next"] == "runner" and not case["paused"]
                             assert case["receipts"]["worker"]["expert"] == ids["expert"]
                             assert team.registry.agents[ids["expert"]].status == "done"
