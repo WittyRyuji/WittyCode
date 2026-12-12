@@ -1630,10 +1630,10 @@ def test_a_note_is_written_and_the_memory_switched_off_from_the_settings(tmp_pat
         )
         await rig.wait_for(".mem-engine", 0)
         await rig.click(".settings-body .field .switch", 0)
-        await rig.wait_for(".mem-engine", 3)
+        await rig.wait_for(".mem-engine", 4)
         await rig.click(".mem-engine .switch", 1)
         await wait_for(
-            lambda: rig.core.settings.memory_engines == ["chatgpt", "factory"],
+            lambda: rig.core.settings.memory_engines == ["chatgpt", "factory", "antigravity"],
             message="the engine switch to reach the settings",
         )
         await rig.finish()

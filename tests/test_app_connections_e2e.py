@@ -174,7 +174,12 @@ def test_qt_factory_menu_uses_the_native_peer_and_not_the_own_loop(tmp_path):
             await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "共享记忆")
-            assert await rig.texts(".mem-engine") == ["WittyHarness", "Devin", "Factory"]
+            assert await rig.texts(".mem-engine") == [
+                "WittyHarness",
+                "Devin",
+                "Factory",
+                "Antigravity",
+            ]
         finally:
             await rig.finish()
 

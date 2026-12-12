@@ -490,7 +490,7 @@ await page.close();
 // accounts and models: WittyCode's own engine, Devin and the API providers, no other program's
 page = await openPage(`${index}?scene=done&settings=providers&theme=dark&review=0`);
 await page.waitFor("!!document.querySelector('.grok-card')", 3000);
-ok("the page has the own-loop providers, Grok subscription, Devin and optional Factory CLI", await page.eval("document.querySelectorAll('.providers .pcard').length === 5 && document.querySelector('.factory-card').textContent.includes('Factory CLI（可选）')"));
+ok("the page has the own-loop providers, Grok subscription, Devin and optional Factory and Antigravity CLIs", await page.eval("document.querySelectorAll('.providers .pcard').length === 6 && document.querySelector('.factory-card').textContent.includes('Factory CLI（可选）') && document.querySelector('.antigravity-card').textContent.includes('Antigravity CLI（可选）')"));
 ok("Grok subscription discloses the OAuth client, Harness path and separate API Key billing", await page.eval("(() => { const text = document.querySelector('.grok-card').textContent; return ['实验性', 'WittyCode Harness', '不会自动改用 API Key', 'Grok Build'].every(s => text.includes(s)); })()"));
 ok("API Provider is the last account/model card", await page.eval("document.querySelector('.providers > .pcard:last-child h4')?.textContent === 'API Provider'"));
 ok("no console errors (accounts page)", page.consoleErrors().length === 0);
@@ -650,7 +650,7 @@ await page.close();
 
 page = await openPage(`${index}?scene=done&settings=providers&chatgpt=signed-out&theme=dark&review=0`);
 await page.waitFor("!!document.querySelector('.grok-card')", 3000);
-ok("the page has five cards including Grok subscription and optional Factory CLI", await page.eval("document.querySelectorAll('.providers .pcard').length === 5"));
+ok("the page has six cards including Grok subscription and optional Factory and Antigravity CLIs", await page.eval("document.querySelectorAll('.providers .pcard').length === 6"));
 ok("ChatGPT Plan starts signed out, with OpenAI's wording on a black button", await page.eval("document.querySelector('.pcard:nth-child(1)').textContent.includes('ChatGPT Plan') && document.querySelector('.pcard:nth-child(1) .pstate.off')?.textContent.includes('未登录') && document.querySelector('.pcard:nth-child(1) .btn.chatgpt-btn').textContent.trim() === 'Continue with ChatGPT' && getComputedStyle(document.querySelector('.pcard:nth-child(1) .btn.chatgpt-btn')).backgroundColor === 'rgb(0, 0, 0)'"));
 await page.click(".pcard:nth-child(1) .btn.chatgpt-btn");
 await page.waitFor("document.querySelector('.pcard:nth-child(1)').textContent.includes('正在等你在浏览器里完成登录')", 2000);
@@ -883,16 +883,16 @@ const noteTitles = () => page.eval("[...document.querySelectorAll('.mem-note .me
 const notice = () => page.eval("document.querySelector('.notice-text')?.textContent ?? ''");
 ok("the settings have a memory page, with the number of new notes on its tab", await page.eval("(() => { const n = [...document.querySelectorAll('.snav')].find(e => e.textContent.includes('共享记忆')); return !!n && n.classList.contains('on') && n.querySelector('.snav-badge')?.textContent === '5' && document.querySelector('.settings-body h2').textContent === '共享记忆'; })()"));
 ok("the sidebar's memory button carries the same number: two new notes and three notes for the weekly review", await page.eval("document.querySelector('.foot-btn .foot-badge')?.textContent === '5'"));
-ok("the switches: on, for WittyHarness, Devin and Factory, and for the two ways notes get written by the application itself", await page.eval("(() => { const on = [...document.querySelectorAll('.settings-body .field .switch')].map((e) => e.getAttribute('aria-checked')); return on.length === 7 && on.every((v) => v === 'true') && [...document.querySelectorAll('.mem-engine')].map((e) => e.textContent.trim()).join() === 'WittyHarness,Devin,Factory'; })()"));
+ok("the switches: on, for WittyHarness, Devin, Factory and Antigravity, and for the two ways notes get written by the application itself", await page.eval("(() => { const on = [...document.querySelectorAll('.settings-body .field .switch')].map((e) => e.getAttribute('aria-checked')); return on.length === 8 && on.every((v) => v === 'true') && [...document.querySelectorAll('.mem-engine')].map((e) => e.textContent.trim()).join() === 'WittyHarness,Devin,Factory,Antigravity'; })()"));
 await page.click(".mem-engine .switch", 1);
-ok("an engine can be left out", await page.eval("[...document.querySelectorAll('.mem-engine .switch')].map((e) => e.getAttribute('aria-checked')).join() === 'true,false,true'"));
+ok("an engine can be left out", await page.eval("[...document.querySelectorAll('.mem-engine .switch')].map((e) => e.getAttribute('aria-checked')).join() === 'true,false,true,true'"));
 await page.click(".mem-engine .switch", 1);
 await page.click('.switch[aria-label="新会话开头带上相关笔记"]');
 ok("the notes that bear on a message can be left out of the messages", await page.eval("document.querySelector('.switch[aria-label=\"新会话开头带上相关笔记\"]').getAttribute('aria-checked') === 'false'"));
 await page.click('.switch[aria-label="新会话开头带上相关笔记"]');
 await page.click('.switch[aria-label="说了记住就直接记下"]');
 await page.click('.switch[aria-label="自动记笔记，每周回顾一次"]');
-ok("a message that says remember, and the notes the application writes by itself after a turn, can each be switched off", await page.eval("(() => { const s = [...document.querySelectorAll('.settings-body .field .switch')]; return s[5].getAttribute('aria-checked') === 'false' && s[6].getAttribute('aria-checked') === 'false' && /说了「记住」就直接记下/.test(document.querySelectorAll('.settings-body .field')[3].textContent) && /自动记笔记，每周回顾一次/.test(document.querySelectorAll('.settings-body .field')[4].textContent); })()"));
+ok("a message that says remember, and the notes the application writes by itself after a turn, can each be switched off", await page.eval("(() => { const s = [...document.querySelectorAll('.settings-body .field .switch')]; return s[6].getAttribute('aria-checked') === 'false' && s[7].getAttribute('aria-checked') === 'false' && /说了「记住」就直接记下/.test(document.querySelectorAll('.settings-body .field')[3].textContent) && /自动记笔记，每周回顾一次/.test(document.querySelectorAll('.settings-body .field')[4].textContent); })()"));
 await page.click('.switch[aria-label="说了记住就直接记下"]');
 await page.click('.switch[aria-label="自动记笔记，每周回顾一次"]');
 await page.click(".settings-body .field .switch", 0);
