@@ -33,6 +33,7 @@ class MainTurnProtocol(FusionProtocol):
         self._results = driver.pending_results
         self._stop_signal: asyncio.Future[None] | None = None
         self.flow = None
+        self.refresh_card = None
         super().__init__(store, driver, owner=owner, user_turn=turn, notify=self._receive)
 
     def budget_reminder(self) -> str:
@@ -81,8 +82,12 @@ class MainTurnProtocol(FusionProtocol):
             self._stop_signal.set_result(None)
 
     def _receive(self, value: dict[str, Any]) -> None:
-        if self.stopped:
-            return  # The ledger still owns settlement; no follow-up checks or stale notices.
+        if not self.stopped:
+            self._track(value)
+        if self.refresh_card is not None and value["event"] in ("turn_started", "turn_ended"):
+            self.refresh_card(value["task_id"])
+
+    def _track(self, value: dict[str, Any]) -> None:
         if value["event"] == "turn_started":
             self._waiting.add((value["task_id"], value["run_turn"]))
         elif value["event"] == "turn_ended":

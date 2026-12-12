@@ -981,7 +981,8 @@
       "test_fusion_model_menus_respect_visibility_and_include_devin",
       "test_fusion_settings_multi_pools_and_expert_editor_use_real_bridge",
       "test_submitted_message_leaves_composer_while_fusion_handoff_is_blocked",
-      "test_the_step_band_saves_as_one_group_in_fusion_settings"
+      "test_the_step_band_saves_as_one_group_in_fusion_settings",
+      "test_work_order_card_shows_settled_rounds_and_last_handoff"
     ],
     "tests/test_app_fusion_menu_e2e.py": [
       "test_fusion_is_first_in_model_menu_and_normal_model_exits_the_selection"

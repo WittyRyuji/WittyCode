@@ -77,6 +77,7 @@ class ExpertRoster:
                     else agent.agent_model,
                     "effort": agent.agent_effort,
                     "task": agent.task,
+                    **({"workOrder": card} if (card := getattr(agent, "work_order", None)) else {}),
                     "status": agent.status,
                     "tokens": usage_json(tokens),
                     "fusionState": getattr(record, "status", None),

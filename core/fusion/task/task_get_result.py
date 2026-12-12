@@ -51,6 +51,54 @@ def _stored_result(facts: Mapping[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _handoff(db, task_id, run_turn):
+    row = db.execute(
+        "SELECT completed,remaining,evidence,next,need_steps,reason,confirmed FROM handoffs WHERE task=? AND run_turn=?",
+        (task_id, run_turn),
+    ).fetchone()
+    if row is None:
+        return None
+    data = {**dict(row), "confirmed": bool(row["confirmed"])}
+    for field in ("completed", "remaining", "evidence"):
+        data[field] = json.loads(row[field])
+    return data
+
+
+def order_card(db, owner, task_id, professor, session):
+    """Project only accepted runs and settled usage, including the latest earlier handoff."""
+    current, last = db.execute(
+        """SELECT MAX(d.run_turn),MAX(h.run_turn) FROM tasks t JOIN plans p ON p.id=t.plan
+           JOIN dispatch d ON d.task=t.id LEFT JOIN handoffs h USING(task,run_turn)
+           WHERE p.owner=? AND t.id=? AND t.professor=? AND t.session=?""",
+        (owner, task_id, professor, session),
+    ).fetchone()
+    if current is None:
+        return None
+    card = {
+        "continuations": current,
+        "handoff": _handoff(db, task_id, last) if last is not None else None,
+        "round": None,
+        "wrapup": None,
+    }
+    for row in db.execute(
+        """SELECT COALESCE(u.kind,'round') AS kind,
+                  SUM(COALESCE(u.steps,json_extract(r.facts,'$.usage.steps'))) AS steps,
+                  SUM(COALESCE(u.seconds,json_extract(r.facts,'$.usage.seconds'))) AS seconds,
+                  SUM(CASE WHEN u.kind IS NULL THEN json_extract(r.facts,'$.usage.tokens') ELSE u.tokens END) AS tokens,
+                  MIN(COALESCE(u.tokens_known,0)) AS known
+           FROM results r LEFT JOIN usage_ledger u USING(task,run_turn)
+           WHERE r.task=? GROUP BY COALESCE(u.kind,'round')""",
+        (task_id,),
+    ):
+        card[row["kind"]] = {
+            "steps": row["steps"],
+            "seconds": row["seconds"],
+            "tokens": row["tokens"],
+            "tokensKnown": bool(row["known"]),
+        }
+    return card
+
+
 def _result_view(
     db: sqlite3.Connection,
     task: sqlite3.Row,
@@ -64,14 +112,8 @@ def _result_view(
     ).fetchone()
     if usage is not None:
         data["usage"] = {**data["usage"], **dict(usage)}
-    handoff = db.execute(
-        "SELECT completed,remaining,evidence,next,need_steps,reason,confirmed FROM handoffs WHERE task=? AND run_turn=?",
-        (task["id"], run_turn),
-    ).fetchone()
-    if handoff:
-        data["handoff"] = {**dict(handoff), "confirmed": bool(handoff["confirmed"])}
-        for key in ("completed", "remaining", "evidence"):
-            data["handoff"][key] = json.loads(handoff[key])
+    if handoff := _handoff(db, task["id"], run_turn):
+        data["handoff"] = handoff
         data["remaining"] = data["handoff"]["remaining"]
         if not data["completed"]:
             data["completed"] = data["handoff"]["completed"]

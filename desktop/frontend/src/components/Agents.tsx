@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, UsersRound, X } from "lucide-react";
-import type { AgentInfo, Session, Usage } from "../../types";
+import type { AgentInfo, Session, Usage, WorkOrderCard, WorkOrderUsage } from "../../types";
 import { currentSession, useStore } from "../store";
 import { AGENT_STATE, groupAgents } from "../lib/agentTeam";
 import { dragonIdentity, dragonPalette } from "../lib/dragonSprites";
@@ -112,6 +112,35 @@ function AgentTokens({ tokens }: { tokens: Usage }) {
   );
 }
 
+function OrderUsage({ label, usage }: { label: string; usage: WorkOrderUsage }) {
+  const tokens = usage.tokens === null ? "Token 未知" : `${usage.tokensKnown ? "" : "至少 "}${usage.tokens.toLocaleString()} Token`;
+  return <div className="agent-order-usage num">
+    <span>{label}</span>
+    <span>{[usage.steps !== null && `${usage.steps} 步`, usage.seconds !== null && `${usage.seconds} 秒`, tokens].filter(Boolean).join(" · ")}</span>
+  </div>;
+}
+
+const BUDGET_REASONS: Record<string, string> = { "budget.steps": "步数用完", "budget.seconds": "时间用完", "budget.tokens": "Token 额度不足或用量未知" };
+
+function AgentOrder({ card }: { card: WorkOrderCard }) {
+  const handoff = card.handoff;
+  return <section className="agent-order" aria-label="工单用量与交接">
+    <div className="agent-order-heading"><strong>工单用量</strong><span className="num">续派 {card.continuations} 次</span></div>
+    {card.round ? <OrderUsage label="执行累计" usage={card.round} /> : <div className="agent-order-usage">首轮尚未结算</div>}
+    {card.wrapup && <OrderUsage label="收尾（另计）" usage={card.wrapup} />}
+    {handoff && <details>
+      <summary>最近交接 · {BUDGET_REASONS[handoff.reason] ?? handoff.reason} · {handoff.confirmed ? "专家已确认" : "主机记录，专家未确认"}</summary>
+      <div className="agent-order-handoff selectable">
+        {handoff.completed.length > 0 && <div><b>已完成</b>{handoff.completed.join("；")}</div>}
+        {handoff.remaining.length > 0 && <div><b>当时待办</b>{handoff.remaining.join("；")}</div>}
+        <div><b>下一步</b>{handoff.next}</div>
+        {handoff.need_steps !== null && <div><b>专家估计</b>{handoff.need_steps} 步</div>}
+        {handoff.evidence.length > 0 && <div><b>证据</b>{handoff.evidence.join("\n")}</div>}
+      </div>
+    </details>}
+  </section>;
+}
+
 /** The right-hand panel: one sub-agent's run, live, with its questions (an approval is answered here). */
 export function AgentPanel() {
   const panel = useStore((s) => s.agentPanel);
@@ -202,6 +231,7 @@ export function AgentPanel() {
         <span className={`agent-state ${agent.status}`}>{state.text}</span>
       </header>
       {agent.task && <AgentTask key={`${session.id}::${agent.id}`} task={agent.task} />}
+      {agent.workOrder && <AgentOrder key={runId} card={agent.workOrder} />}
       {canManage && <div className="agentpanel-actions">
         {(agent.fusionState === "interrupted" || agent.fusionState === "failed") && <button type="button" className="btn small" onClick={() => openDialog({
           title: "允许原专家继续？", body: "上次结果可能不完整，请先检查工作区和执行记录。确认不会自动重做；之后由主代理决定下一步。",

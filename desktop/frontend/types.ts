@@ -251,6 +251,28 @@ export interface PendingHandoff {
   to: string;
 }
 
+export interface WorkOrderUsage {
+  steps: number | null;
+  seconds: number | null;
+  tokens: number | null;
+  tokensKnown: boolean;
+}
+
+export interface WorkOrderCard {
+  continuations: number;
+  round: WorkOrderUsage | null;
+  wrapup: WorkOrderUsage | null;
+  handoff: {
+    confirmed: boolean;
+    reason: string;
+    completed: string[];
+    remaining: string[];
+    next: string;
+    evidence: string[];
+    need_steps: number | null;
+  } | null;
+}
+
 /** A sub-agent an engine started for the conversation: its own thread, shown in the side panel. */
 export interface AgentInfo {
   /** its thread id */
@@ -261,6 +283,7 @@ export interface AgentInfo {
   effort: string;
   /** what it was asked */
   task: string;
+  workOrder?: WorkOrderCard;
   /** its cumulative token usage, when reported */
   tokens: Usage | null;
   /** `waiting`: it asks the user something (an approval), in its panel */

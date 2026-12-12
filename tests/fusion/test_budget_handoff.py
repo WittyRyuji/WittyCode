@@ -268,6 +268,15 @@ def test_forced_handoff_follows_settlement_and_is_separately_accounted(tmp_path,
             assert result["handoff"] == {**data, "confirmed": True}
             assert result["remaining"] == data["remaining"]
             assert result["wrapup"]["tokens"] == 70 and result["wrapup"]["steps"] == 1
+            view = next(v for v in team.agents.values() if v.record.workstream == task)
+            card = view.work_order
+            assert card["continuations"] == 0 and card["handoff"] == result["handoff"]
+            for key, tokens in (("round", 15), ("wrapup", 70)):
+                assert card[key]["tokensKnown"] and card[key]["tokens"] == tokens
+                assert card[key]["seconds"] == result["usage" if key == "round" else key]["seconds"]
+            view.work_order = None
+            team.orders.refresh_cards()
+            assert view.work_order == card
             with api.store.transaction() as db:
                 assert total_usage(db, task)["tokens"] == 15
                 saved = json.loads(
@@ -367,6 +376,10 @@ def test_explicit_token_bound_stops_before_tools_and_closes_once(tmp_path, known
             assert await api.task_push(task) == 0
             result = await _result(api, task)
             assert result["reason"] == "budget.tokens" and result["handoff"]["confirmed"], result
+            card = next(v.work_order for v in main.agents.values() if v.record.workstream == task)
+            assert card["round"]["tokensKnown"] is known
+            assert card["round"]["tokens"] == (15 if known else None)
+            assert card["wrapup"]["tokensKnown"] and card["wrapup"]["tokens"] == 34
             assert (
                 result["usage"]["tokens_known"] == int(known) and result["wrapup"]["tokens"] == 34
             )

@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import logging
 from functools import cached_property, partial
 from typing import TYPE_CHECKING
 
@@ -18,7 +19,8 @@ from core.fusion.task import order_checkpoint
 from core.fusion.reference import profiles
 from core.provider.sources import GROK_PREFIX, native_model
 from core.fusion.check.checks import Checks
-from core.fusion.task.job_store import JobStore
+from core.fusion.task.job_store import DomainError, JobStore
+from core.fusion.task.task_get_result import order_card
 from core.fusion.turn.main_turn import MainTurnProtocol
 from core.fusion.team.policy import FusionError
 from core.fusion.task.prepare_order import prepare_order
@@ -119,14 +121,44 @@ class MainOrders:
         return self._operations
 
     @cached_property
+    def _path(self):
+        return (
+            self._main.manager.sessions.outputs(self._main.session_id).root.parent
+            / "work_orders.sqlite"
+        )
+
+    @cached_property
     def store(self) -> JobStore:
-        root = self._main.manager.sessions.outputs(self._main.session_id).root.parent
-        return JobStore(root / "work_orders.sqlite")
+        return JobStore(self._path)
+
+    def refresh_cards(self, task_id: str | None = None) -> None:
+        """Refresh at receipt boundaries, not on every streaming UI render."""
+        views = [
+            view
+            for view in self._runtime.agents.values()
+            if view.record.stage == "work_order"
+            and (task_id is None or view.record.workstream == task_id)
+        ]
+        if not views or not self._path.is_file():
+            return
+        try:
+            with self.store.transaction() as db:
+                for view in views:
+                    record = view.record
+                    view.work_order = order_card(
+                        db, self._main.session_id, record.workstream, record.id, record.session_id
+                    )
+        except DomainError:
+            logging.getLogger(__name__).warning("Could not refresh work-order usage", exc_info=True)
+            return
+        if task_id is not None:
+            self._main._changed()
 
     def for_turn(self, turn: str) -> MainTurnProtocol:
         if self._bound is None or self._bound.user_turn != turn:
             self._operations = None
             self._bound = MainTurnProtocol(self.store, self.driver, self._main.session_id, turn)
+            self._bound.refresh_card = self.refresh_cards
             self._bound.project = self._main.project
             self._bound.user_quote_turn = self._main.transcript.user_quote_turn
             if self._runtime.gates.on("v3"):

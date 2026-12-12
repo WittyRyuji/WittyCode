@@ -528,6 +528,97 @@ def test_configure_and_start_fusion_with_a_local_fake(tmp_path, monkeypatch):
     run(scenario())
 
 
+@pytest.mark.fusion_gates("v3")
+def test_work_order_card_shows_settled_rounds_and_last_handoff(tmp_path):
+    from tests.fake_responses import usage
+    from tests.test_fusion_detail_flow import action, proposal
+    from tests.test_fusion_v12_main_e2e import _receipt, _task
+
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        try:
+            for key, value in {
+                "fusionMain": "chatgpt:gpt-6.1-sol",
+                "fusionWorkers": ["chatgpt:gpt-6-luna"],
+                "fusionLight": "chatgpt:gpt-6-luna",
+                "fusionSteps": {"min": 1, "minAdaptive": False, "max": 1, "maxAdaptive": False},
+            }.items():
+                await rig.core.call("settings.set", {"key": key, "value": value})
+            await select_fusion(rig)
+            (rig.project / "design.txt").write_text("inventory = 4", encoding="utf-8")
+            plan = proposal(1)
+            plan["tasks"][0]["goal"] = "核对库存报告"
+
+            def after_push(body):
+                if not isinstance(body.get("tool_choice"), dict):
+                    return say("正在核对。")
+                return call(
+                    "budget_handoff",
+                    {
+                        "completed": [],
+                        "remaining": ["核对清单中的四件库存"],
+                        "next": "对照原始记录确认数量",
+                        "reason": "budget.steps",
+                        "need_steps": 1,
+                        "evidence": [],
+                    },
+                    used=usage(8, 3),
+                )
+
+            rig.plan.script(
+                action(
+                    "declare_topic",
+                    "declare",
+                    intent="execute",
+                    topic="Inventory",
+                    discussion=False,
+                ),
+                action("plan_init", "plan", goal="核对库存", constraints=plan),
+                lambda body: action("task_join", "join", task_id=_task(body)),
+                lambda body: action("task_budget", "budget", task_id=_task(body), is_newrun=1),
+                lambda body: action("task_push", "push", task_id=_task(body)),
+                call("list_dir", {"directory_path": "."}, used=usage(20, 5)),
+                after_push,
+                after_push,
+                lambda body: action("task_get_result", "read", task_id=_task(body), run_turn=0),
+                lambda body: action(
+                    "task_budget",
+                    "again",
+                    task_id=_task(body),
+                    is_newrun=0,
+                    last_run_result=_receipt(body, "read")[1],
+                ),
+                lambda body: action("resume", "resume", typeid=1, id=_task(body)),
+                say("共四件。", used=usage(50, 4)),
+                say("核对中。"),
+                lambda body: action("task_get_result", "final", task_id=_task(body), run_turn=1),
+                say("已核对，共四件。"),
+            )
+            await rig.send("请核对库存")
+            await rig.wait_text(".transcript", "已核对，共四件。")
+            await rig.click(".agent-history-toggle")
+            await rig.click_text(".agent-chip", "核对库存报告")
+            await rig.wait_text(".agent-order", "续派 1 次")
+            rows = await rig.texts(".agent-order-usage")
+            assert "执行累计" in rows[0] and "2 步" in rows[0] and "79 Token" in rows[0], rows
+            assert "收尾（另计）" in rows[1] and "1 步" in rows[1] and "11 Token" in rows[1], rows
+            await rig.click(".agent-order summary")
+            await rig.wait_text(
+                ".agent-order details[open] .agent-order-handoff", "对照原始记录确认数量", timeout=4
+            )
+            assert await rig.js(
+                "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector('.agent-order-handoff').offsetHeight > 0))))"
+            )
+            assert "专家已确认" in await rig.text(".agent-order summary")
+            assert "核对清单中的四件库存" in await rig.text(".agent-order-handoff")
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".agentpanel", Path(evidence) / "fusion-order-card.png")
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
 @pytest.mark.parametrize(
     ("gesture", "outcome"),
     [("enter", "done"), ("click", "done"), ("click", "stop"), ("enter", "fail")],
@@ -833,7 +924,8 @@ def test_the_step_band_saves_as_one_group_in_fusion_settings(tmp_path):
             await rig.wait_for(button, 1)
             await rig.wait_for(seconds + " .step-save", 1)
             copy = await rig.js('document.querySelector(".settings").textContent')
-            assert "续跑不会清零" in copy and "普通对话不受这个范围限制" in copy
+            assert "每位专家每轮使用手填秒数，等待审批不计时" in copy
+            assert "续派时重新计算" in copy and "普通对话不受这个范围限制" in copy
             box = steps + ' input[aria-label="委派最小步数 Adaptive"]'
             low = steps + ' input[aria-label="委派最小步数"]'
             hi_box = steps + ' input[aria-label="委派最大步数 Adaptive"]'

@@ -153,11 +153,11 @@ export function FusionSettings() {
       <Field label="成本与质量倾向" hint="按已有的参考成本和质量给可用候选模型排序：0 是成本优先，100 是质量优先。不改变已绑定的工单，不承诺价格、结果质量、费用上限或账单金额。">
         <PreferenceInput value={s.fusionPreference} onChange={(v) => set("fusionPreference", v)} />
       </Field>
-      <Field label="单个专家最长运行秒数" hint="Adaptive 为本次工单执行估时，不使用灰色数字。取消勾选可为同一工单设累计秒数上限，续跑不会清零。超时会停止本次执行，不会自动重派。">
+      <Field label="单个专家最长运行秒数" hint="Adaptive 为每轮执行估时。取消勾选后，每位专家每轮使用手填秒数，等待审批不计时。超时先收尾，主代理根据交接决定是否续派。">
         <TimeoutInput seconds={s.fusionMaxSeconds} adaptive={s.fusionMaxSecondsAdaptive}
           onSave={(seconds, adaptive) => set("fusionMaxSeconds", { seconds, adaptive })} />
       </Field>
-      <Field label="委派步数范围" hint="勾选 Adaptive 的一侧由 Fusion 估算，取消勾选则使用记住的手填值。手填最大步数是同一工单的累计上限；全局单轮步数上限仍生效。普通对话不受这个范围限制。">
+      <Field label="委派步数范围" hint="勾选 Adaptive 的一侧由 Fusion 估算。手填最大步数只限制每位专家的一轮，续派时重新计算；全局单轮步数上限仍生效。普通对话不受这个范围限制。">
         <FusionStepBudget min={s.fusionStepsMin} minAdaptive={s.fusionStepsMinAdaptive} max={s.fusionStepsMax} maxAdaptive={s.fusionStepsMaxAdaptive}
           onSave={(lo, loAd, hi, hiAd) => set("fusionSteps", { min: lo, minAdaptive: loAd, max: hi, maxAdaptive: hiAd })} />
       </Field>

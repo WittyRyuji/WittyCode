@@ -58,6 +58,7 @@ class AgentTeam:
         except FusionError as error:
             raise WittyFusionRestoreError("fusion.restore.owner") from error
         self.active, self.paused = (runtime, None) if enabled else (None, runtime)
+        runtime.orders.refresh_cards()
         if registry.plans:
             from core.fusion.recovery.checkpoint_evidence import reconcile
 

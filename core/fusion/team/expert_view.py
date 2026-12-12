@@ -28,6 +28,7 @@ class ExpertView:
     record: Expert
     empty: ExpertTranscript
     controller: TeamHost | None = None
+    work_order: dict | None = None
 
     @property
     def session_id(self) -> str:
