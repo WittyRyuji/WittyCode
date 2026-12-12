@@ -32,7 +32,7 @@ class FactorySessionProfile:
         tool_name=("name",),
         client_message=("messageId",),
         pdf_resources=True,
-        steer_capability=("_meta", "factory", "promptWhileRunning"),
+        steer_capability=source.steer_capability,
         terminal_exit_code=("_meta", "terminal_exit", "exit_code"),
     )
 
@@ -56,7 +56,7 @@ class FactoryWire:
 
     @property
     def request_cancellation(self):
-        return self.version == 2
+        return self.version == SOURCE_BY_ID["factory"].retract_version
 
     def turn_active(self, session_id):
         if self.version != 2:

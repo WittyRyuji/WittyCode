@@ -185,7 +185,7 @@
       ]
     },
     "P4": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
         "tests/test_devin_turns.py::test_shared_session_uses_the_injected_runtime_identity_for_an_actual_turn",
         "tests/test_acp_session_contract.py::test_profile_model_and_thought_keys_drive_configure_change_and_restore",
@@ -252,9 +252,11 @@
       ]
     },
     "P9": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
         "tests/architecture/test_backend_registry.py",
+        "tests/provider/test_steering.py",
+        "tests/provider/test_factory_v2.py::test_sdk_single_withdrawal_keeps_other_inputs_and_the_original_native_turn",
         "tests/test_session_identity.py::test_registered_engines_keep_the_existing_archive_row_keys",
         "tests/test_desktop_app.py::test_init_returns_the_projects_defaults_and_does_not_wait_for_the_slow_parts",
         "tests/test_fusion_backend_contract.py::test_registered_backend_can_become_main_without_a_second_engine_whitelist",
@@ -476,7 +478,8 @@
       "test_each_registered_source_has_a_display_entry_in_every_catalog",
       "test_grok_is_a_distinct_source_on_the_same_harness_without_changing_fusion_routing",
       "test_import_names_do_not_replace_runtime_or_memory_names",
-      "test_memory_labels_keep_historical_authors_and_unknown_author_features"
+      "test_memory_labels_keep_historical_authors_and_unknown_author_features",
+      "test_registry_describes_capability_sources_without_claiming_live_support"
     ],
     "tests/architecture/test_catalog.py": [
       "test_catalog_distinguishes_inventory_from_complete_acceptance",
@@ -2267,6 +2270,7 @@
       "test_verify_says_what_is_wrong_with_a_task"
     ],
     "tests/test_factory.py": [
+      "test_cold_sidebar_lists_all_factory_rows_without_starting_the_cli",
       "test_directory_ignores_late_model_reply_after_path_change",
       "test_explicit_binary_never_falls_through",
       "test_factory_acknowledged_first_prompt_survives_stop_and_restart_without_readding_draft",

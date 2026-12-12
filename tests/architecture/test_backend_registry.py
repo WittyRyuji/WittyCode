@@ -61,6 +61,38 @@ def test_grok_is_a_distinct_source_on_the_same_harness_without_changing_fusion_r
     assert native_model(model) == model
 
 
+def test_registry_describes_capability_sources_without_claiming_live_support():
+    from core.provider.antigravity.session import AntigravitySessionProfile
+    from core.provider.devin.session import DevinSessionProfile
+    from core.provider.factory.session import FactorySessionProfile
+
+    capabilities = {entry["id"]: entry["capabilities"] for entry in snapshot()["sources"]}
+    for source in SOURCES:
+        if source.engine == OWN_ENGINE:
+            assert capabilities[source.id] == {
+                "steering": "harness",
+                "retractBeforeAdmissionVersion": None,
+                "sessionList": "archive",
+            }
+    for native in (FactorySessionProfile(), DevinSessionProfile(), AntigravitySessionProfile()):
+        source = native.source
+        assert source is SOURCE_BY_ID[source.id]
+        assert native.extensions.steer_capability == source.steer_capability
+        assert capabilities[source.id]["steering"] == (
+            "initialize" if source.steer_capability else "undeclared"
+        )
+    assert capabilities["factory"] == {
+        "steering": "initialize",
+        "retractBeforeAdmissionVersion": 2,
+        "sessionList": "index",
+    }
+    assert (
+        capabilities["devin"]["sessionList"]
+        == capabilities["antigravity"]["sessionList"]
+        == "session/list"
+    )
+
+
 def test_memory_labels_keep_historical_authors_and_unknown_author_features():
     for author, expected in {
         "droid": "Droid",

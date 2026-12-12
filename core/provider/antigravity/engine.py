@@ -104,7 +104,7 @@ class AntigravityEngine(AcpSessions):
         async with self.metadata_connection() as client:
             while True:
                 result = await client.request(
-                    "session/list",
+                    self.session_profile.source.session_list,
                     {"cwd": str(Path(project).resolve()), **({"cursor": cursor} if cursor else {})},
                     timeout=30,
                 )

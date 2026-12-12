@@ -12,6 +12,12 @@ import { buildModelMenu } from "../src/components/modelMenu.ts";
 test("page seed is the Python registry and keeps sources, runtimes and historical authors distinct", () => {
   assert.deepEqual(backendRegistry(), readBackendRegistry());
   assert.equal(sourceOf("api:grok-subscription").id, "grok");
+  assert.equal(sourceOf("api:grok-subscription").capabilities.steering, "harness");
+  assert.deepEqual(sourceOf("factory").capabilities, {
+    steering: "initialize", retractBeforeAdmissionVersion: 2, sessionList: "index",
+  });
+  assert.equal(sourceOf("devin").capabilities.sessionList, "session/list");
+  assert.equal(sourceOf("antigravity").capabilities.steering, "undeclared");
   assert.equal(engineOfSource("api:grok-subscription"), engineOfSource("api:custom"));
   assert.equal(engineLabel("chatgpt"), "ChatGPT Plan");
   assert.equal(runtimeEngineLabel(engineOfSource("chatgpt")), "WittyHarness");

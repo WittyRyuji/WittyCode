@@ -210,6 +210,39 @@ def test_redetect_refreshes_the_catalog_only_when_enabled(tmp_path, monkeypatch,
     asyncio.run(scenario())
 
 
+def test_cold_sidebar_lists_all_factory_rows_without_starting_the_cli(tmp_path):
+    async def scenario():
+        writer, _, project = engine_for(tmp_path)
+        for i in range(51):
+            writer.index.save(
+                str(i),
+                {
+                    "project": str(project),
+                    "title": f"Task {i}",
+                    "created": 100 + i,
+                    "modified": 200 + i,
+                    "model": "demo-model",
+                },
+            )
+        await writer.close_all()
+        engine, settings, _ = engine_for(tmp_path)
+        before = engine.index.path.read_bytes()
+        core = assemble_desktop(settings, FakePlatform(), factory=engine, persist=False)
+        try:
+            await core.listings.refresh(str(project))
+            rows = core.sidebar.saved_for(project)
+            assert [row.id for row in rows] == [f"fy:{i}" for i in reversed(range(51))]
+            assert rows[-1].title == "Task 0" and rows[-1].model == "factory:demo-model"
+            assert rows[-1].created.timestamp() == 100 and rows[-1].modified.timestamp() == 200
+            assert [r.id for r in await engine.list_sessions(project, 2)] == ["50", "49"]
+            assert not engine.running and not (tmp_path / "peer").exists()
+            assert engine.index.path.read_bytes() == before
+        finally:
+            await core.shutdown()
+
+    asyncio.run(scenario())
+
+
 def test_native_wire_streams_and_restores_after_an_application_restart(tmp_path):
     async def scenario():
         engine, settings, project = engine_for(tmp_path)

@@ -228,7 +228,9 @@ class DevinEngine(AcpSessions):
             async with self.metadata_connection() as client:
                 for variant in cwd_variants(folder):
                     result = await client.request(
-                        "session/list", {"cwd": variant}, timeout=REQUEST_SECONDS
+                        self.session_profile.source.session_list,
+                        {"cwd": variant},
+                        timeout=REQUEST_SECONDS,
                     )
                     for raw in (
                         result.get("sessions") if isinstance(result, Mapping) else None

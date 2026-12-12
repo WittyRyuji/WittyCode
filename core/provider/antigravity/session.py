@@ -24,7 +24,9 @@ class AntigravitySessionProfile:
     spec_mode: str = "plan"
     side_level: str = "ask"
     account_field: str = ""
-    extensions: AcpExtensions = AcpExtensions(pdf_resources=True)
+    extensions: AcpExtensions = AcpExtensions(
+        pdf_resources=True, steer_capability=source.steer_capability
+    )
 
     @property
     def name(self) -> str:

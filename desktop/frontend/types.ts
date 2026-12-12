@@ -444,6 +444,11 @@ export interface BackendSource {
   permissionProfile: string;
   permissions: string[];
   defaultPermission: string;
+  capabilities: {
+    steering: "harness" | "initialize" | "undeclared";
+    retractBeforeAdmissionVersion: number | null;
+    sessionList: string;
+  };
 }
 
 export interface BackendRegistry {

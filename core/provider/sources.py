@@ -28,6 +28,16 @@ class Source:
     permissions: tuple[str, ...] = ("ask", "code", "full")
     default_permission: str = "code"
     import_label: str = ""
+    steer_capability: tuple[str, ...] = ()
+    retract_version: int | None = None
+    session_list: str = "archive"
+
+    @property
+    def steering(self) -> str:
+        """Describe the capability source, not the outcome of a live handshake."""
+        if self.engine == OWN_ENGINE:
+            return "harness"
+        return "initialize" if self.steer_capability else "undeclared"
 
 
 SOURCES = (
@@ -43,6 +53,8 @@ SOURCES = (
         permission_profile="acp",
         permissions=("ask", "plan", "code", "smart", "full"),
         import_label="Devin",
+        steer_capability=("_meta", "cognition.ai/midTurnPrompts"),
+        session_list="session/list",
     ),
     Source("chatgpt", OWN_ENGINE, "chatgpt:", "cg:", "source.chatgpt", "WittyHarness", "plan"),
     Source(
@@ -58,6 +70,9 @@ SOURCES = (
         permissions=("off", "low", "medium", "high"),
         default_permission="off",
         import_label="Factory Droid",
+        steer_capability=("_meta", "factory", "promptWhileRunning"),
+        retract_version=2,
+        session_list="index",
     ),
     Source(
         "antigravity",
@@ -70,6 +85,7 @@ SOURCES = (
         True,
         billing="native",
         permission_profile="acp",
+        session_list="session/list",
     ),
     Source("api", OWN_ENGINE, "api:", "cg:", "source.api", "WittyHarness", "api", billing="api"),
     Source("grok", OWN_ENGINE, "api:grok-subscription:", "cg:", "source.grok", "WittyHarness"),
@@ -153,6 +169,11 @@ def snapshot() -> dict:
                 "permissionProfile": source.permission_profile,
                 "permissions": list(source.permissions),
                 "defaultPermission": source.default_permission,
+                "capabilities": {
+                    "steering": source.steering,
+                    "retractBeforeAdmissionVersion": source.retract_version,
+                    "sessionList": source.session_list,
+                },
             }
             for source in SOURCES
         ],

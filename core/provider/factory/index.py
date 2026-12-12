@@ -75,4 +75,5 @@ class FactoryIndex:
                     native, raw.get("title", ""), raw.get("model", ""), modified, created
                 )
             )
-        return sorted(rows, key=lambda row: row.modified_at, reverse=True)[: max(0, limit)]
+        rows.sort(key=lambda row: row.modified_at, reverse=True)
+        return rows if limit is None else rows[: max(0, limit)]
