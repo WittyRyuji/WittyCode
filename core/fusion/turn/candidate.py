@@ -31,7 +31,7 @@ Two pieces live here:
 from __future__ import annotations
 
 from typing import Any, Mapping, Sequence
-from core.session.record.saved import CANDIDATE
+from core.prompt.history import CANDIDATE
 
 
 MERGE_CLAUSE = (

@@ -16,7 +16,8 @@ import asyncio
 from core.session.summary.source import compact_turn
 import contextlib
 from collections.abc import Sequence
-from typing import Any
+from pathlib import Path
+from typing import Any, Protocol
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import Finished, Usage
 from core.extension.customization import global_instructions
@@ -26,17 +27,59 @@ from core.prompt.history import prune_tool_images
 from core.prompt.interaction import ActionView
 from core.harness.command_call import Call, Outcome, Verdict
 from core.harness.runtime import Observer, Steer
-from core.harness.diagnostics import MAX_RECORDS
+from core.harness.diagnostics import MAX_RECORDS, RequestTrace
 from core.prompt.instructions import build_instructions, changed_context
 from core.tool.diffs import diff_to_json
 from core.tool.registry import ToolError
 from core.harness.toolset import HarnessTools
 from core.session.turn.record import ToolStatus, Turn
 from core.session.state import PLAN
-from typing import TYPE_CHECKING
+from core.harness.attempt import RunHandle
+from core.harness.permissions import ToolApprovals
+from core.session.checkpoint.writer import CheckpointWriter
+from core.session.input.steering import LiveSteers
+from core.session.record.output import OutputStore
+from core.session.record.saved import SavedSession
+from core.session.turn.slot import ExecutionSlot
+from core.session.view.transcript import Transcript
+from core.tool.registry import ToolContext
 
-if TYPE_CHECKING:
-    from core.session.conversation import HarnessSession
+
+class ObservedSession(Protocol):
+    """The session state an observer may use while its turn owns the execution."""
+
+    session_id: str
+    project: Path
+    autonomy: str
+    manager: Any
+    approvals: ToolApprovals
+    checkpoints: CheckpointWriter
+    steering: LiveSteers
+    saved: SavedSession
+    slot: ExecutionSlot
+    transcript: Transcript
+    _context: ToolContext | None
+    _outputs: OutputStore
+    _trace: RequestTrace
+    _prompt_notes: tuple[str, ...]
+    _proposed_plan: str
+    _fusion_identity: Any
+    _fusion_parent: ObservedSession | None
+
+    @property
+    def running_model(self) -> str: ...
+    @property
+    def active_team(self) -> Any: ...
+    @property
+    def execution(self) -> RunHandle[None] | None: ...
+    @property
+    def _turn(self) -> Turn | None: ...
+    def _live(self) -> Turn | None: ...
+    def _model_progress(self) -> None: ...
+    def _changed(self) -> None: ...
+    def _add_usage(self, usage: Usage) -> None: ...
+    def _economic_window(self, window: int) -> int | None: ...
+    def context_window(self) -> int | None: ...
 
 
 class TurnObserver(Observer):
@@ -48,7 +91,7 @@ class TurnObserver(Observer):
 
     def __init__(
         self,
-        controller: HarnessSession,
+        controller: ObservedSession,
         tools: HarnessTools,
         owner: Turn,
         *,

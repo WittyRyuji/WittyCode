@@ -59,6 +59,22 @@ def meta(name):
     return {"cognition.ai/inferenceToolName": name}
 
 
+def test_usage_updates_reach_only_the_bound_session_context():
+    from core.session.conversation import HarnessSession
+    from core.session.meter.context import ContextState
+
+    events = []
+    run = make_run()
+    host = SimpleNamespace(model="native", _notify=events.append, context=ContextState())
+    host.report_native_context = HarnessSession.report_native_context.__get__(host)
+    run.host = host
+    notify(run, "usage_update", used=23, size=4000)
+    assert host.context == ContextState(used=23, window=4000, model="native")
+    run.active = False
+    notify(run, "usage_update", used=40, size=5000)
+    assert host.context.used == 23 and events == ["context"]
+
+
 def test_pending_wrapper_call_completes_before_its_permission_request():
     run = make_run()
     notify(run, toolCallId="mcp_call_tool:0#1", status="pending", _meta=meta(MCP_CALL))

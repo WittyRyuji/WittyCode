@@ -26,8 +26,8 @@ from typing import Any
 
 from core.fusion.errors import WittyFusionError
 from core.provider.contracts import GuardedRunner, GuardedState, GuardedToolCall
+from core.run_state import SteerOutcome
 from core.provider.sources import source_for
-from core.session.state import SteerOutcome
 from core.fusion.native.tool_bridge import (
     ADDRESS,
     AUTH,
@@ -479,12 +479,9 @@ class AcpRun(GuardedState):
                     return
                 self._native_row(described)
         elif kind == "usage_update":
-            from core.session.meter.context import ContextState
-
             used, size = update.get("used"), update.get("size")
             if isinstance(used, int) and isinstance(size, int):
-                self.host.context = ContextState(used=used, window=size, model=self.host.model)
-                self.host._notify("context")
+                self.host.report_native_context(used, size)
 
     def append_chunk(self, block: str, text: str) -> None:
         if not isinstance(text, str):

@@ -28,11 +28,11 @@ from core.fusion.task.work_policy import RuntimeWorkPolicy
 
 if TYPE_CHECKING:
     from core.harness.turn_operations import TurnOperations
-    from core.fusion.team.assembly import FusionTeam
+    from core.fusion.team.runtime import WorkTeam
 
 
 class MainOrders:
-    def __init__(self, runtime: FusionTeam) -> None:
+    def __init__(self, runtime: WorkTeam) -> None:
         parent = runtime.parent
 
         def eligible(model: str, role: str) -> bool:

@@ -17,10 +17,10 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeVar, runtime_checkable
 
 from core.provider.inference import Event, Usage
 from core.provider.model import ModelInfo
+from core.run_state import SessionState, SteerOutcome
 
 if TYPE_CHECKING:
     from core.prompt.attachment import Attachment
-    from core.session.state import SessionState, SteerOutcome
 
 Result = TypeVar("Result", covariant=True)
 

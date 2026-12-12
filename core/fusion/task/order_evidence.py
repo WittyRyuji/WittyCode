@@ -11,10 +11,11 @@ from __future__ import annotations
 import json
 from collections import Counter
 
-from core.session.record.saved import CANDIDATE, SavedSession
+from core.prompt.history import CANDIDATE
+from core.fusion.team.host import SavedHistory
 
 
-def confirmed_reads(saved: SavedSession, start: int) -> set[str]:
+def confirmed_reads(saved: SavedHistory, start: int) -> set[str]:
     """Paths read through a completed dedicated tool in this review's own attempt."""
     counts = Counter(i.get("call_id") for i in saved.items if i.get("type") == "function_call")
     paths = {}
@@ -37,7 +38,7 @@ def confirmed_reads(saved: SavedSession, start: int) -> set[str]:
 
 
 def evidence(
-    saved: SavedSession, start: int, registry
+    saved: SavedHistory, start: int, registry
 ) -> tuple[str, list[str], list[str], list[str], list[str]]:
     """The answer, confirmed writes, unconfirmed edits, and refused steps (a refused step is the step's
     failure, not the result's: the result is judged by what was delivered)."""

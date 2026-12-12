@@ -19,7 +19,7 @@ import pytest
 from core.provider.inference import Finished, Shape, Started, TextDone
 from core.session.harness_engine import ModelSessionEngine
 from core.harness import title
-from core.session.title import ATTEMPT
+from core.harness.title import TITLE_ATTEMPT as ATTEMPT
 
 
 def test_legacy_title_offer_is_bound_to_its_original_retained_row(monkeypatch):

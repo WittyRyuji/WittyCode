@@ -257,8 +257,8 @@ class SubmittedTurn:
                 watch.release_answer()
             else:
                 end = await finish_binding(
-                    fusion,
                     end,
+                    settle_ratings=fusion.ratings.settle,
                     binding=binding,
                     watcher=watch,
                     save=partial(session.checkpoints.durable, required=True),

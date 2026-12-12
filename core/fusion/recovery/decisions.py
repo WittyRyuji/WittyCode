@@ -17,8 +17,7 @@ from core.fusion.budget import case as case_budget
 from core.fusion.recovery import ledger
 from core.fusion.plan import verification_case
 from core.harness.command_call import DENY
-from core.prompt.interaction import QuestionView
-from core.session.turn.record import QuestionPrompt
+from core.prompt.interaction import QuestionPrompt, QuestionView
 
 _CHOICES = {
     "budgetRequest": ("批准此次额度", "不增加，改用其他方案"),
@@ -100,7 +99,7 @@ class RecoveryDecisions:
                     return "The previous authorization is not available. Do not repeat this exact action."
                 if tools.check(call).verdict == DENY:
                     return "Current policy no longer allows the action."
-                if verification_case.digest(ledger.permission_scope(call, tools)) != row["scope"]:
+                if ledger.digest(ledger.permission_scope(call, tools)) != row["scope"]:
                     return (
                         "The current action target or preview differs from what the user approved."
                     )

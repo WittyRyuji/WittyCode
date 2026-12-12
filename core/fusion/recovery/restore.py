@@ -14,13 +14,10 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
-from core.fusion.plan import verification_case as ledger
-from core.session.title import ATTEMPT as TITLE_ATTEMPT
-
-if TYPE_CHECKING:
-    from core.session.record.saved import SavedSession, SavedTurn
+from core.fusion.recovery import ledger
+from core.fusion.team.host import SavedHistory, TurnRecord
+from core.prompt.input import user_parts
 
 _RESUME_TEXTS = frozenset(
     {"继续", "继续原任务", "继续,上次没返回", "继续,上次没有返回", "resume", "continue"}
@@ -43,11 +40,11 @@ def resume_text(text: str) -> bool:
     return unicodedata.normalize("NFKC", text).strip().rstrip("。.!！").casefold() in _RESUME_TEXTS
 
 
-def task_id(turn: SavedTurn) -> str:
+def task_id(turn: TurnRecord) -> str:
     return turn.fusion_task or ledger.digest(["fusion-task", turn.at, turn.start])
 
 
-def _legacy_target(saved: SavedSession, start: int, end: int) -> tuple[str, str]:
+def _legacy_target(saved: SavedHistory, start: int, end: int) -> tuple[str, str]:
     """Match application-generated outputs to actual tool calls in this one turn, never assistant prose."""
     if not 0 <= start < end <= len(saved.items) or end - start > 4096:
         return "", ""
@@ -94,10 +91,8 @@ def _legacy_target(saved: SavedSession, start: int, end: int) -> tuple[str, str]
 
 
 def resume_targets(
-    saved: SavedSession, *, selected_task: str = ""
+    saved: SavedHistory, *, selected_task: str = ""
 ) -> tuple[ResumeTarget | None, tuple[ResumeTarget, ...]]:
-    from core.session.record.replay import user_parts
-
     # Existing checkpoint metadata wins. Reconstruct only from a bounded suffix of this already-loaded session.
     choices, seen = [], set()
     direct = None
@@ -160,21 +155,3 @@ def resume_targets(
         if latest:
             direct = target
     return (direct if len(choices) == 1 else None), tuple(choices)
-
-
-def restore_registry(saved: SavedSession, project, model: str, *, expert: bool):
-    """Validate a saved team before consuming an uncertain title attempt or binding a runtime."""
-    from core.provider.sources import native_model
-    from core.fusion.errors import WittyFusionRestoreError
-    from core.fusion.team.registry import FusionRegistry
-
-    registry = FusionRegistry.from_json(project, saved.fusion)
-    enabled = saved.fusion.get("enabled", True)
-    if not isinstance(enabled, bool) or expert:
-        raise WittyFusionRestoreError("fusion.restore.mode")
-    if enabled and native_model(registry.policy.main) != model:
-        raise WittyFusionRestoreError("fusion.restore.main_model")
-    if saved.origin.get(TITLE_ATTEMPT) == "pending":
-        saved.origin[TITLE_ATTEMPT] = "attempted"
-        registry.unmetered = registry.had_unknown = True
-    return registry, enabled

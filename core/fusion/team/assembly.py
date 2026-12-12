@@ -21,13 +21,14 @@ from __future__ import annotations
 import asyncio
 import re
 import sqlite3
+from collections.abc import Callable
 from functools import cached_property
 
 from core.fusion.team.agent_team import TeamSettings
 from core.fusion.drive.drive_io import TeamDrive
 from core.fusion.drive.store import Drive, DriveError
-from core.fusion.team.expert import ExpertDirectory
-from core.fusion.team.expert_view import ExpertView
+from core.fusion.team.expert import Expert, ExpertDirectory
+from core.fusion.team.expert_view import ExpertTranscript, ExpertView
 from core.fusion.team.gates import TeamGates
 from core.fusion.turn.main_orders import MainOrders
 from core.fusion.context.map import ProjectMaps
@@ -55,10 +56,12 @@ class FusionTeam:
         parent: TeamHost,
         registry: FusionRegistry,
         *,
+        transcript_factory: Callable[[], ExpertTranscript],
         owner: str | None = None,
         main_tokens: int | None = None,
     ) -> None:
         self.parent = parent
+        self._transcript_factory = transcript_factory
         self.registry = registry
         self.owner = (
             owner
@@ -77,7 +80,7 @@ class FusionTeam:
             or not 0 <= self.main_tokens <= 2**63 - 1
         ):
             raise FusionError("The retained Fusion owner or usage checkpoint is invalid.")
-        self.agents = {key: ExpertView(expert) for key, expert in registry.agents.items()}
+        self.agents = {key: self.expert_view(expert) for key, expert in registry.agents.items()}
         self.closing = False
         self.gates = TeamGates(
             lambda: getattr(getattr(self.parent, "manager", None), "settings", None)
@@ -131,6 +134,9 @@ class FusionTeam:
         )
         self.declarations = TurnDeclaration()
         self.orders = MainOrders(self)
+
+    def expert_view(self, record: Expert, controller: TeamHost | None = None) -> ExpertView:
+        return ExpertView(record, self._transcript_factory(), controller)
 
     def allows_title(self, estimate: int) -> bool:
         if self.registry.policy.max_tokens and self.orders.driver.busy:

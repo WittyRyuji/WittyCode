@@ -16,6 +16,7 @@ import pytest
 
 from core.fusion.team.policy import Policy
 from core.fusion.team.registry import FusionRegistry
+from core.session.view.transcript import Transcript
 from core.fusion.team.assembly import FusionTeam
 
 pytestmark = pytest.mark.fusion_gates
@@ -44,7 +45,9 @@ def _runtime(tmp_path, preference=50, reasoning=None, **gate_overrides):
         session_id="fusion-review",
         saved=SimpleNamespace(origin={}, plan={}, goal={}),
     )
-    return FusionTeam(parent, registry, owner="fusion-review-test", main_tokens=0)
+    return FusionTeam(
+        parent, registry, transcript_factory=Transcript, owner="fusion-review-test", main_tokens=0
+    )
 
 
 def test_a_seated_expert_takes_the_seat_reasoning_before_the_identity_default(tmp_path):

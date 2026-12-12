@@ -19,7 +19,7 @@ from core.fusion.task.types import TaskContext
 from core.fusion.task.job_store import DomainError, encode, key, task_of, task_view
 from core.fusion.team.policy import FusionError
 from core.fusion.task.task_get_result import latest_result, total_usage
-from core.session.meter.token_count import Tokens
+from core.usage import Tokens
 
 
 def estimate_stamp(api: TaskContext, task: sqlite3.Row, previous: Mapping[str, Any] | None) -> str:

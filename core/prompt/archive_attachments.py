@@ -20,16 +20,13 @@ import zlib
 from pathlib import PureWindowsPath
 from typing import BinaryIO
 
-from core.prompt.attachment import (
+from core.prompt.file_content import (
     MAX_TEXT_BYTES,
     MIB,
-    Attachment,
-    Rejection,
     decode_text,
     is_pdf,
     is_text_name,
     sniff_image,
-    text_attachment,
 )
 
 MAX_SOURCE = 8 * MIB
@@ -120,7 +117,7 @@ class TextBundle:
             )
         self.sections.append(section)
 
-    def attachment(self, name: str, where: str) -> Attachment:
+    def content(self) -> tuple[str, str]:
         if not self.sections:
             raise ArchiveError("压缩包里没有可附加的文本文件。")
         note = f"已解包 · {len(self.sections)} 个文本文件"
@@ -133,13 +130,13 @@ class TextBundle:
             raise ArchiveError(
                 f"解包后的文本超过 {MAX_TEXT_BYTES // MIB} MB，请拆成几个较小的压缩包。"
             )
-        return text_attachment(name, text, note=note, path=where)
+        return text, note
 
 
-def unpack_text(name: str, where: str, kind: str, data: bytes) -> Attachment | Rejection:
+def unpack_text(kind: str, data: bytes) -> tuple[str, str]:
     """Only inspect the first archive level; accept regular files, never links, and enforce a byte/member budget."""
     if len(data) > MAX_SOURCE:
-        return Rejection(name, f"压缩包超过 {MAX_SOURCE // MIB} MB。", where)
+        raise ArchiveError(f"压缩包超过 {MAX_SOURCE // MIB} MB。")
     bundle = TextBundle()
     try:
         if kind == "zip":
@@ -172,9 +169,9 @@ def unpack_text(name: str, where: str, kind: str, data: bytes) -> Attachment | R
                     if entry.isfile():
                         with archive.extractfile(entry) as stream:
                             bundle.read(path, stream, entry.size)
-        return bundle.attachment(name, where)
-    except ArchiveError as error:
-        return Rejection(name, str(error), where)
+        return bundle.content()
+    except ArchiveError:
+        raise
     except (
         zipfile.BadZipFile,
         tarfile.TarError,
@@ -186,4 +183,4 @@ def unpack_text(name: str, where: str, kind: str, data: bytes) -> Attachment | R
         ValueError,
         OverflowError,
     ):
-        return Rejection(name, "压缩包损坏或格式不受支持，未添加附件。", where)
+        raise ArchiveError("压缩包损坏或格式不受支持，未添加附件。") from None

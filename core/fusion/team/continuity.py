@@ -11,11 +11,16 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 from core.fusion.errors import WittyFusionRestoreError
 from core.fusion.team.registry import FusionRegistry
-from core.session.meter.token_count import Tokens
-from core.session.meter.token_count import UsageLedger
+from core.usage import Tokens
+
+
+class UsageSeries(Protocol):
+    seen: dict[str, Tokens]
+    model_seen: dict[str, Tokens]
 
 
 def _expert_key(key, registry: FusionRegistry) -> bool:
@@ -26,7 +31,7 @@ def _expert_key(key, registry: FusionRegistry) -> bool:
 
 
 def snapshot(
-    registry: FusionRegistry, *, owner: str, main_tokens: int, settings: dict, ledger: UsageLedger
+    registry: FusionRegistry, *, owner: str, main_tokens: int, settings: dict, ledger: UsageSeries
 ) -> dict:
     def series(values):
         return {key: value.to_json() for key, value in values.items() if _expert_key(key, registry)}
@@ -78,6 +83,6 @@ class RetainedTeam:
             owner, registry, total, data.get("settings"), series("seen"), series("modelSeen")
         )
 
-    def restore_usage(self, ledger: UsageLedger) -> None:
+    def restore_usage(self, ledger: UsageSeries) -> None:
         ledger.seen.update(self.seen)
         ledger.model_seen.update(self.model_seen)

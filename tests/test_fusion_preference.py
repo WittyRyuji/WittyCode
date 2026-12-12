@@ -18,6 +18,7 @@ import pytest
 from core.fusion import FusionError, FusionTeam, Policy, session_policy
 from core.fusion.errors import WittyFusionError
 from core.fusion.team.registry import FusionRegistry
+from core.session.view.transcript import Transcript
 from desktop.setting.profile import settings_from_dict
 
 
@@ -51,7 +52,11 @@ def test_unlimited_calls_and_preference_round_trip(tmp_path):
     parent = SimpleNamespace(
         session_id="fusion-preference", saved=SimpleNamespace(origin={}, plan={}, goal={})
     )
-    snapshot = json.loads(FusionTeam(parent, restored).packet.context_snapshot())
+    team = FusionTeam(parent, restored, transcript_factory=Transcript)
+    view = team.agents[expert.id]
+    assert isinstance(view.transcript, Transcript) and not view.transcript.turns
+    assert view.controller is None
+    snapshot = json.loads(team.packet.context_snapshot())
     assert snapshot["max_calls"] is None and snapshot["max_tokens"] is None
     restored.begin(expert.id)  # unknown usage does not impose a hidden budget
     legacy = policy.to_json()

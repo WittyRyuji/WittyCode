@@ -16,7 +16,7 @@ from typing import Any, ClassVar
 
 from core.prompt.attachment import Attachment
 from core.tool.diffs import FileDiff
-from core.prompt.interaction import ActionView, OptionView, QuestionView
+from core.prompt.interaction import PermissionPrompt, PromptStatus, QuestionPrompt
 from core.tool.description import Category, TodoEntry, describe_input
 
 
@@ -62,15 +62,6 @@ class TurnStatus(str, Enum):
     DONE = "done"
     INTERRUPTED = "interrupted"
     FAILED = "failed"
-
-
-class PromptStatus(str, Enum):
-    PENDING = "pending"
-    ANSWERED = "answered"
-    RESOLVED = "resolved"
-    """Settled by the engine (the call ended) without an answer from us."""
-    EXPIRED = "expired"
-    """The turn ended, was interrupted, or the session closed while the prompt was open."""
 
 
 def is_hidden_message(message_id: str | None, visibility: str | None = None) -> bool:
@@ -297,33 +288,6 @@ class SwitchBlock:
 Block = UserBlock | TextBlockView | ActivityBlock | QABlock | ErrorBlock | NoticeBlock | SwitchBlock
 
 
-@dataclass(eq=False)
-class PermissionPrompt:
-    id: str
-    tool_use_ids: tuple[str, ...]
-    actions: tuple[ActionView, ...]
-    options: tuple[OptionView, ...]
-    status: PromptStatus = PromptStatus.PENDING
-    selected: str | None = None
-    version: int = 0
-    kind: ClassVar[str] = "permission"
-
-
-@dataclass(eq=False)
-class QuestionPrompt:
-    id: str
-    tool_call_id: str
-    questions: tuple[QuestionView, ...]
-    status: PromptStatus = PromptStatus.PENDING
-    answers: tuple[str, ...] | None = None
-    version: int = 0
-    who: str = ""
-    """The actual asker, captured when asked rather than inferred from a later model selection."""
-    options_only: bool = False
-    source: str = ""
-    kind: ClassVar[str] = "question"
-
-
 Prompt = PermissionPrompt | QuestionPrompt
 
 
@@ -376,6 +340,10 @@ class Turn:
     @property
     def running(self) -> bool:
         return self.status is TurnStatus.RUNNING
+
+    @property
+    def last_error(self) -> str:
+        return next((b.message for b in reversed(self.blocks) if isinstance(b, ErrorBlock)), "")
 
     def result_status(self) -> tuple[int, str]:
         """Describe the settled session turn without assigning a Fusion verdict."""

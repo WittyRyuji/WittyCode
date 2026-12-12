@@ -23,7 +23,7 @@ from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 import time
 import uuid
-from core.session.meter.token_count import Tokens
+from core.usage import Tokens
 
 
 RETAINED_TASKS = 200

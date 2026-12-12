@@ -29,12 +29,8 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, Overage, too_many
-from core.prompt.input import InvalidInput
+from core.prompt.input import HANDOFF_END, HANDOFF_JSON, HANDOFF_START, InvalidInput
 from core.session.turn.record import TextBlockView, Turn, UserBlock
-
-HANDOFF_START = "WittyCode restored the earlier messages of this same conversation"
-HANDOFF_JSON = "Earlier conversation (JSON):\n"
-HANDOFF_END = "\n\nCurrent request:\n"
 
 MAX_MESSAGES = 200
 MAX_BYTES = 64 * 1024

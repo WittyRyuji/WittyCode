@@ -31,6 +31,11 @@ from core.prompt.attachment import (
 from core.prompt.context_envelope import strip as strip_context
 
 
+HANDOFF_START = "WittyCode restored the earlier messages of this same conversation"
+HANDOFF_JSON = "Earlier conversation (JSON):\n"
+HANDOFF_END = "\n\nCurrent request:\n"
+
+
 class InvalidInput(ValueError):
     pass
 
@@ -148,11 +153,23 @@ def user_message_parts(
     return typed, attachments, handoff
 
 
+def user_parts(item: Mapping[str, Any]) -> tuple[str, list[Any], tuple[int, bool] | None]:
+    """(what the user typed, attachments as chips, handoff mark) of a saved user message."""
+    content: list[dict[str, Any]] = []
+    for part in item.get("content") or ():
+        if not isinstance(part, Mapping):
+            continue
+        if part.get("type") == "input_text":
+            content.append({"type": "text", "text": str(part.get("text") or "")})
+        elif part.get("type") == "input_image":
+            content.append({"type": "image", "url": str(part.get("image_url") or "")})
+    return user_message_parts({"content": content})
+
+
 def split_handoff(text: str) -> tuple[str, tuple[int, bool] | None]:
     """A first message that carried another engine's conversation (``core/handoff``): the typed part and
     ``(carried, truncated)``; other text comes back as it is, except that the context WittyCode added after the typed text
     (``core/context_envelope``) is always taken out."""
-    from core.prompt.handoff import HANDOFF_END, HANDOFF_JSON, HANDOFF_START
 
     text = strip_context(text)
     if text.startswith("WittyCode model-switch compaction request."):

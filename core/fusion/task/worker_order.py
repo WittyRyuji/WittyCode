@@ -20,7 +20,7 @@ from core.fusion.task.session_driver import Launch
 from core.fusion.task.task_push import StartRefused
 from core.harness.attempt import Status
 from core.extension.hooks import PromptContext
-from core.session.state import PLAN, SessionState
+from core.run_state import PLAN, SessionState
 
 if TYPE_CHECKING:
     from core.fusion.team.host import TeamHost

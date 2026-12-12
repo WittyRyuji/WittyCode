@@ -46,7 +46,7 @@ from decimal import Decimal
 from typing import Any
 
 from core.fusion.plan.graph import check_deps
-from core.fusion.routing.router import check_score
+from core.fusion.routing.score import check_score
 from core.harness.planning import parse_plan
 
 DELIVERIES = ("direct", "candidates")

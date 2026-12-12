@@ -58,7 +58,7 @@ def _observations(project, store, key, name, case, journal):
             "provesCompletion": False,
         }
         try:
-            ref = store.put(ledger.page(record))
+            ref = store.put(recovery_ledger.page(record))
         except (OSError, ToolError):
             continue
         rows[cid] = {**row, "observedAfter": now, "observation": ref}
@@ -90,7 +90,7 @@ def _inspect(project, store, key, name, case, unit, binding):
     if (
         last.get("reason") != "interrupted; inspect before resuming"
         or case.get("budgetReview")
-        or ledger.awaiting_user(case)
+        or recovery_ledger.awaiting_user(case)
         or recovery_ledger.waiting(case)
         or binding
         != (
@@ -121,7 +121,7 @@ def _inspect(project, store, key, name, case, unit, binding):
             expected = ledger.stage_proof(
                 key, name, revision, stage, expert, "done", summary, evidence
             )
-            if ref != "o-" + ledger.digest(expected) or proof != expected:
+            if ref != "o-" + recovery_ledger.digest(expected) or proof != expected:
                 continue
         except (KeyError, ValueError, TypeError, OSError, ToolError):
             continue

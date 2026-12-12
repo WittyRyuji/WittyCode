@@ -12,21 +12,22 @@ answer to a steer, the four settings of an open session, a saved session read wi
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+
+from core.run_state import PLAN, SessionState, SteerOutcome
 
 from core.session.view.transcript import Transcript
 from core.session.meter.token_count import Tokens
 
 
-PLAN = "spec"
-
-
-class SessionState(str, Enum):
-    OPENING = "opening"
-    READY = "ready"
-    RUNNING = "running"
-    DEAD = "dead"
-    CLOSED = "closed"
+__all__ = [
+    "PLAN",
+    "SessionState",
+    "SessionLimitError",
+    "eviction_message",
+    "SteerOutcome",
+    "LiveSettings",
+    "Peek",
+]
 
 
 class SessionLimitError(RuntimeError):
@@ -37,16 +38,6 @@ def eviction_message(title: str, *, reopenable: bool = True) -> str:
     """What the user is told when an idle session is closed to make room for another one."""
     text = f"已自动关闭最久未使用的会话「{title}」以腾出位置"
     return text + ("，可在侧边栏重新打开。" if reopenable else "。")
-
-
-@dataclass(frozen=True, slots=True)
-class SteerOutcome:
-    """What became of a message given to a running turn."""
-
-    ok: bool
-    over: bool = False
-    """The turn was already over: the message was not given to anything (it can go as a message of its own)."""
-    message: str = ""
 
 
 @dataclass(frozen=True, slots=True)

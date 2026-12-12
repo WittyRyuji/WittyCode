@@ -10,9 +10,12 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
-import uuid
+
+CANDIDATE = "wc_candidate"
+"""Private flag on an unpublished candidate message: kept for the model, never shown as the answer."""
 
 
 def message_text(item: Mapping[str, Any]) -> str:

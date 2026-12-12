@@ -41,7 +41,7 @@ from core.prompt.input import attachment_block, split_handoff, user_message_part
 from core.prompt.output import APPLY_PATCH, CREATE, EDIT, EXECUTE
 from core.tool.diffs import FileDiff, diff_for_new_file, diff_from_contents
 from core.session.turn.record import ToolStatus
-from core.session.meter.token_count import Tokens
+from core.usage import Tokens
 
 WirePath = tuple[str, ...]
 StatsDecoder = Callable[[Mapping[str, Any]], Usage | None]

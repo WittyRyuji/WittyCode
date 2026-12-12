@@ -201,7 +201,9 @@ def test_a_file_without_a_known_extension_is_text_when_it_is_clean_utf8(tmp_path
 
 
 def test_a_legacy_encoded_text_file_is_read_with_a_note(tmp_path, monkeypatch):
-    monkeypatch.setattr(core.locale, "getpreferredencoding", lambda _do_setlocale=False: "cp936")
+    import locale
+
+    monkeypatch.setattr(locale, "getpreferredencoding", lambda _do_setlocale=False: "cp936")
     path = tmp_path / "notes.txt"
     path.write_bytes("你好，世界".encode("gbk"))
     item = loaded(path)

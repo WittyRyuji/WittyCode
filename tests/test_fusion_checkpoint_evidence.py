@@ -14,8 +14,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.fusion.recovery import checkpoint_evidence
-from core.fusion.plan import verification_case as ledger
+from core.fusion.recovery import checkpoint_evidence, ledger
+from core.fusion.plan.verification_case import stage_proof
 from core.fusion.team.expert import Expert
 from core.session.record.output import OutputStore
 
@@ -36,7 +36,7 @@ def interrupted(tmp_path):
         session="physical",
         generation=2,
     )
-    proof = ledger.stage_proof("plan", "item", 1, "worker", "author", "done", "Checked", ["result"])
+    proof = stage_proof("plan", "item", 1, "worker", "author", "done", "Checked", ["result"])
     calls = {
         "report": {
             "status": "done",

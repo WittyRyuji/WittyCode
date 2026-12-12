@@ -51,8 +51,6 @@ async def open_fusion(core, tmp_path):
 
 
 def test_main_only_change_keeps_all_34_experts_and_session_authorisations(tmp_path):
-    from core.fusion.team.expert_view import ExpertView
-
     async def go():
         core, fake, _, _, _ = await ready_core(tmp_path)
         try:
@@ -67,7 +65,7 @@ def test_main_only_change_keeps_all_34_experts_and_session_authorisations(tmp_pa
                     f"Sample {i}", (), SOL if i < 14 else LUNA, "worker", identity="Coder"
                 )
                 record.status, record.started_at, record.finished_at = "done", 1.0, 2.0
-                runtime.agents[record.id] = ExpertView(record)
+                runtime.agents[record.id] = runtime.expert_view(record)
             runtime.checkpoint()
             before = [record.to_json() for record in runtime.registry.agents.values()]
             count = len(fake.requests)

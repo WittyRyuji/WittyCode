@@ -21,7 +21,23 @@ def test_layer_debt_does_not_grow():
     baseline = json.loads((HERE / "baseline.json").read_text(encoding="utf-8"))
     findings = snapshot(ROOT)["layers"]
     assert compare({"layers": findings}, baseline) == []
-    assert not [row for row in findings if row.startswith(("L1|", "L2|", "L3|", "L4|", "L7|"))]
+    assert not [
+        row
+        for row in findings
+        if row.startswith(("L1|", "L2|", "L3|", "L4|", "L5|", "L5.package|", "L7|"))
+    ]
+
+
+def test_package_cycles_include_type_only_imports_between_different_modules():
+    texts = {
+        "core/fusion/__init__.py": "",
+        "core/fusion/host.py": "if TYPE_CHECKING:\n    from core.session.record import Turn\n",
+        "core/session/record.py": "class Turn: pass\n",
+        "core/session/engine.py": "from core.fusion import FusionTeam\n",
+    }
+    assert layers(texts) == {"L5.package|core/fusion/|core/session/"}
+    texts["core/fusion/host.py"] = "from typing import Protocol\nclass Turn(Protocol): pass\n"
+    assert layers(texts) == set()
 
 
 def test_breaking_a_large_cycle_can_leave_a_smaller_existing_component():

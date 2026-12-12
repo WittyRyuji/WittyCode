@@ -46,7 +46,7 @@ import time
 import urllib.parse
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import Any, Protocol, TypeVar
 
 from core.provider.chatgpt import jwt
 from core.provider.openai.errors import (
@@ -58,14 +58,19 @@ from core.provider.openai.errors import (
 from core.provider.common.http import HttpClient
 from core.http_response import HttpResponse
 
-if TYPE_CHECKING:
-    from core.provider.chatgpt.account import AccountRecord, AccountStore
+from core.provider.chatgpt.record import PLAN_SCOPE, AccountRecord
+
+
+class RegistrationStore(Protocol):
+    def get(self, client_id: str) -> AccountRecord | None: ...
+    def save(self, record: AccountRecord) -> None: ...
+    def set_active(self, client_id: str) -> None: ...
+
 
 log = logging.getLogger("desktop.chatgpt")
 
 ISSUER = "https://auth.openai.com"
 RESOURCE = "https://api.openai.com/v1"
-PLAN_SCOPE = "chatgpt.tokens.use.direct"
 IDENTITY_SCOPES = ("openid", "profile", "email")
 PLAN_SCOPES = ("offline_access", "resource.invoke", PLAN_SCOPE)
 """The scopes of ChatGPT plan usage, in the documentation's words (the identity scopes come on top)."""
@@ -219,7 +224,7 @@ class ChatGPTSignIn:
         login_hint: str | None = None,
         force_consent: bool = False,
         port: int = 0,
-        store: AccountStore | None = None,
+        store: RegistrationStore | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         client_id = client_id or None
@@ -487,8 +492,6 @@ class ChatGPTSignIn:
         return _Callback(code=code, client_id=client_id, scopes=_scopes(params.get("scope")))
 
     async def _exchange(self, callback: _Callback, redirect_uri: str) -> AccountRecord:
-        from core.provider.chatgpt.account import AccountRecord
-
         endpoints = self._endpoints
         started = self._clock()
         response = await self._http.request(

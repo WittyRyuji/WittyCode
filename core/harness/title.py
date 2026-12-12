@@ -31,6 +31,7 @@ from core.harness.diagnostics import MAX_RECORDS
 
 log = logging.getLogger(__name__)
 LEGACY_TIMEOUT = 12.0
+TITLE_ATTEMPT = "fusionTitleAttempt"
 
 
 class _FactoryCredentialSnapshot:
@@ -92,11 +93,7 @@ def offer_unnamed(session, question, *, eligible):
 
 def prepare(controller, question, allowed):
     turn, model = controller._live(), controller.running_model
-    if (
-        turn is None
-        or controller.team.title.running
-        or session_title.ATTEMPT in controller.saved.origin
-    ):
+    if turn is None or controller.team.title.running or TITLE_ATTEMPT in controller.saved.origin:
         return
     try:
         account = source(controller, model)
@@ -163,9 +160,7 @@ async def generate(
             and source(controller, model) == account
         )
 
-    if not draft and (
-        fusion is None or not controller.history_ready or session_title.ATTEMPT in origin
-    ):
+    if not draft and (fusion is None or not controller.history_ready or TITLE_ATTEMPT in origin):
         return None
     if not still_allowed():
         return None
@@ -189,12 +184,12 @@ async def generate(
 
     if not draft:
         # Existing sessions checkpoint the attempt; a draft must not become an archive just for naming.
-        origin[session_title.ATTEMPT] = "pending"
+        origin[TITLE_ATTEMPT] = "pending"
         if not controller.checkpoints.now(title_only=True):
-            origin.pop(session_title.ATTEMPT)
+            origin.pop(TITLE_ATTEMPT)
             return None
         if not still_allowed():
-            origin.pop(session_title.ATTEMPT)
+            origin.pop(TITLE_ATTEMPT)
             controller.checkpoints.now(title_only=True)
             return None
     text, finished, tool_call, requested = "", None, False, not native
@@ -226,7 +221,7 @@ async def generate(
         log.info("Fusion title request did not complete: %s", type(error).__name__)
     finally:
         if not draft:
-            origin[session_title.ATTEMPT] = "attempted"
+            origin[TITLE_ATTEMPT] = "attempted"
         usage = finished.usage if finished is not None else None
         tokens = usage.tokens() if usage is not None else None
         if requested:

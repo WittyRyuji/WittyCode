@@ -8,20 +8,26 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from typing import Protocol
 
 from core.provider.sources import native_model
 from core.fusion.team.expert import Expert
-from core.session.view.transcript import Transcript
 
 from core.fusion.team.host import TeamHost
+
+
+class ExpertTranscript(Protocol):
+    @property
+    def turns(self) -> list: ...
+    def pending_prompts(self) -> list: ...
 
 
 @dataclass(slots=True)
 class ExpertView:
     record: Expert
+    empty: ExpertTranscript
     controller: TeamHost | None = None
-    empty: Transcript = field(default_factory=Transcript)
 
     @property
     def session_id(self) -> str:
@@ -69,5 +75,5 @@ class ExpertView:
         return self.record.finished_at
 
     @property
-    def transcript(self) -> Transcript:
+    def transcript(self) -> ExpertTranscript:
         return self.controller.transcript if self.controller is not None else self.empty

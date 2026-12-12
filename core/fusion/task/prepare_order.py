@@ -27,22 +27,13 @@ from core.fusion.task.worker_order import PreparedOrder
 
 if TYPE_CHECKING:
     from core.fusion.team.expert import Expert
-    from core.fusion.team.assembly import FusionTeam
+    from core.fusion.team.runtime import WorkTeam
     from core.harness.attempt import Status
     from core.harness.result import ExecutionFacts
 
 
-def _failure(child: Any) -> str:
-    """The error that ended the expert's last turn, e.g. a refused first request."""
-    from core.session.turn.record import ErrorBlock
-
-    turns = child.transcript.turns
-    blocks = turns[-1].blocks if turns else ()
-    return next((b.message for b in reversed(blocks) if isinstance(b, ErrorBlock)), "")
-
-
 def _formal(
-    runtime: FusionTeam,
+    runtime: WorkTeam,
     expert: Expert,
     child: Any,
     spent: int,
@@ -63,8 +54,8 @@ def _formal(
         if isinstance(status, (list, tuple)) and len(status) > 1
         else (status, "")
     )
-    if code == 1:
-        reason = _failure(child) or reason  # What the expert's own conversation shows the user.
+    if code == 1 and (turns := child.transcript.turns):
+        reason = turns[-1].last_error or reason
     done = code == 0 and facts.committed
     used = getattr(child, "usage", None)
     steps = facts.end.steps if facts.end is not None else 0
@@ -154,7 +145,7 @@ def _formal(
 
 
 async def prepare_order(
-    runtime: FusionTeam, task: Mapping[str, Any], previous: Mapping[str, Any] | None
+    runtime: WorkTeam, task: Mapping[str, Any], previous: Mapping[str, Any] | None
 ) -> PreparedOrder:
     """Open one private worker session for the task.
 
@@ -163,7 +154,6 @@ async def prepare_order(
     from core.provider.sources import native_model, split_speed_model
     from core.fusion.team.policy import FusionError, SEAT_ROLES
     from core.fusion.task.task_push import StartRefused
-    from core.fusion.team.expert_view import ExpertView
 
     parent = runtime.parent
     placement = task.get("placement")
@@ -218,7 +208,9 @@ async def prepare_order(
         time.time(),
     )
     runtime.checkpoint()
-    view = runtime.agents.setdefault(expert.id, ExpertView(expert))
+    if expert.id not in runtime.agents:
+        runtime.agents[expert.id] = runtime.expert_view(expert)
+    view = runtime.agents[expert.id]
     shown = view.controller
     identity_name = {"runner": "Runner", "qs": "QualitySampler"}.get(task.get("check"), "Coder")
     try:

@@ -13,7 +13,8 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-from core.session.record.saved import CANDIDATE, SavedSession, SavedTurn
+from core.prompt.history import CANDIDATE
+from core.session.record.saved import SavedSession, SavedTurn
 from core.harness.compact import mend_boundary
 
 

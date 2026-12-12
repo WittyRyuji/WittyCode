@@ -17,8 +17,9 @@ import time
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import Any, ClassVar, Protocol
 
 from core.extension.mcp_host import McpHost
 from core.extension.session_hooks import SessionHooks
@@ -54,19 +55,34 @@ from core.session.service import DEFAULT_LEVEL, SessionLifecycle, TurnQuestions
 from core.session.state import PLAN, LiveSettings, SessionState, SteerOutcome
 from core.provider.sources import GUARDED, SOURCE_BY_ID, source_for
 from core.session.input.steering import LiveSteers
-from core.session.record.store import FIRST_PROMPT
+from core.session.record.store import FIRST_PROMPT, SessionStore
 from core.session.meter.token_count import Tokens
 from core.session.view.transcript import Transcript
 from core.session.turn.record import Turn, TurnStatus
 from core.session.meter.token_count import TurnMeter
 from core.harness.permissions import ToolApprovals, normalize_level
-from core.tool.registry import ToolContext
+from core.tool.registry import ToolContext, ToolRegistry
 from core.tool.shell_watch import ShellStatus
 from core.session.summary import commands as summary_commands
 from core.session.turn import flow as turn_flow, lifetime as turn_lifetime
+from core.provider.model import ModelInfo
 
-if TYPE_CHECKING:
-    from core.session.harness_engine import ModelSessionEngine
+
+class ModelDirectory(Protocol):
+    def model_info(self, model_id: str) -> ModelInfo | None: ...
+
+
+class SessionServices(ModelDirectory, Protocol):
+    sessions: SessionStore
+    registry: ToolRegistry
+    settings: Any
+
+    @property
+    def plan_directory(self) -> ModelDirectory: ...
+    def model_window(self, model_id: str) -> int | None: ...
+    def protected_tool_paths(self) -> tuple[Path, ...]: ...
+    def _notify(self, controller: HarnessSession, kind: str) -> None: ...
+
 
 log = logging.getLogger("desktop.chatgpt")
 
@@ -77,7 +93,7 @@ MODES = ("auto", PLAN)
 class HarnessSession(SessionHandle):
     """Owns one conversation: its transcript, the running turn and the pending approvals."""
 
-    manager: ModelSessionEngine
+    manager: SessionServices
     project: Path
     transcript: Transcript = field(default_factory=Transcript)
     state: SessionState = SessionState.OPENING
@@ -139,7 +155,7 @@ class HarnessSession(SessionHandle):
     def __post_init__(self) -> None:
         self.saved = SavedSession(id=self.session_id, project=str(self.project))
         self.slot = ExecutionSlot(AttemptRecord(self.saved))
-        self.team = AgentTeam(self, FusionTeam)
+        self.team = AgentTeam(self, partial(FusionTeam, transcript_factory=Transcript))
         self.lifecycle = SessionLifecycle(self)
         self.plan_mode = PlanMode(self)
         self.approvals = ToolApprovals(self.transcript, self._live, self._changed)
@@ -428,6 +444,10 @@ class HarnessSession(SessionHandle):
         return self.manager.model_window(model) or (
             self.context.window if self.context.model in ("", model) else None
         )
+
+    def report_native_context(self, used: int, window: int) -> None:
+        self.context = ContextState(used=used, window=window, model=self.model)
+        self._notify("context")
 
     def refresh_context(self) -> None:
         model = self.running_model

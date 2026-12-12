@@ -15,9 +15,9 @@ next stage and receipts. A restored in-flight stage pauses; it never replays its
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 
+from core.fusion.recovery.ledger import digest, validate_owner
 from core.fusion.budget.case import (
     usage,
     remaining,
@@ -43,14 +43,6 @@ def independent(roster):
             _identity_keys(reviewer["expert"], reviewer["identity"])
         )
     )
-
-
-def page(data):
-    return json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-
-
-def digest(spec):
-    return hashlib.sha256(page(spec).encode()).hexdigest()
 
 
 def stage_proof(key, unit, revision, stage, expert, status, summary, evidence):
@@ -241,8 +233,6 @@ def handoff(
 
 
 def restore(key, plan):
-    from core.fusion.recovery import ledger as recovery
-
     spec = plan["spec"]
     if (
         spec["format"] != 1
@@ -251,9 +241,9 @@ def restore(key, plan):
         or type(plan["activated"]) is not bool
     ):
         raise ValueError("Invalid frozen plan snapshot.")
-    recovery.validate_owner(key, "Main", plan.get("mainRecovery", {}))
+    validate_owner(key, "Main", plan.get("mainRecovery", {}))
     for name, case in plan["cases"].items():
-        recovery.validate_owner(key, name, case)
+        validate_owner(key, name, case)
         unit = spec["units"][name]
         if not independent(unit["roster"]):
             raise ValueError("The stored review is not independent of its author.")
@@ -481,15 +471,6 @@ def advance(case, unit, stage, report, *, accepted, interrupted, reason, steps, 
     else:
         case["paused"] = report.status
     return case["paused"]  # A budget disposition must not overwrite the original diagnosis.
-
-
-def awaiting_user(case):
-    from core.fusion.recovery.ledger import pending_permissions
-
-    return any(
-        (case.get(field) or {}).get("status") == "pending"
-        for field in ("budgetRequest", "recoveryRequest")
-    ) or any(pending_permissions(case))
 
 
 def receipt(key, plan):

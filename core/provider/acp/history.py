@@ -31,7 +31,7 @@ from core.provider.acp import items
 from core.tool.description import plan_steps
 from core.session.turn.record import ToolStatus, Turn, TurnStatus
 from core.session.view.transcript import Transcript
-from core.session.meter.token_count import Tokens
+from core.usage import Tokens
 
 
 def _text(value: Any) -> str:

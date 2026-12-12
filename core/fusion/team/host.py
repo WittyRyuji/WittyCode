@@ -17,6 +17,37 @@ from core.harness.command_call import Call
 from core.harness.result import ExecutionFacts
 from core.prompt.interaction import QuestionView
 from core.provider.inference import Usage
+from core.run_state import SessionState
+from core.usage import Tokens
+
+
+class TurnRecord(Protocol):
+    start: int
+    at: float
+    finished: float | None
+    status: str
+    opening: str
+    fusion_task: str
+    fusion_kind: str
+    fusion_plan: str
+    fusion_outcome: str
+    fusion_resume_source: str
+
+
+class SavedHistory(Protocol):
+    @property
+    def items(self) -> Sequence[dict[str, Any]]: ...
+    @property
+    def turns(self) -> Sequence[TurnRecord]: ...
+    @property
+    def tools(self) -> dict[str, dict[str, Any]]: ...
+
+
+class VisibleTurn(Protocol):
+    fusion_outcome: str
+
+    @property
+    def running(self) -> bool: ...
 
 
 class TeamHost(Protocol):
@@ -26,7 +57,7 @@ class TeamHost(Protocol):
     reasoning: str
     autonomy: str
     manager: Any
-    state: Any
+    state: SessionState
     slot: Any
     saved: Any
     checkpoints: Any
@@ -41,7 +72,7 @@ class TeamHost(Protocol):
     @property
     def paused_team(self) -> Any: ...
     @property
-    def usage(self) -> Any: ...
+    def usage(self) -> Tokens | None: ...
     @property
     def execution(self) -> RunHandle[None] | None: ...
     @property

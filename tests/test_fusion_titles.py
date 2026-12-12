@@ -18,7 +18,8 @@ import pytest
 
 from core.fusion.team.policy import Policy
 from core.fusion.team.registry import FusionRegistry
-from core.session.title import ATTEMPT, FIRST_SYSTEM, SYSTEM, prompt as title_prompt
+from core.harness.title import TITLE_ATTEMPT as ATTEMPT
+from core.session.title import FIRST_SYSTEM, SYSTEM, prompt as title_prompt
 from core.session.turn.record import TurnStatus
 from core.session.meter.token_count import Tokens
 from tests.app_support import MODEL, OTHER_MODEL, ready_core, save_conversation

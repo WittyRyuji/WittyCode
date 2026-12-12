@@ -14,10 +14,8 @@ import json
 from pathlib import Path
 
 from core.prompt.context_envelope import wrap
+from core.prompt.input import HANDOFF_END, HANDOFF_JSON, HANDOFF_START
 from core.prompt.handoff import (
-    HANDOFF_START,
-    HANDOFF_JSON,
-    HANDOFF_END,
     Handoff,
     attachment_text,
     budget_for_window,

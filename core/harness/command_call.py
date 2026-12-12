@@ -16,17 +16,15 @@ import inspect
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import Any, Protocol
 
 from core.prompt.estimate import estimate_text
 from core.harness.compact import estimate_item, estimate_items, fixed_tokens
 from core.prompt.history import prune_tool_images
 from core.provider.inference import CallDone, call_output
 
-if TYPE_CHECKING:
-    from core.harness.runtime import Observer
 
 log = logging.getLogger("desktop.harness")
 
@@ -80,6 +78,19 @@ class Outcome:
     """Immutable full output, retained separately from the model preview."""
     images: list[dict[str, str]] = field(default_factory=list)
     write_receipt: tuple[str, str, str] | None = None
+
+
+class ToolObserver(Protocol):
+    """Only the events and decisions a tool batch needs from the surrounding turn."""
+
+    def working(self, state: str | None) -> None: ...
+    def tool_room(self, estimate: int, step: int) -> int | None: ...
+    async def ask(self, call: Call, verdict: Verdict) -> str: ...
+    def call_running(self, call: Call) -> Awaitable[None] | None: ...
+    async def retain_output(self, call: Call, outcome: Outcome) -> None: ...
+    def call_done(self, call: Call, outcome: Outcome) -> None: ...
+    def history_grew(self, items: Sequence[dict[str, Any]]) -> None: ...
+    def finish_requested(self) -> str: ...
 
 
 class Tools(Protocol):
@@ -185,7 +196,7 @@ def parse_call(done: CallDone) -> Call:
 class ToolDispatcher:
     """Apply one tool policy to own-loop calls and to delegated native callbacks."""
 
-    def __init__(self, tools: Tools, observer: Observer, *, instructions: str = "") -> None:
+    def __init__(self, tools: Tools, observer: ToolObserver, *, instructions: str = "") -> None:
         """Bind the current turn's tool policy, history observer and instruction text."""
 
         self.tools = tools

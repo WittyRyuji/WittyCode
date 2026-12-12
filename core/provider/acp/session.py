@@ -62,7 +62,8 @@ from core.provider.acp.connection import NativeLifecycle, WarmConnection
 from core.session.meter.context import ContextState
 from core.session.input.receipt import InputReceipt
 from core.session.state import LiveSettings, SessionState, SteerOutcome
-from core.session.meter.token_count import Tokens, own_output
+from core.session.meter.token_count import own_output
+from core.usage import Tokens
 from core.session.view.transcript import Transcript
 from core.session.turn.record import Turn, UserBlock
 from core.extension.hooks import Hooks

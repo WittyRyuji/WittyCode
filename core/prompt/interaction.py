@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import Enum
+from typing import ClassVar
 
 from core.tool.diffs import FileDiff
 
@@ -74,6 +76,42 @@ class QuestionView:
     question: str
     options: tuple[str, ...]
     multi_select: bool
+
+
+class PromptStatus(str, Enum):
+    PENDING = "pending"
+    ANSWERED = "answered"
+    RESOLVED = "resolved"
+    """Settled by the engine (the call ended) without an answer from us."""
+    EXPIRED = "expired"
+    """The turn ended, was interrupted, or the session closed while the prompt was open."""
+
+
+@dataclass(eq=False)
+class PermissionPrompt:
+    id: str
+    tool_use_ids: tuple[str, ...]
+    actions: tuple[ActionView, ...]
+    options: tuple[OptionView, ...]
+    status: PromptStatus = PromptStatus.PENDING
+    selected: str | None = None
+    version: int = 0
+    kind: ClassVar[str] = "permission"
+
+
+@dataclass(eq=False)
+class QuestionPrompt:
+    id: str
+    tool_call_id: str
+    questions: tuple[QuestionView, ...]
+    status: PromptStatus = PromptStatus.PENDING
+    answers: tuple[str, ...] | None = None
+    version: int = 0
+    who: str = ""
+    """The actual asker, captured when asked rather than inferred from a later model selection."""
+    options_only: bool = False
+    source: str = ""
+    kind: ClassVar[str] = "question"
 
 
 def answer_text(answer: str | Sequence[str]) -> str:

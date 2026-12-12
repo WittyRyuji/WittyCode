@@ -22,7 +22,7 @@ from core.provider.factory.index import FactoryIndex
 from core.provider.factory.models import FactoryModels
 from core.provider.factory.guarded import FactoryGuardedProfile
 from core.provider.factory.session import FactorySessionProfile, FactoryWire
-from core.session.meter.token_count import Tokens
+from core.usage import Tokens
 
 ACP_ARGS = ("exec", "--output-format", "acp")
 

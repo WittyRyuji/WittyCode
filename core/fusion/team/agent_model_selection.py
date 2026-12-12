@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 from core.provider.sources import PREFIXES, native_model
 from core.fusion.team.policy import FusionError
-from core.session.state import SessionState
+from core.run_state import SessionState
 
 if TYPE_CHECKING:
     from core.fusion.team.assembly import FusionTeam

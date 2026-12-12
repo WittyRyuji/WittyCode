@@ -12,14 +12,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+from core.fusion.team.host import AnswerStaging
 from core.harness.result import TurnEnd
 from core.harness.runtime import BoundTurn
-
-if TYPE_CHECKING:
-    from core.fusion.team.host import AnswerStaging
-    from core.fusion.team.assembly import FusionTeam
 
 
 async def next_work_notice(receive: Callable[[], Awaitable[dict[str, Any] | None]]) -> str | None:
@@ -34,9 +31,9 @@ async def next_work_notice(receive: Callable[[], Awaitable[dict[str, Any] | None
 
 
 async def finish_binding(
-    fusion: FusionTeam,
     end: TurnEnd,
     *,
+    settle_ratings: Callable[[], Awaitable[None]],
     binding: BoundTurn,
     watcher: AnswerStaging,
     save: Callable[[], Awaitable[bool]],
@@ -71,5 +68,5 @@ async def finish_binding(
         # honest reports of unknowns); only the host decides whether the task itself is verified.
         end = TurnEnd("unverified", reason, end.steps)
     watcher.release_answer()
-    await fusion.ratings.settle()
+    await settle_ratings()
     return end

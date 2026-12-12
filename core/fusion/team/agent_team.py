@@ -16,23 +16,22 @@ from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from core.provider.sources import native_model
+from core.provider.sources import GUARDED, native_model
 from core.fusion.team.expert import Expert
-from core.fusion.team.expert_view import ExpertView
 from core.fusion.team.policy import FusionError, Policy
 from core.fusion.team.reasoning import configured_effort
 from core.fusion.team.registry import FusionRegistry
 from core.fusion.routing.router import expert_context
 from core.fusion.team.team_edits import TeamEdits
-from core.fusion.recovery.restore import restore_registry
+from core.fusion.errors import WittyFusionRestoreError
+from core.harness.title import TITLE_ATTEMPT
 from core.fusion.recovery.manual import ManualResume
 from core.fusion.team.title_job import TitleJob
-from core.provider.sources import GUARDED
 from core.fusion.team.continuity import RetainedTeam, snapshot as team_snapshot
-from core.session.state import SessionState
+from core.run_state import SessionState
 
 if TYPE_CHECKING:
-    from core.fusion.team.assembly import FusionTeam
+    from core.fusion.team.runtime import EditableTeam
 
 
 class AgentTeam:
@@ -46,14 +45,18 @@ class AgentTeam:
 
     def restore(self, saved):
         host = self._host
-        registry, enabled = restore_registry(
-            saved, host.project, host.model, expert=host._fusion_parent is not None
-        )
+        registry = FusionRegistry.from_json(host.project, saved.fusion)
+        enabled = saved.fusion.get("enabled", True)
+        if not isinstance(enabled, bool) or host._fusion_parent is not None:
+            raise WittyFusionRestoreError("fusion.restore.mode")
+        if enabled and native_model(registry.policy.main) != host.model:
+            raise WittyFusionRestoreError("fusion.restore.main_model")
+        if saved.origin.get(TITLE_ATTEMPT) == "pending":
+            saved.origin[TITLE_ATTEMPT] = "attempted"
+            registry.unmetered = registry.had_unknown = True
         try:
             runtime = self._create(host, registry)
         except FusionError as error:
-            from core.fusion.errors import WittyFusionRestoreError
-
             raise WittyFusionRestoreError("fusion.restore.owner") from error
         self.active, self.paused = (runtime, None) if enabled else (None, runtime)
         runtime.checkpoint()
@@ -273,7 +276,7 @@ def policy_snapshot(policy: Policy) -> dict[str, Any]:
 class TeamSettings:
     """The team's policy: the global preset, a prepared change and its application to the session."""
 
-    def __init__(self, team: FusionTeam) -> None:
+    def __init__(self, team: EditableTeam) -> None:
         self._team = team
 
     def _idle(self) -> bool:
@@ -377,7 +380,9 @@ class TeamSettings:
         prepared.misroutes = current.misroutes
         team.registry = prepared
         team.agents = {
-            key: ExpertView(record, team.agents[key].controller if key in team.agents else None)
+            key: team.expert_view(
+                record, team.agents[key].controller if key in team.agents else None
+            )
             for key, record in prepared.agents.items()
         }
         try:
@@ -397,7 +402,7 @@ class TeamSettings:
         registry = team.registry
 
         def added(expert: Expert) -> None:
-            team.agents[expert.id] = ExpertView(expert)
+            team.agents[expert.id] = team.expert_view(expert)
 
         return TeamEdits(
             registry,

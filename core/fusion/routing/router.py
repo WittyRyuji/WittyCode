@@ -33,18 +33,17 @@ Bind optional debate and progress publication to the same active Main turn.
 
 from __future__ import annotations
 
-import math
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from fractions import Fraction
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 from core.fusion.catalog.identity import WORK_ITEM_ROLES
+from core.fusion.routing.score import check_score
 import asyncio
 from core.harness.command_call import Outcome
-from core.session.turn.record import Turn
+from core.fusion.team.host import TurnRecord, VisibleTurn
 from core.fusion.recovery.restore import ResumeTarget
 import uuid
-from core.session.record.saved import SavedTurn
 
 
 _LOW_ANCHORS = (Fraction(910, 1000), Fraction(300, 1000), Fraction(190, 1000))
@@ -59,56 +58,6 @@ def check_index(N: object) -> int:
     if not 0 <= N <= 100:
         raise ValueError("The difficulty index N must be an integer in 0..100.")
     return N
-
-
-_SCORE_DIGITS = 30
-"""A score may carry at most 30 significant digits and a 30-shift decimal exponent; anything wilder is refused
-before it can construct a giant ``Fraction`` or a huge ``Decimal`` mantissa."""
-_MAX_SCORE_BITS = 160
-"""A supplied ``Fraction``'s numerator/denominator bit bound; the exact decimals above need far less."""
-
-
-def _bounded_decimal(value: Decimal) -> Decimal:
-    if (
-        not value.is_finite()
-        or len(value.as_tuple().digits) > _SCORE_DIGITS
-        or abs(value.adjusted()) > _SCORE_DIGITS
-    ):
-        raise ValueError("The score must be a finite decimal in 0..1.")
-    return value
-
-
-def check_score(value: object) -> Fraction:
-    """One decimal score in ``0..1``, converted exactly; bool and non-finite values are refused."""
-    score: Fraction
-    if isinstance(value, bool):
-        raise ValueError("The score must be a decimal in 0..1.")
-    if isinstance(value, Fraction):
-        score = value
-    elif isinstance(value, int):
-        score = Fraction(value)
-    elif isinstance(value, float):
-        if not math.isfinite(value):
-            raise ValueError("The score must be a finite decimal in 0..1.")
-        score = Fraction(str(value))
-    elif isinstance(value, Decimal):
-        score = Fraction(_bounded_decimal(value))
-    elif isinstance(value, str):
-        try:
-            parsed = Decimal(value)
-        except InvalidOperation:
-            raise ValueError("The score must be a decimal in 0..1.") from None
-        score = Fraction(_bounded_decimal(parsed))
-    else:
-        raise ValueError("The score must be a decimal in 0..1.")
-    if (
-        score.denominator.bit_length() > _MAX_SCORE_BITS
-        or score.numerator.bit_length() > _MAX_SCORE_BITS
-    ):
-        raise ValueError("The score must be a decimal in 0..1.")
-    if not 0 <= score <= 1:
-        raise ValueError("The score must be a decimal in 0..1.")
-    return score
 
 
 def _threshold(anchors: tuple[Fraction, Fraction, Fraction], N: int) -> Fraction:
@@ -303,7 +252,7 @@ def covers(record: Mapping[str, Any], given: Sequence[str]) -> bool:
 
 
 def _initial(
-    turn: Turn,
+    turn: VisibleTurn,
     *,
     target: ResumeTarget | None,
     approved: bool,
@@ -420,7 +369,7 @@ def record_cancellation(main, turn):
         turn.fusion_outcome = record.fusion_outcome = "cancelled"
 
 
-def _record(main, turn: Turn | None) -> SavedTurn | None:
+def _record(main, turn: VisibleTurn | None) -> TurnRecord | None:
     if (
         main.active_team is None
         or main._fusion_identity is not None
@@ -434,7 +383,7 @@ def _record(main, turn: Turn | None) -> SavedTurn | None:
     return record if record.start == main.slot.record.start and record.finished is None else None
 
 
-def _opening(main, turn: Turn | None, text: str) -> None:
+def _opening(main, turn: VisibleTurn | None, text: str) -> None:
     if text and (record := _record(main, turn)) is not None and not record.opening:
         assert turn is not None
         record.opening = text

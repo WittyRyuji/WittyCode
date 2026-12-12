@@ -13,8 +13,7 @@ import uuid
 from dataclasses import dataclass
 
 from core.fusion.recovery.restore import ResumeTarget, resume_targets, resume_text
-from core.prompt.interaction import QuestionView
-from core.session.turn.record import QuestionPrompt
+from core.prompt.interaction import QuestionPrompt, QuestionView
 
 
 @dataclass(frozen=True)

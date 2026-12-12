@@ -24,11 +24,12 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from core.prompt.input import user_message_parts
+from core.prompt.input import user_parts
 from core.harness.command_call import DECLINED, INTERRUPTED
 from core.session.checkpoint.repair import LOST
 from core.tool.diffs import diff_from_json
-from core.session.record.saved import CANDIDATE, SavedSession, SavedTurn
+from core.prompt.history import CANDIDATE
+from core.session.record.saved import SavedSession, SavedTurn
 from core.tool.registry import ToolRegistry
 from core.harness.toolset import ui_call
 from core.session.turn.record import NoticeBlock, ToolStatus, Turn, TurnStatus
@@ -48,19 +49,6 @@ TOOL_STATUS = {
     "cancelled": ToolStatus.CANCELLED,
 }
 FUSION_RESUMING = "Fusion 正在从检查点继续原任务。"
-
-
-def user_parts(item: Mapping[str, Any]) -> tuple[str, list[Any], tuple[int, bool] | None]:
-    """(what the user typed, attachments as chips, handoff mark) of a saved user message."""
-    content: list[dict[str, Any]] = []
-    for part in item.get("content") or ():
-        if not isinstance(part, Mapping):
-            continue
-        if part.get("type") == "input_text":
-            content.append({"type": "text", "text": str(part.get("text") or "")})
-        elif part.get("type") == "input_image":
-            content.append({"type": "image", "url": str(part.get("image_url") or "")})
-    return user_message_parts({"content": content})
 
 
 def _assistant_text(item: Mapping[str, Any]) -> str:

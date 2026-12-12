@@ -10,18 +10,25 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import math
 from dataclasses import asdict, replace
 
-from core.fusion.plan import verification_case as ledger
-from core.prompt.interaction import APPROVAL_OPTIONS, ActionView
-from core.session.turn.record import PermissionPrompt
+from core.prompt.interaction import APPROVAL_OPTIONS, ActionView, PermissionPrompt
 
 MAX_REQUESTS = 32
 MAX_BACKOFF = 15 * 60
 MAX_RETRIES = 2
+
+
+def page(data):
+    return json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def digest(spec):
+    return hashlib.sha256(page(spec).encode()).hexdigest()
 
 
 def owners(plan):
@@ -38,7 +45,7 @@ def owner_version(owner):
 
 
 def action_key(call):
-    return ledger.digest([call.name, call.args])
+    return digest([call.name, call.args])
 
 
 def authorization(owner, call):
@@ -105,7 +112,7 @@ def permission_request(key, name, owner, call, tools, reason):
     # Match the full canonical input, not the necessarily abbreviated UI preview.
     fingerprint = action_key(call)
     version = owner_version(owner)
-    ident = "fusion-tool-" + ledger.digest([key, name, version, fingerprint])
+    ident = "fusion-tool-" + digest([key, name, version, fingerprint])
     return {
         "id": ident,
         "status": "pending",
@@ -113,7 +120,7 @@ def permission_request(key, name, owner, call, tools, reason):
         "version": version,
         "call": call.call_id,
         "display": display,
-        "scope": ledger.digest(scope),
+        "scope": digest(scope),
     }
 
 
@@ -134,7 +141,7 @@ def validate_owner(key, name, owner):
     if not isinstance(permissions, dict) or len(permissions) > MAX_REQUESTS:
         raise ValueError("Invalid Fusion permission ledger.")
     for ident, row in permissions.items():
-        expected = "fusion-tool-" + ledger.digest([key, name, row["version"], row["actionKey"]])
+        expected = "fusion-tool-" + digest([key, name, row["version"], row["actionKey"]])
         if (
             ident != expected
             or row["id"] != ident
@@ -162,6 +169,13 @@ def pending_permissions(owner):
     )
 
 
+def awaiting_user(case):
+    return any(
+        (case.get(field) or {}).get("status") == "pending"
+        for field in ("budgetRequest", "recoveryRequest")
+    ) or any(pending_permissions(case))
+
+
 def waiting(owner):
     wait = owner.get("externalWait") or {}
     return wait.get("status") == "waiting" and wait.get("version") == owner_version(owner)
@@ -177,9 +191,7 @@ def incomplete_evidence(journal):
 def runnable(plan):
     """Only evaluate unfinished branches; a waiting dependency suspends its consumers, not its siblings."""
     cases = plan["cases"]
-    suspended = {
-        name for name, case in cases.items() if ledger.awaiting_user(case) or waiting(case)
-    }
+    suspended = {name for name, case in cases.items() if awaiting_user(case) or waiting(case)}
     while True:
         more = {
             name for name, unit in plan["spec"]["units"].items() if set(unit["deps"]) & suspended
