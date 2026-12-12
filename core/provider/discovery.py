@@ -15,7 +15,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core.provider.contracts import Models
-from core.provider.grok import PREFIX as GROK_PREFIX
+from core.provider.model import ModelInfo
+from core.provider.sources import GROK_PREFIX
 
 log = logging.getLogger(__name__)
 
@@ -28,11 +29,19 @@ class DiscoveredModels:
     speed_scope: str
     api: list[Any]
     antigravity: list[Any] = field(default_factory=list)
+    grok: list[ModelInfo] = field(default_factory=list)
 
 
 class ModelSources:
     def __init__(
-        self, factory, devin, plan: Models | None, providers, grok, *, antigravity=None
+        self,
+        factory,
+        devin,
+        plan: Models | None,
+        providers,
+        grok: Models | None,
+        *,
+        antigravity=None,
     ) -> None:
         self.factory, self.devin, self.plan = factory, devin, plan
         self.providers, self.grok = providers, grok
@@ -100,9 +109,7 @@ class ModelSources:
             available("API", api, []),
             available("Antigravity", antigravity, []),
         )
-        if self.grok is not None:
-            try:
-                a.extend(self.grok.specs())
-            except Exception:
-                log.warning("could not read the Grok model list")
-        return DiscoveredModels(f, d, p, scope, a, ag)
+        subscriptions = (
+            await available("Grok", self.grok.list_models, []) if self.grok is not None else []
+        )
+        return DiscoveredModels(f, d, p, scope, a, ag, subscriptions)

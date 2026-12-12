@@ -75,7 +75,10 @@ async def build(profile: Path, work: Path, campaign, need: set[str], *, settings
     from core.provider.devin.engine import DevinEngine
     from core.provider.api.transport import ApiTransport
     from core.provider.api.account import ApiAccount
-    from core.provider.grok import AUTH_ORIGIN, SUBSCRIPTION_URL, GrokSubscription
+    from core.provider.grok.auth import AUTH_ORIGIN
+    from core.provider.grok.account import SUBSCRIPTION_URL, GrokAccount
+    from core.provider.grok.transport import GrokTransport
+    from core.provider.sources import GROK_PREFIX
     from core.session.model_engine import ModelSessionEngine
     from desktop.setting.profile import AppSettings
 
@@ -94,17 +97,18 @@ async def build(profile: Path, work: Path, campaign, need: set[str], *, settings
     wire = MeteredWire(HttpClient(), campaign, hosts=hosts, cap=200)
     grok = None
     if "grok" in need:
-        grok = GrokSubscription(
+        grok = GrokAccount(
             profile / "grok-subscription.bin", open_browser=lambda _: None, http=wire
         )
-        pages["grok"] = f"api:grok-subscription:{GROK}"
+        pages["grok"] = GROK_PREFIX + GROK
     engine = ModelSessionEngine(
         settings,
         work / "app" / "store",
         profile_root=work / "app",
         http=wire,
         accounts=ActiveSignIn(profile / "chatgpt") if "plan" in need else None,
-        api=ApiTransport(providers, http=wire, grok_subscription=grok),
+        api=ApiTransport(providers, http=wire),
+        grok=GrokTransport(grok) if grok is not None else None,
     )
     if "plan" in need:
         token = await engine.tokens.access_token()

@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from core.provider.grok import PREFIX
+from core.provider.sources import GROK_PREFIX
 from core.provider.chatgpt.models import speed_model_id
 from desktop.ui.platform import AppError
 from core.provider.discovery import ModelSources
@@ -24,13 +24,13 @@ from desktop.setting.profile import AppSettings
 
 def test_sources_isolate_failures_and_gate_native_discovery():
     api = SimpleNamespace(id="api:example:base")
-    grok = SimpleNamespace(id=PREFIX + "demo")
+    grok = SimpleNamespace(id=GROK_PREFIX + "demo")
     sources = ModelSources(
         SimpleNamespace(list_models=AsyncMock(side_effect=OSError)),
         SimpleNamespace(list_models=AsyncMock()),
         SimpleNamespace(list_models=AsyncMock()),
         SimpleNamespace(api_models=lambda: [grok, api]),
-        SimpleNamespace(specs=lambda: [grok]),
+        SimpleNamespace(list_models=AsyncMock(return_value=[grok])),
     )
     signed_in = AsyncMock(return_value=False)
     rows = asyncio.run(
@@ -44,7 +44,7 @@ def test_sources_isolate_failures_and_gate_native_discovery():
         )
     )
     assert rows.factory == rows.devin == rows.plan == []
-    assert not rows.speed_scope and rows.api == [api, grok]
+    assert not rows.speed_scope and rows.api == [api] and rows.grok == [grok]
     signed_in.assert_awaited_once()
     sources.plan.list_models.assert_not_awaited()
     sources.devin.list_models.assert_not_awaited()

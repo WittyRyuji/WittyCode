@@ -20,29 +20,18 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Mapping
-from dataclasses import replace
+from contextlib import aclosing
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from core.provider.openai.errors import ChatGPTError, RequestNotSent
-from core.provider.common.http import HttpClient, stream_idle_timeout
+from core.provider.common.http import HttpClient, stream_events, stream_idle_timeout
 from core.provider.model import ModelInfo
-from core.provider.inference import (
-    CallBegun,
-    CallDone,
-    Event,
-    Finished,
-    ItemDone,
-    ReasoningDelta,
-    ReasoningDone,
-    TextDelta,
-    TextDone,
-)
+from core.provider.inference import Event
 from core.provider.common import aws_sigv4 as aws
 from core.provider.api import is_api_model
-from core.provider import grok
+from core.provider.sources import SOURCES
 from core.provider.common.route import ANTHROPIC, CHAT, RESPONSES, Route
-from core.provider.common.sse import sse_data
 from core.provider.api.models import (
     BEDROCK,
     ApiModels,
@@ -102,6 +91,8 @@ def route_of(spec: ApiModelSpec, key: str | None, headers: Mapping[str, str]) ->
 def api_failure(error: ChatGPTError, spec: ApiModelSpec) -> ChatGPTError:
     """The error for the user: which provider said what, and what to look at. Failures whose own words say it best (a 400 about the
     request, a context that is too long) are left as they are."""
+    if error.code == "credential_echo":
+        return error.reworded("服务端响应包含 API Key，已停止接收。", "api")
     who = spec.provider_name
     status = error.status
     detail = f"\n{error.message}" if error.message and error.code != "network" else ""
@@ -122,111 +113,6 @@ def api_failure(error: ChatGPTError, spec: ApiModelSpec) -> ChatGPTError:
     else:
         return error
     return error.reworded(text, "api")
-
-
-def _key_echo_error() -> ChatGPTError:
-    return ChatGPTError("服务端响应包含 API Key，已停止接收。", code="api", transient=False)
-
-
-class _KeyEchoGuard:
-    """Block literal echoes at the output boundary, not protocol words. Not a defense against arbitrary encoding by a server."""
-
-    def __init__(self, key: str) -> None:
-        self.key = key
-        self.escaped = json.dumps(key)[1:-1]
-        self.tails: dict[tuple[type, str], str] = {}
-
-    def literal(self, text: str | None) -> bool:
-        return bool(text) and (self.key in text or self.escaped in text)
-
-    def _values(self, value: Any, *, replay_item: bool = False) -> bool:
-        if isinstance(value, str):
-            return self.literal(value)
-        if isinstance(value, dict):
-            for field, child in value.items():
-                if replay_item:
-                    if field in ("type", "role", "status"):  # protocol discriminators, not content
-                        continue
-                    if field == "arguments" and isinstance(child, str):
-                        if self._arguments(child):
-                            return True
-                        continue
-                if self._values(child, replay_item=replay_item):
-                    return True
-        elif isinstance(value, list):
-            return any(self._values(child, replay_item=replay_item) for child in value)
-        return False
-
-    def _arguments(self, text: str) -> bool:
-        try:
-            args = json.loads(text)
-        except ValueError:
-            return self.literal(
-                text
-            )  # even an invalid argument string can become a tool diagnostic
-        return self._values(args)
-
-    def check(self, event: Event) -> Event:
-        if isinstance(event, (TextDelta, ReasoningDelta)):
-            channel = (type(event), event.item_id)
-            text = self.tails.get(channel, "") + event.text
-            if self.key in text or event.item_id == self.key:
-                raise _key_echo_error()
-            # No buffering latency: only keep a suffix that could still start a cross-fragment match.
-            candidate = text.find(self.key[0], max(0, len(text) - len(self.key) + 1))
-            if candidate == -1:
-                self.tails.pop(channel, None)
-            else:
-                if channel not in self.tails and len(self.tails) >= 128:
-                    raise ChatGPTError(
-                        "服务端同时打开了太多输出项，已停止接收。", code="api", transient=False
-                    )
-                self.tails[channel] = text[candidate:]
-        elif isinstance(event, (TextDone, ReasoningDone)):
-            self.tails.pop(
-                (TextDelta if isinstance(event, TextDone) else ReasoningDelta, event.item_id), None
-            )
-            if self.literal(event.text) or event.item_id == self.key:
-                raise _key_echo_error()
-        elif isinstance(event, (CallBegun, CallDone)):
-            if self.literal(event.name) or self.literal(event.call_id) or event.item_id == self.key:
-                raise _key_echo_error()
-            if isinstance(event, CallDone) and self._arguments(event.arguments):
-                raise _key_echo_error()
-        elif isinstance(event, ItemDone) and self._values(event.item, replay_item=True):
-            raise _key_echo_error()
-        elif isinstance(event, Finished):
-            # Keep usage and non-reflecting completion details; never put an echo in the request trace.
-            return replace(
-                event,
-                response_id="" if self.literal(event.response_id) else event.response_id,
-                incomplete="incomplete" if self.literal(event.incomplete) else event.incomplete,
-                diagnostics={} if self._values(event.diagnostics) else event.diagnostics,
-            )
-        return event
-
-
-async def _quiet_sse(
-    lines: AsyncIterator[str], guard: _KeyEchoGuard, kind: str
-) -> AsyncIterator[str]:
-    # Wire readers can log malformed packets verbatim. Only an apparent literal in the wire text needs an extra parse;
-    # valid JSON is left to the normal reader, regardless of its protocol field names.
-    async for data in sse_data(lines):
-        if data.strip() == "[DONE]":
-            if kind != ANTHROPIC:
-                yield "data: [DONE]"
-                yield ""
-            continue
-        if guard.literal(data):
-            try:
-                valid = isinstance(json.loads(data), dict)
-            except ValueError:
-                valid = False
-            if not valid:
-                raise _key_echo_error()
-        for line in data.split("\n"):
-            yield f"data: {line}"
-        yield ""
 
 
 _EXPIRED = (
@@ -276,24 +162,23 @@ class ApiTransport:
         self,
         providers: Providers,
         http: HttpClient | None = None,
-        *,
-        grok_subscription: grok.GrokSubscription | None = None,
     ) -> None:
         self.providers = providers
         self.http = http or HttpClient()
-        self.grok = grok_subscription
-        self.directory = ApiModels(providers, excluded_prefixes=(grok.PREFIX,))
+        self.directory = ApiModels(
+            providers,
+            excluded_prefixes=tuple(
+                s.prefix for s in SOURCES if is_api_model(s.prefix) and s.billing != "api"
+            ),
+        )
 
     def specs(self) -> list[ApiModelSpec]:
-        specs = self.directory.specs()
-        return specs + self.grok.specs() if self.grok is not None else specs
+        return self.directory.specs()
 
     def models(self) -> list[ModelInfo]:
         return [model_of(spec) for spec in self.specs()]
 
     def spec(self, model_id: str) -> ApiModelSpec | None:
-        if model_id.startswith(grok.PREFIX):
-            return self.grok.spec(model_id) if self.grok is not None else None
         return self.directory.spec(model_id) if is_api_model(model_id) else None
 
     async def route(self, spec: ApiModelSpec) -> Route:
@@ -302,12 +187,6 @@ class ApiTransport:
         return route
 
     async def _route_and_protected_key(self, spec: ApiModelSpec) -> tuple[Route, str | None]:
-        if spec.id.startswith(grok.PREFIX):
-            if self.grok is None:
-                raise grok.GrokError("这个 Grok 订阅模型当前不可用，请检查登录和模型权限。")
-            subscription, token = await self.grok.authorize(spec.id)
-            return route_of(subscription, token, grok.inference_headers(subscription.native)), token
-
         def build() -> tuple[Route, str | None]:
             key = self.providers.api_key(spec)
             return route_of(
@@ -323,10 +202,7 @@ class ApiTransport:
         """Ask the model of the request: its body for the provider's wire format, and the events of the answer."""
         model_id = str(request.get("model") or "")
         spec = self.spec(model_id)
-        subscription = model_id.startswith(grok.PREFIX)
         if spec is None:
-            if subscription:
-                raise grok.GrokError("这个 Grok 订阅模型当前不可用，请检查登录和模型权限。")
             raise RequestNotSent(
                 "这个模型已经不在 API Provider 的设置里了：在设置里把它加回去，或换一个模型。",
                 code="api",
@@ -349,50 +225,14 @@ class ApiTransport:
             from core.provider.common import responses as protocol
 
         body = protocol.build_body(request, route)
-        if subscription and route.kind == RESPONSES:
-            grok.prepare_responses(body, request, spec)
-        lines = self.http.stream_lines(
-            "POST",
-            route.url,
-            headers=route.headers,
-            json_body=body,
-            timeout=stream_idle_timeout(request),
-        )
-        guard = _KeyEchoGuard(key) if key else None
-        checked = _quiet_sse(lines, guard, route.kind) if guard is not None else None
         try:
-            async for event in protocol.read_stream(
-                checked if checked is not None else lines, route.origin
-            ):
-                yield guard.check(event) if guard is not None else event
+            async with aclosing(
+                stream_events(self.http, protocol, route, body, request, key)
+            ) as events:
+                async for event in events:
+                    yield event
         except ChatGPTError as error:
-            if guard is None:
-                raise api_failure(error, spec) from error
-            if any(guard.literal(text) for text in (error.message, error.code, error.request_id)):
-                safe = ChatGPTError(
-                    "服务端错误信息包含 API Key，已隐藏。", status=error.status, transient=False
-                )
-            else:
-                # Keep safe error details, never the untrusted raw body (including arbitrary property names).
-                safe = ChatGPTError(
-                    error.message,
-                    status=error.status,
-                    code=error.code,
-                    request_id=error.request_id,
-                    transient=error.transient,
-                    retry_after=error.retry_after,
-                )
-            if subscription and (failure := grok.inference_failure(safe)) is not None:
-                raise failure from None
-            raise api_failure(safe, spec) from None
-        except Exception:
-            if key:
-                raise ChatGPTError("处理 API Provider 响应时出错。", code="api") from None
-            raise
-        finally:
-            if checked is not None:
-                await checked.aclose()
-            await lines.aclose()
+            raise api_failure(error, spec) from error
 
     async def _bedrock(self, spec: ApiModelSpec, request: dict[str, Any]) -> AsyncIterator[Event]:
         """A request to a model on Amazon Bedrock: the region, endpoint and credentials looked up now, the body for the API the entry's

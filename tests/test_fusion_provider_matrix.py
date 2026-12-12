@@ -17,7 +17,7 @@ import sqlite3
 import pytest
 
 from tests.chatgpt_support import finish_turn
-from tests.fake_responses import call, say
+from tests.fake_responses import FakeResponses, call, say
 from tests.fusion_backend_support import RUNNERS, api_call, configure, peers
 from tests.fusion_verified_support import detail_question, evidence_responses, read_constraints
 from tests.test_app_api import says
@@ -46,10 +46,7 @@ def test_verified_matrix_fixture_describes_read_only_evidence(tmp_path):
     assert calculate(constraints["complexity_detail"], tasks, 0, tmp_path)["read_only"]
 
 
-LOCAL = (
-    "plan",
-    "api",
-)  # Backends this session requests directly; Devin and Factory run their own loop.
+LOCAL = ("plan", "api", "grok")
 pytestmark = pytest.mark.fusion_gates(
     "drive",
     "brief",
@@ -75,22 +72,62 @@ def _task(body):
     raise AssertionError("Main has no plan receipt")
 
 
-@pytest.mark.parametrize("main_runner", RUNNERS)
-@pytest.mark.parametrize("worker_runner", RUNNERS)
-def test_v12_work_order_across_backends(tmp_path, monkeypatch, main_runner, worker_runner):
+@pytest.fixture
+def grok_peer(tmp_path, monkeypatch, main_runner, worker_runner):
+    if "grok" not in (main_runner, worker_runner):
+        yield None, None
+        return
+
+    import urllib.request
+
+    from core.provider.grok import account as grok
+    from core.provider.grok.transport import GrokTransport
+    from core.provider.common.http import HttpClient
+    from tests.test_grok_subscription import ACCESS, FakeGrok
+
+    with FakeResponses(token=ACCESS) as wire:
+        monkeypatch.setattr(grok, "SUBSCRIPTION_URL", wire.base_url)
+        http = FakeGrok()
+        local = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
+        http.stream_lines = local.stream_lines
+        subscription = grok.GrokAccount(
+            tmp_path / "subscription.bin", open_browser=lambda _: None, http=http
+        )
+        yield wire, GrokTransport(subscription)
+
+
+@pytest.mark.parametrize("main_runner", (*RUNNERS, "grok"))
+@pytest.mark.parametrize("worker_runner", (*RUNNERS, "grok"))
+def test_v12_work_order_across_backends(
+    tmp_path, monkeypatch, main_runner, worker_runner, grok_peer
+):
     async def scenario():
-        async with peers(tmp_path, monkeypatch) as (core, models, plan, api):
+        wire, subscription = grok_peer
+        if subscription is not None:
+            from tests.test_grok_subscription import sign_in
+
+            await sign_in(subscription.account)
+        async with peers(tmp_path, monkeypatch, subscription=subscription) as (
+            core,
+            models,
+            plan,
+            api,
+        ):
             project = tmp_path / "proj"
             (project / "evidence.txt").write_text(EVIDENCE, encoding="utf-8")
-            backends = {"plan": plan, "api": api}
+            backends = {"plan": plan, "api": api, "grok": wire}
+            if subscription is not None:
+                (info,) = await subscription.directory.list_models()
+                models["grok"] = info.id
+                assert core.catalog.find(info.id)["fusionBackend"] == "api"
 
             def text(runner, value):
-                backends[runner].script(say(value) if runner == "plan" else says(value))
+                backends[runner].script(says(value) if runner == "api" else say(value))
 
             def tool(runner, name, args, call_id):
                 return (
                     call(name, args, call_id=call_id, item_id=f"fc-{call_id}")
-                    if runner == "plan"
+                    if runner != "api"
                     else api_call(args, name, call_id)
                 )
 
@@ -171,6 +208,11 @@ def test_v12_work_order_across_backends(tmp_path, monkeypatch, main_runner, work
             )
             assert EVIDENCE in str(expert.saved.items)
             requests = [*plan.requests, *(b for _, _, b in api.posts)]
+            if wire is not None:
+                assert wire.requests
+                if "api" not in (main_runner, worker_runner):
+                    assert not api.posts
+                requests.extend(wire.requests)
             assert not any("Answer with one JSON object" in json.dumps(r) for r in requests)
             assert sum('"name": "detail_query"' in json.dumps(r) for r in requests) == (
                 2 if has_evidence_seat else 0

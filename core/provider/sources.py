@@ -77,6 +77,7 @@ SOURCES = (
     Source("grok", OWN_ENGINE, "api:grok-subscription:", "cg:", "source.grok", "WittyHarness"),
 )
 SOURCE_BY_ID = {source.id: source for source in SOURCES}
+GROK_PREFIX = SOURCE_BY_ID["grok"].prefix
 ROW_PREFIXES = {source.engine: source.row_prefix for source in SOURCES}
 ENGINE_PREFIXES = {source.engine: source.prefix for source in SOURCES if source.engine == source.id}
 MEMORY_ENGINES = tuple(dict.fromkeys(source.engine for source in SOURCES))

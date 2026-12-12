@@ -81,7 +81,7 @@ def _imports(path: str, source: str | None = None) -> list[tuple[int, str]]:
         ("core/harness/runtime.py", "from ..provider import acp", HARNESS_FORBIDDEN),
         (
             "core/harness/runtime.py",
-            "from core.provider.grok import GrokSubscription",
+            "from core.provider.grok.account import GrokAccount",
             HARNESS_FORBIDDEN,
         ),
         ("desktop/core/harness/builtin_tools.py", "from .. import factory", HARNESS_FORBIDDEN),

@@ -66,10 +66,10 @@ def make_chatgpt(
 
     from core.session.model_engine import ModelSessionEngine
     from core.provider.api.transport import ApiTransport
-    from core.provider.grok import GrokSubscription
+    from core.provider.grok.account import GrokAccount
+    from core.provider.grok.transport import GrokTransport
 
-    subscription = GrokSubscription(root / "grok-subscription.bin", open_browser=open_url)
-    api = ApiTransport(providers, grok_subscription=subscription)
+    subscription = GrokAccount(root / "grok-subscription.bin", open_browser=open_url)
     overrides = (
         storage.professors if storage == layout(root, modern=True) else root / "configs" / "agents"
     )
@@ -78,7 +78,8 @@ def make_chatgpt(
         root / "chatgpt",
         profile_root=root,
         open_browser=open_url,
-        api=api,
+        api=ApiTransport(providers),
+        grok=GrokTransport(subscription),
         professors_dir=storage.professors,
         expert_overrides=overrides,
     )

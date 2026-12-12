@@ -19,11 +19,12 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from core.session import title as session_title
-from core.provider.openai.errors import ChatGPTError, RequestNotSent, friendly_failure
+from core.error.base import WittyError
+from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.provider.inference import CallBegun, CallDone, Finished, Started, TextDelta, TextDone
 from core.provider.common.responses import build_request
 from core.prompt.input import user_message
-from core.provider.sources import GUARDED
+from core.provider.sources import GROK_PREFIX, GUARDED
 from core.fusion.recovery import TITLE_ATTEMPT as ATTEMPT
 from core.fusion.summary import native_stream
 from core.harness.side_stream import seat_stream
@@ -71,6 +72,8 @@ def source(controller: HarnessSession, model: str) -> Any:
     if model.startswith("antigravity:"):
         engine = manager.antigravity
         return (engine, engine.settings.antigravity_path) if engine is not None else None
+    if model.startswith(GROK_PREFIX):
+        return manager.grok.account.identity if manager.model_info(model) is not None else None
     if model.startswith("api:"):
         return manager.api.spec(model) if manager.api is not None else None
     return manager.accounts.active_id()
@@ -131,6 +134,9 @@ def draft_request(controller: HarnessSession) -> session_title.TitleRequest:
             return None
         try:
             return await generate(controller, raw, model, account, allowed, draft=True)
+        except WittyError as error:
+            payload = error.to_payload(getattr(controller.manager, "translate_error", None))
+            raise session_title.AttemptFailed(str(payload["ErrorMsg"])) from error
         except ChatGPTError as error:
             raise session_title.AttemptFailed(friendly_failure(error)) from error
 
@@ -222,11 +228,11 @@ async def generate(
         if finished is not None and not finished.incomplete and not tool_call and still_allowed():
             title = session_title.clean(text, first=draft)
     except Exception as error:
-        if isinstance(error, RequestNotSent):
+        if getattr(error, "sent", None) == "no":
             requested = (
                 False  # A proven local preparation failure cannot have consumed model tokens.
             )
-        if draft and isinstance(error, ChatGPTError):
+        if draft and isinstance(error, (ChatGPTError, WittyError)):
             raise
         log.info("Fusion title request did not complete: %s", type(error).__name__)
     finally:

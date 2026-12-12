@@ -34,9 +34,23 @@ import urllib.parse
 import urllib.request
 from collections.abc import AsyncIterator, Mapping
 from core.http_response import HttpResponse
+from dataclasses import replace
 from functools import partial
 from typing import Any
 
+from core.provider.inference import (
+    CallBegun,
+    CallDone,
+    Event,
+    Finished,
+    ItemDone,
+    ReasoningDelta,
+    ReasoningDone,
+    TextDelta,
+    TextDone,
+)
+from core.provider.common.route import ANTHROPIC, Route
+from core.provider.common.sse import sse_data
 from core.provider.openai.errors import ChatGPTError, error_from_body
 
 USER_AGENT = "WittyCode"
@@ -468,3 +482,164 @@ class HttpClient:
                     raise value
         finally:
             call.cancel()
+
+
+def _key_echo_error() -> ChatGPTError:
+    return ChatGPTError(
+        "服务端回显了请求凭据，已停止接收。", code="credential_echo", transient=False
+    )
+
+
+class _KeyEchoGuard:
+    """Block literal echoes at the output boundary, not protocol words. Not a defense against arbitrary encoding by a server."""
+
+    def __init__(self, key: str) -> None:
+        self.key = key
+        self.escaped = json.dumps(key)[1:-1]
+        self.tails: dict[tuple[type, str], str] = {}
+
+    def literal(self, text: str | None) -> bool:
+        return bool(text) and (self.key in text or self.escaped in text)
+
+    def _values(self, value: Any, *, replay_item: bool = False) -> bool:
+        if isinstance(value, str):
+            return self.literal(value)
+        if isinstance(value, dict):
+            for field, child in value.items():
+                if replay_item:
+                    if field in ("type", "role", "status"):  # protocol discriminators, not content
+                        continue
+                    if field == "arguments" and isinstance(child, str):
+                        if self._arguments(child):
+                            return True
+                        continue
+                if self._values(child, replay_item=replay_item):
+                    return True
+        elif isinstance(value, list):
+            return any(self._values(child, replay_item=replay_item) for child in value)
+        return False
+
+    def _arguments(self, text: str) -> bool:
+        try:
+            args = json.loads(text)
+        except ValueError:
+            return self.literal(
+                text
+            )  # even an invalid argument string can become a tool diagnostic
+        return self._values(args)
+
+    def check(self, event: Event) -> Event:
+        if isinstance(event, (TextDelta, ReasoningDelta)):
+            channel = (type(event), event.item_id)
+            text = self.tails.get(channel, "") + event.text
+            if self.key in text or event.item_id == self.key:
+                raise _key_echo_error()
+            # No buffering latency: only keep a suffix that could still start a cross-fragment match.
+            candidate = text.find(self.key[0], max(0, len(text) - len(self.key) + 1))
+            if candidate == -1:
+                self.tails.pop(channel, None)
+            else:
+                if channel not in self.tails and len(self.tails) >= 128:
+                    raise ChatGPTError(
+                        "服务端同时打开了太多输出项，已停止接收。", code="api", transient=False
+                    )
+                self.tails[channel] = text[candidate:]
+        elif isinstance(event, (TextDone, ReasoningDone)):
+            self.tails.pop(
+                (TextDelta if isinstance(event, TextDone) else ReasoningDelta, event.item_id), None
+            )
+            if self.literal(event.text) or event.item_id == self.key:
+                raise _key_echo_error()
+        elif isinstance(event, (CallBegun, CallDone)):
+            if self.literal(event.name) or self.literal(event.call_id) or event.item_id == self.key:
+                raise _key_echo_error()
+            if isinstance(event, CallDone) and self._arguments(event.arguments):
+                raise _key_echo_error()
+        elif isinstance(event, ItemDone) and self._values(event.item, replay_item=True):
+            raise _key_echo_error()
+        elif isinstance(event, Finished):
+            # Keep usage and non-reflecting completion details; never put an echo in the request trace.
+            return replace(
+                event,
+                response_id="" if self.literal(event.response_id) else event.response_id,
+                incomplete="incomplete" if self.literal(event.incomplete) else event.incomplete,
+                diagnostics={} if self._values(event.diagnostics) else event.diagnostics,
+            )
+        return event
+
+
+async def _quiet_sse(
+    lines: AsyncIterator[str], guard: _KeyEchoGuard, kind: str
+) -> AsyncIterator[str]:
+    # Wire readers can log malformed packets verbatim. Only an apparent literal in the wire text needs an extra parse;
+    # valid JSON is left to the normal reader, regardless of its protocol field names.
+    async for data in sse_data(lines):
+        if data.strip() == "[DONE]":
+            if kind != ANTHROPIC:
+                yield "data: [DONE]"
+                yield ""
+            continue
+        if guard.literal(data):
+            try:
+                valid = isinstance(json.loads(data), dict)
+            except ValueError:
+                valid = False
+            if not valid:
+                raise _key_echo_error()
+        for line in data.split("\n"):
+            yield f"data: {line}"
+        yield ""
+
+
+async def stream_events(
+    http: HttpClient,
+    protocol,
+    route: Route,
+    body: dict,
+    request: Mapping[str, Any],
+    key: str | None,
+) -> AsyncIterator[Event]:
+    """Read a routed SSE reply and remove protected credentials before reporting any failure."""
+    lines = http.stream_lines(
+        "POST",
+        route.url,
+        headers=route.headers,
+        json_body=body,
+        timeout=stream_idle_timeout(request),
+    )
+    guard = _KeyEchoGuard(key) if key else None
+    checked = _quiet_sse(lines, guard, route.kind) if guard is not None else None
+    try:
+        async for event in protocol.read_stream(
+            checked if checked is not None else lines, route.origin
+        ):
+            yield guard.check(event) if guard is not None else event
+    except ChatGPTError as error:
+        if guard is None:
+            raise
+        if any(guard.literal(text) for text in (error.message, error.code, error.request_id)):
+            safe = ChatGPTError(
+                "服务端错误信息包含请求凭据，已隐藏。",
+                status=error.status,
+                code="credential_echo",
+                transient=False,
+            )
+        else:
+            # Keep safe error details, never the untrusted raw body (including arbitrary property names).
+            safe = ChatGPTError(
+                error.message,
+                status=error.status,
+                code=error.code,
+                request_id=error.request_id,
+                transient=error.transient,
+                retry_after=error.retry_after,
+            )
+        raise safe from None
+    except Exception:
+        if key:
+            raise ChatGPTError("处理服务端响应时出错。", code="stream", transient=False) from None
+        raise
+    finally:
+        if checked is not None:
+            await checked.aclose()
+        await lines.aclose()

@@ -14,7 +14,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from core.fusion import gates, order_checkpoint, profiles
-from core.provider.sources import native_model
+from core.provider.sources import GROK_PREFIX, native_model
 from core.fusion.checks import Checks
 from core.fusion.task.job_store import DomainError, JobStore
 from core.fusion.main_turn import MainTurnProtocol
@@ -47,7 +47,9 @@ class MainOrders:
                 return None
             manager = parent.manager
             candidate = {"id": model, **(profiles.load(manager.profile_root, model) or {})}
-            if model.startswith("api:"):
+            if model.startswith(GROK_PREFIX):
+                candidate["actual_model"] = model.removeprefix(GROK_PREFIX)
+            elif model.startswith("api:"):
                 spec = manager.api.spec(model) if manager.api is not None else None
                 if spec is None:
                     return None

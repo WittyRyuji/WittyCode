@@ -60,9 +60,7 @@ class PageBootstrap:
             )
             self.ensure_open()
             if not self.menu.catalog.models:
-                grok_ids = (
-                    {spec.id for spec in self.grok.specs()} if self.grok is not None else set()
-                )
+                grok_ids = set(self.grok.directory.available) if self.grok is not None else set()
                 self.menu.restore(index.cached_models(grok_ids))
         self.updates.reload()
         for folder in list(self.workspace.projects):

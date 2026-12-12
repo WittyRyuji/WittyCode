@@ -25,12 +25,11 @@ import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from core.provider.openai.errors import RequestNotSent
 from core.provider.inference import CallBegun, CallDone, Finished, Started, TextDelta, TextDone
 from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 from core.fusion import profiles, review_seat
-from core.provider.sources import GUARDED, native_model
+from core.provider.sources import GROK_PREFIX, GUARDED, native_model
 from core.fusion.debate import (
     SEAT_L1,
     SEAT_L2,
@@ -301,6 +300,8 @@ def _discussion_seats(controller, fusion) -> tuple[dict[str, tuple[str, str | No
             return None
 
     def family(page: str) -> str:
+        if page.startswith(GROK_PREFIX):
+            return review_seat.vendor(page)
         api = getattr(manager, "api", None)
         spec = api.spec(page) if page.startswith("api:") and api is not None else None
         return review_seat.vendor(page, spec.native if spec is not None else "")
@@ -466,7 +467,7 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
         except (DebateError, asyncio.CancelledError):
             raise
         except Exception as error:
-            if isinstance(error, RequestNotSent):
+            if getattr(error, "sent", None) == "no":
                 requested = False  # A proven local failure cannot have consumed tokens.
             raise DebateError(f"The debate seat failed: {type(error).__name__}.") from error
         finally:

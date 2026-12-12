@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
 
-from core.provider.grok import PREFIX as GROK_PREFIX
+from core.provider.sources import GROK_PREFIX
 from desktop.ui.cache import Cache
 from desktop.setting.catalog import Catalog
 from desktop.ui.turn_window import DiskView

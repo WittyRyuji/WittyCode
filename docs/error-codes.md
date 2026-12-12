@@ -36,6 +36,26 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `fusion.restore.state` | 422 | fusion | `error.fusion.restore.state` | — | Fusion state could not be restored |
 | `fusion.seat.no_eligible_affinity` | 409 | fusion | `error.fusion.seat.no_eligible_affinity` | — | No eligible expert seat matches the requested identity |
 | `fusion.store.migration_failed` | 507 | fusion | `error.fusion.store.migration_failed` | — | Fusion ledger migration failed |
+| `grok.auth.changed` | 409 | harness | `error.grok.auth.changed` | — | The Grok account changed. No model request was sent. |
+| `grok.auth.denied` | 403 | harness | `error.grok.auth.denied` | — | Grok sign-in was not authorized. |
+| `grok.auth.failed` | 502 | harness | `error.grok.auth.failed` | — | Grok could not complete authorization. Try signing in again. |
+| `grok.auth.invalid` | 401 | harness | `error.grok.auth.invalid` | — | Your Grok sign-in expired. Sign in again. |
+| `grok.auth.read` | 422 | harness | `error.grok.auth.read` | — | Could not read the saved Grok sign-in. Sign in again. |
+| `grok.auth.refresh` | 502 | harness | `error.grok.auth.refresh` | — | Could not renew your Grok sign-in. Try again later. |
+| `grok.auth.remove` | 507 | harness | `error.grok.auth.remove` | — | Could not remove the saved Grok sign-in. |
+| `grok.auth.required` | 401 | harness | `error.grok.auth.required` | — | Sign in to your Grok subscription in Accounts and models. |
+| `grok.auth.timeout` | 408 | harness | `error.grok.auth.timeout` | — | Grok authorization expired. Sign in again. |
+| `grok.auth.write` | 507 | harness | `error.grok.auth.write` | — | Could not encrypt and save your Grok sign-in. |
+| `grok.model.effort` | 400 | harness | `error.grok.model.effort` | — | This Grok subscription model does not support the selected reasoning effort. |
+| `grok.model.unavailable` | 404 | harness | `error.grok.model.unavailable` | — | This Grok subscription model is unavailable. Check your sign-in and model access. |
+| `grok.models.empty` | 403 | harness | `error.grok.models.empty` | — | This account has no Grok subscription models available for WittyCode. |
+| `grok.models.failed` | 502 | harness | `error.grok.models.failed` | — | Could not load the Grok subscription model list. |
+| `grok.network` | 503 | harness | `error.grok.network` | — | Could not connect to xAI. Check your connection and try again. |
+| `grok.plan.denied` | 403 | harness | `error.grok.plan.denied` | — | Grok subscription access denied. Check your plan, region and model access. No API key was used. |
+| `grok.plan.echo` | 502 | harness | `error.grok.plan.echo` | — | The service reflected a Grok subscription credential. The response was stopped. |
+| `grok.plan.limit` | 429 | harness | `error.grok.plan.limit` | — | Grok subscription usage or rate limit reached. No API key was used. |
+| `grok.plan.rejected` | 401 | harness | `error.grok.plan.rejected` | — | Grok subscription sign-in rejected. Sign out and sign in again. |
+| `grok.plan.update` | 502 | harness | `error.grok.plan.update` | — | Update WittyCode to continue using your Grok subscription. No API key was used. |
 | `harness.checkpoint.write_failed` | 507 | harness | `error.harness.checkpoint.write_failed` | — | Checkpoint could not be saved |
 | `harness.loop.internal` | 500 | harness | `error.harness.loop.internal` | — | Loop control internal error |
 | `harness.request.failed` | 502 | harness | `error.harness.request.failed` | — | Inference request failed |

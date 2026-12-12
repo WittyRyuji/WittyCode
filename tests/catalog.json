@@ -150,9 +150,11 @@
       ]
     },
     "P3": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
         "tests/provider/test_contracts.py::test_transport_contract_executes_api_responses_without_a_plan_account",
+        "tests/test_grok_subscription.py::test_rejected_subscription_never_sends_the_turn_to_an_api_key_route",
+        "tests/test_grok_subscription.py::test_missing_subscription_cannot_route_a_saved_model_to_plan_or_console",
         "tests/test_llm_backend.py",
         "tests/test_provider_stream_boundary.py"
       ]
@@ -235,12 +237,19 @@
       ]
     },
     "P10": {
-      "state": "pending",
-      "cases": []
+      "state": "partial",
+      "cases": [
+        "tests/test_grok_subscription.py",
+        "tests/test_app_grok_e2e.py",
+        "tests/test_single_model_loop_contract.py::test_ordinary_model_reads_reopens_continues_and_cancels",
+        "tests/test_fusion_provider_matrix.py::test_v12_work_order_across_backends"
+      ]
     },
     "E": {
       "state": "partial",
       "cases": [
+        "tests/test_grok_subscription.py::test_subscription_contracts_publish_only_the_current_catalog_and_allow_relogin",
+        "tests/test_grok_subscription.py::test_rejected_subscription_never_sends_the_turn_to_an_api_key_route",
         "tests/error/test_codes.py",
         "tests/error/test_log.py",
         "desktop/ui/tests/errorLog.test.ts",
@@ -2816,8 +2825,12 @@
       "test_device_login_discovers_the_account_models_and_keeps_tokens_out_of_page_and_provider_files",
       "test_expiring_token_refreshes_once_for_concurrent_turns_and_rotation_is_persistent",
       "test_harness_effort_is_sent_unchanged_except_xai_none_and_never_sent_for_invalid_level",
+      "test_missing_subscription_cannot_route_a_saved_model_to_plan_or_console",
       "test_reasoning_catalog_merges_documented_defaults_and_exact_account_capabilities",
-      "test_rejected_subscription_never_sends_the_turn_to_an_api_key_route"
+      "test_rejected_subscription_never_sends_the_turn_to_an_api_key_route",
+      "test_subscription_cancellation_closes_its_own_stream_without_api_or_plan",
+      "test_subscription_contracts_publish_only_the_current_catalog_and_allow_relogin",
+      "test_subscription_echo_never_exposes_credentials_or_reports_an_api_key"
     ],
     "tests/test_handle_lifecycle.py": [
       "test_a_lost_connection_fails_the_running_turn_or_notes_it_and_offers_reconnecting",

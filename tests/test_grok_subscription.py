@@ -18,21 +18,26 @@ from pathlib import Path
 import pytest
 
 from desktop.setting.catalog import build_catalog
-from core.provider.openai.errors import ChatGPTError, friendly_failure
+from core.provider.openai.errors import ChatGPTError, request_refused
 from core.provider.common.http import HttpClient
 from core.http_response import HttpResponse
 from core.provider.inference import Shape, TextDone
 from core.provider.common.responses import build_request
-from core.provider import grok
+from core.provider.grok import account as grok
+from core.provider.grok.transport import GrokTransport
+from core.provider.grok import auth, models as catalog, transport
+from core.provider.grok.errors import GrokPlanError
+from core.provider.sources import GROK_PREFIX
 from core.provider.api.transport import ApiTransport
 from core.provider.api.account import ApiAccount
+from tests.chatgpt_support import make_engine
 from tests.fake_responses import say
 
 ACCESS = "access-" + "demo-subscription-token"
 REFRESH = "refresh-" + "demo-subscription-token"
 DEVICE = "device-" + "demo-subscription-token"
 VERIFY = "https://accounts.x.ai/activate"
-MODEL = grok.PREFIX + "grok-4.7"
+MODEL = GROK_PREFIX + "grok-4.7"
 
 
 def reply(status, **data):
@@ -82,12 +87,12 @@ class FakeGrok(HttpClient):
 
     async def request(self, method, url, *, form=None, headers=None, **kwargs):
         self.requests.append((method, url, form, headers))
-        if url == grok.DEVICE_URL:
+        if url == auth.DEVICE_URL:
             return self.device
-        if url == grok.TOKEN_URL and form["grant_type"] == "refresh_token":
+        if url == auth.TOKEN_URL and form["grant_type"] == "refresh_token":
             await asyncio.sleep(0)
             return self.refresh
-        if url == grok.TOKEN_URL:
+        if url == auth.TOKEN_URL:
             await self.auth.wait()
             return self.poll.pop(0)
         assert url == grok.SUBSCRIPTION_URL + "/models"
@@ -125,34 +130,136 @@ def no_poll_delay(monkeypatch):
         delays.append(delay)
         await asyncio.sleep(0)
 
-    monkeypatch.setattr(grok, "sleep", sleep)
+    monkeypatch.setattr(auth, "sleep", sleep)
     return delays
 
 
 async def sign_in(sub):
     sub.login()
-    assert sub.account()["auth"] == "signing-in"
-    await sub._login
+    assert sub.snapshot()["auth"] == "signing-in"
+    await sub.sign_in.result()
+
+
+def test_subscription_contracts_publish_only_the_current_catalog_and_allow_relogin(tmp_path):
+    from core.harness.errors import WittyHarnessError
+    from core.provider.contracts import Account, Models, SignIn, Transport
+    from desktop.setting.grok_panel import GrokPanel
+
+    async def go():
+        http = FakeGrok()
+        sub = grok.GrokAccount(
+            tmp_path / "subscription.bin", open_browser=lambda _: None, http=http
+        )
+        assert isinstance(sub, Account) and isinstance(sub.sign_in, SignIn)
+        assert isinstance(sub.directory, Models) and isinstance(GrokTransport(sub), Transport)
+        updates = []
+        sub.add_listener(updates.append)
+        http.poll.insert(0, reply(400, error="expired_token", error_description=DEVICE))
+        with pytest.raises(WittyHarnessError) as expired:
+            await sign_in(sub)
+        assert expired.value.code == 408 and expired.value.sent == "no"
+        page = await GrokPanel(sub).account({})
+        assert "[408]" in page["error"] and "已过期" in page["error"] and DEVICE not in str(page)
+        assert not sub.path.exists() and not await sub.directory.list_models()
+        await sign_in(sub)
+        assert [state["auth"] for state in updates] == ["signed-in"]
+        assert not updates[0]["code"] and not updates[0]["error"]
+        sub.directory.invalidate()
+        assert sub.directory.model_window(MODEL) == 420_000
+        http.rows = reply(200, data=[{"id": "grok-4.3"}])
+        (info,) = await sub.directory.list_models(refresh=True)
+        assert info.id == GROK_PREFIX + "grok-4.3" and sub.directory.model_info(MODEL) is None
+        assert sub.directory.model_window(info.id) == 1_000_000
+        sub.remove_listener(updates.append)
+        assert (await sub.sign_out())["auth"] == "signed-out"
+        assert not await sub.directory.list_models(refresh=True) and len(updates) == 1
+
+    asyncio.run(go())
+
+
+def test_subscription_echo_never_exposes_credentials_or_reports_an_api_key(tmp_path):
+    async def go():
+        http = FakeGrok()
+        sub = grok.GrokAccount(
+            tmp_path / "subscription.bin", open_browser=lambda _: None, http=http
+        )
+        await sign_in(sub)
+        http.responses = [say(ACCESS)]
+        with pytest.raises(GrokPlanError, match="grok.plan.echo") as caught:
+            _ = [e async for e in GrokTransport(sub).stream({"model": MODEL})]
+        payload = caught.value.to_payload()
+        assert ACCESS not in str(payload) and "API Key" not in str(payload)
+        assert caught.value.sent != "no" and len(http.inference) == 1
+
+    asyncio.run(go())
+
+
+def test_missing_subscription_cannot_route_a_saved_model_to_plan_or_console(tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from core.harness.checkpoint import TurnDispatch
+
+    async def go():
+        api = Mock()
+        backend = make_engine(tmp_path, None, signed_in=False, api=api)
+        backend.plan_transport.stream = Mock()
+        assert backend.model_info(MODEL) is None and backend.model_window(MODEL) is None
+        discarded, published = [], Mock()
+        receipt = TurnDispatch(
+            SimpleNamespace(id="first", origin={}),
+            Mock(written=False),
+            current=lambda: True,
+            discard_first=discarded.append,
+            publish=published,
+        )
+        with pytest.raises(GrokPlanError, match="grok.auth.required") as caught:
+            _ = [
+                e
+                async for e in receipt.stream(
+                    {"model": MODEL},
+                    open_stream=backend.stream,
+                    before_send=lambda: None,
+                    refused=request_refused,
+                )
+            ]
+        assert discarded == ["first"] and not receipt.retained and not receipt.attempted
+        published.assert_not_called()
+        assert caught.value.sent == "no" and not api.mock_calls
+        backend.plan_transport.stream.assert_not_called()
+        await backend.close_all()
+
+    asyncio.run(go())
 
 
 def test_a_waiting_route_cannot_borrow_a_replacement_subscriptions_token(tmp_path, no_poll_delay):
     async def go():
         http = FakeGrok()
-        sub = grok.GrokSubscription(
+        sub = grok.GrokAccount(
             tmp_path / "subscription.bin", open_browser=lambda _: None, http=http
         )
+        from types import SimpleNamespace
+
+        from core.fusion import title
+
         await sign_in(sub)
+        manager = make_engine(tmp_path, None, signed_in=False, grok=GrokTransport(sub))
+        controller = SimpleNamespace(manager=manager)
+        first = title.source(controller, MODEL)
+        assert first is not None
         async with sub._refresh_lock:
             waiting = asyncio.create_task(sub.authorize(MODEL))
             await asyncio.sleep(0)
             assert not waiting.done()
-            await sub.logout()
+            await sub.sign_out()
             http.poll.append(token_reply(ACCESS + "-other", REFRESH + "-other"))
             await sign_in(sub)
-        with pytest.raises(grok.GrokError, match="登录已更改"):
+        with pytest.raises(GrokPlanError, match="grok.auth.changed"):
             await waiting
         assert not http.inference
         assert (await sub.authorize(MODEL))[1] == ACCESS + "-other"
+        assert title.source(controller, MODEL) != first
+        await manager.close_all()
 
     asyncio.run(go())
 
@@ -164,20 +271,18 @@ def test_device_login_discovers_the_account_models_and_keeps_tokens_out_of_page_
         http, pages = FakeGrok(), []
         http.poll[:0] = [reply(400, error="authorization_pending"), reply(400, error="slow_down")]
         store = make_store(tmp_path)
-        sub = grok.GrokSubscription(
-            tmp_path / "subscription.bin", open_browser=pages.append, http=http
-        )
+        sub = grok.GrokAccount(tmp_path / "subscription.bin", open_browser=pages.append, http=http)
         await sign_in(sub)
         assert pages == [VERIFY] and no_poll_delay == [1, 1, 6]
-        assert sub.account() == {"auth": "signed-in", "code": "", "canOpen": False, "error": ""}
+        assert sub.snapshot() == {"auth": "signed-in", "code": "", "canOpen": False, "error": ""}
         assert http.requests[0][:3] == (
             "POST",
-            grok.DEVICE_URL,
-            {"client_id": grok.CLIENT_ID, "scope": grok.SCOPE},
+            auth.DEVICE_URL,
+            {"client_id": auth.CLIENT_ID, "scope": auth.SCOPE},
         )
         assert http.requests[1][2] == {
-            "grant_type": grok.DEVICE_GRANT,
-            "client_id": grok.CLIENT_ID,
+            "grant_type": auth.DEVICE_GRANT,
+            "client_id": auth.CLIENT_ID,
             "device_code": DEVICE,
         }
         assert http.requests[-1] == (
@@ -192,47 +297,43 @@ def test_device_login_discovers_the_account_models_and_keeps_tokens_out_of_page_
         )
         assert not store.models_file.exists() and not store.sidecar.exists()
 
-        sub = grok.GrokSubscription(sub.path, open_browser=pages.append, http=http)
-        backend = ApiTransport(store, http, grok_subscription=sub)
-        (model,) = backend.specs()
-        assert (model.id, model.window, model.images) == (MODEL, 420_000, True)
-        # Looking up a model spec with a forged base URL/header cannot redirect a subscription bearer.
-        route = await backend.route(
-            replace(
-                model, base_url="https://example.invalid", headers=(("Authorization", "wrong"),)
-            )
-        )
-        assert (
-            route.url == grok.SUBSCRIPTION_URL + "/responses"
-            and route.headers["Authorization"] == "Bearer " + ACCESS
-        )
-        assert route.headers["X-XAI-Token-Auth"] == "xai-grok-cli"
-        assert route.headers["x-grok-model-override"] == model.native
-        assert route.headers["x-grok-client-version"] == grok._PROXY_CLIENT_VERSION
+        sub = grok.GrokAccount(sub.path, open_browser=pages.append, http=http)
+        (model,) = list(sub.directory.available.values())
+        assert (model.id, model.context_window, model.supports_images) == (MODEL, 420_000, True)
+        assert ApiTransport(store, http).spec(MODEL) is None
         events = [
             e
-            async for e in backend.stream(
+            async for e in GrokTransport(sub).stream(
                 {
                     "model": MODEL,
                     "input": [],
                     "stream": True,
                     "store": False,
                     "service_tier": "priority",
+                    "base_url": "https://example.invalid",
+                    "headers": {"Authorization": "wrong"},
                 }
             )
         ]
         assert any(isinstance(e, TextDone) and e.text == "A subscription answer." for e in events)
         ((method, url, headers, body),) = http.inference
-        assert (method, url, headers["Authorization"]) == ("POST", route.url, "Bearer " + ACCESS)
-        assert body == {"model": "grok-4.7", "input": [], "stream": True, "store": False}
-        await sub.logout()
-        assert (
-            sub.account()["auth"] == "signed-out"
-            and not sub.path.exists()
-            and backend.spec(MODEL) is None
+        assert (method, url, headers["Authorization"]) == (
+            "POST",
+            grok.SUBSCRIPTION_URL + "/responses",
+            "Bearer " + ACCESS,
         )
-        with pytest.raises(grok.GrokError):
-            _ = [e async for e in backend.stream({"model": MODEL})]
+        assert headers["X-XAI-Token-Auth"] == "xai-grok-cli"
+        assert headers["x-grok-model-override"] == model.display_name
+        assert headers["x-grok-client-version"] == transport._PROXY_CLIENT_VERSION
+        assert body == {"model": "grok-4.7", "input": [], "stream": True, "store": False}
+        await sub.sign_out()
+        assert (
+            sub.snapshot()["auth"] == "signed-out"
+            and not sub.path.exists()
+            and sub.directory.model_info(MODEL) is None
+        )
+        with pytest.raises(GrokPlanError):
+            _ = [e async for e in GrokTransport(sub).stream({"model": MODEL})]
         assert len(http.inference) == 1
 
     asyncio.run(go())
@@ -242,7 +343,7 @@ def test_expiring_token_refreshes_once_for_concurrent_turns_and_rotation_is_pers
     async def go():
         http = FakeGrok()
         http.poll = [token_reply(expires=15)]
-        sub = grok.GrokSubscription(
+        sub = grok.GrokAccount(
             tmp_path / "subscription.bin", open_browser=lambda url: None, http=http
         )
         await sign_in(sub)
@@ -252,15 +353,15 @@ def test_expiring_token_refreshes_once_for_concurrent_turns_and_rotation_is_pers
         )
         refreshes = [r for r in http.requests if r[2] and r[2].get("grant_type") == "refresh_token"]
         assert [r[2]["refresh_token"] for r in refreshes] == [REFRESH]
-        restored = grok.GrokSubscription(sub.path, open_browser=lambda url: None, http=http)
+        restored = grok.GrokAccount(sub.path, open_browser=lambda url: None, http=http)
         assert await restored.access_token() == ACCESS + "-rotated"
         assert restored._tokens.refresh == REFRESH + "-rotated"
         restored._tokens = replace(restored._tokens, expires=0)
         http.refresh = reply(400, error="invalid_grant", error_description=REFRESH)
-        with pytest.raises(grok.GrokError, match="已失效"):
+        with pytest.raises(GrokPlanError, match="grok.auth.invalid"):
             await restored.access_token()
-        assert not restored.path.exists() and not restored.specs()
-        assert REFRESH not in str(restored.account())
+        assert not restored.path.exists() and not restored.directory.available
+        assert REFRESH not in str(restored.snapshot())
 
     asyncio.run(go())
 
@@ -286,27 +387,80 @@ def test_rejected_subscription_never_sends_the_turn_to_an_api_key_route(tmp_path
             ),
             encoding="utf-8",
         )
-        sub = grok.GrokSubscription(
+        sub = grok.GrokAccount(
             tmp_path / "subscription.bin", open_browser=lambda url: None, http=http
         )
         await sign_in(sub)
-        backend = ApiTransport(store, http, grok_subscription=sub)
-        assert len(backend.models()) == 2
-        (custom,) = [spec for spec in backend.specs() if spec.id != MODEL]
-        custom_route = await backend.route(custom)
+        api = ApiTransport(store, http)
+        backend = make_engine(tmp_path, None, signed_in=False, api=api, grok=GrokTransport(sub))
+        (custom,) = api.specs()
+        assert backend.model_info(MODEL) == sub.directory.model_info(MODEL)
+        assert backend.model_window(MODEL) == 420_000
+        assert backend.model_info(custom.id).context_window == 500_000
+        custom_route = await api.route(custom)
         assert custom_route.url == "https://api.x.ai/v1/responses"
-        assert not set(grok.inference_headers(custom.native)) & custom_route.headers.keys()
-        with pytest.raises(ChatGPTError) as caught:
+        assert not set(transport.inference_headers(custom.native)) & custom_route.headers.keys()
+        with pytest.raises(GrokPlanError) as caught:
             _ = [e async for e in backend.stream({"model": MODEL})]
-        assert "Grok 订阅" in friendly_failure(caught.value) and ACCESS not in str(caught.value)
-        assert (
-            caught.value.status == status
-            and caught.value.body is None
-            and caught.value.transient is False
+        error = caught.value
+        assert error.sent == "yes" and error.backend == "grok"
+        assert error.detail == {"status": status} and error.code == (
+            502 if status == 426 else status
         )
+        assert (
+            error.reason
+            == {
+                401: "grok.plan.rejected",
+                403: "grok.plan.denied",
+                426: "grok.plan.update",
+                429: "grok.plan.limit",
+            }[status]
+        )
+        assert ACCESS not in str(error.to_payload()) and REFRESH not in str(error.to_payload())
         assert [r[1] for r in http.inference] == [grok.SUBSCRIPTION_URL + "/responses"]
 
     asyncio.run(go())
+
+
+def test_subscription_cancellation_closes_its_own_stream_without_api_or_plan(tmp_path):
+    async def scenario():
+        opened, closed = asyncio.Event(), asyncio.Event()
+
+        class WaitingPeer(FakeGrok):
+            async def stream_lines(self, method, url, **kwargs):
+                assert url == grok.SUBSCRIPTION_URL + "/responses"
+                try:
+                    opened.set()
+                    yield 'data: {"type":"response.created","response":{"id":"live"}}'
+                    yield ""
+                    await asyncio.Event().wait()
+                finally:
+                    closed.set()
+
+        peer = WaitingPeer()
+        sub = grok.GrokAccount(
+            tmp_path / "subscription.bin", open_browser=lambda _: None, http=peer
+        )
+        await sign_in(sub)
+        engine = make_engine(tmp_path, None, signed_in=False, grok=GrokTransport(sub))
+
+        async def consume():
+            return [event async for event in engine.stream({"model": MODEL})]
+
+        task = asyncio.create_task(consume())
+        try:
+            await asyncio.wait_for(opened.wait(), 5)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert closed.is_set()
+            assert engine.model_info(MODEL) == sub.directory.model_info(MODEL)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            await engine.close_all()
+
+    asyncio.run(scenario())
 
 
 def test_reasoning_catalog_merges_documented_defaults_and_exact_account_capabilities(tmp_path):
@@ -320,14 +474,13 @@ def test_reasoning_catalog_merges_documented_defaults_and_exact_account_capabili
     path.write_bytes(
         grok.secret_protection.crypt(json.dumps(before).encode(), entropy=grok._ENTROPY)
     )
-    sub = grok.GrokSubscription(path, open_browser=lambda url: None, http=http)
-    backend = ApiTransport(make_store(tmp_path), http, grok_subscription=sub)
-    offered = build_catalog(api_models=backend.specs()).find(MODEL)
+    sub = grok.GrokAccount(path, open_browser=lambda url: None, http=http)
+    offered = build_catalog(grok_models=list(sub.directory.available.values())).find(MODEL)
     assert (
         offered["efforts"] == ["low", "medium", "high", "xhigh"]
         and offered["defaultEffort"] == "high"
     )
-    (info,) = backend.models()
+    (info,) = list(sub.directory.available.values())
     assert info.efforts == tuple(offered["efforts"]) and info.default_effort == "high"
 
     base = {"api_backend": "responses", "context_window": 200_000}
@@ -346,8 +499,8 @@ def test_reasoning_catalog_merges_documented_defaults_and_exact_account_capabili
             {"id": "other"},
         )
     ]
-    specs = [model.spec() for model in grok._models({"data": rows}, ACCESS)]
-    assert {spec.native: (spec.efforts, spec.reasoning) for spec in specs} == {
+    models = [model.info() for model in catalog._models({"data": rows}, ACCESS)]
+    assert {model.display_name: (model.efforts, model.default_effort) for model in models} == {
         "grok-4.7-latest": (("medium", "xhigh"), "medium"),
         "grok-4.7": ((), ""),
         "grok-4.3": (("off", "low", "medium"), "low"),
@@ -363,15 +516,15 @@ def test_harness_effort_is_sent_unchanged_except_xai_none_and_never_sent_for_inv
     async def go():
         http = FakeGrok()
         http.rows = reply(200, data=[{"id": "grok-4.7"}, {"id": "grok-4.3"}])
-        sub = grok.GrokSubscription(
+        sub = grok.GrokAccount(
             tmp_path / "subscription.bin", open_browser=lambda url: None, http=http
         )
         await sign_in(sub)
-        backend = ApiTransport(make_store(tmp_path), http, grok_subscription=sub)
+        backend = make_engine(tmp_path, None, signed_in=False, grok=GrokTransport(sub))
         http.responses = [say("OK")] * 5
         for model, levels in (
             (MODEL, ("low", "medium", "high", "xhigh")),
-            (grok.PREFIX + "grok-4.3", ("off",)),
+            (GROK_PREFIX + "grok-4.3", ("off",)),
         ):
             for effort in levels:
                 request = build_request(
@@ -387,7 +540,7 @@ def test_harness_effort_is_sent_unchanged_except_xai_none_and_never_sent_for_inv
                 assert (
                     headers["x-grok-model-override"]
                     == body["model"]
-                    == model.removeprefix(grok.PREFIX)
+                    == model.removeprefix(GROK_PREFIX)
                 )
                 assert "wc_reasoning_effort" not in body
                 if effort == "off":
@@ -398,7 +551,7 @@ def test_harness_effort_is_sent_unchanged_except_xai_none_and_never_sent_for_inv
             request = build_request(
                 model=MODEL, instructions="", items=[], tools=[], reasoning=effort, shape=Shape()
             )
-            with pytest.raises(grok.GrokError, match="不支持所选思考等级"):
+            with pytest.raises(GrokPlanError, match="grok.model.effort"):
                 _ = [event async for event in backend.stream(request)]
         assert len(http.inference) == 5
 
@@ -409,12 +562,19 @@ def test_device_grant_without_subscription_model_access_is_not_saved(tmp_path):
     async def go():
         http = FakeGrok()
         http.rows = reply(403, error_description=ACCESS)
-        sub = grok.GrokSubscription(
+        sub = grok.GrokAccount(
             tmp_path / "subscription.bin", open_browser=lambda url: None, http=http
         )
-        await sign_in(sub)
-        assert sub.account()["auth"] == "signed-out" and "HTTP 403" in sub.account()["error"]
-        assert ACCESS not in sub.account()["error"] and not sub.path.exists() and not sub.specs()
+        with pytest.raises(GrokPlanError, match="grok.plan.denied"):
+            await sign_in(sub)
+        assert sub.snapshot()["auth"] == "signed-out" and sub.sign_in.error.detail == {
+            "status": 403
+        }
+        assert (
+            ACCESS not in sub.snapshot()["error"]
+            and not sub.path.exists()
+            and not list(sub.directory.available.values())
+        )
 
     asyncio.run(go())
 
@@ -423,16 +583,16 @@ def test_cancelled_or_untrusted_device_login_writes_no_credentials(tmp_path):
     async def go():
         http, pages = FakeGrok(), []
         http.auth.clear()
-        sub = grok.GrokSubscription(
-            tmp_path / "subscription.bin", open_browser=pages.append, http=http
-        )
+        sub = grok.GrokAccount(tmp_path / "subscription.bin", open_browser=pages.append, http=http)
         sub.login()
         await asyncio.sleep(0)
-        assert sub.account()["code"] == "DEMO-2048" and DEVICE not in str(sub.account())
+        assert sub.snapshot()["code"] == "DEMO-2048" and DEVICE not in str(sub.snapshot())
         sub.login()  # two clicks are one device grant
         await sub.cancel_login()
-        assert pages == [VERIFY] and not sub.path.exists() and sub.account()["auth"] == "signed-out"
-        assert [r[1] for r in http.requests] == [grok.DEVICE_URL]
+        assert (
+            pages == [VERIFY] and not sub.path.exists() and sub.snapshot()["auth"] == "signed-out"
+        )
+        assert [r[1] for r in http.requests] == [auth.DEVICE_URL]
 
         http.device = reply(
             200,
@@ -440,7 +600,12 @@ def test_cancelled_or_untrusted_device_login_writes_no_credentials(tmp_path):
             user_code="DEMO-2048",
             verification_uri="https://accounts.x.ai@untrusted.example/activate",
         )
-        await sign_in(sub)
-        assert pages == [VERIFY] and not sub.path.exists() and "无效" in sub.account()["error"]
+        with pytest.raises(GrokPlanError, match="grok.auth.failed"):
+            await sign_in(sub)
+        assert (
+            pages == [VERIFY]
+            and not sub.path.exists()
+            and sub.snapshot()["error"] == "grok.auth.failed"
+        )
 
     asyncio.run(go())

@@ -59,7 +59,7 @@ from desktop.setting.profile import (
 from desktop.ui.history_pages import HistoryPages
 from workspace.project import Workspace
 from collections.abc import Mapping
-from core.provider.grok import GrokSubscription
+from core.provider.grok.account import GrokAccount
 from desktop.ui.platform import AppError
 from desktop.ui.service_lifetime import ServiceLifetime
 from core.session import title as session_title
@@ -180,7 +180,7 @@ def _wire(
     factory_panel: FactoryPanel,
     antigravity_panel: AntigravityPanel,
     profiles: ProfileRefresh,
-    grok: GrokSubscription | None,
+    grok: GrokAccount | None,
     experts: CatalogSource,
     display: DisplayCache,
     pages: HistoryPages,
@@ -277,11 +277,19 @@ def assemble_desktop(
         chatgpt.archive_meter = storage.meter
     workspace = Workspace(settings)
     plan = getattr(chatgpt, "subscription", None)
-    grok = getattr(getattr(chatgpt, "api", None), "grok", None)
+    subscription = getattr(chatgpt, "grok", None)
+    grok = subscription.account if subscription is not None else None
     plan_directory = getattr(chatgpt, "plan_directory", None)
     menu = ModelMenu(
         settings,
-        ModelSources(factory, devin, plan_directory, providers, grok, antigravity=antigravity),
+        ModelSources(
+            factory,
+            devin,
+            plan_directory,
+            providers,
+            grok.directory if grok is not None else None,
+            antigravity=antigravity,
+        ),
         model_info=getattr(chatgpt, "model_info", lambda _: None),
         devin_account=lambda: devin_panel.account({}),
         plan_account=lambda: plan_panel.account({}),

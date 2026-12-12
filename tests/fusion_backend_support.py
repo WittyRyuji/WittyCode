@@ -36,6 +36,7 @@ RUNNERS = tuple(b.fusion_backend for b in BACKENDS)
 PROFILES = {
     "plan": ("gpt-6.1-terra", "low"),
     "api": ("deepseek-v4.1-flash", "low"),
+    "grok": ("grok-4.7", "low"),
     "devin": ("swe-2-high", "medium"),
     "factory": ("demo-wire", "low"),
     "antigravity": ("test-gemini", "low"),
@@ -133,7 +134,7 @@ def antigravity_peer(tmp_path, *, steering=False):
 
 
 @asynccontextmanager
-async def peers(tmp_path, monkeypatch, *, agy_steering=False):
+async def peers(tmp_path, monkeypatch, *, agy_steering=False, subscription=None):
     terra = {**DEFAULT_MODELS[0], "slug": PROFILES["plan"][0], "display_name": "Terra 6.1"}
     with FakeResponses(models=[*DEFAULT_MODELS, terra]) as plan, FakeApi() as api:
         profile = tmp_path / "models.json"
@@ -162,7 +163,9 @@ async def peers(tmp_path, monkeypatch, *, agy_steering=False):
             registry_env=lambda: {},
         )
         http = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
-        engine = make_engine(tmp_path, plan, api=ApiTransport(providers, http=http))
+        engine = make_engine(
+            tmp_path, plan, api=ApiTransport(providers, http=http), grok=subscription
+        )
         devin = make_guarded_engine(
             tmp_path, FAKE_FUSION_BRIDGE_NOTICE="id-only", FAKE_FUSION_MCP_WRAPPERS="1"
         )

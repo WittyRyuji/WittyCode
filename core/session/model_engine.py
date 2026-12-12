@@ -23,12 +23,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from core.extension.hooks import Hooks
-from core.provider.sources import GUARDED, SOURCES, source_for
+from core.provider.sources import GROK_PREFIX, GUARDED, SOURCES, source_for
 from core.fusion.catalog.expert_catalog import CatalogSource
 from core.prompt.handoff import Handoff
 from core.provider.api import is_api_model
 from core.provider.api.transport import ApiTransport
 from core.provider.api.models import model_of
+from core.provider.grok.errors import GrokPlanError
+from core.provider.grok.transport import GrokTransport
 from core.provider.inference import Event, Shape
 from core.provider.chatgpt.account import AccountStore, TokenProvider
 from core.provider.chatgpt.models import ChatGPTModels, TurnServiceTier
@@ -94,9 +96,11 @@ class ModelSessionEngine:
         clock: Callable[[], float] = time.time,
         login_timeout: float = LOGIN_TIMEOUT_SECONDS,
         api: ApiTransport | None = None,
+        grok: GrokTransport | None = None,
     ) -> None:
         self.settings = settings
-        self.api = api
+        self.translate_error: Callable[..., str] | None = None
+        self.api, self.grok = api, grok
         for source in SOURCES:
             if source.guarded:
                 setattr(self, source.engine, None)
@@ -194,19 +198,22 @@ class ModelSessionEngine:
     async def stream(
         self, request: dict[str, Any], *, speed: TurnServiceTier | None = None
     ) -> AsyncIterator[Event]:
-        """Ask the model: a fresh access token, the request, the events of the answer. A model of an API provider is asked at the
-        provider, with its own key."""
+        """Dispatch on the saved source before looking up any account or API credential."""
         model = str(request.get("model") or "")
-        if model.startswith(GUARDED) or is_api_model(model) and self.api is None:
+        source = source_for(model)
+        if source is None or source.id == "chatgpt":
+            stream = self.plan_transport.stream(request, speed=speed)
+        elif source.id == "grok":
+            if self.grok is None:
+                raise GrokPlanError("grok.auth.required")
+            stream = self.grok.stream(request)
+        elif source.id == "api" and self.api is not None:
+            stream = self.api.stream(request)
+        else:
             raise ChatGPTError(
                 "所选后端不能通过 Plan 传输运行；未发送请求。", code="fusion_transport"
             )
-        if self.api is not None and is_api_model(model):
-            async with contextlib.aclosing(self.api.stream(request)) as events:
-                async for event in events:
-                    yield event
-            return
-        async with contextlib.aclosing(self.plan_transport.stream(request, speed=speed)) as events:
+        async with contextlib.aclosing(stream) as events:
             async for event in events:
                 yield event
 
@@ -235,6 +242,8 @@ class ModelSessionEngine:
                     raw.supports_images,
                 )
             )
+        if model_id.startswith(GROK_PREFIX):
+            return self.grok.directory.model_info(model_id) if self.grok is not None else None
         if self.api is not None and is_api_model(model_id):
             spec = self.api.spec(model_id)
             return None if spec is None else model_of(spec)
@@ -249,6 +258,8 @@ class ModelSessionEngine:
                 if engine is not None
                 else None
             )
+        if model_id.startswith(GROK_PREFIX):
+            return self.grok.directory.model_window(model_id) if self.grok is not None else None
         if self.api is not None and is_api_model(model_id):
             spec = self.api.spec(model_id)
             return None if spec is None else spec.window

@@ -154,6 +154,7 @@ class ModelMenu:
             speed_scope=rows.speed_scope,
             speed_available=getattr(self.sources.plan, "supports_service_tier", None),
             api_models=rows.api,
+            grok_models=rows.grok,
         )
         self.catalog.replace(snapshot)
         self.loaded = True

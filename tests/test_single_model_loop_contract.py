@@ -16,7 +16,8 @@ import urllib.request
 import pytest
 
 from core.harness.runtime import AgentLoop
-from core.provider import grok
+from core.provider.grok import account as grok
+from core.provider.grok.transport import GrokTransport
 from core.provider.api.transport import ApiTransport
 from core.provider.api.models import KINDS
 from core.provider.common.http import HttpClient
@@ -113,13 +114,13 @@ async def ordinary_peer(root, route, packets):
             http = FakeGrok()
             # This peer receives the title on the same endpoint before the user's requests.
             http.responses = [say("Inventory"), *packets]
-            sub = grok.GrokSubscription(
-                root / "fixture.bin", open_browser=lambda _: None, http=http
-            )
+            sub = grok.GrokAccount(root / "fixture.bin", open_browser=lambda _: None, http=http)
             await sign_in(sub)
-            api_backend = ApiTransport(providers, http=http, grok_subscription=sub)
-            (spec,) = api_backend.specs()
-            engine, model = make_engine(root, None, signed_in=False, api=api_backend), spec.id
+            (info,) = await sub.directory.list_models()
+            engine, model = (
+                make_engine(root, None, signed_in=False, grok=GrokTransport(sub)),
+                info.id,
+            )
 
             def requests():
                 return [body for _, _, _, body in http.inference if body.get("tools")]

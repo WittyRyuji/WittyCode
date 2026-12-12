@@ -442,7 +442,9 @@ class SubmittedTurn:
             if isinstance(error, AuthError) and error.terminal:
                 session.manager.subscription.publish()
         elif isinstance(error, WittyError):
-            message = str(error.to_payload()["ErrorMsg"])
+            message = str(
+                error.to_payload(getattr(session.manager, "translate_error", None))["ErrorMsg"]
+            )
             if error.sent == "no":
                 self.receipt.refuse()
         elif isinstance(error, ExtensionError):

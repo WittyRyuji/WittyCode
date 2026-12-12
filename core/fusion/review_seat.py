@@ -21,6 +21,8 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from core.provider.sources import GROK_PREFIX
+
 TOLERANCE = 5
 """Index points a reviewer may lie below the author and still count as its peer."""
 QUALITY_LEAN = 50
@@ -45,7 +47,7 @@ def vendor(model: str, actual: str = "") -> str:
     """The vendor of a configured model: by its route, else by the keywords of its model name; ``""`` unknown."""
     if model.startswith("chatgpt:"):
         return "OpenAI"
-    if model.startswith("api:grok-subscription:"):
+    if model.startswith(GROK_PREFIX):
         return "xAI"
     name = (actual or model.rsplit(":", 1)[-1]).casefold()
     for pattern, who in _VENDORS:

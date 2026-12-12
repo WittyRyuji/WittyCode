@@ -26,6 +26,7 @@ from core.provider.chatgpt.models import (
     speed_model_id,
     split_speed_model,
 )
+from core.provider.model import ModelInfo
 from core.provider.sources import ENGINE_PREFIXES, GUARDED, OWN_ENGINE, SOURCE_BY_ID, backend_for
 from core.session.state import SessionState
 
@@ -208,6 +209,7 @@ def build_catalog(
     speed_scope: str = "",
     speed_available: Callable[[str, str, str], bool] | None = None,
     api_models: Sequence[Any] = (),
+    grok_models: Sequence[ModelInfo] = (),
 ) -> Catalog:
     """Project native descriptors into the page menu. API specs already carry their provider and window."""
     catalog = Catalog(_speed_available=speed_available)
@@ -316,6 +318,19 @@ def build_catalog(
         if not spec.images:
             item["noImages"] = True
         add(item, Target(OWN_ENGINE, spec.id), spec.id)
+    for model in grok_models:
+        item = {
+            "id": model.id,
+            "label": model.display_name,
+            "source": SOURCE_BY_ID["grok"].prefix.removesuffix(":"),
+            "engine": OWN_ENGINE,
+            "efforts": list(model.efforts),
+            "defaultEffort": model.default_effort,
+            "window": model.context_window or 0,
+        }
+        if not model.supports_images:
+            item["noImages"] = True
+        add(item, Target(OWN_ENGINE, model.id), model.id)
     return catalog
 
 

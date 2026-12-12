@@ -181,7 +181,7 @@ def wire_page(app: Any) -> None:
     )
     app.engines.listen(app.page_events.listen)
     if app.grok is not None:
-        app.grok.on_models_changed = app.menu.schedule
+        app.grok.add_listener(lambda _: app.menu.schedule())
 
     def preview_scope(cid: str) -> PreviewScope:
         conv = app._conversation(cid)

@@ -17,6 +17,7 @@ import time
 
 from core.harness import compact
 from core.provider.errors import InferenceError
+from core.error.base import WittyError
 from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.session.attempt_record import AttemptRecord
 from core.session.execution_slot import ExecutionSlot
@@ -145,7 +146,9 @@ async def run_manual(source, turn: Turn, *, for_switch: bool = False, window: in
     if failure is not None:
         log.warning("a compaction the user asked for failed: %s", failure)
         reason = (
-            friendly_failure(failure)
+            str(failure.to_payload(getattr(source.manager, "translate_error", None))["ErrorMsg"])
+            if isinstance(failure, WittyError)
+            else friendly_failure(failure)
             if isinstance(failure, InferenceError)
             else f"{type(failure).__name__}: {failure}"
         )
