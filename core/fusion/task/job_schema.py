@@ -13,7 +13,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Mapping
 
-VERSION = 2
+VERSION = 3
 MIGRATIONS: Mapping[int, str] = {
     2: """
 CREATE TABLE IF NOT EXISTS delivery_baseline (
@@ -35,7 +35,38 @@ CREATE TRIGGER IF NOT EXISTS usage_ledger_no_update BEFORE UPDATE ON usage_ledge
 BEGIN SELECT RAISE(ABORT, 'usage ledger is immutable'); END;
 CREATE TRIGGER IF NOT EXISTS usage_ledger_no_delete BEFORE DELETE ON usage_ledger
 BEGIN SELECT RAISE(ABORT, 'usage ledger is immutable'); END;
-"""
+""",
+    3: """
+CREATE TABLE IF NOT EXISTS user_limits (
+    plan TEXT PRIMARY KEY REFERENCES plans(id), limits TEXT NOT NULL,
+    quote TEXT NOT NULL, user_turn TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS handoffs (
+    task TEXT NOT NULL, run_turn INTEGER NOT NULL, completed TEXT NOT NULL,
+    remaining TEXT NOT NULL, evidence TEXT NOT NULL, next TEXT NOT NULL,
+    need_steps INTEGER, reason TEXT NOT NULL, confirmed INTEGER NOT NULL,
+    PRIMARY KEY(task, run_turn), FOREIGN KEY(task, run_turn) REFERENCES results(task, run_turn)
+);
+CREATE TABLE IF NOT EXISTS observations (
+    task TEXT NOT NULL, generation INTEGER NOT NULL, call TEXT NOT NULL, path TEXT NOT NULL,
+    before TEXT, after TEXT NOT NULL, ref TEXT NOT NULL,
+    PRIMARY KEY(task, generation, call, path),
+    FOREIGN KEY(task, generation) REFERENCES dispatch(task, generation)
+);
+CREATE TABLE IF NOT EXISTS watch_reports (
+    task TEXT NOT NULL, run_turn INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('repeat','stuck')),
+    ref TEXT NOT NULL, PRIMARY KEY(task, run_turn, kind),
+    FOREIGN KEY(task, run_turn) REFERENCES results(task, run_turn)
+);
+CREATE TRIGGER IF NOT EXISTS handoffs_no_update BEFORE UPDATE ON handoffs
+BEGIN SELECT RAISE(ABORT, 'handoff is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS handoffs_no_delete BEFORE DELETE ON handoffs
+BEGIN SELECT RAISE(ABORT, 'handoff is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS watch_reports_no_update BEFORE UPDATE ON watch_reports
+BEGIN SELECT RAISE(ABORT, 'watch report is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS watch_reports_no_delete BEFORE DELETE ON watch_reports
+BEGIN SELECT RAISE(ABORT, 'watch report is immutable'); END;
+""",
 }
 
 

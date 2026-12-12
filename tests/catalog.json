@@ -530,7 +530,10 @@
       "test_empty_store_and_legacy_store_open_at_the_latest_version",
       "test_migration_statements_preserve_triggers_and_allow_inline_sql",
       "test_newer_additive_store_remains_readable_and_writable",
-      "test_schema_failure_rolls_back_ddl_version_and_original_bytes"
+      "test_schema_failure_rolls_back_ddl_version_and_original_bytes",
+      "test_v040_plan_writer_and_result_reader_on_upgraded_store",
+      "test_v2_upgrade_preserves_all_rows_and_attaches_v3_evidence",
+      "test_v3_failure_after_trigger_creation_rolls_back_to_v2"
     ],
     "tests/persistence/test_result_metadata.py": [
       "test_legacy_and_previous_extension_writers_preserve_original_documents",

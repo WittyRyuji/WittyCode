@@ -10,14 +10,18 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 import pytest
 
-from core.fusion.task.job_store import DomainError, JobStore
 from core.fusion.task import job_schema
+from core.fusion.task.job_store import DomainError, JobStore
+from core.fusion.task.task_get_result import record_result
+from tests.test_fusion_v12_contract import _Driver, _api, _formal, _get_plan, _plan, _queue
 
 
 LEGACY_TABLES = (
@@ -64,7 +68,173 @@ def test_empty_store_and_legacy_store_open_at_the_latest_version(tmp_path):
     with empty.transaction() as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == job_schema.VERSION
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert tables == {*LEGACY_TABLES, "delivery_baseline", "usage_ledger"}
+        assert tables == {
+            *LEGACY_TABLES,
+            "delivery_baseline",
+            "usage_ledger",
+            "user_limits",
+            "handoffs",
+            "observations",
+            "watch_reports",
+        }
+
+
+def test_v2_upgrade_preserves_all_rows_and_attaches_v3_evidence(tmp_path, monkeypatch):
+    path = tmp_path / "v2.sqlite"
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(
+            (Path(__file__).parent / "fixtures" / "job-store-v040.sql").read_text(encoding="utf-8")
+        )
+        db.executescript("""
+            INSERT INTO plans VALUES ('p','owner','turn','goal','{}','active',NULL,0);
+            INSERT INTO tasks VALUES ('t','p','task','{}','paused',1,NULL,'expert','session');
+            INSERT INTO members VALUES ('p','t');
+            INSERT INTO order_seats VALUES ('t','L2','worker',NULL);
+            INSERT INTO order_choices VALUES ('t','assigned');
+            INSERT INTO check_seats VALUES ('t','L1','reviewer',NULL,'check');
+            INSERT INTO dispatch VALUES ('t',1,'ended',0);
+            INSERT INTO delivery_bindings VALUES ('t',1,'expert','session');
+            INSERT INTO delivery_writes VALUES ('t',1,'output');
+            INSERT INTO results VALUES ('t',0,'{"outcome":"paused","reason":"budget.steps"}');
+            INSERT INTO contract_receipts VALUES ('t',0,'1','[]');
+        """)
+        original = {name: db.execute(f"SELECT * FROM {name}").fetchone() for name in LEGACY_TABLES}
+    with monkeypatch.context() as patch:
+        patch.setattr(job_schema, "VERSION", 2)
+        with JobStore(path).transaction(write=True) as db:
+            assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+            db.execute("INSERT INTO delivery_baseline VALUES ('t',1,'output',NULL)")
+            db.execute("INSERT INTO usage_ledger VALUES ('t',0,'round',3,4,5,1,6)")
+            schema = dict(db.execute("SELECT name,sql FROM sqlite_master WHERE type='table'"))
+            assert set(schema) == {*LEGACY_TABLES, "delivery_baseline", "usage_ledger"}
+    with JobStore(path).transaction(write=True) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+        upgraded = dict(db.execute("SELECT name,sql FROM sqlite_master WHERE type='table'"))
+        assert schema.items() <= upgraded.items()
+        assert {
+            name: tuple(db.execute(f"SELECT * FROM {name}").fetchone()) for name in LEGACY_TABLES
+        } == original
+        assert tuple(db.execute("SELECT * FROM delivery_baseline").fetchone()) == (
+            "t",
+            1,
+            "output",
+            None,
+        )
+        assert tuple(db.execute("SELECT * FROM usage_ledger").fetchone()) == (
+            "t",
+            0,
+            "round",
+            3,
+            4,
+            5,
+            1,
+            6,
+        )
+        db.execute("INSERT INTO user_limits VALUES ('p',?, 'three steps','turn')", ('{"steps":3}',))
+        db.execute(
+            "INSERT INTO handoffs VALUES ('t',0,'[]','[]','[]','inspect',NULL,'budget.steps',0)"
+        )
+        db.execute(
+            "INSERT INTO observations VALUES ('t',1,'edit','output',NULL,'changed','o-observed')"
+        )
+        for kind in ("repeat", "stuck"):
+            db.execute("INSERT INTO watch_reports VALUES ('t',0,?,?)", (kind, f"o-{kind}"))
+        for table in ("handoffs", "watch_reports"):
+            with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+                db.execute(f"UPDATE {table} SET task=task")
+            with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+                db.execute(f"DELETE FROM {table}")
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+            db.execute("INSERT INTO watch_reports VALUES ('t',1,'repeat','o-missing')")
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+            db.execute(
+                "INSERT INTO observations VALUES ('t',2,'edit','output',NULL,'missing','o-missing')"
+            )
+    with JobStore(path).transaction() as db:
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert dict(db.execute("SELECT kind,ref FROM watch_reports")) == {
+            "repeat": "o-repeat",
+            "stuck": "o-stuck",
+        }
+        assert db.execute("SELECT confirmed FROM handoffs").fetchone()[0] == 0
+        assert db.execute("SELECT quote FROM user_limits").fetchone()[0] == "three steps"
+        assert db.execute("SELECT ref FROM observations").fetchone()[0] == "o-observed"
+        assert tuple(db.execute("SELECT * FROM results").fetchone()) == original["results"]
+
+
+def test_v040_plan_writer_and_result_reader_on_upgraded_store(tmp_path):
+    """Exercise 306345f plan_init and task_get_result SQL against current protocol writes."""
+
+    async def run():
+        path = tmp_path / "shared.sqlite"
+        driver = _Driver()
+        api = _api(path, driver)
+        plan, task, _ = await _plan(api)
+        ticket = _queue(api, task)
+        assert await api.task_push(task) == 0
+        facts = _formal("completed")
+        assert record_result(api, ticket, facts) == 0
+        old_plan, old_task = "oldplan000000001", "oldtask000000001"
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("PRAGMA foreign_keys=ON")
+            db.executescript(
+                (Path(__file__).parent / "fixtures" / "job-store-v040.sql").read_text(
+                    encoding="utf-8"
+                )
+            )
+            db.execute("BEGIN IMMEDIATE")
+            raw = db.execute(
+                "SELECT facts FROM results WHERE task=? AND run_turn=?", (task, 0)
+            ).fetchone()[0]
+            assert json.loads(raw) == {"task_id": task, "run_turn": 0, **facts}
+            spec = db.execute(
+                "SELECT specification FROM tasks WHERE plan=? AND id=?", (plan, task)
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO plans(id,owner,user_turn,goal,constraints_json,state) VALUES(?,?,?,?,?,'planning')",
+                (old_plan, api.owner, api.user_turn, "Old writer", "{}"),
+            )
+            db.execute(
+                "INSERT INTO tasks(id,plan,name,specification,state) VALUES(?,?,?,?,'planned')",
+                (old_task, old_plan, "a", spec),
+            )
+            db.commit()
+        reopened = _api(path, driver)
+        assert _get_plan(reopened, old_plan)["tasks"][0]["task_id"] == old_task
+        ticket = _queue(reopened, old_task)
+        assert await reopened.task_push(old_task) == 0
+        assert record_result(reopened, ticket, facts) == 0
+        assert reopened.task_get_result(old_task, 0)[1]["outcome"] == "completed"
+        with reopened.store.transaction() as db:
+            assert db.execute("PRAGMA user_version").fetchone()[0] == job_schema.VERSION
+            assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+            assert (
+                db.execute("SELECT facts FROM results WHERE task=?", (task,)).fetchone()[0] == raw
+            )
+
+    asyncio.run(run())
+
+
+def test_v3_failure_after_trigger_creation_rolls_back_to_v2(tmp_path, monkeypatch):
+    path = tmp_path / "failed.sqlite"
+    with monkeypatch.context() as patch:
+        patch.setattr(job_schema, "VERSION", 2)
+        with JobStore(path).transaction(write=True) as db:
+            db.execute("INSERT INTO plans VALUES ('p','owner','turn','goal','{}','active',NULL,0)")
+    original = path.read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            job_schema,
+            "MIGRATIONS",
+            {**job_schema.MIGRATIONS, 3: job_schema.MIGRATIONS[3] + "invalid sql;"},
+        )
+        with pytest.raises(DomainError) as caught:
+            JobStore(path)
+        assert (caught.value.code, caught.value.reason) == (507, "fusion.store.migration_failed")
+    assert path.read_bytes() == original
+    with JobStore(path).transaction() as db:
+        assert db.execute("SELECT goal FROM plans").fetchone()[0] == "goal"
+        assert db.execute("SELECT * FROM watch_reports").fetchall() == []
 
 
 def test_schema_failure_rolls_back_ddl_version_and_original_bytes(tmp_path, monkeypatch):
