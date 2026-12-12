@@ -61,10 +61,20 @@ class RunHandle(Generic[_Result]):
         self._approval_seconds = 0.0
         self._deadlines: dict[asyncio.Timeout, float] = {}
         self.usage_known = True
+        self.tokens_left: int | None = None
+        self.time_expired = False
+        self.budget_stop_at: float | None = None
+        self.stop_prompt: Callable[[], None] | None = None
 
-    def record_usage(self, known: bool) -> None:
+    def record_usage(self, tokens: int | None) -> None:
         """An unmeasured request cannot be made known by a later measured response."""
-        self.usage_known = self.usage_known and known
+        self.usage_known = self.usage_known and tokens is not None
+        if self.tokens_left is not None and tokens is not None:
+            self.tokens_left -= tokens
+
+    @property
+    def token_limit_reached(self) -> bool:
+        return self.tokens_left is not None and (not self.usage_known or self.tokens_left <= 0)
 
     @property
     def approval_seconds(self) -> float:

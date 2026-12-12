@@ -16,7 +16,7 @@ import re
 from collections.abc import AsyncIterator
 from dataclasses import fields
 
-from core.provider.inference import Event, Shape
+from core.provider.inference import Event, Shape, forced_function
 from core.provider.openai.errors import ChatGPTError
 from core.provider.common.http import stream_idle_timeout
 from core.provider.model import ModelInfo
@@ -96,7 +96,7 @@ class ChatGPTTransport:
                     begun = True
                     yield event
             except ChatGPTError as error:
-                if error.status != 401 or attempt or begun:
+                if error.status != 401 or attempt or begun or forced_function(request):
                     raise
                 retry = True
             finally:

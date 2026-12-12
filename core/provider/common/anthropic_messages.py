@@ -43,6 +43,7 @@ from core.provider.inference import (
     TextDelta,
     TextDone,
     Usage,
+    forced_function,
 )
 from core.prompt.history import (
     bounded_tool_images,
@@ -279,9 +280,16 @@ def build_body(request: Mapping[str, Any], route: Route) -> dict[str, Any]:
             for f in functions
         ]
         body["tool_choice"] = {"type": "auto"}
-    body.update(thinking_fields(route.model, thinking_effort(request), max_tokens, route.thinking))
+    tools = body.get("tools")
+    effort = "off" if forced_function(request) else thinking_effort(request)
+    body.update(thinking_fields(route.model, effort, max_tokens, route.thinking))
     apply_reasoning_args(body, request, route)
     body.update(route.extra_args)
+    if name := forced_function(request):
+        # Extended thinking is incompatible with a forced tool choice on Messages.
+        body.pop("thinking", None)
+        body["tools"] = tools
+        body["tool_choice"] = {"type": "tool", "name": name, "disable_parallel_tool_use": True}
     return body
 
 

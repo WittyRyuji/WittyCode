@@ -175,6 +175,7 @@ class AcpGuardedRunner:
         state = {
             **(saved if ident else {}),
             "session": self.state.session,
+            "loadSession": self.state.can_load or bool(ident),
             "upto": saved.get("upto", 0) if ident else 0,
             "promptAttempted": bool(ident) and not replace_empty,
         }

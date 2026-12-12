@@ -171,12 +171,13 @@ class Delivery:
                 "INSERT INTO delivery_bindings(task,generation,professor,session) VALUES(?,?,?,?)",
                 (ticket.task, ticket.generation, binding.professor_id, binding.session_id),
             )
-            outputs = json.loads(task["specification"]).get("outputs", [])
+            spec = json.loads(task["specification"])
+            outputs = [item["artifact"] for item in spec.get("outputs", [])]
             db.executemany(
                 "INSERT INTO delivery_baseline(task,generation,path,sha256) VALUES(?,?,?,?)",
                 (
                     (ticket.task, ticket.generation, path, fingerprint(api.project, path))
-                    for path in dict.fromkeys(output["artifact"] for output in outputs)
+                    for path in dict.fromkeys([*outputs, *spec.get("paths", [])])
                 ),
             )
             _lease_writes(db, ticket, writes, root)

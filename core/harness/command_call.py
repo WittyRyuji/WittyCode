@@ -303,6 +303,8 @@ class ToolDispatcher:
                     message = (
                         "Not run: Observer paused the expert."
                         if reason == "observer"
+                        else "Not run: no confirmed token allowance remains."
+                        if reason == "token_limit"
                         else f"Not run: this turn ended after the {reason} was submitted."
                     )
                     for position in range(index, len(calls)):

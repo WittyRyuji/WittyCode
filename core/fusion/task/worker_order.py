@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from core.fusion.task.types import Binding
+from core.fusion.task.handoff import wrap_up
 from core.fusion.task.authorize import resolve_write_paths
 from core.fusion.task.job_store import DomainError
 from core.fusion.task.task_assemble import packet_limit
@@ -97,6 +98,9 @@ class PreparedOrder:
             submit,
             lambda handle, status: self.formal(child.execution_facts(handle), status),
             retain,
+            lambda delivery, report, deadline: wrap_up(
+                runtime, child, delivery, paths, report, deadline
+            ),
         )
 
 

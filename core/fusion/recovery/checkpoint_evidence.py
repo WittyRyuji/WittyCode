@@ -59,6 +59,67 @@ def observe_file(project, store, drive, path, before, **context):
     return now, ref
 
 
+def unconfirmed_writes(runtime, saved, start, ticket, baselines):
+    """Observe named edits and declared outputs of unfinished commands, not directory contents."""
+    parent = runtime.parent
+    pending = {}
+    for item in saved.items[start:]:
+        ident = item.get("call_id")
+        if not ident:
+            continue
+        if item.get("type") == "function_call":
+            pending[ident] = item
+        elif item.get("type") == "function_call_output":
+            status = saved.tools.get(ident, {}).get("status")
+            if status in ("done", "error") or str(item.get("output", "")).startswith(
+                ("Not run:", "Refused")
+            ):
+                pending.pop(ident, None)
+    observations = []
+    for ident, item in pending.items():
+        spec = parent.manager.registry.get(item.get("name"))
+        if spec is None or spec.kind not in ("edit", "exec"):
+            continue
+        try:
+            args = json.loads(item.get("arguments") or "{}")
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(args, dict):
+            continue
+        name = args.get("file_path") or args.get("path")
+        paths = [name] if isinstance(name, str) and name else baselines
+        for path in paths:
+            try:
+                relative = (parent.project / path).relative_to(parent.project).as_posix()
+            except ValueError:
+                continue
+            before = baselines.get(relative)
+            observed = observe_file(
+                parent.project,
+                parent._outputs,
+                runtime.drive_io,
+                relative,
+                before,
+                task=ticket.task,
+                generation=ticket.generation,
+                session=saved.id,
+                call=ident,
+            )
+            if observed:
+                now, ref = observed
+                observations.append(
+                    {
+                        "call": ident,
+                        "path": relative,
+                        "before": before,
+                        "after": now["fingerprint"],
+                        "ref": ref,
+                        "provesCompletion": False,
+                    }
+                )
+    return observations
+
+
 def _observations(project, store, drive, key, name, case, journal):
     last = case["history"][-1]
     calls = journal.get("calls", {})

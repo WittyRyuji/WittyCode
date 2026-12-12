@@ -499,11 +499,23 @@
       "test_threads_and_host_helper_share_complete_json_lines"
     ],
     "tests/fusion/test_budget_handoff.py": [
+      "test_bad_handoff_keeps_a_checkpoint_and_never_retries_or_executes",
+      "test_explicit_token_bound_stops_before_tools_and_closes_once",
+      "test_forced_handoff_follows_settlement_and_is_separately_accounted",
+      "test_interrupted_edit_is_observed_but_not_a_receipt",
       "test_legacy_limits_are_not_grants_and_accounting_survives_a_rewrite",
+      "test_long_handoff_survives_settlement_and_is_readable_from_the_resumed_session",
       "test_main_accepts_only_user_words_and_keeps_them_out_of_legacy_plan_json",
+      "test_main_gets_one_reminder_and_can_recompute_and_resume_in_the_same_turn",
+      "test_native_exhaustion_sends_cancel_then_loads_the_same_checkpoint",
       "test_only_explicit_totals_reduce_each_tasks_next_round",
+      "test_only_two_no_progress_handoffs_need_main_to_change_tactics",
       "test_per_expert_round_reuses_the_settings_not_spent_steps_or_seconds",
-      "test_quote_from_one_delivered_message_survives_amendment_and_plan_takeover"
+      "test_quote_from_one_delivered_message_survives_amendment_and_plan_takeover",
+      "test_resume_checks_the_current_input_model_and_earlier_delivery_digest",
+      "test_stop_during_handoff_cancels_only_the_closing_request",
+      "test_wire_choice_survives_instance_settings",
+      "test_wrapup_uses_one_600_second_deadline"
     ],
     "tests/fusion/test_detail_protocol.py": [
       "test_dispatch_preserves_verified_negative_and_reuses_one_inventory",

@@ -52,10 +52,14 @@ def task_join(api: TaskContext, task_id: str, *, internal: bool = False) -> int:
                 "completes; wait for its work-order notification",
             )
         if task["state"] == "paused":
+            from core.fusion.task.task_budget import no_progress
             from core.fusion.task.task_get_result import latest_result
 
             previous = latest_result(db, task_id, api.project)
-            if previous and previous["reason"].startswith("fusion.observer."):
+            if previous and (
+                previous["reason"].startswith("fusion.observer.")
+                or (previous.get("handoff") and no_progress(db, task_id, api.project))
+            ):
                 raise DomainError(
                     409, "Use resume(1, task_id, approach=...) to change the expert's approach"
                 )

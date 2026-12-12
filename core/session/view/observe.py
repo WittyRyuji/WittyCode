@@ -351,7 +351,8 @@ class TurnObserver(Observer):
     ) -> None:
         if self.current:
             if self.execution is not None:
-                self.execution.record_usage(finished is not None and finished.usage is not None)
+                usage = finished.usage if finished is not None else None
+                self.execution.record_usage(usage.tokens().total if usage is not None else None)
             if self._staging is not None:
                 if failed:
                     self._staging.drop()
@@ -559,6 +560,8 @@ class TurnObserver(Observer):
             return ""
         if self.expert_watch is not None and self.expert_watch.watch.report:
             return "observer"
+        if self.execution is not None and self.execution.token_limit_reached:
+            return "token_limit"
         if self.ctl.slot.mode == PLAN and self.ctl._proposed_plan:
             return "plan"
         if self.tools.recovery_pause is not None and self.tools.recovery_pause():

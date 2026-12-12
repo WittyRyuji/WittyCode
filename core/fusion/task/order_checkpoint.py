@@ -40,6 +40,14 @@ def boundary(saved):
         parts.extend([pause, saved.origin.get("fusionAcp", {}).get("session")])
     elif last.status != "limit":
         return None
+    elif acp := saved.origin.get("fusionAcp"):
+        if (
+            not isinstance(acp, dict)
+            or not acp.get("session")
+            or acp.get("loadSession") is not True
+        ):
+            return None
+        parts.extend([acp["session"], acp["loadSession"], acp.get("upto")])
     return sha256(encode(parts).encode()).hexdigest()
 
 
@@ -62,7 +70,9 @@ def matches(parent, expert, saved, checkpoint) -> bool:
         and saved.id == checkpoint.get("session")
         and (
             not expert.model.startswith(GUARDED)
-            or observer_pause(saved) and saved.origin.get("fusionAcp", {}).get("session")
+            or isinstance(acp := saved.origin.get("fusionAcp"), dict)
+            and acp.get("session")
+            and (observer_pause(saved) or acp.get("loadSession") is True)
         )
         and (fingerprint := boundary(saved)) is not None
         and fingerprint == checkpoint.get("boundary")

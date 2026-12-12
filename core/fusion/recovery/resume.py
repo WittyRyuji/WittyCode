@@ -17,7 +17,7 @@ from core.fusion.task.authorize import verify
 from core.fusion.task.job_store import DomainError, Ticket, dispatch_of
 from core.fusion.task.job_store import identifier, key, plan_of, task_of
 from core.fusion.plan.plan_join import plan_join
-from core.fusion.task.task_budget import estimate_for
+from core.fusion.task.task_budget import estimate_for, no_progress
 from core.fusion.task.task_get_result import latest_result, settle
 from core.fusion.task.task_join import enqueue
 from core.fusion.task.task_push import commit_start, task_push, void_claim
@@ -50,6 +50,14 @@ async def _resume_task(api: TaskContext, task_id: str, approach: str) -> int:
             )
         estimated = estimate_for(db, api, task, previous, refresh=True)
         verify(db, api, task, estimated, previous)
+        if (
+            previous.get("handoff")
+            and not approach.strip()
+            and no_progress(db, task_id, api.project)
+        ):
+            raise DomainError(
+                409, "Two handoffs without progress. Decide on a changed approach before resuming."
+            )
         enqueue(db, task)
         command = Ticket(task_id, task["generation"] + 1)
     api.notices("task_queued", task["plan"], task_id)

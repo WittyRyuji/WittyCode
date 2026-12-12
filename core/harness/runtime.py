@@ -319,9 +319,13 @@ class AgentLoop(ToolDispatcher):
             step += 1
             self._deliver_steers(history)
             await self._prepare(history)
+            if self.observer.finish_requested() == "token_limit":
+                return TurnEnd("token_limit", steps=self.completed_steps)
             calls, incomplete = await self._step(history)
             self.completed_steps = step
             if not calls:
+                if self.observer.finish_requested() == "token_limit":
+                    return TurnEnd("token_limit", steps=step)
                 if self.observer.has_steer():
                     continue
                 if (

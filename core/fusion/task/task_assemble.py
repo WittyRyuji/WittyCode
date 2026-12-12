@@ -67,11 +67,26 @@ def check_packet(task: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def task_packet(task: Mapping[str, Any], previous: Mapping[str, Any] | None) -> str:
-    """The expert's first message: the task facts only, with the earlier formal result when resuming."""
+async def task_packet(
+    task: Mapping[str, Any], previous: Mapping[str, Any] | None, instructions: str, outputs
+) -> str:
+    """Keep large prior results readable without displacing the task or the identity."""
+    packet = (
+        instructions + "\n\n" + (check_packet(task) if task.get("check") else _worker_packet(task))
+    )
+    if not previous:
+        return packet
+    result = json.dumps(previous, ensure_ascii=False)
+    full = packet + _continuation(task, previous, result)
+    if estimate_text(full) <= inject.PACK_TOKENS:
+        return full
+    ref = await asyncio.to_thread(outputs.put, result)
+    return packet + _continuation(
+        task, previous, f'Read in full with read_output(reference="{ref}").'
+    )
 
-    if task.get("check"):
-        return check_packet(task) + _continuation(task, previous)
+
+def _worker_packet(task) -> str:
     lines = ["Work order task.", "Goal: " + str(task.get("goal", ""))]
     if task.get("acceptance"):
         lines.append("Acceptance: " + str(task["acceptance"]))
@@ -83,17 +98,23 @@ def task_packet(task: Mapping[str, Any], previous: Mapping[str, Any] | None) -> 
                 f"{field.title()} (artifact contracts): "
                 + json.dumps(task[field], ensure_ascii=False)
             )
-    return "\n".join(lines) + _continuation(task, previous)
+    return "\n".join(lines)
 
 
-def _continuation(task, previous) -> str:
-    if not previous:
-        return ""
+def _continuation(task, previous, result) -> str:
     lines = [
         "",
         "Continue remaining work from this checkpoint. Do not repeat settled actions.",
-        "Previous formal result: " + json.dumps(previous, ensure_ascii=False),
+        "Previous formal result: " + result,
     ]
+    if previous.get("handoff", {}).get("confirmed") is False:
+        lines.append(
+            "Host checkpoint, not confirmed by the expert. Verify current state before continuing."
+        )
+    if previous.get("observations"):
+        lines.append(
+            "Observed, not confirmed: verify these writes first. Do not infer delivery or repeat them blindly."
+        )
     if task.get("approach"):
         lines.append("Changed approach from Main: " + task["approach"])
     return "\n".join(lines)

@@ -53,6 +53,7 @@ class Band:
 
 
 MAX_SECONDS = 86_400  # Per-attempt safety limit, also the largest legal manual ceiling.
+HANDOFF_SECONDS = 600
 
 
 def adaptive_seconds(steps: int) -> int:

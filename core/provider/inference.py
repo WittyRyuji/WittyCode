@@ -193,6 +193,14 @@ def declare_tools(tools: Sequence[Mapping[str, Any]], shape: Shape) -> list[dict
     ]
 
 
+def forced_function(request: Mapping[str, Any]) -> str | None:
+    """Read a named function choice from the common Responses-shaped envelope."""
+    choice = request.get("tool_choice")
+    if isinstance(choice, Mapping) and choice.get("type") == "function":
+        return choice["name"]
+    return None
+
+
 def developer_message(text: str) -> dict[str, Any]:
     """Reusable instructions as a leading developer message: cached like the rest of ``input`` on GPT-6.2+."""
     return {

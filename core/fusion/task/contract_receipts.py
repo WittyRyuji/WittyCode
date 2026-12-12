@@ -58,7 +58,7 @@ def _record(db, task, version):
 
 def attest(db, api, task, turn, facts):
     graph = graph_of(db, task)
-    if not graph or facts["outcome"] != "completed":
+    if not graph or (facts["outcome"] != "completed" and not facts.get("handoff")):
         return
     spec = json.loads(task["specification"])
     artifacts = {}
@@ -73,6 +73,15 @@ def attest(db, api, task, turn, facts):
                 (task["id"], task["generation"]),
             )
         }
+        # Carry a paused delivery through a verification-only continuation only when the
+        # version and digest still match. An observation is never a delivery receipt.
+        prior = db.execute(
+            """SELECT artifacts FROM contract_receipts JOIN handoffs USING(task,run_turn)
+               WHERE task=? AND run_turn=? AND version=?""",
+            (task["id"], turn - 1, graph["version"]),
+        ).fetchone()
+        retained = json.loads(prior[0]) if prior else {}
+        unconfirmed = {o["path"] for o in facts.get("observations", ())}
         for output in spec.get("outputs", []):
             path = output["artifact"]
             current = fingerprint(api.project, path)
@@ -83,7 +92,7 @@ def attest(db, api, task, turn, facts):
                     s in facts["completed"] for s in ("create_file " + path, "edit_file " + path)
                 )
             )
-            if current and delivered:
+            if current and path not in unconfirmed and (delivered or retained.get(path) == current):
                 artifacts[path] = current
     db.execute(
         "INSERT INTO contract_receipts VALUES(?,?,?,?)",

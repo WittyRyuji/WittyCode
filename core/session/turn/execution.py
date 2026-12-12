@@ -269,6 +269,7 @@ class SubmittedTurn:
                     ),
                     next_notice=pending_notice if native is not None else None,
                     completion_problem=fusion.orders.for_turn(turn.id).completion_problem,
+                    budget_reminder=fusion.orders.for_turn(turn.id).budget_reminder,
                 )
             receipt.ensure_current()
             if end.reason == "unverified":
@@ -297,7 +298,13 @@ class SubmittedTurn:
                 record_cancellation(session, turn)
                 release_steers(session, turn)
                 session.transcript.abort_turn("本轮已停止。")
-                self.record.finish("interrupted")
+                if session.execution is not None and session.execution.time_expired:
+                    session.slot.end = TurnEnd(
+                        "time_limit", steps=getattr(loop, "completed_steps", 0)
+                    )
+                    self.record.finish("limit", note="Fusion 工单本轮时间已用完。")
+                else:
+                    self.record.finish("interrupted")
                 await settle(session, turn)
             raise
         except Exception as error:  # the session must survive anything
@@ -368,7 +375,12 @@ class SubmittedTurn:
         self.record.finish(
             "interrupted"
             if pending
-            else {"step_limit": "limit", "incomplete": "incomplete"}.get(end.reason, "done"),
+            else {
+                "step_limit": "limit",
+                "token_limit": "limit",
+                "time_limit": "limit",
+                "incomplete": "incomplete",
+            }.get(end.reason, "done"),
             note=note,
         )
         advisory = (

@@ -15,7 +15,9 @@ import logging
 from collections import deque
 from typing import Any
 
-from core.fusion.task.job_store import JobStore
+from core.fusion.task.job_store import JobStore, task_of
+from core.fusion.task.task_budget import continuation_brake
+from core.fusion.task.task_get_result import latest_result
 from core.fusion.task.protocol import FusionProtocol
 from core.fusion.task.session_driver import SessionDriver
 
@@ -32,6 +34,34 @@ class MainTurnProtocol(FusionProtocol):
         self._stop_signal: asyncio.Future[None] | None = None
         self.flow = None
         super().__init__(store, driver, owner=owner, user_turn=turn, notify=self._receive)
+
+    def budget_reminder(self) -> str:
+        if self.stopped:
+            return ""
+        lines = []
+        with self.store.transaction() as db:
+            paused = db.execute(
+                """SELECT t.id FROM tasks t JOIN plans p ON p.id=t.plan
+                   WHERE p.owner=? AND p.user_turn=? AND p.held=0 AND p.successor IS NULL
+                   AND t.state='paused' ORDER BY t.id""",
+                (self.owner, self.user_turn),
+            ).fetchall()
+            for (ident,) in paused:
+                result = latest_result(db, ident, self.project)
+                if result is None or not result.get("handoff"):
+                    continue
+                brake = continuation_brake(db, task_of(db, self.owner, ident), result, self.project)
+                action = (
+                    brake
+                    or "Recompute with task_budget(task_id, 0, last_run_result), then resume(1, task_id)."
+                )
+                lines.append(f"{ident} run_turn={result['run_turn']} {result['reason']}: {action}")
+        if not lines:
+            return ""
+        return (
+            "Budget pauses remain. Read task_get_result for each before finishing:\n"
+            + "\n".join(lines)
+        )
 
     def completion_problem(self) -> str:
         return self.flow.completion_problem() if self.flow is not None else ""

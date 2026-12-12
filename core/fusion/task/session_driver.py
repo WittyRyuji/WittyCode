@@ -17,6 +17,7 @@ from math import ceil
 from pathlib import Path
 from typing import Any, Protocol
 
+from core.fusion.budget.step import HANDOFF_SECONDS
 from core.fusion.task.types import Binding, DeliveryHandle, Observation, WorkPolicy
 from core.fusion.task.authorize import resolve_write_paths
 from core.fusion.task.job_store import DomainError, Ticket
@@ -35,6 +36,7 @@ class Launch:
     submit: Callable[[int | None, Callable[[], None]], RunHandle[None]]
     formal: Callable[[RunHandle[None], Status], Mapping[str, Any]]
     retain: Callable[[int, Mapping[str, Any]], Awaitable[None]]
+    wrap_up: Callable[[DeliveryHandle, dict[str, Any], float], Awaitable[None]]
 
 
 class Order(Protocol):
@@ -43,13 +45,21 @@ class Order(Protocol):
     async def stage(self, owner: str, task: str, requested: tuple[str, ...]) -> Launch: ...
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _LiveOrder:
     delivery: DeliveryHandle
     binding: Binding
     handle: RunHandle[None]
     result_ready: asyncio.Future[None]
     settlement: asyncio.Task[None]
+    closing: asyncio.Task[None] | None = None
+    stopped: bool = False
+
+    def stop(self) -> None:
+        self.stopped = True
+        self.handle.cancel()
+        if self.closing is not None:
+            self.closing.cancel()
 
 
 class SessionDriver:
@@ -94,7 +104,7 @@ class SessionDriver:
                 setup.cancel()
         for order in self._live.values():
             if order.delivery.user_turn == turn:
-                order.handle.cancel()
+                order.stop()
 
     async def close(self) -> None:
         """Fence stale manifests, cancel only our attempts and drain their formal result writers."""
@@ -105,7 +115,7 @@ class SessionDriver:
             if not task.cancelling():
                 task.cancel()
         for order in live:
-            order.handle.cancel()
+            order.stop()
         await asyncio.gather(
             *starting, *(order.settlement for order in live), return_exceptions=True
         )
@@ -163,6 +173,7 @@ class SessionDriver:
         started = loop.time()
         try:
             handle = launch.submit(budget.get("steps"), lambda: delivery.accept(binding))
+            handle.tokens_left = budget.get("tokens") or None
         except StartRefused:
             await work.release()
             raise
@@ -209,37 +220,54 @@ class SessionDriver:
         """Observe the exact attempt after its Session has settled; do not retry failures."""
 
         try:
-            timed_out = False
+            loop = asyncio.get_running_loop()
+            live = self._live[delivery.ticket]
             try:
                 status = await handle.wait(deadline=deadline)
+                ended = loop.time()
             except TimeoutError:
-                timed_out = True
-                handle.cancel()
-                await handle.wait()
-                status = (2, "The work-order time allowance expired")
+                ended = loop.time()
+                cutoff = None
+                if not live.stopped and not handle.done() and handle.budget_stop_at is None:
+                    handle.time_expired = True
+                    handle.budget_stop_at = ended
+                    if handle.stop_prompt is not None:
+                        handle.stop_prompt()
+                    else:
+                        handle.cancel()
+                        cutoff = loop.call_at(ended + HANDOFF_SECONDS, handle.task.cancel)
+                try:
+                    status = await handle.wait()
+                finally:
+                    if cutoff is not None:
+                        cutoff.cancel()
+            if handle.budget_stop_at is not None:
+                ended = handle.budget_stop_at
             if not handle.accepted:
                 # Its prompt went out and it has ended, e.g. its first request was refused: it is
                 # still this delivery's run, settled as a formal failure and never sent again.
                 delivery.accept(launch.binding)
             if delivery.accepted_run is not None:
-                elapsed = asyncio.get_running_loop().time() - started
                 report = dict(launch.formal(handle, status))
                 approval = handle.approval_seconds
                 report["usage"] = {
                     **report["usage"],
-                    "seconds": ceil(elapsed - approval),
+                    "seconds": ceil(ended - started - approval),
                     "approval_seconds": ceil(approval),
                 }
-                if timed_out:
-                    report.pop("watch_report", None)
-                    report.pop("checkpoint", None)
-                    report.update(
-                        outcome="cancelled", reason="The work-order time allowance expired"
+                if "handoff" in report and not live.stopped:
+                    live.closing = asyncio.create_task(
+                        launch.wrap_up(delivery, report, ended + HANDOFF_SECONDS)
                     )
-                    report["remaining"] = [
-                        *report["remaining"],
-                        "Inspect effects before replanning",
-                    ]
+                    try:
+                        await live.closing
+                    except asyncio.CancelledError:
+                        if not live.stopped:
+                            raise
+                if live.stopped and "handoff" in report:
+                    report.pop("handoff")
+                    report.pop("checkpoint", None)
+                    report.update(outcome="cancelled", reason="Stopped by Main")
                 run_turn = delivery.finish(report)
                 result_ready.set_result(None)
                 await launch.retain(run_turn, report)

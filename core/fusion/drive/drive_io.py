@@ -152,7 +152,19 @@ class TeamDrive:
     async def retain_report(self, task, run, paths, facts) -> None:
         if not self.writable:
             return
-        observation = {key: facts[key] for key in ("outcome", "reason", "completed", "remaining")}
+        observation = {
+            key: facts[key]
+            for key in (
+                "outcome",
+                "reason",
+                "completed",
+                "remaining",
+                "handoff",
+                "observations",
+                "wrapup",
+            )
+            if key in facts
+        }
         try:
             await asyncio.to_thread(
                 self.put,

@@ -64,6 +64,23 @@ def _result_view(
     ).fetchone()
     if usage is not None:
         data["usage"] = {**data["usage"], **dict(usage)}
+    handoff = db.execute(
+        "SELECT completed,remaining,evidence,next,need_steps,reason,confirmed FROM handoffs WHERE task=? AND run_turn=?",
+        (task["id"], run_turn),
+    ).fetchone()
+    if handoff:
+        data["handoff"] = {**dict(handoff), "confirmed": bool(handoff["confirmed"])}
+        for key in ("completed", "remaining", "evidence"):
+            data["handoff"][key] = json.loads(handoff[key])
+        data["remaining"] = data["handoff"]["remaining"]
+        if not data["completed"]:
+            data["completed"] = data["handoff"]["completed"]
+    wrapup = db.execute(
+        "SELECT steps,seconds,tokens,tokens_known FROM usage_ledger WHERE task=? AND run_turn=? AND kind='wrapup'",
+        (task["id"], run_turn),
+    ).fetchone()
+    if wrapup:
+        data["wrapup"] = {key: value for key, value in dict(wrapup).items() if value is not None}
     finding = db.execute(
         "SELECT ref FROM watch_reports WHERE task=? AND run_turn=? AND kind=?",
         (task["id"], run_turn, data["reason"].removeprefix("fusion.observer.")),
@@ -156,6 +173,8 @@ def settle(
         raise DomainError(409, "This batch has no committed execution turn")
     run_turn = record["run_turn"]
     data = dict(facts)
+    handoff = data.pop("handoff", None)
+    wrapup = data.pop("wrapup", None)
     if set(data) - {
         "outcome",
         "reason",
@@ -199,6 +218,20 @@ def settle(
             isinstance(v, str) for v in data[field]
         ):
             raise DomainError(400, f"Formal result requires a string list for {field}")
+    if handoff is not None and (
+        outcome != "paused"
+        or not isinstance(handoff, dict)
+        or handoff.get("reason") != reason
+        or not reason.startswith("budget.")
+        or handoff.get("remaining") != data["remaining"]
+        or sorted(handoff.get("completed", [])) != sorted(data["completed"])
+        or type(handoff.get("confirmed")) is not bool
+    ):
+        raise DomainError(400, "A budget handoff must match its paused result")
+    if wrapup is not None and (
+        not isinstance(wrapup, dict) or not all(type(n) is int and n >= 0 for n in wrapup.values())
+    ):
+        raise DomainError(400, "Wrapup usage must have nonnegative integer amounts")
     if "watch_report" in data and (
         outcome != "paused"
         or reason not in ("fusion.observer.repeat", "fusion.observer.stuck")
@@ -223,7 +256,14 @@ def settle(
         observations = sorted(observations, key=lambda row: (row["call"], row["path"]))
     document = {"task_id": task["id"], "run_turn": run_turn, **data}
     if len(encode(document)) > 32_000:
-        raise DomainError(400, "Formal result is too large; retain large evidence by reference")
+        if handoff is None:
+            raise DomainError(400, "Formal result is too large; retain large evidence by reference")
+        # The full lists are in the same transaction's handoff. Keep a readable legacy receipt.
+        document["remaining"] = [
+            f"Verify the handoff for {ticket.task} turn {run_turn} before continuing."
+        ]
+        if len(encode(document)) > 32_000:
+            document["completed"] = []
     encoded = encode(_stored_result(document))
     prior = db.execute(
         """SELECT r.facts,u.tokens_known,u.approval_seconds FROM results r
@@ -243,6 +283,8 @@ def settle(
         ):
             raise DomainError(409, f"Formal result for turn {run_turn} has already been committed")
         saved = _result_view(db, task, run_turn, project, previous)
+        if saved.get("handoff") != handoff or saved.get("wrapup") != wrapup:
+            raise DomainError(409, f"Handoff for turn {run_turn} has already been committed")
         if saved.get("observations", []) != observations:
             raise DomainError(409, f"Observations for turn {run_turn} have already been committed")
         if saved.get("watch_report") != data.get("watch_report"):
@@ -288,20 +330,38 @@ def settle(
         "UPDATE dispatch SET phase='ended' WHERE task=? AND generation=?",
         (ticket.task, ticket.generation),
     )
-    known = usage.get("tokens_known") == 1
-    db.execute(
-        "INSERT INTO usage_ledger(task,run_turn,kind,steps,seconds,tokens,tokens_known,approval_seconds) VALUES(?,?,?,?,?,?,?,?)",
-        (
-            ticket.task,
-            run_turn,
-            "round",
-            usage.get("steps"),
-            usage.get("seconds"),
-            usage.get("tokens") if known else None,
-            int(known),
-            usage.get("approval_seconds", 0),
-        ),
-    )
+    if handoff is not None:
+        db.execute(
+            "INSERT INTO handoffs(task,run_turn,completed,remaining,evidence,next,need_steps,reason,confirmed) VALUES(?,?,?,?,?,?,?,?,?)",
+            (
+                ticket.task,
+                run_turn,
+                encode(handoff["completed"]),
+                encode(handoff["remaining"]),
+                encode(handoff["evidence"]),
+                handoff["next"],
+                handoff["need_steps"],
+                reason,
+                int(handoff["confirmed"]),
+            ),
+        )
+    for kind, amounts in (("round", usage), ("wrapup", wrapup)):
+        if amounts is None:
+            continue
+        known = amounts.get("tokens_known") == 1
+        db.execute(
+            "INSERT INTO usage_ledger(task,run_turn,kind,steps,seconds,tokens,tokens_known,approval_seconds) VALUES(?,?,?,?,?,?,?,?)",
+            (
+                ticket.task,
+                run_turn,
+                kind,
+                amounts.get("steps"),
+                amounts.get("seconds"),
+                amounts.get("tokens") if known else None,
+                int(known),
+                amounts.get("approval_seconds", 0),
+            ),
+        )
     if project is not None:
         db.executemany(
             "INSERT OR IGNORE INTO delivery_writes(task,generation,path) VALUES(?,?,?)",

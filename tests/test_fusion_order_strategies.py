@@ -160,12 +160,14 @@ def test_adaptive_resumes_one_archived_boundary_without_resetting_usage(tmp_path
             api, task, initial = await _order(main, fake)
             assert initial == {"steps": 1, "seconds": 60, "tokens": 0}
             fake.script(
-                call("list_dir", {"directory_path": "."}, call_id="first-step", used=usage(10, 3))
+                call("list_dir", {"directory_path": "."}, call_id="first-step", used=usage(10, 3)),
+                say("Plain text is not a handoff", used=usage(14, 9)),
             )
             assert await api.task_push(task) == 0
             first = await _result(api, task)
-            assert first["outcome"] == "paused", first
+            assert first["outcome"] == "paused" and first["reason"] == "budget.steps", first
             assert first["usage"]["steps"] == 1 and first["usage"]["tokens"] == 13
+            assert first["handoff"]["confirmed"] is False and first["wrapup"]["tokens"] == 23
             worker = main.manager.owned.find(first["checkpoint"]["session"])
             await worker.close()
             assert main.manager.owned.find(worker.session_id) is None
@@ -181,12 +183,13 @@ def test_adaptive_resumes_one_archived_boundary_without_resetting_usage(tmp_path
                 store.save(archived)
                 assert (await api.resume(1, task))[0] == 409
                 assert api.task_get_result(task, 0) == [0, first]
-                assert len(fake.requests) == 2
+                assert len(fake.requests) == 3
             else:
 
                 def continue_from_boundary(body):
                     text = json.dumps(body["input"])
                     assert "first-step" in text and "Do not repeat settled actions" in text
+                    assert "not confirmed by the expert" in text and "Verify current state" in text
                     return say("Four.", used=usage(17, 4))
 
                 fake.script(continue_from_boundary)
@@ -207,7 +210,7 @@ def test_adaptive_resumes_one_archived_boundary_without_resetting_usage(tmp_path
                         ).fetchone()[0]
                         == 1
                     )
-                assert len(fake.requests) == 3
+                assert len(fake.requests) == 4
             ordinary = await main.manager.open_new(main.project, model="gpt-6.1-sol")
             fake.script(call("list_dir", {"directory_path": "."}, call_id="ordinary"), say("Four."))
             assert ordinary.send_prompt("Count stock")
@@ -224,14 +227,34 @@ def test_deadline_cancels_only_the_owned_work_order(tmp_path):
             api, task, budget = await _order(main, fake)
             assert budget["seconds"] == 1
             first, *rest = say("must not complete")
-            fake.script([first, ("hold", "deadline"), *rest])
+            fake.script(
+                [first, ("hold", "deadline"), *rest],
+                call(
+                    "budget_handoff",
+                    {
+                        "completed": [],
+                        "remaining": ["Check count"],
+                        "next": "Count stock",
+                        "evidence": [],
+                        "need_steps": 1,
+                        "reason": "budget.seconds",
+                    },
+                ),
+            )
             try:
                 assert await api.task_push(task) == 0
                 await until(lambda: fake.requests and len(fake.requests) == 2)
                 result = await _result(api, task)
-                assert result["outcome"] == "cancelled" and "time allowance" in result["reason"]
-                assert result["usage"]["seconds"] >= 1 and "checkpoint" not in result
-                assert (await api.resume(1, task))[0] == 409 and len(fake.requests) == 2
+                assert result["outcome"] == "paused" and result["reason"] == "budget.seconds", (
+                    result
+                )
+                assert result["usage"]["seconds"] >= 1 and "checkpoint" in result
+                assert result["handoff"]["confirmed"] and result["remaining"] == ["Check count"]
+                assert api.task_budget(task, 0, result)[1]["seconds"] == 1
+                fake.script(say("Four."))
+                assert await api.resume(1, task) == 0
+                assert (await _result(api, task, run=1))["outcome"] == "completed"
+                assert len(fake.requests) == 4
             finally:
                 fake.release("deadline")
 

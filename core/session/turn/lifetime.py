@@ -54,6 +54,12 @@ async def settle(session, turn: Turn) -> None:
     if session._fusion_parent is not None and (order := session.saved.origin.get("fusionOrder")):
         handle = session.execution
         if handle is not None and session.slot.record.current:
+            if session.slot.end and session.slot.end.reason in (
+                "time_limit",
+                "token_limit",
+                "step_limit",
+            ):
+                order["stop"] = session.slot.end.reason
             order.update(
                 steps=session.slot.end.steps if session.slot.end else 0,
                 approvalSeconds=handle.approval_seconds,

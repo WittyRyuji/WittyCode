@@ -52,6 +52,7 @@ from core.provider.inference import (
     ReasoningDone,
     TextDelta,
     TextDone,
+    forced_function,
 )
 from core.provider.common.anthropic_messages import (
     build_body as anthropic_build_body,
@@ -259,7 +260,10 @@ def build_body(
     max_tokens = route.max_output
     thinking = (
         thinking_fields(
-            model, thinking_effort(request), max_tokens or DEFAULT_MAX_OUTPUT, route.thinking
+            model,
+            "off" if forced_function(request) else thinking_effort(request),
+            max_tokens or DEFAULT_MAX_OUTPUT,
+            route.thinking,
         )
         if is_claude(model)
         else {}
@@ -271,7 +275,15 @@ def build_body(
         body["inferenceConfig"] = {"maxTokens": max_tokens}
     if metadata:
         body["requestMetadata"] = dict(metadata)
+    tools = body.get("toolConfig")
     _merge(body, route.extra_args)
+    if name := forced_function(request):
+        body["toolConfig"] = {**tools, "toolChoice": {"tool": {"name": name}}}
+        fields = body.get("additionalModelRequestFields")
+        if isinstance(fields, Mapping) and "thinking" in fields:
+            body["additionalModelRequestFields"] = {
+                k: v for k, v in fields.items() if k != "thinking"
+            }
     return body
 
 

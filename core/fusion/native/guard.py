@@ -24,6 +24,8 @@ import secrets
 import uuid
 from typing import Any
 
+from core.error.base import WittyError
+from core.fusion.budget.step import HANDOFF_SECONDS
 from core.fusion.errors import WittyFusionError
 from core.provider.contracts import GuardedRunner, GuardedState, GuardedToolCall
 from core.run_state import SteerOutcome
@@ -51,7 +53,7 @@ from core.fusion.tool.declarations import (
 from core.harness.command_call import ALLOW, ASK, DENY, Call, Outcome, ToolDispatcher
 from core.prompt.interaction import ActionView
 from core.tool.registry import ToolSpec
-from core.harness.attempt import report_acceptance
+from core.harness.attempt import RunHandle, report_acceptance
 from core.harness.result import TurnEnd
 from core.python_process import PACKAGE_ROOT, console_python
 
@@ -81,6 +83,8 @@ class AcpRun(GuardedState):
         self._item = ""
         self._connections: set[asyncio.Task[Any]] = set()
         self._cancel: asyncio.Task[Any] | None = None
+        self._execution: RunHandle[None] | None = None
+        self._prompt_timeout: asyncio.Timeout | None = None
         self._review: asyncio.Task[None] | None = None
         self._idle_timer: asyncio.TimerHandle | None = None
         self._closing_task: asyncio.Task[None] | None = None
@@ -326,6 +330,8 @@ class AcpRun(GuardedState):
             if reason := self.watcher.finish_requested():
                 self.boundary = reason
                 self._stop()
+            else:
+                self._check_steps()
             content = [{"type": "text", "text": result["output"]}]
             content.extend(
                 {"type": "image", "data": image["data"], "mimeType": image["media_type"]}
@@ -351,7 +357,31 @@ class AcpRun(GuardedState):
             self._replies[invocation] = (signature, reply)
             return reply
 
+    def _check_steps(self) -> None:
+        if (
+            not self.boundary
+            and self._execution is not None
+            and self._execution.step_ceiling is not None
+            and self.steps >= self.host.turn_step_limit()
+        ):
+            self.boundary = "step_limit"
+            self._stop()
+
+    def _time_limit(self) -> None:
+        if not self.boundary:
+            self.boundary = "time_limit"
+            self._stop()
+
     def _stop(self) -> None:
+        if (
+            self._execution is not None
+            and self._prompt_timeout is not None
+            and self.boundary in ("step_limit", "time_limit", "token_limit")
+        ):
+            if self._execution.budget_stop_at is None:
+                self._execution.budget_stop_at = asyncio.get_running_loop().time()
+            if not self._prompt_timeout.expired():
+                self._prompt_timeout.reschedule(self._execution.budget_stop_at + HANDOFF_SECONDS)
         if (
             self.client is not None
             and self.session
@@ -423,6 +453,7 @@ class AcpRun(GuardedState):
         self.watcher.call_ready(call)
         if described.status and described.call_id not in self._native_finished:
             self._native_finished.add(described.call_id)
+            self.steps += 1
             outcome = Outcome(
                 described.output,
                 described.status == "error",
@@ -446,6 +477,7 @@ class AcpRun(GuardedState):
                     self._stop()
                 elif review and (self._review is None or self._review.done()):
                     self._review = asyncio.create_task(self._review_calls(review))
+            self._check_steps()
         return call
 
     async def _review_calls(self, review) -> None:
@@ -464,6 +496,15 @@ class AcpRun(GuardedState):
             return
         update = self.runner.update(method, params)
         if update is None:
+            left = self._execution.tokens_left if self._execution is not None else None
+            if (
+                left is not None
+                and not self.boundary
+                and (used := self.prompt_usage())
+                and used.tokens().total >= left
+            ):
+                self.boundary = "token_limit"
+                self._stop()
             return
         kind = update.get("sessionUpdate")
         if kind in ("agent_message", "agent_thought"):
@@ -710,6 +751,7 @@ class AcpRun(GuardedState):
         self._native_messages.clear()
         requested = False
         turn = self.host._turn
+        handle = self.host.execution
         receipt = self.host.slot.dispatch
         previous = self.host.saved.origin.get("fusionAcp", {})
         resuming = (
@@ -784,23 +826,42 @@ class AcpRun(GuardedState):
                 self.host._unsent_prompt = ""
                 self.host._check_fusion_title_source(native_account=self.account)
                 self.active = True
+                self._execution = handle
+                if handle is not None:
+                    handle.stop_prompt = self._time_limit
                 requested = True
                 if turn is not None:
                     self._prompt_turn_id = turn.id
                 self.host._changed()
 
-            result, instruction_state = await self.runner.run_prompt(
-                saved,
-                instructions=instructions,
-                sections=self.host.saved.prompt.get("sections") or {"instructions": instructions},
-                bridge=bridge_rules,
-                tool_index=tool_index,
-                prior=carried,
-                sent=sent,
-                attachments=attachments,
-                compact=compact_prompt,
-                before_send=before_send,
-            )
+            try:
+                async with asyncio.timeout(None) as self._prompt_timeout:
+                    result, instruction_state = await self.runner.run_prompt(
+                        saved,
+                        instructions=instructions,
+                        sections=self.host.saved.prompt.get("sections")
+                        or {"instructions": instructions},
+                        bridge=bridge_rules,
+                        tool_index=tool_index,
+                        prior=carried,
+                        sent=sent,
+                        attachments=attachments,
+                        compact=compact_prompt,
+                        before_send=before_send,
+                    )
+            except (TimeoutError, WittyError):
+                if (
+                    self.boundary not in ("step_limit", "time_limit", "token_limit")
+                    or self.violation
+                ):
+                    raise
+                # No stop receipt: close the process without advancing the acknowledged log offset.
+                await self.close()
+                return TurnEnd(self.boundary, steps=self.steps)
+            finally:
+                self._prompt_timeout = None
+                if handle is not None:
+                    handle.stop_prompt = None
             if self._review is not None:
                 await self._review
             # The reused session's notifications do not reliably identify this prompt. Its reply does.
@@ -817,6 +878,16 @@ class AcpRun(GuardedState):
             if self.violation:
                 raise WittyFusionError(self.violation, sent="yes")
             self.runner.finish(result, reported=self.reported, stopped=bool(self.boundary))
+            if (
+                not self.boundary
+                and handle is not None
+                and handle.tokens_left is not None
+                and self.prompt_usage() is None
+            ):
+                self.boundary = "token_limit"
+            if self.boundary in ("step_limit", "time_limit", "token_limit"):
+                # A continuation must prove it can load the archived id, not reuse a warm process.
+                await self.close()
             return TurnEnd(self.boundary or "done", steps=self.steps)
         except BaseException:
             if resuming and not requested and turn is not None and self._prompt_turn_id != turn.id:
@@ -832,6 +903,9 @@ class AcpRun(GuardedState):
             self._flush()
             self._flush_snapshots()
             usage = self.prompt_usage()
+            self._execution = None
+            if requested and handle is not None:
+                handle.record_usage(usage.tokens().total if usage is not None else None)
             if requested and fusion is not None:
                 fusion.metrics.request(self.host.session_id, usage is not None)
             if usage is not None:

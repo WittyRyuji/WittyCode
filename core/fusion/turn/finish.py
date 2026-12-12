@@ -40,6 +40,7 @@ async def finish_binding(
     history: Callable[[], list[dict[str, Any]]],
     next_notice: Callable[[], Awaitable[str | None]] | None,
     completion_problem: Callable[[], str] | None = None,
+    budget_reminder: Callable[[], str] | None = None,
 ) -> TurnEnd:
     """Deliver work-order notifications in the original Main binding."""
 
@@ -58,9 +59,12 @@ async def finish_binding(
         return await binding.run(history(), native_input=text, steps_used=steps)
 
     # Local loops consume notifications within the loop. Native Main ends its own loop.
-    while next_notice is not None and end.reason == "done":
-        notice = await next_notice()
-        if notice is None:
+    while end.reason == "done":
+        notice = await next_notice() if next_notice is not None else None
+        if notice is None and budget_reminder is not None:
+            notice = budget_reminder()
+            budget_reminder = None
+        if not notice:
             break
         end = await continue_turn(notice, end.steps)
     if end.reason in ("done", "plan") and completion_problem and (reason := completion_problem()):

@@ -20,6 +20,27 @@ from core.fusion.tool.contract import (
     UPDATE_MAP_DECLARATION,
 )
 
+BUDGET_HANDOFF = {
+    "name": "budget_handoff",
+    "description": "Hand the stopped work back to Main. Do not perform any more work.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "completed": {"type": "array", "items": {"type": "string"}},
+            "remaining": {"type": "array", "items": {"type": "string"}},
+            "next": {"type": "string"},
+            "evidence": {"type": "array", "items": {"type": "string"}},
+            "need_steps": {"type": "integer", "minimum": 0},
+            "reason": {
+                "type": "string",
+                "enum": ["budget.steps", "budget.seconds", "budget.tokens"],
+            },
+        },
+        "required": ["completed", "remaining", "next", "evidence", "need_steps", "reason"],
+        "additionalProperties": False,
+    },
+}
+
 SUBMIT_REPORT = REPORT_DECLARATION["name"]
 SUBMIT_ROUTE = ROUTE_DECLARATION["name"]
 CHOOSE_MAP = CHOOSE_MAP_DECLARATION["name"]

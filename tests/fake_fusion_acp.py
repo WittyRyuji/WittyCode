@@ -185,13 +185,14 @@ class GuardedFake(Fake):
                     )
                 elif "[fusion-frozen-recheck]" in current:
                     action = "frozen-recheck"
+            budget = "[fusion-budget]" in current and "Previous formal result:" not in current
             if (
                 action == "v12-expert"
-                and ("[fusion-observe]" in current or "[fusion-stall]" in current)
+                and (budget or "[fusion-observe]" in current or "[fusion-stall]" in current)
                 and "Changed approach from Main:" not in current
             ):
                 stalled = "[fusion-stall]" in current
-                for n in range(4 if stalled else 3):
+                for n in range(1 if budget else 4 if stalled else 3):
                     ident = f"native-read-{n}"
                     self.update(
                         sid,
@@ -217,6 +218,8 @@ class GuardedFake(Fake):
                     self.update(sid, completed)
                     self.update(sid, completed)
                 await asyncio.wait_for(turn["cancel"].wait(), 10)
+                if "[silent-stop]" in current:
+                    await asyncio.Event().wait()
                 stop = "cancelled"
                 return
             if action == "token-limit":

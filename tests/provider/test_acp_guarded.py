@@ -272,7 +272,8 @@ def test_guarded_load_keeps_opaque_native_session_ids(tmp_path):
         runner.state.client = SimpleNamespace(request=AsyncMock(return_value={}))
         native = "urn:native:会话/" + "s" * 200
         saved = {"session": native, "upto": 1, "promptAttempted": True}
-        assert await runner.open_session(tmp_path, [], saved, replace_empty=False) == saved
+        loaded = await runner.open_session(tmp_path, [], saved, replace_empty=False)
+        assert loaded == {**saved, "loadSession": True}
         assert runner.state.client.request.call_args.args[1]["sessionId"] == native
 
     asyncio.run(scenario())

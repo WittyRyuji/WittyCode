@@ -43,6 +43,7 @@ from core.provider.inference import (
     TextDelta,
     TextDone,
     Usage,
+    forced_function,
 )
 from core.prompt.history import with_tool_picture_messages
 from core.provider.common.sse import sse_data
@@ -190,8 +191,13 @@ def build_body(request: Mapping[str, Any], route: Route) -> dict[str, Any]:
     if route.max_output:
         official = route.origin in ("api.openai.com", "api.openai.com:443")
         body["max_completion_tokens" if official else "max_tokens"] = route.max_output
+    tools = body.get("tools")
     apply_reasoning_args(body, request, route)
     body.update(route.extra_args)
+    if name := forced_function(request):
+        body["tools"] = tools
+        body["tool_choice"] = {"type": "function", "function": {"name": name}}
+        body["parallel_tool_calls"] = False
     return body
 
 

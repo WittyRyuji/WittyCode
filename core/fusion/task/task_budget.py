@@ -18,6 +18,7 @@ from typing import Any
 from core.fusion.task.types import TaskContext
 from core.fusion.task.job_store import DomainError, encode, key, task_of, task_view
 from core.fusion.task.task_get_result import latest_result, total_usage
+from core.tool.local_file import fingerprint
 from core.usage import Tokens
 
 
@@ -63,6 +64,53 @@ def _apply_user_limits(
             left = limit - spent
             per_round = estimated.get(dimension, left)
             estimated[dimension] = left if dimension == "tokens" else min(per_round, left)
+
+
+def no_progress(db, task_id, project) -> bool:
+    """Compare the last two budget rounds with their predecessors, never with other tasks."""
+    rows = db.execute(
+        """SELECT d.generation, h.completed, h.remaining FROM results r
+           JOIN dispatch d USING(task,run_turn) LEFT JOIN handoffs h USING(task,run_turn)
+           WHERE r.task=? ORDER BY r.run_turn DESC LIMIT 3""",
+        (task_id,),
+    ).fetchall()
+    if len(rows) < 2 or any(row["completed"] is None for row in rows[:2]):
+        return False
+    after = None
+    for index, row in enumerate(rows[:2]):
+        previous = rows[index + 1] if index + 1 < len(rows) else None
+        prior = previous if previous and previous["completed"] is not None else None
+        if set(json.loads(row["completed"])) - (
+            set(json.loads(prior["completed"])) if prior else set()
+        ):
+            return False
+        if prior and len(json.loads(row["remaining"])) < len(json.loads(prior["remaining"])):
+            return False
+        before = dict(
+            db.execute(
+                "SELECT path,sha256 FROM delivery_baseline WHERE task=? AND generation=?",
+                (task_id, row["generation"]),
+            )
+        )
+        if after is None:
+            after = {path: fingerprint(project, path) for path in before}
+        if before != after:
+            return False
+        after = before
+    return True
+
+
+def continuation_brake(db, task, result, project) -> str:
+    if task["user_limits"] is not None:
+        try:
+            _apply_user_limits(db, task, result, total_usage(db, task["id"]), {})
+        except DomainError as error:
+            return str(error)
+    if not result.get("checkpoint"):
+        return "No verified checkpoint. Inspect the stopped attempt."
+    if no_progress(db, task["id"], project):
+        return "Two handoffs without progress. Decide whether to change approach or take over."
+    return ""
 
 
 def estimate_for(

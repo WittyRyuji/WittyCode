@@ -20,6 +20,8 @@ STOP_NOTES = {
 def stop_note(end: TurnEnd, work_order_steps: int | None) -> str:
     if end.reason == "incomplete":
         return STOP_NOTES.get(end.detail, f"回答没有说完（{end.detail}）。")
+    if end.reason == "token_limit":
+        return "Fusion 工单已达到用户指定的 Token 上限，或本次用量无法确认；本轮已停止。"
     if end.reason != "step_limit":
         return ""
     if work_order_steps is not None and end.steps >= work_order_steps:

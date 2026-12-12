@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from core.fusion.check import verdict as check_verdict
 from core.fusion.team import gates
-from core.fusion.task import order_checkpoint
+from core.fusion.task import handoff, order_checkpoint
 from core.fusion.task.order_evidence import confirmed_reads, evidence
 from core.fusion.check.review import review_order
 from core.fusion.task.task_assemble import task_packet
@@ -82,7 +82,8 @@ def formal_result(
     runtime, saved, start, registry, *, code, reason, committed, stop, usage, capture, paths, check
 ):
     """Apply the same evidence and review rules to a live or recovered attempt."""
-    done = code == 0 and committed
+    budget = handoff.REASONS.get(stop)
+    done = code == 0 and committed and not budget
     answer, wrote, remaining, refused, written_paths = evidence(saved, start, registry)
     root = Path(runtime.parent.project).resolve()
     planned = tuple((root / path).resolve() for path in paths)
@@ -122,12 +123,7 @@ def formal_result(
             )
     checkpoint = None
     pause = order_checkpoint.observer_pause(saved) if stop == "observer" else None
-    if pause or (
-        code == 0
-        and not remaining
-        and stop == "step_limit"
-        and gates.enabled(runtime.parent.manager.settings, "order_adaptive")
-    ):
+    if pause or budget:
         checkpoint = capture()
     outcome = "completed" if done else "cancelled" if code == 2 else "failed"
     if pause:
@@ -135,12 +131,12 @@ def formal_result(
         remaining.append(
             "Main must inspect the Observer finding and specify a different approach before continuing"
         )
-    elif checkpoint is not None:
-        outcome, answer, reason = "paused", "", "The attempt reached its step allowance"
+    elif budget:
+        outcome, answer, reason = "paused", "", budget
         remaining.append("Finish the acceptance work that is not confirmed in this checkpoint")
     elif not done:
         remaining.append("Inspect the attempt before retrying")
-    return {
+    report = {
         "outcome": outcome,
         "reason": (
             answer[:1000]
@@ -157,6 +153,9 @@ def formal_result(
         **({"watch_report": pause[1]} if pause and pause[1] else {}),
         **({"review": judged} if judged is not None else {}),
     }
+    if budget:
+        report["handoff"] = handoff.fallback(report)
+    return report
 
 
 def publish_result(runtime, expert, outcome, finished):
@@ -283,10 +282,15 @@ async def prepare_order(
             "turn": len(child.saved.turns),
             "spent": spent,
         }
+    try:
+        packet = await task_packet(task, previous, identity.instructions, child._outputs)
+    except BaseException:
+        await release()
+        raise
     return PreparedOrder(
         expert.id,
         child,
-        identity.instructions + "\n\n" + task_packet(task, previous),
+        packet,
         partial(
             _formal,
             runtime,

@@ -34,7 +34,7 @@ from typing import Any
 from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, sniff_image
 from core.prompt.input import attachment_block
 from core.provider.common.route import RESPONSES, Route, apply_reasoning_args, text_of
-from core.provider.inference import developer_message
+from core.provider.inference import developer_message, forced_function
 
 from core.prompt.history import message_text, replayable, with_tool_picture_messages
 from core.provider.common.sse import sse_data
@@ -349,5 +349,9 @@ def build_body(request: Mapping[str, Any], route: Route) -> dict[str, Any]:
         body["max_output_tokens"] = route.max_output
     apply_reasoning_args(body, request, route)
     body.update(route.extra_args)
+    if forced_function(request):
+        body.update(
+            tools=request["tools"], tool_choice=request["tool_choice"], parallel_tool_calls=False
+        )
     _cacheable_instructions(body, request, route)
     return body
