@@ -30,6 +30,12 @@ class GuardedFake(Fake):
         self.ids = 0
         self.replayed = {}
 
+    def m_initialize(self, params):
+        result = super().m_initialize(params)
+        if os.environ.get("FAKE_HANDOFF_RESULT") == "revoked" and self.state["sessions"]:
+            result["agentCapabilities"].pop("_meta", None)
+        return result
+
     async def bridge(self, sid, params):
         if not params["mcpServers"]:
             return
@@ -133,6 +139,12 @@ class GuardedFake(Fake):
         return result
 
     async def m_prompt(self, request_id, params):
+        if (choice := params.get("_meta", {}).get("test.invalid/force")) is not None:
+            if choice != {"server": SERVER, "tool": "budget_handoff", "exclusive": True}:
+                raise RpcError(-32602, "Wrong forced tool selection")
+            sid = params["sessionId"]
+            manifest = await self.mcp(sid, "tools/list", {})
+            assert [d["name"] for d in manifest["result"]["tools"]] == ["budget_handoff"]
         if any(
             "[fusion-refuse]" in text.rsplit("Current request:\n", 1)[-1]
             for text in self.texts(params)
@@ -185,6 +197,55 @@ class GuardedFake(Fake):
                     )
                 elif "[fusion-frozen-recheck]" in current:
                     action = "frozen-recheck"
+            if current.startswith("Your work allowance has ended."):
+                mode = os.environ.get("FAKE_HANDOFF_RESULT")
+                args = {
+                    "completed": [],
+                    "remaining": ["Compare the saved count"],
+                    "next": "Verify the report",
+                    "reason": "budget.steps",
+                    "need_steps": 2,
+                    "evidence": [],
+                }
+                if mode == "other":
+                    denied = await self.ask(
+                        "session/request_permission",
+                        {
+                            "sessionId": sid,
+                            "toolCall": {
+                                "toolCallId": "extra",
+                                "kind": "edit",
+                                "rawInput": {"file_path": "other.txt"},
+                            },
+                            "options": [{"kind": "allow_once", "optionId": "once"}],
+                        },
+                    )
+                    assert denied["outcome"]["outcome"] == "cancelled"
+                    bad = await self.mcp(
+                        sid,
+                        "tools/call",
+                        {
+                            "name": "create_file",
+                            "arguments": {"file_path": "other.txt", "content": "bad"},
+                        },
+                    )
+                    assert "error" in bad
+                if mode != "text":
+                    await self.approve_tool(sid, PREFIX + "budget_handoff", args)
+                    result = await self.mcp(
+                        sid, "tools/call", {"name": "budget_handoff", "arguments": args}
+                    )
+                    assert "result" in result
+                else:
+                    self.update(
+                        sid,
+                        {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": json.dumps(args)},
+                        },
+                    )
+                self.call(sid, session, turn, 30, 4, 0)
+                return
             budget = "[fusion-budget]" in current and "Previous formal result:" not in current
             if (
                 action == "v12-expert"
@@ -239,10 +300,13 @@ class GuardedFake(Fake):
                 )
                 self.call(sid, session, turn, 1200, 20, 400)
                 return
+            expert_write = action == "v12-expert" and match and match[1] == "native-write"
+            if expert_write:
+                action = "native-write"
             if action in ("native-write", "native-read", "native-shell", "native-custom"):
                 native_args = json.loads(current[match.end() :].strip().splitlines()[0])
                 planned = Path(native_args.get("file_path", action + ".txt")).name
-                if action != "native-read":
+                if action != "native-read" and not expert_write:
                     arguments = {
                         "kind": "simple",
                         "intent": "execute",

@@ -13,7 +13,10 @@ The address and ephemeral credential exist only in the child environment. This s
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import hashlib
+import hmac
 import json
 import os
 import sys
@@ -82,6 +85,93 @@ def private_mcp_name(name: Any, arguments: Any) -> str:
         if isinstance(tool, str) and isinstance(arguments["arguments"], dict):
             return PREFIX + tool
     return ""
+
+
+class HandoffBridge:
+    """Collect one named MCP call without forwarding it to any executable tool."""
+
+    def __init__(self, declaration):
+        self.name = declaration["name"]
+        self.manifest = {
+            "name": self.name,
+            "description": declaration["description"],
+            "inputSchema": declaration["parameters"],
+        }
+        self.call = None
+        self.invalid = False
+        self.calls = {}
+
+    def dispatch(self, method, params, *, active):
+        if method == "tools/list":
+            return {"tools": [self.manifest]}
+        if active and method == "tools/call" and isinstance(params, dict):
+            ident, args = params.get("bridgeCallId"), params.get("arguments")
+            if (
+                params.get("name") == self.name
+                and isinstance(ident, str)
+                and isinstance(args, dict)
+            ):
+                if self.call is None or self.call == (ident, args):
+                    self.call = ident, args
+                    return {"content": [{"type": "text", "text": "Handoff received."}]}
+        self.invalid = True
+        raise ValueError("Only the requested handoff can be submitted.")
+
+    def target(self, runner, update):
+        ident = update.get("toolCallId")
+        if not isinstance(ident, str):
+            return False
+        merged = runner.merge_call(self.calls.get(ident, {}), update)
+        self.calls[ident] = merged
+        name = runner.describe_call(merged).wire_name
+        return private_mcp_name(name, merged.get("rawInput")) == PREFIX + self.name
+
+
+async def open_bridge(credential: str, dispatch, connections: set[asyncio.Task]) -> asyncio.Server:
+    async def receive(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.current_task()
+        connections.add(task)
+        try:
+            header = (await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)).decode("ascii")
+            lines = header.split("\r\n")
+            headers = {
+                key.lower(): value.strip()
+                for line in lines[1:]
+                if ":" in line
+                for key, value in [line.split(":", 1)]
+            }
+            if lines[0] != "POST / HTTP/1.1" or not hmac.compare_digest(
+                headers.get("authorization", ""), "Bearer " + credential
+            ):
+                raise ValueError("Unauthorised bridge request.")
+            length = int(headers.get("content-length", "0"))
+            body = json.loads(await asyncio.wait_for(reader.readexactly(length), 10))
+            result = await dispatch(body.get("method"), body.get("params", {}))
+            reply = {"result": result}
+        except asyncio.CancelledError:
+            writer.close()
+            with contextlib.suppress(Exception):
+                await writer.wait_closed()
+            raise
+        except Exception:
+            reply = {"error": "The Fusion bridge refused the request."}
+        finally:
+            connections.discard(task)
+        try:
+            data = json.dumps(reply, ensure_ascii=False).encode("utf-8")
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                + str(len(data)).encode()
+                + b"\r\nConnection: close\r\n\r\n"
+                + data
+            )
+            await writer.drain()
+        finally:
+            writer.close()
+            with contextlib.suppress(Exception):
+                await writer.wait_closed()
+
+    return await asyncio.start_server(receive, "127.0.0.1", 0, limit=16_384)
 
 
 def request(method: str, params: Any = None) -> Any:

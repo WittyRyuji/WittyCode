@@ -17,7 +17,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
-import hmac
 import json
 import logging
 import secrets
@@ -28,16 +27,19 @@ from core.error.base import WittyError
 from core.fusion.budget.step import HANDOFF_SECONDS
 from core.fusion.errors import WittyFusionError
 from core.provider.contracts import GuardedRunner, GuardedState, GuardedToolCall
+from core.provider.inference import CallDone, Finished
 from core.run_state import SteerOutcome
 from core.provider.sources import source_for
 from core.fusion.native.tool_bridge import (
     ADDRESS,
     AUTH,
+    HandoffBridge,
     MCP_LIST,
     MCP_WRAPPERS,
     PREFIX,
     SERVER,
     bridge_prompt,
+    open_bridge,
     private_mcp_name,
 )
 from core.prompt.history import NativeMessages
@@ -89,6 +91,8 @@ class AcpRun(GuardedState):
         self._idle_timer: asyncio.TimerHandle | None = None
         self._closing_task: asyncio.Task[None] | None = None
         self._prompt_turn_id = ""
+        self._stopped_binding = None
+        self._handoff: HandoffBridge | None = None
         self._replies: dict[str, tuple[str, Any]] = {}
         self._native_calls: dict[str, dict[str, Any]] = {}
         self._native_tools: dict[str, Call] = {}
@@ -188,50 +192,9 @@ class AcpRun(GuardedState):
     async def retract_input(self, input_id):
         return await self.runner.retract_input(input_id) if self.runner is not None else False
 
-    async def _http(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        task = asyncio.current_task()
-        self._connections.add(task)
-        try:
-            header = (await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)).decode("ascii")
-            lines = header.split("\r\n")
-            headers = {
-                key.lower(): value.strip()
-                for line in lines[1:]
-                if ":" in line
-                for key, value in [line.split(":", 1)]
-            }
-            if lines[0] != "POST / HTTP/1.1" or not hmac.compare_digest(
-                headers.get("authorization", ""), "Bearer " + self.credential
-            ):
-                raise ValueError("Unauthorised bridge request.")
-            length = int(headers.get("content-length", "0"))
-            body = json.loads(await asyncio.wait_for(reader.readexactly(length), 10))
-            result = await self.dispatch(body.get("method"), body.get("params", {}))
-            reply = {"result": result}
-        except asyncio.CancelledError:
-            writer.close()
-            with contextlib.suppress(Exception):
-                await writer.wait_closed()
-            raise
-        except Exception:
-            reply = {"error": "The Fusion bridge refused the request."}
-        finally:
-            self._connections.discard(task)
-        try:
-            data = json.dumps(reply, ensure_ascii=False).encode("utf-8")
-            writer.write(
-                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
-                + str(len(data)).encode()
-                + b"\r\nConnection: close\r\n\r\n"
-                + data
-            )
-            await writer.drain()
-        finally:
-            writer.close()
-            with contextlib.suppress(Exception):
-                await writer.wait_closed()
-
     async def dispatch(self, method: str, params: Any) -> Any:
+        if self._handoff is not None:
+            return self._handoff.dispatch(method, params, active=self.active)
         if method == "tools/list":
             if self.tools is None:
                 raise ValueError("No active tool manifest.")
@@ -507,6 +470,14 @@ class AcpRun(GuardedState):
                 self._stop()
             return
         kind = update.get("sessionUpdate")
+        if self._handoff is not None:
+            if kind in ("tool_call", "tool_call_update"):
+                if not self._handoff.target(self.runner, update) and update.get("status") in (
+                    "completed",
+                    "failed",
+                ):
+                    self._handoff.invalid = True
+            return
         if kind in ("agent_message", "agent_thought"):
             self._flush()
             text = update["text"]
@@ -560,6 +531,18 @@ class AcpRun(GuardedState):
     async def _request(self, method: str, params: Any, request_id: Any) -> Any:
         if self._review is not None:
             await self._review
+        if self._handoff is not None:
+            if (
+                self.active
+                and method == "session/request_permission"
+                and isinstance(params, dict)
+                and params.get("sessionId") == self.session
+                and isinstance(params.get("toolCall"), dict)
+                and self._handoff.target(self.runner, params["toolCall"])
+            ):
+                return self.runner.permission(params.get("options", []))
+            self._handoff.invalid = True
+            return self.runner.permission()
         if not (
             method == "session/request_permission"
             and self.active
@@ -665,7 +648,7 @@ class AcpRun(GuardedState):
             log.warning("Fusion ACP disconnected (pid %s); releasing its bridge", client.pid)
             self._start_close()
 
-    async def _open(self) -> None:
+    async def _open(self, *, handoff_binding: tuple[str, str | None] | None = None) -> None:
         self._cancel_idle()
         if self._closing_task is not None:
             await asyncio.shield(self._closing_task)
@@ -682,7 +665,7 @@ class AcpRun(GuardedState):
         cwd = self.host.project if profile.project_directory else root
         if self.server is None:
             self.credential = secrets.token_urlsafe(32)
-            self.server = await asyncio.start_server(self._http, "127.0.0.1", 0, limit=16_384)
+            self.server = await open_bridge(self.credential, self.dispatch, self._connections)
         port = self.server.sockets[0].getsockname()[1]
         env = profile.environment
         env.update(
@@ -720,6 +703,11 @@ class AcpRun(GuardedState):
             raise WittyFusionError("fusion.native.context", sent="no")
         if "promptAttempted" in saved and not isinstance(saved["promptAttempted"], bool):
             raise WittyFusionError("fusion.native.context", sent="no")
+        if handoff_binding is not None:
+            if (saved.get("session"), self.account) != handoff_binding:
+                raise WittyFusionError("fusion.native.context", sent="no")
+            await self.runner.open_session(cwd, mcp, saved, replace_empty=False)
+            return
         state = await self.runner.open_session(
             cwd, mcp, saved, replace_empty=self._never_prompted(saved)
         )
@@ -727,6 +715,50 @@ class AcpRun(GuardedState):
         # Bind the real native session id before any retained-text write.
         self.host.archive_mirror.require_synced("交接")
         await self.host.checkpoints.durable(required=True)
+
+    @contextlib.asynccontextmanager
+    async def handoff_stream(self, declaration):
+        """Load the acknowledged session with a one-tool bridge. Recheck the new handshake."""
+        binding, self._stopped_binding = self._stopped_binding, None
+        name = declaration["name"]
+        if not binding or not self.runner.forced_prompt(SERVER, name):
+            yield None
+            return
+        session, model, reasoning, account = binding
+        bridge = self._handoff = HandoffBridge(declaration)
+        try:
+            await self._open(handoff_binding=(session, account))
+            submit = self.runner.forced_prompt(SERVER, name)
+            if not submit or self.session != session:
+                yield None
+                return
+            await self.runner.configure(model, reasoning, mode=self.mode)
+            self.usage_by_message.clear()
+
+            async def stream(body):
+                self.active = True
+                try:
+                    result = await submit(
+                        body["instructions"] + "\n" + body["input"][-1]["content"][0]["text"]
+                    )
+                finally:
+                    self.active = False
+                if (
+                    bridge.call
+                    and not bridge.invalid
+                    and isinstance(result, dict)
+                    and result.get("stopReason") == "end_turn"
+                ):
+                    ident, args = bridge.call
+                    yield CallDone(ident, ident, name, json.dumps(args))
+                yield Finished(self.prompt_usage())
+
+            yield stream
+        finally:
+            try:
+                await self.close()
+            finally:
+                self._handoff = None
 
     async def run(
         self,
@@ -739,6 +771,7 @@ class AcpRun(GuardedState):
         *,
         steps_used: int = 0,
     ) -> TurnEnd:
+        self._stopped_binding = None
         self.tools, self.watcher, self.history = tools, watcher, history
         self.dispatcher = ToolDispatcher(tools, watcher, instructions=instructions)
         self.steps, self.boundary, self.violation = steps_used, "", ""
@@ -887,6 +920,8 @@ class AcpRun(GuardedState):
                 self.boundary = "token_limit"
             if self.boundary in ("step_limit", "time_limit", "token_limit"):
                 # A continuation must prove it can load the archived id, not reuse a warm process.
+                if acknowledged:
+                    self._stopped_binding = self.session, model, reasoning, self.account
                 await self.close()
             return TurnEnd(self.boundary or "done", steps=self.steps)
         except BaseException:

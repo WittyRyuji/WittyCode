@@ -406,6 +406,22 @@ class AcpGuardedRunner:
                 if cancel is not None:
                     await asyncio.gather(cancel, return_exceptions=True)
 
+    def forced_prompt(self, server: str, tool: str):
+        """Standard ACP permission callbacks alone cannot constrain a model's tool choice."""
+        encode = self.state.extensions.force_mcp_tool
+        options = encode(self.state.capabilities, server, tool) if encode else None
+        if not options:
+            return None
+
+        async def submit(text: str):
+            return await self.state.client.request(
+                "session/prompt",
+                {**options, "sessionId": self.state.session, "prompt": prompt_blocks(text)},
+                timeout=None,
+            )
+
+        return submit
+
     async def run_prompt(
         self,
         saved: Mapping[str, Any],

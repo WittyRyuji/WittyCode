@@ -15,7 +15,7 @@ import sys
 
 import pytest
 
-from core.harness.command_call import ALLOW, ASK, Call
+from core.harness.command_call import ALLOW, ASK, DENY, Call
 from core.session.state import PLAN
 from tests.fake_responses import call, say
 from tests.fakes import until
@@ -52,6 +52,27 @@ async def _task(main, *, paths=("scope/delivery.txt",), name="work", checks=()):
     task = plan["tasks"][0]["task_id"]
     _queue(api, task)
     return api, task
+
+
+@pytest.mark.parametrize("intent", ["discussion", "plan"])
+def test_main_full_preserves_read_only_intent(tmp_path, intent):
+    async def run():
+        async with _fusion(tmp_path, active=("v3",)) as (main, fake):
+            stock = main.project / "stock.txt"
+            stock.write_text("four", encoding="utf-8")
+            await _turn(
+                main,
+                fake,
+                call("declare_topic", {"intent": intent, "topic": "Count", "discussion": False}),
+                call("read_file", {"file_path": "stock.txt"}, call_id="count"),
+                call("shell", {"command": "Set-Content stock.txt five"}, call_id="change"),
+                say("Four."),
+            )
+            assert "four" in _output(main, "count")
+            assert f"{intent} intent" in _output(main, "change")
+            assert stock.read_text(encoding="utf-8") == "four"
+
+    asyncio.run(run())
 
 
 def test_main_full_runs_git_push_and_a_check_without_an_extra_work_order(tmp_path):
@@ -290,6 +311,9 @@ def test_running_expert_uses_live_main_permissions_and_inherited_grants(tmp_path
                 assert child._tools.check(read).verdict == ALLOW
                 command = Call("list", "list", "shell", "{}", {"command": "Get-ChildItem"})
                 assert child._tools.check(command).verdict == ALLOW
+                change = Call("write", "write", "shell", "{}", {"command": "Set-Content file x"})
+                assert child._tools.check(change).verdict == DENY
+                assert child._tools.check(call_).verdict == DENY
                 assert await main.update_settings(mode="auto")
                 assert child._tools.check(call_).verdict == ALLOW
             finally:

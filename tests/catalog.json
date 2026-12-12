@@ -74,13 +74,16 @@
       ]
     },
     "F11": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
-        "tests/fusion/test_budget_handoff.py"
+        "tests/fusion/test_budget_handoff.py",
+        "tests/fusion/test_interrupt_evidence.py",
+        "tests/fusion/test_observer_wiring.py",
+        "tests/test_app_fusion_e2e.py::test_work_order_card_shows_settled_rounds_and_last_handoff"
       ]
     },
     "F12": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
         "tests/test_fusion_detail_flow.py::test_simple_plan_binds_without_detail_or_preview_and_allows_direct_edits",
         "tests/fusion/test_permission_passthrough.py",
@@ -510,6 +513,7 @@
       "test_main_accepts_only_user_words_and_keeps_them_out_of_legacy_plan_json",
       "test_main_gets_one_reminder_and_can_recompute_and_resume_in_the_same_turn",
       "test_native_exhaustion_sends_cancel_then_loads_the_same_checkpoint",
+      "test_native_forced_handoff_requires_an_acknowledged_stop_and_an_exclusive_choice",
       "test_only_explicit_totals_reduce_each_tasks_next_round",
       "test_only_two_no_progress_handoffs_need_main_to_change_tactics",
       "test_per_expert_round_reuses_the_settings_not_spent_steps_or_seconds",
@@ -549,6 +553,7 @@
     ],
     "tests/fusion/test_native_permissions.py": [
       "test_fusion_creation_keeps_main_permission_scale_for_native_models",
+      "test_native_expert_delivery_uses_fingerprints_not_display_tool_names",
       "test_native_expert_policy_inherits_main_grants_without_sharing_its_own",
       "test_native_operations_execute_under_main_policy",
       "test_native_plan_mode_reads_keep_their_live_main_authority"
@@ -568,6 +573,7 @@
       "test_check_seats_use_their_identity_and_run_acceptance_commands",
       "test_expert_approval_wait_does_not_spend_its_time_allowance_or_grant_main",
       "test_expert_full_runs_shell_and_records_in_scope_and_extra_writes",
+      "test_main_full_preserves_read_only_intent",
       "test_main_full_runs_git_push_and_a_check_without_an_extra_work_order",
       "test_running_expert_uses_live_main_permissions_and_inherited_grants",
       "test_unmeasured_expert_usage_is_retained_as_unknown_in_the_round_ledger"

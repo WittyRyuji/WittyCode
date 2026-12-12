@@ -7,6 +7,7 @@
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
 import asyncio
+import hashlib
 import json
 
 import pytest
@@ -117,6 +118,64 @@ def test_native_plan_mode_reads_keep_their_live_main_authority(tmp_path, monkeyp
                 "Native plan evidence" in item.get("output", "") for item in main.saved.items
             )
             assert not main.transcript.pending_prompts()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("backend", ["devin", "factory", "antigravity"])
+@pytest.mark.parametrize("change", ["new", "unchanged", "outside"])
+def test_native_expert_delivery_uses_fingerprints_not_display_tool_names(
+    tmp_path, monkeypatch, backend, change
+):
+    from tests.test_fusion_detail_flow import proposal
+    from tests.test_fusion_order_strategies import _result
+
+    async def scenario():
+        async with peers(tmp_path, monkeypatch) as (core, models, _plan, _api):
+            await configure(core, models, backend, backend, backend)
+            project = tmp_path / "proj"
+            (project / "design.txt").write_text("inventory = 4", encoding="utf-8")
+            report = project / "report.txt"
+            target = project / "extra.txt" if change == "outside" else report
+            if change == "unchanged":
+                report.write_bytes(b"four")
+            cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))[
+                "id"
+            ]
+            main = core.sessions[cid].controller
+            await main.update_settings(autonomy="full")
+            api = main.active_team.orders.for_turn("first")
+            plan = proposal(1)
+            plan["tasks"][0]["goal"] = "[fusion-native-write] " + json.dumps(
+                {"file_path": str(target), "content": "four"}
+            )
+            code, created = await api.plan_init("Report", plan)
+            assert code == 0, created
+            task = created["tasks"][0]["task_id"]
+            assert api.task_join(task) == 0 and api.task_budget(task, 1)[0] == 0
+            assert await api.task_push(task) == 0
+            result = await _result(api, task)
+            assert result["outcome"] == "completed", result
+            assert target.read_bytes() == b"four"
+            assert not result["completed"] and not result.get("out_of_scope"), result
+            with api.store.transaction() as db:
+                session = db.execute("SELECT session FROM tasks WHERE id=?", (task,)).fetchone()[0]
+                writes = db.execute(
+                    "SELECT path FROM delivery_writes WHERE task=?", (task,)
+                ).fetchall()
+                assert [row[0] for row in writes] == [str(report.resolve())]
+                artifacts = db.execute(
+                    "SELECT artifacts FROM contract_receipts WHERE task=?", (task,)
+                ).fetchone()[0]
+                assert json.loads(artifacts) == (
+                    {"report.txt": hashlib.sha256(b"four").hexdigest()} if change == "new" else {}
+                )
+            saved = main.manager.sessions.load(session)
+            (call,) = [item for item in saved.items if item.get("wc_native")]
+            assert (
+                call["name"] in ("create_file", "edit_file")
+                and saved.tools[call["call_id"]]["status"] == "done"
+            )
 
     asyncio.run(scenario())
 

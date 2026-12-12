@@ -784,6 +784,94 @@ def test_wrapup_uses_one_600_second_deadline(tmp_path, monkeypatch):
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("mode", ["confirmed", "text", "other", "silent", "undeclared", "revoked"])
+def test_native_forced_handoff_requires_an_acknowledged_stop_and_an_exclusive_choice(
+    tmp_path, monkeypatch, mode
+):
+    from dataclasses import replace
+    from tests.fusion_backend_support import configure, peers
+    from tests.test_fusion_identity_runtime import _gates
+
+    def encode(caps, server, name):
+        if caps.get("_meta", {}).get("test.invalid/exclusiveMcp") is True:
+            return {
+                "_meta": {"test.invalid/force": {"server": server, "tool": name, "exclusive": True}}
+            }
+        return None
+
+    async def scenario():
+        async with peers(tmp_path, monkeypatch) as (core, models, plan_server, api_server):
+            await configure(core, models, "devin", "devin", "devin")
+            core.settings.fusion_gates = _gates("order_adaptive")
+            project = tmp_path / "proj"
+            cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))[
+                "id"
+            ]
+            main = core.sessions[cid].controller
+            _manual_steps(main)
+            engine = main.manager.devin
+            profile = engine.guarded_profile.session_profile
+            engine.guarded_profile.session_profile = replace(
+                profile, extensions=replace(profile.extensions, force_mcp_tool=encode)
+            )
+            engine.cli.env = {
+                **engine.guarded_profile.environment,
+                "FAKE_HANDOFF_RESULT": mode,
+                "FAKE_DEVIN_CAPABILITIES": json.dumps(
+                    {
+                        "loadSession": True,
+                        "_meta": {"test.invalid/exclusiveMcp": mode != "undeclared"},
+                    }
+                ),
+            }
+            api = main.active_team.orders.for_turn("first")
+            goal = "[fusion-budget] Count stock"
+            if mode == "silent":
+                monkeypatch.setattr("core.fusion.native.guard.HANDOFF_SECONDS", 0.2)
+                goal += " [silent-stop]"
+            code, plan = await api.plan_init(
+                "Count stock", {"tasks": [{"id": "stock", "goal": goal}]}
+            )
+            assert code == 0, plan
+            task = plan["tasks"][0]["task_id"]
+            assert api.task_join(task) == 0 and api.task_budget(task, 1)[0] == 0
+            assert await api.task_push(task) == 0
+            result = await _result(api, task)
+            assert result["outcome"] == "paused" and result["checkpoint"], result
+            assert result["handoff"]["confirmed"] == (mode == "confirmed"), result
+            if mode == "confirmed":
+                assert result["remaining"] == ["Compare the saved count"]
+            sent = mode not in ("silent", "undeclared", "revoked")
+            if sent:
+                assert result["wrapup"]["tokens"] == 34 and result["wrapup"]["steps"] == 1
+            else:
+                assert "wrapup" not in result
+            assert not (project / "other.txt").exists()
+            assert not plan_server.requests and not api_server.posts
+            session = result["checkpoint"]["session"]
+            sid = main.manager.sessions.load(session).origin["fusionAcp"]["session"]
+            messages = [
+                json.loads(line)
+                for line in (tmp_path / "guarded" / session / "received.jsonl")
+                .read_text(encoding="utf-8")
+                .splitlines()
+            ]
+            prompts = [m["params"] for m in messages if m.get("method") == "session/prompt"]
+            assert len(prompts) == (2 if sent else 1)
+            assert all(p["sessionId"] == sid for p in prompts)
+            if sent:
+                assert prompts[1]["_meta"]["test.invalid/force"]["tool"] == "budget_handoff"
+                assert "budget.steps" in str(prompts[1])
+                assert "_meta" not in prompts[0]
+            (project / "evidence.txt").write_text("Matrix evidence", encoding="utf-8")
+            _manual_steps(main, 2, 2)
+            assert api.task_budget(task, 0, result)[1]["steps"] == 2
+            assert await api.resume(1, task) == 0
+            assert (await _result(api, task, 1))["outcome"] == "completed"
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize(
     "backend,silent",
     [("devin", False), ("factory", False), ("antigravity", False), ("devin", True)],

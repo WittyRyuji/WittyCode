@@ -70,6 +70,9 @@ def evidence(
                 if status != "done":
                     remaining.append(f"Unconfirmed {name}: {status or 'missing receipt'}")
                     continue
+                if "wc_native" in call:
+                    # ACP display names can match our tools; only a changed artifact proves delivery.
+                    continue
                 try:
                     args = json.loads(call.get("arguments") or "{}")
                 except (TypeError, ValueError):

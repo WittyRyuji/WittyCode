@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import Counter
+from contextlib import nullcontext
 from dataclasses import replace
 from math import ceil
 
@@ -44,7 +45,11 @@ def fallback(report):
 
 def handoff_request(child, report):
     saved = child.saved
-    items = compact.view_of(saved.items, saved.compaction, saved.masked)
+    items = (
+        []
+        if saved.model.startswith(GUARDED)
+        else compact.view_of(saved.items, saved.compaction, saved.masked)
+    )
     facts = {key: report[key] for key in ("reason", "completed", "observations") if key in report}
     items.append(
         user_message("Stopped attempt. Host facts: " + json.dumps(facts, ensure_ascii=False))
@@ -127,25 +132,31 @@ async def wrap_up(runtime, child, delivery, paths, report, deadline):
             )
             if observed:
                 report["observations"] = observed
-            if (
-                child.saved.model.startswith(GUARDED)
-                or "checkpoint" not in report
-                or loop.time() >= deadline
-            ):
+            if "checkpoint" not in report or loop.time() >= deadline:
                 return
-            body = handoff_request(child, report)
-            usage = report["wrapup"] = {"steps": 1, "tokens_known": 0}
+            if child.saved.model.startswith(GUARDED):
+                actor = child.native_seat.acp
+                if actor is None:
+                    return
+                source = actor.handoff_stream(BUDGET_HANDOFF)
+            else:
+                source = nullcontext(child.manager.stream)
+            async with source as stream:
+                if stream is None or loop.time() >= deadline:
+                    return
+                body = handoff_request(child, report)
+                usage = report["wrapup"] = {"steps": 1, "tokens_known": 0}
 
-            def record(body, finished, seconds, failed):
-                if finished is not None and finished.usage is not None:
-                    usage.update(tokens=finished.usage.tokens().total, tokens_known=1)
-                runtime.orders.record_request(body, finished, seconds, failed)
+                def record(body, finished, seconds, failed):
+                    if finished is not None and finished.usage is not None:
+                        usage.update(tokens=finished.usage.tokens().total, tokens_known=1)
+                    runtime.orders.record_request(body, finished, seconds, failed)
 
-            started = loop.time()
-            try:
-                text = await request(child.manager.stream, body, on_request=record)
-            finally:
-                usage["seconds"] = ceil(loop.time() - started)
+                started = loop.time()
+                try:
+                    text = await request(stream, body, on_request=record)
+                finally:
+                    usage["seconds"] = ceil(loop.time() - started)
             valid = await validate(text, report, runtime.drive_io)
             if valid is not None and loop.time() < deadline:
                 report.update(handoff=valid, remaining=valid["remaining"])

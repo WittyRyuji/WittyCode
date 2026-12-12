@@ -69,6 +69,8 @@ class AcpExtensions:
     stats_method: str = ""
     stats_message: WirePath = ()
     decode_stats: StatsDecoder | None = None
+    # Backend codec: only a negotiated, exclusive named MCP choice may produce prompt options.
+    force_mcp_tool: Callable[[Mapping[str, Any], str, str], dict[str, Any] | None] | None = None
 
 
 def wire_value(value: Any, path: WirePath, default: Any = None) -> Any:
