@@ -575,10 +575,11 @@ def test_a_busy_server_and_a_dead_connection_stay_hiccups_when_the_sentence_is_o
     assert busy.code == "api" and busy.retry_after == 7.0 and is_transient(busy)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
+        # Reserve the port without listening so a parallel fake cannot accept this request.
         port = sock.getsockname()[1]
-    store = store_for(write_settings(tmp_path, entry(base=f"http://127.0.0.1:{port}")))
-    with pytest.raises(ChatGPTError) as dead:
-        run(ask(ApiTransport(store), request_for(store)))
+        store = store_for(write_settings(tmp_path, entry(base=f"http://127.0.0.1:{port}")))
+        with pytest.raises(ChatGPTError) as dead:
+            run(ask(ApiTransport(store), request_for(store)))
     assert (
         "连不上" in dead.value.message and dead.value.transient is True and is_transient(dead.value)
     )
