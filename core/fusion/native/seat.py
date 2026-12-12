@@ -11,15 +11,14 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from core.provider.sources import GUARDED
 from core.harness.result import TurnEnd
-from core.provider.openai.errors import ChatGPTError
+from core.fusion.errors import WittyFusionError
 
 if TYPE_CHECKING:
-    from core.fusion.acp import AcpRun
-    from core.session.conversation import HarnessSession
+    from core.fusion.native.guard import AcpRun
 
 
 class NativeSeat:
@@ -29,13 +28,13 @@ class NativeSeat:
         self.acp: AcpRun | None = None
 
     def bind(
-        self, model: str, host: HarnessSession, *, active: bool
+        self, model: str, host: Any, *, active: bool
     ) -> Callable[..., Awaitable[TurnEnd]] | None:
         if not model.startswith(GUARDED):
             return None
         if not active:
-            raise ChatGPTError("ACP 工具桥只用于 Fusion 会话。", code="fusion_acp")
-        from core.fusion.acp import AcpRun
+            raise WittyFusionError("fusion.native.inactive", sent="no")
+        from core.fusion.native.guard import AcpRun
 
         self.acp = self.acp or AcpRun(host)
         return self.acp.run
@@ -55,7 +54,7 @@ class NativeSeat:
             return
         archives = host.saved.origin.get("fusionAcpHistory", [])
         if not isinstance(checkpoint, dict) or not isinstance(archives, list):
-            raise ChatGPTError("ACP 上下文检查点损坏，未切换模型。", code="fusion_acp_context")
+            raise WittyFusionError("fusion.native.context", sent="no")
         await self.close()
         self.acp = None
         before = host.saved.origin

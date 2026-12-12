@@ -22,8 +22,8 @@ import pytest
 
 from core.provider.acp.values import CANCELLED
 from core.provider.devin.session import DevinSessionProfile
-from core.fusion.acp import AcpRun
-from core.fusion.acp_server import MCP_CALL, MCP_LIST, PREFIX, SERVER
+from core.fusion.native.guard import AcpRun
+from core.fusion.native.tool_bridge import MCP_CALL, MCP_LIST, PREFIX, SERVER
 from core.provider.acp.guarded import AcpGuardedRunner
 
 ONCE = {"outcome": {"outcome": "selected", "optionId": "once"}}
@@ -149,11 +149,12 @@ def test_native_run_decodes_only_its_supplied_statistics_profile():
     runner = AcpRun(SimpleNamespace(), extensions=EXTENSIONS)
     neutral = AcpRun(SimpleNamespace())
     for consumer in (runner, neutral):
+        consumer.runner = AcpGuardedRunner(consumer)
         consumer.session, consumer.active = "native-session", True
         consumer._notify(EXTENSIONS.stats_method, {"sessionId": consumer.session, **STATS})
     expected = {"input": 90, "output": 8, "cacheWrite": None, "cacheRead": 30}
-    assert runner._usage["prompt-1"].to_json() == expected
-    assert neutral._usage == {}
+    assert runner.usage_by_message["prompt-1"].tokens().to_json() == expected
+    assert neutral.usage_by_message == {}
     for consumer in (runner, neutral):
         consumer._notify(
             "_cognition.ai/turn_stats",
@@ -163,4 +164,4 @@ def test_native_run_decodes_only_its_supplied_statistics_profile():
                 "responseDimensions": [{"uid": "output_tokens", "kind": {"value": 99}}],
             },
         )
-        assert "unrelated" not in consumer._usage
+        assert "unrelated" not in consumer.usage_by_message

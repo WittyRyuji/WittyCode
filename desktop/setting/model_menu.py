@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 
-from core.provider.sources import GUARDED, PREFIXES, SOURCE_BY_ID, native_model
+from core.provider.sources import GUARDED, PREFIXES, SOURCE_BY_ID, native_model, split_speed_model
 from core.fusion.team.preferences import fusion_light_pool
 from core.fusion.team.policy import FusionError
 from core.fusion.team.reasoning import configured_effort
@@ -19,7 +19,6 @@ from desktop.setting.fusion_preferences import session_policy
 from core.provider.discovery import ModelSources
 from core.session.binding.engines import SessionLaunch
 from core.provider.openai.errors import ChatGPTError
-from core.provider.chatgpt.models import split_speed_model
 from desktop.setting.catalog import (
     OWN_ENGINE,
     SPEED_PREFIX,

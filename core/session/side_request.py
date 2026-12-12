@@ -19,7 +19,6 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from core.provider.inference import Finished, TextDelta, TextDone, Usage
-from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 
 if TYPE_CHECKING:
@@ -66,7 +65,7 @@ async def ask(
             if model is None:
                 return None
         effort = reasoning or ("low" if "low" in model.efforts else None)
-        request = build_request(
+        request = engine.prepare_request(
             model=model_id or model.id,
             instructions=instructions,
             items=[user_message(prompt)],

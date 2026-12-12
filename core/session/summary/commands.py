@@ -16,9 +16,7 @@ import logging
 import time
 
 from core.harness import compact
-from core.provider.errors import InferenceError
-from core.error.base import WittyError
-from core.provider.openai.errors import ChatGPTError, friendly_failure
+from core.provider.openai.errors import ChatGPTError
 from core.session.turn.attempt import AttemptRecord
 from core.session.turn.slot import ExecutionSlot
 from core.session.state import SessionState
@@ -145,13 +143,7 @@ async def run_manual(source, turn: Turn, *, for_switch: bool = False, window: in
         return
     if failure is not None:
         log.warning("a compaction the user asked for failed: %s", failure)
-        reason = (
-            str(failure.to_payload(getattr(source.manager, "translate_error", None))["ErrorMsg"])
-            if isinstance(failure, WittyError)
-            else friendly_failure(failure)
-            if isinstance(failure, InferenceError)
-            else f"{type(failure).__name__}: {failure}"
-        )
+        reason = source.manager.failure_message(failure)
         source.transcript.fail_turn(f"没有压缩，对话没有改动：{reason}")
     else:
         if not done:

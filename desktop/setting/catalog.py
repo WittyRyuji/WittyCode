@@ -21,13 +21,17 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from core.provider.chatgpt.models import (
+from core.provider.sources import (
+    ENGINE_PREFIXES,
+    GUARDED,
+    OWN_ENGINE,
+    SOURCE_BY_ID,
+    backend_for,
     SERVICE_TIER_LABELS,
     speed_model_id,
     split_speed_model,
 )
 from core.provider.model import ModelInfo
-from core.provider.sources import ENGINE_PREFIXES, GUARDED, OWN_ENGINE, SOURCE_BY_ID, backend_for
 from core.session.state import SessionState
 
 

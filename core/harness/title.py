@@ -16,24 +16,18 @@ import hmac
 import logging
 import os
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from core.session import title as session_title
 from core.error.base import WittyError
-from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.provider.inference import CallBegun, CallDone, Finished, Started, TextDelta, TextDone
-from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 from core.provider.sources import GROK_PREFIX, GUARDED
-from core.fusion.recovery.restore import TITLE_ATTEMPT as ATTEMPT
-from core.fusion.summary import native_stream
+from core.harness.native_summary import native_stream
 from core.harness.side_stream import seat_stream
-from core.fusion.team.policy import FusionError
+from core.provider.errors import classify
 from core.harness import compact
 from core.harness.diagnostics import MAX_RECORDS
-
-if TYPE_CHECKING:
-    from core.session.conversation import HarnessSession
 
 log = logging.getLogger(__name__)
 LEGACY_TIMEOUT = 12.0
@@ -56,7 +50,7 @@ class _FactoryCredentialSnapshot:
         raise TypeError("Factory title credentials cannot be serialized.")
 
 
-def source(controller: HarnessSession, model: str) -> Any:
+def source(controller, model: str) -> Any:
     """Only compare in memory; never persist an account or provider configuration with the title."""
     manager = controller.manager
     if model.startswith("factory:"):
@@ -98,7 +92,11 @@ def offer_unnamed(session, question, *, eligible):
 
 def prepare(controller, question, allowed):
     turn, model = controller._live(), controller.running_model
-    if turn is None or controller.team.title.running or ATTEMPT in controller.saved.origin:
+    if (
+        turn is None
+        or controller.team.title.running
+        or session_title.ATTEMPT in controller.saved.origin
+    ):
         return
     try:
         account = source(controller, model)
@@ -122,7 +120,7 @@ def verify(controller, *, native_account=None):
         controller.team.title.pending = None
 
 
-def draft_request(controller: HarnessSession) -> session_title.TitleRequest:
+def draft_request(controller) -> session_title.TitleRequest:
     model = controller.model
     account = source(controller, model)
 
@@ -132,13 +130,7 @@ def draft_request(controller: HarnessSession) -> session_title.TitleRequest:
     async def ask(raw: str, allowed: Callable[[], bool]) -> str | None:
         if account is None:
             return None
-        try:
-            return await generate(controller, raw, model, account, allowed, draft=True)
-        except WittyError as error:
-            payload = error.to_payload(getattr(controller.manager, "translate_error", None))
-            raise session_title.AttemptFailed(str(payload["ErrorMsg"])) from error
-        except ChatGPTError as error:
-            raise session_title.AttemptFailed(friendly_failure(error)) from error
+        return await generate(controller, raw, model, account, allowed, draft=True)
 
     def preview(title: str) -> None:
         controller.saved.title = title  # Written with the main dispatch, never merely for naming.
@@ -151,7 +143,7 @@ def draft_request(controller: HarnessSession) -> session_title.TitleRequest:
 
 
 async def generate(
-    controller: HarnessSession,
+    controller,
     question: str,
     model: str,
     account: Any,
@@ -171,24 +163,21 @@ async def generate(
             and source(controller, model) == account
         )
 
-    if (
-        (not draft and (fusion is None or not controller.history_ready or ATTEMPT in origin))
-        or not still_allowed()
-        or fusion is not None
-        and fusion.registry.policy.max_tokens
-        and fusion.orders.driver.busy
+    if not draft and (
+        fusion is None or not controller.history_ready or session_title.ATTEMPT in origin
     ):
+        return None
+    if not still_allowed():
         return None
     instructions = session_title.FIRST_SYSTEM if draft else session_title.SYSTEM
     items = [user_message(session_title.prompt(question, first=draft))]
-    try:
-        if fusion is not None:
-            fusion.budget.check(compact.estimate_items(items) + compact.estimate_text(instructions))
-    except FusionError:
-        return
+    if fusion is not None and not fusion.allows_title(
+        compact.estimate_items(items) + compact.estimate_text(instructions)
+    ):
+        return None
 
     native = model.startswith(GUARDED)
-    request = build_request(
+    request = controller.manager.prepare_request(
         model=model,
         instructions=instructions,
         items=items,
@@ -200,12 +189,12 @@ async def generate(
 
     if not draft:
         # Existing sessions checkpoint the attempt; a draft must not become an archive just for naming.
-        origin[ATTEMPT] = "pending"
+        origin[session_title.ATTEMPT] = "pending"
         if not controller.checkpoints.now(title_only=True):
-            origin.pop(ATTEMPT)
+            origin.pop(session_title.ATTEMPT)
             return None
         if not still_allowed():
-            origin.pop(ATTEMPT)
+            origin.pop(session_title.ATTEMPT)
             controller.checkpoints.now(title_only=True)
             return None
     text, finished, tool_call, requested = "", None, False, not native
@@ -232,12 +221,12 @@ async def generate(
             requested = (
                 False  # A proven local preparation failure cannot have consumed model tokens.
             )
-        if draft and isinstance(error, (ChatGPTError, WittyError)):
-            raise
+        if draft and (isinstance(error, WittyError) or classify(error) is not None):
+            raise session_title.AttemptFailed(controller.manager.failure_message(error)) from error
         log.info("Fusion title request did not complete: %s", type(error).__name__)
     finally:
         if not draft:
-            origin[ATTEMPT] = "attempted"
+            origin[session_title.ATTEMPT] = "attempted"
         usage = finished.usage if finished is not None else None
         tokens = usage.tokens() if usage is not None else None
         if requested:
@@ -256,9 +245,7 @@ async def generate(
             )
             del controller.saved.requests[:-MAX_RECORDS]
             if usage is None and fusion is not None:
-                fusion.registry.unmetered = fusion.registry.had_unknown = True
-                if fusion in (controller.active_team, controller.paused_team):
-                    controller.saved.fusion.update(unmetered=True, hadUnknown=True)
+                fusion.mark_title_unmetered()
         if not draft:
             before = controller.saved.title
             if title and not session_title.is_default(title):

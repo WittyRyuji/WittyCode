@@ -24,6 +24,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.provider.inference import Finished, Shape, Started, TextDone
+from core.session.harness_engine import ModelSessionEngine
 from core.fusion.discussion import debate_bridge
 from core.fusion.discussion.debate import DebateError, debate_band, run_debate
 from core.fusion.team.policy import Policy
@@ -154,7 +155,11 @@ def _controller(
         _turn=SimpleNamespace(id=turn_id, user_block=SimpleNamespace(text=text), stopping=False),
         _close_requested=False,
         manager=SimpleNamespace(
-            stream=None, shape=Shape(), model_info=lambda model: object(), profile_root=tmp_path
+            stream=None,
+            shape=Shape(),
+            prepare_request=ModelSessionEngine.prepare_request,
+            model_info=lambda model: object(),
+            profile_root=tmp_path,
         ),
         saved=SimpleNamespace(origin={} if origin is None else origin, requests=[]),
         _add_usage=lambda *a, **k: None,

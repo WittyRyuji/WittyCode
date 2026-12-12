@@ -17,7 +17,6 @@ import json
 from dataclasses import replace
 from typing import Any
 from core.provider.openai.errors import ChatGPTError
-from core.provider.common.responses import build_request
 from core.provider.inference import Finished, Usage
 from core.provider.sources import GUARDED
 from core.harness import compact
@@ -81,7 +80,7 @@ async def compact_turn(
         and source.saved.prompt.get("instructions")
         and not model.startswith(("api:", *GUARDED))
     ):
-        prefix = build_request(
+        prefix = source.manager.prepare_request(
             model=model,
             instructions=source.saved.prompt["instructions"],
             items=[],
@@ -125,7 +124,7 @@ async def compact_turn(
             source.saved.requests.append(entry)
             del source.saved.requests[:-MAX_RECORDS]
 
-    from core.fusion.summary import native_stream
+    from core.harness.native_summary import native_stream
     from core.harness.side_stream import seat_stream
 
     stream = seat_stream(source, model, native=native_stream)

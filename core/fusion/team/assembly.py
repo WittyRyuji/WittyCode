@@ -134,6 +134,20 @@ class FusionTeam:
         self.declarations = TurnDeclaration()
         self.orders = MainOrders(self)
 
+    def allows_title(self, estimate: int) -> bool:
+        if self.registry.policy.max_tokens and self.orders.driver.busy:
+            return False
+        try:
+            self.budget.check(estimate)
+        except FusionError:
+            return False
+        return True
+
+    def mark_title_unmetered(self) -> None:
+        self.registry.unmetered = self.registry.had_unknown = True
+        if self in (self.parent.active_team, self.parent.paused_team):
+            self.parent.saved.fusion.update(unmetered=True, hadUnknown=True)
+
     def _drive_root(self):
         return self.parent.manager.root.parent / "fusion-drive"
 

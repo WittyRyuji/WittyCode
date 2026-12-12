@@ -9,9 +9,13 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import Callable
 
 from core.harness import compact
+from core.harness.errors import WittyHarnessError
+from core.provider.contracts import GuardedRunner, GuardedState
+from core.provider.sources import GUARDED, source_for
 from core.harness.switcher import SwitchError
 from core.session.state import SessionState
 from core.session.turn.record import ActivityBlock, TextBlockView, TurnStatus
@@ -83,3 +87,48 @@ async def summarize(
                 autonomy=autonomy
             ):
                 raise SwitchError("压缩后未能恢复原权限；会话保留在受限权限下，未切换模型。")
+
+
+def _summary(engine, root, project, request, *, advisory=False, before_prompt=None):
+    profile = engine.guarded_profile
+    runner: GuardedRunner = profile.create_runner(GuardedState())
+    suffix = (
+        "Do not call any tools. Respect the response format above."
+        if advisory
+        else "Do not call any tools. Return only the summary."
+    )
+    supplied = "\n\n".join(compact.render_parts(request.get("input", [])))
+    return runner.summary(
+        profile,
+        root=root.resolve() / "fusion-acp" / ("summary-" + uuid.uuid4().hex),
+        project=project,
+        model=str(request["model"]).removeprefix(engine.session_profile.source.prefix),
+        effort=request.get("reasoning", {}).get("effort", ""),
+        prompt="\n\n".join((request.get("instructions", ""), suffix, supplied)),
+        before_prompt=before_prompt,
+    )
+
+
+def native_advisory(engine, project, request):
+    """The configured desktop reviewer uses a separate tool-free seat, never the live conversation."""
+    return _summary(engine, engine.root, project, request, advisory=True)
+
+
+def native_stream(controller, model, *, before_prompt=None):
+    if not model.startswith(GUARDED):
+        return None
+    source = source_for(model)
+
+    def send(request):
+        engine = getattr(controller.manager, source.engine, None)
+        if engine is None:
+            raise WittyHarnessError("harness.request.not_sent", backend=source.id, sent="no")
+        return _summary(
+            engine,
+            controller.manager.root,
+            controller.project,
+            request,
+            before_prompt=before_prompt,
+        )
+
+    return send

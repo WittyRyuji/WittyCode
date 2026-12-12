@@ -183,7 +183,7 @@ def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and
             assert "1K/262K" in await rig.text(".ctxmeter") and "1.5K" in await rig.text(".usage")
             await asyncio.sleep(2.2)
             assert isinstance(conv.controller, BrowseSession)
-            assert not harness.engine.controllers and harness.engine._client is None
+            assert not harness.engine.controllers and harness.engine.active_client is None
             assert not harness.requests("session/load") and not harness.requests("session/prompt")
 
             await rig.send("Resume and continue")

@@ -17,11 +17,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.fusion.plan import verification_case as ledger
+from core.session.title import ATTEMPT as TITLE_ATTEMPT
 
 if TYPE_CHECKING:
     from core.session.record.saved import SavedSession, SavedTurn
 
-TITLE_ATTEMPT = "fusionTitleAttempt"
 _RESUME_TEXTS = frozenset(
     {"继续", "继续原任务", "继续,上次没返回", "继续,上次没有返回", "resume", "continue"}
 )

@@ -21,7 +21,7 @@ from core.prompt.outgoing import assemble
 from core.provider.openai.errors import (
     ChatGPTError,
 )
-from core.provider.chatgpt.models import split_speed_model
+from core.provider.sources import split_speed_model
 from core.session.record import replay as saved_history
 from core.session.input.messages import DeliveryRejected
 from core.session.state import PLAN, SessionState

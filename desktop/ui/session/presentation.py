@@ -16,7 +16,7 @@ from typing import Any
 from weakref import WeakKeyDictionary
 
 from core.prompt.attachment import Attachment, Thumbnail
-from core.provider.chatgpt.models import split_speed_model
+from core.provider.sources import split_speed_model
 from core.session.goal.goal import mark_of
 from core.session.binding.identity import row_id
 from core.session.state import SessionState
@@ -518,7 +518,7 @@ class SessionPresentation:
             not conv.in_history
             or not native
             or not turns
-            or not getattr(controller, "_history_loaded", True)
+            or not getattr(controller, "history_loaded", True)
         ):
             return (
                 None  # a failed/incomplete load must never overwrite the last usable local history

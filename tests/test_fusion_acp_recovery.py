@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.fusion.acp import AcpRun
+from core.fusion.native.guard import AcpRun
 from core.session.record.saved import SavedTurn
 from core.session.turn.record import ErrorBlock
 from tests.app_support import ready_core

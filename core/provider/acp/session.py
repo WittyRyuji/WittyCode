@@ -127,7 +127,7 @@ class AcpSession(AcpEvents, SessionHandle):
     _blocks: int = 0
     _started: dict[str, float] = field(default_factory=dict)
     _unadopted: list[tuple[str, tuple[Attachment, ...]]] = field(default_factory=list)
-    _history_loaded: bool = True
+    history_loaded: bool = True
     _replay: Replay | None = None
     interaction: AcpInteraction = field(init=False)
     _listeners: list[Callable[[AcpSession, str], None]] = field(default_factory=list)
@@ -176,7 +176,7 @@ class AcpSession(AcpEvents, SessionHandle):
         )
         self.turns = NativeTurns(self)
         self.lifecycle = NativeLifecycle(self)
-        self.delivery = PromptDelivery(self.manager._set_new_draft, lambda: self._notify("history"))
+        self.delivery = PromptDelivery(self.manager.set_new_draft, lambda: self._notify("history"))
         self.transport = WarmConnection(
             quiet=self._idle_ready,
             session_id=lambda: self.session_id,
@@ -196,7 +196,7 @@ class AcpSession(AcpEvents, SessionHandle):
             else:
                 self.transport.cancel_idle()
         self._tell_listeners(kind)
-        self.manager._notify(self, kind)
+        self.manager.notify_session(self, kind)
 
     def _background_done(self, task: asyncio.Task[Any]) -> None:
         self._background.discard(task)
@@ -216,7 +216,7 @@ class AcpSession(AcpEvents, SessionHandle):
         return (
             self.state is SessionState.READY
             and not self._close_requested
-            and not self.manager._closing
+            and not self.manager.closing
             and not self._background
             and not self.interaction.waiting
             and self.history_ready
@@ -253,6 +253,13 @@ class AcpSession(AcpEvents, SessionHandle):
         for tokens in self.usage_series().values():
             total = tokens if total is None else total.plus(tokens)
         return total
+
+    def restore_usage(self, total: Tokens | None, models: dict[str, Tokens]) -> None:
+        """Restore the previous engine's aggregate series alongside replayed prompt usage."""
+        if total is not None:
+            self._usage_baseline["self"] = total
+        for model, tokens in models.items():
+            self._usage_model_baseline[f"model:{model}"] = (model, tokens)
 
     def usage_series(self) -> dict[str, Tokens]:
         """One series per prompt, named by its user message: a figure never changes once it is reported, and the replay of
@@ -397,7 +404,7 @@ class AcpSessions(AcpProcess):
         if callback in self._listeners:
             self._listeners.remove(callback)
 
-    def _notify(self, controller: AcpSession, kind: str) -> None:
+    def notify_session(self, controller: AcpSession, kind: str) -> None:
         if kind == "state" and controller.state in (SessionState.CLOSED, SessionState.DEAD):
             self._spawn(self.release_idle())
         for callback in list(self._listeners):
@@ -454,6 +461,16 @@ class AcpSessions(AcpProcess):
 
     def open_controllers(self) -> list[AcpSession]:
         return [c for c in self.controllers if c.is_open]
+
+    async def retire_after_path_change(self) -> bool:
+        if self.open_controllers():
+            return False
+        async with self._client_lock:
+            client, self.active_client = self.active_client, None
+        if client is not None:
+            self._retired.append(client)
+            await client.close()
+        return True
 
     async def open_new(
         self,

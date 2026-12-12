@@ -10,8 +10,6 @@
 
 from dataclasses import dataclass
 
-from core.provider.chatgpt.models import split_speed_model
-
 OWN_ENGINE = "chatgpt"
 
 
@@ -111,6 +109,23 @@ def backend_for(page_id: str) -> Source | None:
         ),
         None,
     )
+
+
+SERVICE_TIER_LABELS = {"priority": "Fast", "ultrafast": "UltraFast"}
+
+
+def speed_model_id(native: str, tier: str) -> str:
+    """A saved Plan model option, independent of any one account's live catalogue scope."""
+    return f"{SOURCE_BY_ID[OWN_ENGINE].prefix}{native}@{tier}"
+
+
+def split_speed_model(page_id: str) -> tuple[str, str] | None:
+    prefix = SOURCE_BY_ID[OWN_ENGINE].prefix
+    if page_id.startswith(prefix):
+        model, _, tier = page_id[len(prefix) :].rpartition("@")
+        if model and ":" not in model and "@" not in model and tier in SERVICE_TIER_LABELS:
+            return model, tier
+    return None
 
 
 def native_model(page_id: str) -> str:

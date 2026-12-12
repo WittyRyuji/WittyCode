@@ -34,12 +34,13 @@ from core.provider.grok.transport import GrokTransport
 from core.provider.inference import Event, Shape
 from core.provider.chatgpt.account import AccountStore, TokenProvider
 from core.provider.chatgpt.models import ChatGPTModels, TurnServiceTier
-from core.provider.openai.errors import ChatGPTError
+from core.error.base import WittyError
+from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.provider.common.http import HttpClient
 from core.provider.model import ModelInfo
 from core.provider.chatgpt.auth import Endpoints
 from core.provider.chatgpt.transport import ChatGPTTransport, shape_from_env
-from core.provider.common.responses import BASE_URL
+from core.provider.common.responses import BASE_URL, build_request
 from core.provider.chatgpt.account import ChatGPTAccount
 from core.session.record.indexed import IndexedSessionStore
 from core.session.binding.owned import OwnedSessions, SessionScopeError
@@ -77,6 +78,8 @@ class EnginePreferences(Protocol):
 
 
 class ModelSessionEngine:
+    prepare_request = staticmethod(build_request)
+
     def __init__(
         self,
         settings: EnginePreferences,
@@ -190,6 +193,11 @@ class ModelSessionEngine:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return task
+
+    def failure_message(self, error: BaseException) -> str:
+        if isinstance(error, WittyError):
+            return str(error.to_payload(self.translate_error)["ErrorMsg"])
+        return friendly_failure(error)
 
     async def stream(
         self, request: dict[str, Any], *, speed: TurnServiceTier | None = None

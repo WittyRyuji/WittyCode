@@ -48,7 +48,7 @@ def make_devin(settings: AppSettings, root: Path, open_url) -> Any:
 
     from core.provider.devin.engine import DevinEngine
 
-    from core.fusion.summary import native_advisory
+    from core.harness.native_summary import native_advisory
 
     engine = DevinEngine(acp_values(settings), profile_root=root, open_url=open_url)
     engine.rating_stream = partial(native_advisory, engine)
@@ -90,7 +90,7 @@ def make_factory(settings: AppSettings, root: Path) -> Any:
 
     from core.provider.factory.engine import FactoryEngine
 
-    from core.fusion.summary import native_advisory
+    from core.harness.native_summary import native_advisory
 
     engine = FactoryEngine(factory_values(settings), root / "factory")
     engine.rating_stream = partial(native_advisory, engine)
@@ -99,7 +99,7 @@ def make_factory(settings: AppSettings, root: Path) -> Any:
 
 def make_antigravity(settings: AppSettings, root: Path) -> Any:
     from core.provider.antigravity.engine import AntigravityEngine
-    from core.fusion.summary import native_advisory
+    from core.harness.native_summary import native_advisory
 
     engine = AntigravityEngine(
         antigravity_values(settings),

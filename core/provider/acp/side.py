@@ -10,7 +10,7 @@
 worth keeping (``core/memory/curator``; ``codex/side`` is the same for Codex, and lends this module its helpers).
 
 Nothing of it is left in the user's lists: the session is made in the scratch folder the engine reads its model list in
-(``DevinEngine._scratch``) and deleted at the end (``session/delete``, as that model list's session is), also after a
+(``DevinEngine.scratch``) and deleted at the end (``session/delete``, as that model list's session is), also after a
 failure, a timeout or a cancellation; a session still being made then is deleted once it is, and a prompt still running
 is stopped (``session/cancel``) and given a moment to end first.
 
@@ -102,7 +102,7 @@ class _Question:
         self.creating = asyncio.ensure_future(
             client.request(
                 "session/new",
-                {"cwd": engine._scratch(), "mcpServers": []},
+                {"cwd": engine.scratch(), "mcpServers": []},
                 timeout=NEW_SESSION_SECONDS,
             )
         )
@@ -225,7 +225,7 @@ async def ask(
     running, signed out, an error, a turn that was stopped or refused, no answer within ``timeout`` seconds (the reason
     is only logged: it is not the user's turn that failed). ``project`` is the conversation's folder; the question does
     not run there (see the module's docstring). Never raises but ``asyncio.CancelledError``."""
-    client = engine._client
+    client = engine.active_client
     if not engine.enabled or client is None or not client.running or not prompt.strip():
         return None
     if engine.account_service.snapshot().get("auth") == "signed-out":

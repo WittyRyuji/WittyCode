@@ -15,7 +15,7 @@ from pathlib import Path
 import sys
 import uuid
 
-from core.fusion.acp_server import PREFIX, SERVER
+from core.fusion.native.tool_bridge import PREFIX, SERVER
 from core.session.title import FIRST_SYSTEM, SYSTEM
 from tests import fake_devin
 from tests.fake_fusion_acp import GuardedFake

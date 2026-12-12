@@ -49,7 +49,7 @@ class BrowseSession:
     promoted: object | None = field(default=None, init=False, repr=False)
     state = SessionState.READY
     busy = False
-    _history_loaded = False
+    history_loaded = False
 
     @property
     def address(self) -> SavedAddress:

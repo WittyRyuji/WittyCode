@@ -44,7 +44,7 @@ class AntigravityEngine(AcpSessions):
         self.account_service = AntigravityAccount(self.cli, lambda: self.enabled)
         self.guarded_profile = AntigravityGuardedProfile(self)
         self.models = AntigravityModels(
-            self.session_profile, self._metadata_connection, project, self._set_new_draft
+            self.session_profile, self.metadata_connection, project, self.set_new_draft
         )
         self.rating_stream = self.connections = self.open_url = None
         super().__init__()
@@ -69,13 +69,13 @@ class AntigravityEngine(AcpSessions):
     async def create_client(self, *, project=None, **handlers):
         return self.client(project or self._project(), **handlers)
 
-    def _scratch(self):
+    def scratch(self):
         return str(self._project())
 
     async def account(self, *, refresh=False):
-        if refresh and not self._closing:
+        if refresh and not self.closing:
             current = await self.account_service.refresh_cli()
-            if current and not self._closing and self.enabled and self.cli.binary() is not None:
+            if current and not self.closing and self.enabled and self.cli.binary() is not None:
                 await self.list_models(refresh=True)
         return self.account_service.snapshot()
 
@@ -91,7 +91,7 @@ class AntigravityEngine(AcpSessions):
     def _draft_marker(self, session_id):
         return self.root / "drafts" / sha256(session_id.encode("utf-8")).hexdigest()
 
-    def _set_new_draft(self, session_id, draft):
+    def set_new_draft(self, session_id, draft):
         marker = self._draft_marker(session_id)
         if draft:
             marker.parent.mkdir(parents=True, exist_ok=True)
@@ -101,7 +101,7 @@ class AntigravityEngine(AcpSessions):
 
     async def list_sessions(self, project, limit=None):
         rows, cursor = [], None
-        async with self._metadata_connection() as client:
+        async with self.metadata_connection() as client:
             while True:
                 result = await client.request(
                     "session/list",
@@ -135,17 +135,10 @@ class AntigravityEngine(AcpSessions):
     async def path_changed(self):
         self.models.invalidate()
         self.account_service.reset()
-        if self.open_controllers():
-            return False
-        async with self._client_lock:
-            client, self._client = self._client, None
-        if client is not None:
-            self._retired.append(client)
-            await client.close()
-        return True
+        return await self.retire_after_path_change()
 
     def stop_starting(self):
-        self._closing = True
+        self.closing = True
 
     async def close_all(self):
         self.stop_starting()

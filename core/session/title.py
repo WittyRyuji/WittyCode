@@ -15,6 +15,7 @@ import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+ATTEMPT = "fusionTitleAttempt"
 FIRST_MAX_CHARS = 10
 FIRST_TIMEOUT = 30.0
 FIRST_MAX_ATTEMPTS = 3

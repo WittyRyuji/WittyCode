@@ -123,8 +123,8 @@ class SessionManager(Protocol):
     rating_stream: Any
     endpoints: Endpoints
     can_park: bool
-    _closing: bool
-    _client: OrderedRpcClient | None
+    closing: bool
+    active_client: OrderedRpcClient | None
 
     authorize: Callable[[], Awaitable[None]] | None
 
@@ -134,11 +134,11 @@ class SessionManager(Protocol):
     def model_info(self, model: str) -> Any: ...
     def model_window(self, model: str) -> int | None: ...
     def memory_servers(self, controller: Any) -> list[dict[str, Any]]: ...
-    def _scratch(self) -> str: ...
+    def scratch(self) -> str: ...
     def _spawn(self, coroutine: Any) -> asyncio.Task[Any]: ...
-    def _notify(self, controller: Any, kind: str) -> None: ...
+    def notify_session(self, controller: Any, kind: str) -> None: ...
     def _forget(self, controller: Any) -> None: ...
-    def _set_new_draft(self, session_id: str, draft: bool) -> None: ...
+    def set_new_draft(self, session_id: str, draft: bool) -> None: ...
 
 
 class ClientRoute:
@@ -235,7 +235,7 @@ class NativeLifecycle:
     async def open_saved(self) -> None:
         host = self.host
         host.delivery.history_ready = True
-        host._history_loaded = False
+        host.history_loaded = False
         await self.opened(self.resume_saved())
 
     async def opened(self, opening: Any) -> None:
@@ -266,7 +266,7 @@ class NativeLifecycle:
             if not session_id:
                 raise ACPError("acp.session.missing_id", backend=host.profile.source.id, sent="no")
             host.session_id, host.transport.client = session_id, client
-            host.manager._set_new_draft(session_id, True)
+            host.manager.set_new_draft(session_id, True)
             host.manager.endpoints.attach(host)
             options = await host.selection.configure(
                 client, session_id, result.get("configOptions"), host.transcript.add_notice
@@ -353,7 +353,7 @@ class NativeLifecycle:
         if show:
             if turns:
                 host.transcript.add_history_turns(turns)
-            host._history_loaded = True
+            host.history_loaded = True
             for message_id, tokens in replay.usage.items():
                 host._turn_usage[message_id] = tokens
             if replay.title and not host.transcript.title:
@@ -452,7 +452,7 @@ class NativeLifecycle:
             if host._background:
                 await asyncio.gather(*list(host._background), return_exceptions=True)
             async with host.transport.gate:
-                await self.restore(show_history=not host._history_loaded)
+                await self.restore(show_history=not host.history_loaded)
 
         await self.states.reconnect(restore, describe=host.describe_error)
 
@@ -592,31 +592,31 @@ class AcpProcess:
     def __init__(self) -> None:
         self.endpoints = Endpoints()
         self.translate_error: Callable[..., str] | None = None
-        self._client: OrderedRpcClient | None = None
+        self.active_client: OrderedRpcClient | None = None
         self._retired: list[OrderedRpcClient] = []
         """Processes that were let go (the path changed, they died): ``close_all`` sees to it that each is really gone."""
         self._client_lock = asyncio.Lock()
         self._connection_users = 0
         self.capabilities: Mapping[str, Any] = {}
         self.can_park = False
-        self._closing = False
+        self.closing = False
         self._tasks: set[asyncio.Task[Any]] = set()
 
     @property
     def running(self) -> bool:
-        return self._client is not None and self._client.running
+        return self.active_client is not None and self.active_client.running
 
     async def connection(self, *, project: Path | None = None) -> OrderedRpcClient:
         """Start and initialize one shared ACP process, including after a previous process exited."""
         async with self._client_lock:
-            if self._closing:
+            if self.closing:
                 raise ACPProcessError(
                     backend=self.session_profile.source.id, closed=True, sent="no"
                 )
-            client = self._client
+            client = self.active_client
             if client is not None and client.running:
                 return client
-            self._client = None
+            self.active_client = None
             route = ClientRoute(self.endpoints, self._lost)
             client = await self.create_client(
                 **({"project": project} if project is not None else {}),
@@ -646,7 +646,7 @@ class AcpProcess:
                 with contextlib.suppress(Exception):
                     await client.close()
                 raise
-            if self._closing:
+            if self.closing:
                 await client.close()
                 raise ACPProcessError(
                     backend=self.session_profile.source.id, closed=True, sent="no"
@@ -657,7 +657,7 @@ class AcpProcess:
             self.capabilities = caps if isinstance(caps, Mapping) else {}
             self.can_park = self.capabilities.get("loadSession") is True
             log.info("%s ACP started (pid %s)", self.session_profile.name, client.pid)
-            self._client = client
+            self.active_client = client
             return client
 
     @asynccontextmanager
@@ -671,7 +671,7 @@ class AcpProcess:
             await self.release_idle()
 
     @asynccontextmanager
-    async def _metadata_connection(self) -> AsyncIterator[OrderedRpcClient]:
+    async def metadata_connection(self) -> AsyncIterator[OrderedRpcClient]:
         async with self.keep_connection():
             yield await self.connection()
 
@@ -683,7 +683,7 @@ class AcpProcess:
                 for c in self.controllers
             ):
                 return
-            client, self._client = self._client, None
+            client, self.active_client = self.active_client, None
             if client is not None:
                 self._retired.append(
                     client
@@ -693,8 +693,8 @@ class AcpProcess:
 
     def _lost(self, client: OrderedRpcClient | None, error: Any) -> None:
         log.warning("%s ACP exited: %s", self.session_profile.name, type(error).__name__)
-        if self._client is client:
-            self._client = None
+        if self.active_client is client:
+            self.active_client = None
         for controller in list(self.controllers):
             if controller.transport.client is client:
                 controller._connection_lost(error)
@@ -709,7 +709,7 @@ class AcpProcess:
                 task.cancel()
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
         async with self._client_lock:
-            client, self._client = self._client, None
+            client, self.active_client = self.active_client, None
         if client is not None:
             await client.close()
         retired, self._retired = self._retired, []

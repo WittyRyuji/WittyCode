@@ -19,8 +19,8 @@ import pytest
 
 from core.provider.acp.values import CANCELLED
 from core.provider.devin.session import DevinSessionProfile
-from core.fusion.acp import AcpRun
-from core.fusion.acp_server import (
+from core.fusion.native.guard import AcpRun
+from core.fusion.native.tool_bridge import (
     MCP_CALL,
     MCP_LIST,
     MCP_WRAPPERS,
@@ -272,7 +272,7 @@ def test_picture_tool_reply_reaches_the_fake_cli_and_replays_unchanged(tmp_path,
 
 
 def test_acp_startup_keeps_the_turns_reasoning_snapshot(tmp_path, monkeypatch):
-    from core.fusion.acp import AcpRun
+    from core.fusion.native.guard import AcpRun
     from tests.fusion_acp_support import make_guarded_engine
 
     async def go():

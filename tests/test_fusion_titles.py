@@ -18,8 +18,7 @@ import pytest
 
 from core.fusion.team.policy import Policy
 from core.fusion.team.registry import FusionRegistry
-from core.fusion.title import ATTEMPT
-from core.session.title import FIRST_SYSTEM, SYSTEM, prompt as title_prompt
+from core.session.title import ATTEMPT, FIRST_SYSTEM, SYSTEM, prompt as title_prompt
 from core.session.turn.record import TurnStatus
 from core.session.meter.token_count import Tokens
 from tests.app_support import MODEL, OTHER_MODEL, ready_core, save_conversation
@@ -208,7 +207,7 @@ def test_legacy_untitled_fusion_is_only_named_when_a_user_sends_again(tmp_path, 
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    from core.fusion import title
+    from core.harness import title
 
     deadline = Mock(wraps=asyncio.timeout)
     monkeypatch.setattr(title, "asyncio", SimpleNamespace(timeout=deadline))
@@ -357,6 +356,8 @@ def test_guarded_devin_main_titles_with_the_same_native_model(tmp_path):
                     if r.get("method") == "session/set_config_option"
                     and r["params"]["configId"] == "model"
                 ] == ["swe-2-high"]
+            (opened,) = [r["params"] for r in name_log if r.get("method") == "session/new"]
+            assert opened["mcpServers"] == []
             (prompt,) = [
                 r["params"]["prompt"] for r in name_log if r.get("method") == "session/prompt"
             ]

@@ -240,7 +240,7 @@ def test_a_waiting_route_cannot_borrow_a_replacement_subscriptions_token(tmp_pat
         )
         from types import SimpleNamespace
 
-        from core.fusion import title
+        from core.harness import title
 
         await sign_in(sub)
         manager = make_engine(tmp_path, None, signed_in=False, grok=GrokTransport(sub))

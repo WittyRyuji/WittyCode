@@ -10,10 +10,9 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
-from core.provider.sources import NATIVE_ENGINES, native_model
+from core.provider.sources import NATIVE_ENGINES, native_model, split_speed_model
 from core.fusion.team.policy import FusionError
 from core.fusion.team.reasoning import configured_effort
-from core.provider.chatgpt.models import split_speed_model
 from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState
 from desktop.setting.catalog import OWN_ENGINE, settings_for_model

@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from core.provider.acp.guarded import AcpGuardedRunner
-from core.provider.contracts import GuardedSessionError, GuardedState
+from core.provider.acp.errors import ACPError
+from core.provider.contracts import GuardedState
 
 
 class DevinGuardedProfile:
@@ -76,20 +77,22 @@ class DevinGuardedProfile:
         await self.engine.account_service.ensure_signed_in()
         binary = await self.engine.cli.binary()
         if binary is None:
-            raise GuardedSessionError("binary")
+            raise ACPError("acp.cli.missing", backend=self.session_profile.source.id, sent="no")
         local = root / ".devin"
         config_path = root / "config.json"
         if any(
             path.resolve(strict=False) != path
             for path in (root, local, config_path, local / "config.local.json")
         ):
-            raise GuardedSessionError("config_path")
+            raise ACPError(
+                "acp.session.config_path", backend=self.session_profile.source.id, sent="no"
+            )
         local.mkdir(parents=True, exist_ok=True)
         config_path.write_text(json.dumps(configuration), encoding="utf-8")
         (local / "config.local.json").write_text(json.dumps(configuration), encoding="utf-8")
         binary = replace(binary, command=tuple(binary.argv("--config", str(config_path))))
-        if self.engine._closing:
-            raise GuardedSessionError("closing")
+        if self.engine.closing:
+            raise ACPError("acp.session.closing", backend=self.session_profile.source.id, sent="no")
         options = {"acp_args": acp_args} if acp_args else {}
         return self.engine.client(
             binary, backend="devin", env=environment, cwd=root, **options, **handlers

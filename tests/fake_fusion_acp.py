@@ -18,7 +18,7 @@ import shlex
 import sys
 from pathlib import Path
 
-from core.fusion.acp_server import MCP_CALL, MCP_LIST, MCP_WRAPPERS, PREFIX, SERVER
+from core.fusion.native.tool_bridge import MCP_CALL, MCP_LIST, MCP_WRAPPERS, PREFIX, SERVER
 from core.session.title import FIRST_SYSTEM, SYSTEM
 from tests.fake_devin import HOME, Fake, RpcError
 
@@ -31,6 +31,8 @@ class GuardedFake(Fake):
         self.replayed = {}
 
     async def bridge(self, sid, params):
+        if not params["mcpServers"]:
+            return
         command = params["mcpServers"][0]
         if os.environ.get("FAKE_FUSION_CACHE_MCP") == "1":
             cache = HOME / "mcp-description-cache.json"
@@ -48,9 +50,7 @@ class GuardedFake(Fake):
         )
         self.bridges[sid] = child
         await self.mcp(sid, "initialize", {"protocolVersion": "2025-11-25"})
-        manifest = (await self.mcp(sid, "tools/list", {}))["result"]["tools"]
-        if "--agent-type" in sys.argv:
-            assert not manifest
+        await self.mcp(sid, "tools/list", {})
 
     async def mcp(self, sid, method, params, identifier=None):
         self.ids += 1
@@ -157,8 +157,8 @@ class GuardedFake(Fake):
             assert summary == (
                 advisory or "Do not call any tools. Return only the summary." in text
             )
-            if advisory:
-                assert (await self.mcp(sid, "tools/list", {}))["result"]["tools"] == []
+            if summary:
+                assert sid not in self.bridges
             title = summary and text.startswith((FIRST_SYSTEM, SYSTEM))
             action = "summary" if summary else match[1] if match else "report"
             if (

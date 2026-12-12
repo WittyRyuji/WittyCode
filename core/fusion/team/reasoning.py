@@ -13,8 +13,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from core.provider.chatgpt.models import split_speed_model
-from core.provider.sources import backend_for
+from core.provider.sources import backend_for, split_speed_model
 
 
 ROLES = ("main", "worker", "light")

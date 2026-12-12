@@ -150,6 +150,29 @@ def test_read_only_work_can_have_an_opening_without_debate(tmp_path):
     asyncio.run(go())
 
 
+def test_execute_declaration_rolls_back_when_the_task_cannot_be_saved(tmp_path, monkeypatch):
+    async def go():
+        async with _fusion(tmp_path, active=("v3",)) as (main, fake):
+            store = main.manager.sessions
+            save = store.save
+            attempts = []
+
+            def fail_task(snapshot):
+                if snapshot.turns and snapshot.turns[-1].fusion_task and not attempts:
+                    attempts.append(snapshot.turns[-1].fusion_task)
+                    raise OSError("synthetic task checkpoint failure")
+                return save(snapshot)
+
+            monkeypatch.setattr(store, "save", fail_task)
+            await _turn(main, fake, _declare(), say("Stopped."))
+            assert len(attempts) == 1 and not main.agents
+            assert "Could not save the Fusion task" in _output(main, "declare")
+            turn = store.load(main.session_id).turns[-1]
+            assert not turn.fusion_task and not turn.fusion_kind
+
+    asyncio.run(go())
+
+
 def test_gates_off_keeps_the_undeclared_flow(tmp_path):
     async def go():
         async with _fusion(tmp_path, active=()) as (main, fake):

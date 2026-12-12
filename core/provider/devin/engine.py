@@ -153,8 +153,8 @@ class DevinEngine(AcpSessions):
         self.models = DevinModels(
             profile=self.session_profile,
             authorize=lambda: self.account_service.ensure_signed_in(),
-            connect=self._metadata_connection,
-            scratch=self._scratch,
+            connect=self.metadata_connection,
+            scratch=self.scratch,
             cli=self.cli,
         )
         super().__init__(authorize=lambda: self.account_service.ensure_signed_in())
@@ -176,14 +176,7 @@ class DevinEngine(AcpSessions):
         ``False``: sessions are open and keep the old process until they are closed (stopping it would end them)."""
         self.models.invalidate(clear_windows=True)
         self.account_service.reset()
-        if self.open_controllers():
-            return False
-        async with self._client_lock:
-            client, self._client = self._client, None
-        if client is not None:
-            self._retired.append(client)
-            await client.close()
-        return True
+        return await self.retire_after_path_change()
 
     async def create_client(
         self, *, project: Path | None = None, **handlers: Any
@@ -196,7 +189,7 @@ class DevinEngine(AcpSessions):
 
     # ------------------------------------------------------------------ models
 
-    def _scratch(self) -> str:
+    def scratch(self) -> str:
         folder = Path(tempfile.gettempdir()) / "WittyCode" / "devin-scratch"
         folder.mkdir(parents=True, exist_ok=True)
         return str(folder)
@@ -216,7 +209,7 @@ class DevinEngine(AcpSessions):
         name = sha256(session_id.encode("utf-8")).hexdigest()
         return self._draft_root / name
 
-    def _set_new_draft(self, session_id: str, draft: bool) -> None:
+    def set_new_draft(self, session_id: str, draft: bool) -> None:
         # Only new IDs allocated here get a marker. No ACP history is opened, rewritten or deleted.
         marker = self._draft_marker(session_id)
         if draft:
@@ -232,7 +225,7 @@ class DevinEngine(AcpSessions):
         folder = normalize_folder(project)
         found: dict[str, DevinSavedSession] = {}
         try:
-            async with self._metadata_connection() as client:
+            async with self.metadata_connection() as client:
                 for variant in cwd_variants(folder):
                     result = await client.request(
                         "session/list", {"cwd": variant}, timeout=REQUEST_SECONDS
@@ -260,7 +253,7 @@ class DevinEngine(AcpSessions):
         return ordered[:limit] if limit else ordered
 
     def stop_starting(self) -> None:
-        self._closing = True
+        self.closing = True
         self.cli.closing = True
 
     async def close_all(self, timeout: float = 20.0) -> None:

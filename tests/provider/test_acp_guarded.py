@@ -17,7 +17,9 @@ import pytest
 
 from core.provider.acp.guarded import AcpGuardedRunner
 from core.provider.acp.ordered import OrderedRpcClient
-from core.provider.contracts import GuardedState
+from core.provider.acp.errors import ACPError
+from core.provider.antigravity.session import AntigravitySessionProfile
+from core.provider.contracts import GuardedRunner, GuardedState
 from core.provider.devin.guarded import DevinGuardedProfile
 from core.provider.devin.session import DevinSessionProfile
 from core.provider.factory.guarded import FactoryGuardedProfile
@@ -53,7 +55,7 @@ def test_shared_guarded_runner_reuses_then_loads_native_session_and_instruction_
         engine = SimpleNamespace(
             session_profile=session_profile,
             client=client,
-            _closing=False,
+            closing=False,
             cli=SimpleNamespace(
                 env=fake_env(home, FAKE_DEVIN_ACCOUNT="signed-in"),
                 binary=AsyncMock(return_value=fake_binary()),
@@ -129,6 +131,51 @@ def test_shared_guarded_runner_reuses_then_loads_native_session_and_instruction_
         assert sum(message.get("method") == "session/load" for message in messages) == 1
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "profile", [DevinSessionProfile(), FactorySessionProfile(), AntigravitySessionProfile()]
+)
+def test_guarded_receipts_keep_backend_and_distinguish_pauses_from_missing_reports(profile):
+    runner = AcpGuardedRunner(GuardedState(extensions=profile.extensions))
+    runner.profile = SimpleNamespace(session_profile=profile)
+    assert isinstance(runner, GuardedRunner)
+    runner.finish({"stopReason": "end_turn"}, reported=True, stopped=False)
+    runner.finish({"stopReason": "cancelled"}, reported=False, stopped=True)
+    for stop, reason in (
+        ("end_turn", "acp.prompt.no_report"),
+        ("cancelled", "acp.prompt.interrupted"),
+        ("max_tokens", "acp.prompt.incomplete"),
+    ):
+        with pytest.raises(ACPError) as failed:
+            runner.finish({"stopReason": stop}, reported=False, stopped=False)
+        error = failed.value
+        assert (error.backend, error.reason, error.sent) == (profile.source.id, reason, "yes")
+
+
+def test_guarded_stats_replace_each_message_then_sum_the_prompt():
+    from tests.acp_extension_support import EXTENSIONS, STATS
+
+    state = GuardedState(extensions=EXTENSIONS)
+    runner = AcpGuardedRunner(state)
+    assert state.prompt_usage() is None
+    runner.update(EXTENSIONS.stats_method, STATS)
+    runner.update(EXTENSIONS.stats_method, STATS)
+    runner.update(
+        EXTENSIONS.stats_method,
+        {
+            "native": {
+                "message": {"id": "prompt-2"},
+                "counts": {"received": 90, "reused": 20, "sent": 3},
+            }
+        },
+    )
+    assert state.prompt_usage().tokens().to_json() == {
+        "input": 160,
+        "cacheRead": 50,
+        "cacheWrite": None,
+        "output": 11,
+    }
 
 
 def test_guarded_turn_waits_for_reserved_steer_and_its_history_receipt():

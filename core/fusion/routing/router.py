@@ -44,7 +44,6 @@ from core.harness.command_call import Outcome
 from core.session.turn.record import Turn
 from core.fusion.recovery.restore import ResumeTarget
 import uuid
-from core.provider.openai.errors import ChatGPTError
 from core.session.record.saved import SavedTurn
 
 
@@ -455,9 +454,7 @@ def _commit(main, receipt: dict) -> Outcome:
     ):
         record.fusion_task = record.fusion_task or uuid.uuid4().hex
         record.fusion_kind = receipt["kind"]
-        try:
-            main.checkpoints.now(required=True)
-        except ChatGPTError:
+        if not main.checkpoints.now():
             record.fusion_task = record.fusion_kind = ""
             receipt.update(
                 failed=True,

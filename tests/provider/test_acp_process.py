@@ -80,7 +80,7 @@ def test_shared_process_serializes_handshake_routes_by_generation_and_reaps_idle
                 assert len(received) == 2
             assert not second.running
         finally:
-            owner._closing = True
+            owner.closing = True
             await owner.close_processes()
         assert not any(client.running for client in clients)
 
@@ -103,7 +103,7 @@ def test_cancelled_shared_handshake_closes_the_client_before_propagating_cancell
         with pytest.raises(asyncio.CancelledError):
             await opening
         client.close.assert_awaited_once()
-        assert owner._client is None
+        assert owner.active_client is None
         await owner.close_processes()
 
     asyncio.run(scenario())

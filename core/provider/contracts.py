@@ -10,12 +10,12 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar, runtime_checkable
 
-from core.provider.inference import Event
+from core.provider.inference import Event, Usage
 from core.provider.model import ModelInfo
 
 if TYPE_CHECKING:
@@ -34,6 +34,20 @@ class GuardedState:
     capabilities: dict[str, Any] = field(default_factory=dict)
     can_load: bool = False
     extensions: Any = None
+    usage_by_message: dict[str, Usage] = field(default_factory=dict)
+
+    def prompt_usage(self) -> Usage | None:
+        if not self.usage_by_message:
+            return None
+        samples = self.usage_by_message.values()
+        writes = [s.cache_write_tokens for s in samples if s.cache_write_tokens is not None]
+        return Usage(
+            input_tokens=sum(s.input_tokens for s in samples),
+            cached_tokens=sum(s.cached_tokens for s in samples),
+            output_tokens=sum(s.output_tokens for s in samples),
+            reasoning_tokens=sum(s.reasoning_tokens for s in samples),
+            cache_write_tokens=sum(writes) if writes else None,
+        )
 
 
 @dataclass(frozen=True)
@@ -46,12 +60,6 @@ class GuardedToolCall:
     title: str
     output: str
     status: str
-
-
-class GuardedSessionError(RuntimeError):
-    def __init__(self, reason: str) -> None:
-        self.reason = reason
-        super().__init__(reason)
 
 
 @runtime_checkable
@@ -117,16 +125,40 @@ class Engine(Protocol):
 
 
 @runtime_checkable
-class GuardedRunner(Protocol[Result]):
-    async def run(
+class GuardedRunner(Protocol):
+    """The backend owns the native process, protocol decoding and prompt acknowledgements."""
+
+    @property
+    def can_steer(self) -> bool: ...
+    @property
+    def can_retract_inputs(self) -> bool: ...
+    async def start_process(self, profile: Any, **options: Any) -> None: ...
+    async def open_session(
+        self, root: Path, mcp: list[dict[str, Any]], saved: dict[str, Any], *, replace_empty: bool
+    ) -> dict[str, Any]: ...
+    async def configure(self, model: str, reasoning: str, *, mode: str = "") -> None: ...
+    async def run_prompt(
+        self, saved: Mapping[str, Any], **options: Any
+    ) -> tuple[Any, dict[str, Any] | None]: ...
+    def steer(self, **options: Any) -> Awaitable[Any] | None: ...
+    async def retract_input(self, input_id: str) -> bool: ...
+    def merge_call(
+        self, before: Mapping[str, Any], update: Mapping[str, Any]
+    ) -> dict[str, Any]: ...
+    def describe_call(self, update: Mapping[str, Any]) -> GuardedToolCall: ...
+    def update(self, method: str, params: dict[str, Any]) -> dict[str, Any] | None: ...
+    def permission(self, options: Sequence[Any] = ()) -> dict[str, Any]: ...
+    def finish(self, result: Mapping[str, Any], *, reported: bool, stopped: bool) -> None: ...
+    def summary(
         self,
-        tools: Any,
-        watcher: Any,
-        history: list[dict[str, Any]],
-        sent: str,
-        attachments: Sequence[Attachment],
-        instructions: str,
+        profile: Any,
         *,
-        steps_used: int = 0,
-    ) -> Result: ...
-    async def close(self) -> None: ...
+        root: Path,
+        project: Path,
+        model: str,
+        effort: str,
+        prompt: str,
+        before_prompt: Callable[[], bool] | None,
+    ) -> AsyncIterator[Event]: ...
+    async def cancel_prompt(self) -> None: ...
+    async def close_process(self) -> None: ...

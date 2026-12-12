@@ -24,19 +24,11 @@ import secrets
 import uuid
 from typing import Any
 
-from core.provider.openai.errors import ChatGPTError
-from core.provider.acp.items import (
-    AcpExtensions,
-    message_text,
-    native_name,
-    notice_text,
-    wire_value,
-)
-from core.provider.contracts import GuardedState, GuardedSessionError, GuardedToolCall
+from core.fusion.errors import WittyFusionError
+from core.provider.contracts import GuardedRunner, GuardedState, GuardedToolCall
 from core.provider.sources import source_for
-from core.provider.acp.values import CANCELLED
 from core.session.state import SteerOutcome
-from core.fusion.acp_server import (
+from core.fusion.native.tool_bridge import (
     ADDRESS,
     AUTH,
     MCP_LIST,
@@ -68,13 +60,9 @@ ACP_WARM_SECONDS = 300.0
 
 
 class AcpRun(GuardedState):
-    acp_args: tuple[str, ...] = ()
-    tool_free = False
-    persist_session = True
-
-    def __init__(self, host: Any, *, extensions: AcpExtensions = AcpExtensions()) -> None:
+    def __init__(self, host: Any, *, extensions: Any = None) -> None:
         super().__init__(extensions=extensions)
-        self.runner: Any = None
+        self.runner: GuardedRunner | None = None
         self.host = host
         self.server: asyncio.Server | None = None
         self.credential = secrets.token_urlsafe(32)
@@ -96,7 +84,6 @@ class AcpRun(GuardedState):
         self._idle_timer: asyncio.TimerHandle | None = None
         self._closing_task: asyncio.Task[None] | None = None
         self._prompt_turn_id = ""
-        self._usage: dict[str, Any] = {}
         self._replies: dict[str, tuple[str, Any]] = {}
         self._native_calls: dict[str, dict[str, Any]] = {}
         self._native_tools: dict[str, Call] = {}
@@ -146,7 +133,7 @@ class AcpRun(GuardedState):
 
         async def received(result):
             if not isinstance(result, dict) or not isinstance(result.get("stopReason"), str):
-                raise ChatGPTError("ACP 引导投递状态不明，未自动重发。", code="fusion_acp")
+                raise WittyFusionError("fusion.native.steer_unknown")
             await admitted()
 
         def rejected(message):
@@ -179,10 +166,13 @@ class AcpRun(GuardedState):
                 await request
             except asyncio.CancelledError:
                 raise
-            except Exception as error:
-                self.violation = "引导投递状态不明，未自动重发：" + str(error)
+            except Exception:
+                self.violation = "fusion.native.steer_unknown"
                 self._stop()
-                self.host.transcript.add_notice(self.violation)
+                message = WittyFusionError(self.violation).to_payload(
+                    self.host.manager.translate_error
+                )
+                self.host.transcript.add_notice(str(message["ErrorMsg"]))
                 self.host._changed()
 
         task = self.host._spawn(deliver())
@@ -322,9 +312,7 @@ class AcpRun(GuardedState):
                     required=True
                 )  # Retain the result before it is returned to ACP.
             except Exception:
-                self.violation = (
-                    "The Fusion tool or evidence checkpoint failed; the ACP turn was stopped."
-                )
+                self.violation = "fusion.native.checkpoint"
                 self._stop()
                 raise
             result = next(
@@ -366,9 +354,7 @@ class AcpRun(GuardedState):
             and self.session
             and (self._cancel is None or self._cancel.done())
         ):
-            self._cancel = asyncio.create_task(
-                self.client.notify("session/cancel", {"sessionId": self.session})
-            )
+            self._cancel = asyncio.create_task(self.runner.cancel_prompt())
 
     def _flush(self) -> None:
         if not self._text or self.watcher is None:
@@ -394,17 +380,12 @@ class AcpRun(GuardedState):
             self.watcher.history_grew(revisions)
 
     def _allows_target(self, target: str) -> bool:
-        return (
-            not self.tool_free
-            and self.tools is not None
-            and (
-                target == MCP_LIST
-                or (target.startswith(PREFIX) and self.tools.known(target.removeprefix(PREFIX)))
-            )
+        return self.tools is not None and (
+            target == MCP_LIST
+            or (target.startswith(PREFIX) and self.tools.known(target.removeprefix(PREFIX)))
         )
 
-    def _native_row(self, update: dict[str, Any]) -> tuple[Call, GuardedToolCall]:
-        described = self.runner.describe_call(update)
+    def _native_row(self, described: GuardedToolCall) -> Call:
         call = self._native_tools.get(described.call_id)
         if call is None:
             self._flush()
@@ -452,7 +433,7 @@ class AcpRun(GuardedState):
             }
             self.history.append(item)
             self.watcher.history_grew([item])
-        return call, described
+        return call
 
     def _notify(self, method: str, params: Any) -> None:
         if (
@@ -461,19 +442,13 @@ class AcpRun(GuardedState):
             or params.get("sessionId") != self.session
         ):
             return
-        decoder = self.extensions.decode_stats
-        if decoder is not None and method == self.extensions.stats_method:
-            key = wire_value(params, self.extensions.stats_message)
-            if isinstance(key, str) and (usage := decoder(params)) is not None:
-                self._usage[key] = usage.tokens()
+        update = self.runner.update(method, params)
+        if update is None:
             return
-        if method != "session/update":
-            return
-        update = params.get("update", {})
         kind = update.get("sessionUpdate")
         if kind in ("agent_message", "agent_thought"):
             self._flush()
-            text = message_text(update)
+            text = update["text"]
             block = "text" if kind == "agent_message" else "thinking"
             item, present = self._native_messages.update(block, update["messageId"], text)
             self.watcher.message_snapshot(
@@ -487,7 +462,7 @@ class AcpRun(GuardedState):
                 self._flush_snapshots()
             self.reported = self._native_messages.reported
         elif kind == "notice":
-            self.watcher.notice(notice_text(update))
+            self.watcher.notice(update["text"])
         elif kind in ("agent_message_chunk", "agent_thought_chunk"):
             text = update.get("content", {}).get("text", "")
             self.append_chunk("text" if kind == "agent_message_chunk" else "thinking", text)
@@ -496,12 +471,13 @@ class AcpRun(GuardedState):
             if isinstance(call_id, str):
                 merged = self.runner.merge_call(self._native_calls.get(call_id, {}), update)
                 self._native_calls[call_id] = merged
-                name = native_name(merged, extensions=self.extensions)
+                described = self.runner.describe_call(merged)
+                name = described.wire_name
                 if private_mcp_name(name, merged.get("rawInput")):
                     return
                 if name in MCP_WRAPPERS and merged.get("rawInput") is None:
                     return
-                self._native_row(merged)
+                self._native_row(described)
         elif kind == "usage_update":
             from core.session.meter.context import ContextState
 
@@ -527,25 +503,25 @@ class AcpRun(GuardedState):
         if not (
             method == "session/request_permission"
             and self.active
-            and not self.tool_free
             and not self.violation
             and not self.boundary
             and isinstance(params, dict)
             and params.get("sessionId") == self.session
         ):
-            return CANCELLED
+            return self.runner.permission()
         incoming = params.get("toolCall")
         if not isinstance(incoming, dict) or not isinstance(incoming.get("toolCallId"), str):
-            return CANCELLED
+            return self.runner.permission()
         call_id = incoming["toolCallId"]
         info = self.runner.merge_call(self._native_calls.get(call_id, {}), incoming)
         self._native_calls[call_id] = info
-        name = native_name(info, extensions=self.extensions)
+        described = self.runner.describe_call(info)
+        name = described.wire_name
         private = self._allows_target(private_mcp_name(name, info.get("rawInput")))
         if not private:
             if self.watcher is None or not self.watcher.current:
-                return CANCELLED
-            call, described = self._native_row(info)
+                return self.runner.permission()
+            call = self._native_row(described)
             spec = ToolSpec(call.name, "", {}, described.title, described.kind)
             verdict = self.tools.native_check(call, spec)
             if verdict.verdict == ASK:
@@ -566,25 +542,15 @@ class AcpRun(GuardedState):
                 )
                 answer = await self.watcher.ask(call, verdict, action=action)
                 if answer not in ("proceed_once", "proceed_always"):
-                    return CANCELLED
+                    return self.runner.permission()
                 if self.tools.native_check(call, spec).verdict == DENY:
-                    return CANCELLED
+                    return self.runner.permission()
                 if answer == "proceed_always":
                     self.tools.remember_native(call, spec)
             elif verdict.verdict != ALLOW:
-                return CANCELLED
+                return self.runner.permission()
             await self.host.checkpoints.durable(required=True)
-        options = [option for option in params.get("options", []) if isinstance(option, dict)]
-        allowed = next((option for option in options if option.get("kind") == "allow_once"), None)
-        if allowed is None:
-            allowed = next(
-                (option for option in options if option.get("kind") == "allow_always"), None
-            )
-        return (
-            {"outcome": {"outcome": "selected", "optionId": allowed["optionId"]}}
-            if allowed is not None
-            else CANCELLED
-        )
+        return self.runner.permission(params.get("options", []))
 
     def _never_prompted(self, saved: dict[str, Any]) -> bool:
         if type(saved.get("upto", 0)) is not int or saved.get("upto", 0) != 0:
@@ -613,8 +579,7 @@ class AcpRun(GuardedState):
 
     def arm_idle(self) -> None:
         if (
-            self.persist_session
-            and self.can_load
+            self.can_load
             and self._idle_timer is None
             and self.client is not None
             and self.client.running
@@ -647,11 +612,12 @@ class AcpRun(GuardedState):
         source = source_for(getattr(self.host, "running_model", "") or self.host.model)
         engine = getattr(self.host.manager, source.engine, None) if source is not None else None
         if engine is None or not engine.enabled:
-            raise ChatGPTError("ACP 当前不可用；未选择替代模型。", code="fusion_acp")
+            raise WittyFusionError("fusion.native.unavailable", sent="no")
         if self.client is not None and self.client.running:
             return
         profile = engine.guarded_profile
         self.runner = profile.create_runner(self)
+        self.mode = profile.mode
         root = self.host.manager.root.resolve() / "fusion-acp" / self.host.session_id
         cwd = self.host.project if profile.project_directory else root
         if self.server is None:
@@ -668,30 +634,16 @@ class AcpRun(GuardedState):
                 "PYTHONIOENCODING": "utf-8",
             }
         )
-        try:
-            await self.runner.start_process(
-                profile,
-                root=root,
-                cwd=cwd,
-                environment=env,
-                configuration=profile.configuration(tool_free=self.tool_free),
-                acp_args=profile.summary_args if self.tool_free else self.acp_args,
-                on_notification=self._notify,
-                on_request=self._request,
-                on_exit=self._exited if self.persist_session else None,
-            )
-        except GuardedSessionError as error:
-            if error.reason == "config_path":
-                raise ChatGPTError(
-                    "ACP 受控配置路径包含链接，已拒绝启动。", code="fusion_acp_guard"
-                ) from error
-            if error.reason == "binary":
-                raise ChatGPTError(
-                    "找不到 Devin CLI；未选择替代模型。", code="fusion_acp"
-                ) from error
-            if error.reason == "closing":
-                raise ChatGPTError("应用正在退出，未启动 ACP。", code="fusion_acp") from error
-            raise
+        await self.runner.start_process(
+            profile,
+            root=root,
+            cwd=cwd,
+            environment=env,
+            configuration=profile.configuration(),
+            on_notification=self._notify,
+            on_request=self._request,
+            on_exit=self._exited,
+        )
         # The private address/credential are inherited from the ACP process, never sent in persistable MCP config.
         bridge_env = {key: env[key] for key in ("PYTHONPATH", "PYTHONUTF8", "PYTHONIOENCODING")}
         # A public generation defeats the CLI's cached MCP description: each process must prove live bridge access.
@@ -699,39 +651,22 @@ class AcpRun(GuardedState):
             {
                 "name": SERVER,
                 "command": console_python(),
-                "args": ["-m", "core.fusion.acp_server", "--generation", uuid.uuid4().hex],
+                "args": ["-m", "core.fusion.native.tool_bridge", "--generation", uuid.uuid4().hex],
                 "env": [{"name": key, "value": value} for key, value in bridge_env.items()],
             }
         ]
         saved = self.host.saved.origin.get("fusionAcp", {})
         if not isinstance(saved, dict):
-            raise ChatGPTError("ACP 原生会话记录损坏，未重新创建。", code="fusion_acp")
+            raise WittyFusionError("fusion.native.context", sent="no")
         if "promptAttempted" in saved and not isinstance(saved["promptAttempted"], bool):
-            raise ChatGPTError("ACP 请求检查点损坏，未继续。", code="fusion_acp")
-        try:
-            state = await self.runner.open_session(
-                cwd, mcp, saved, replace_empty=self._never_prompted(saved)
-            )
-        except GuardedSessionError as error:
-            if error.reason == "lost":
-                raise ChatGPTError(
-                    "Devin 原生会话已不可用，可能有请求已执行；原记录保留，未自动重放。请先检查执行证据。",
-                    code="fusion_acp_context",
-                ) from error
-            if error.reason == "session":
-                raise ChatGPTError(
-                    "ACP 原生会话记录损坏，未重新创建。", code="fusion_acp"
-                ) from error
-            if error.reason == "empty_session":
-                raise ChatGPTError(
-                    "ACP 没有返回原生会话，未自动重试。", code="fusion_acp"
-                ) from error
-            raise
-        if self.persist_session:
-            self.host.saved.origin["fusionAcp"] = state
-            # Bind the real native session id before any retained-text write.
-            self.host.archive_mirror.require_synced("交接")
-            await self.host.checkpoints.durable(required=True)
+            raise WittyFusionError("fusion.native.context", sent="no")
+        state = await self.runner.open_session(
+            cwd, mcp, saved, replace_empty=self._never_prompted(saved)
+        )
+        self.host.saved.origin["fusionAcp"] = state
+        # Bind the real native session id before any retained-text write.
+        self.host.archive_mirror.require_synced("交接")
+        await self.host.checkpoints.durable(required=True)
 
     async def run(
         self,
@@ -744,15 +679,12 @@ class AcpRun(GuardedState):
         *,
         steps_used: int = 0,
     ) -> TurnEnd:
-        from core.session.meter.token_count import Tokens
-        from core.provider.inference import Usage
-
         self.tools, self.watcher, self.history = tools, watcher, history
         self.dispatcher = ToolDispatcher(tools, watcher, instructions=instructions)
         self.steps, self.boundary, self.violation = steps_used, "", ""
         self.reported = False
         watcher.begin_step()  # A new prompt: per-request answer staging resets (item ids are per run).
-        self._usage.clear()
+        self.usage_by_message.clear()
         self._native_calls.clear()
         self._native_tools.clear()
         self._native_finished.clear()
@@ -773,26 +705,14 @@ class AcpRun(GuardedState):
         )
         fusion = self.host.active_team or getattr(self.host._fusion_parent, "active_team", None)
         if fusion is not None and fusion.registry.policy.max_tokens:
-            raise ChatGPTError(
-                "旧会话的 Token 上限无法约束 ACP；请新建无固定 Token 上限的 Fusion 会话。",
-                code="fusion_acp",
-            )
+            raise WittyFusionError("fusion.native.legacy_limit", sent="no")
         selected = self.host.slot.model or self.host.model
         source = source_for(selected)
         model = selected.removeprefix(source.prefix) if source is not None else selected
         reasoning = self.host.slot.reasoning if self.host.slot.model else self.host.reasoning
         try:
             await self._open()
-            try:
-                await self.runner.configure(model, reasoning, mode=self.runner.profile.mode)
-            except GuardedSessionError as error:
-                if error.reason == "model":
-                    raise ChatGPTError(
-                        "ACP 未确认所选模型；未使用默认模型继续。", code="fusion_acp"
-                    ) from error
-                if error.reason == "reasoning":
-                    raise ChatGPTError("ACP 未确认推理档位。", code="fusion_acp") from error
-                raise
+            await self.runner.configure(model, reasoning, mode=self.mode)
             saved = self.host.saved.origin["fusionAcp"]
             upto = saved.get("upto", 0)
             if (
@@ -800,7 +720,7 @@ class AcpRun(GuardedState):
                 or not isinstance(upto, int)
                 or not 0 <= upto <= len(self.host.saved.items)
             ):
-                raise ChatGPTError("ACP 上下文检查点损坏，未继续。", code="fusion_acp")
+                raise WittyFusionError("fusion.native.context", sent="no")
             from core.harness import compact
 
             record = self.host.saved.compaction
@@ -826,10 +746,7 @@ class AcpRun(GuardedState):
                     for piece in compact.pieces(carried, 200_000):
                         references.append(await asyncio.to_thread(self.host._outputs.put, piece))
                 except OSError as error:
-                    raise ChatGPTError(
-                        "上下文交接证据无法保存，未发送请求；原历史保留，请先压缩后重试。",
-                        code="fusion_acp_context",
-                    ) from error
+                    raise WittyFusionError("fusion.native.handoff", sent="no") from error
                 carried = (
                     "Read these retained prior-conversation parts in order with read_output:\n"
                     + "\n".join(references)
@@ -879,13 +796,8 @@ class AcpRun(GuardedState):
                 saved["upto"] = len(self.host.saved.items)
                 await self.host.checkpoints.durable(required=True)
             if self.violation:
-                raise ChatGPTError(self.violation, code="fusion_acp_guard")
-            if result.get("stopReason") not in ("end_turn", "cancelled"):
-                raise ChatGPTError("ACP 未正常结束，未自动重放。", code="fusion_acp")
-            if result.get("stopReason") == "cancelled" and not self.boundary:
-                raise ChatGPTError("ACP 回合中断，未自动重放。", code="fusion_acp")
-            if not self.reported and not self.boundary:
-                raise ChatGPTError("ACP 没有返回报告。", code="fusion_acp_no_report")
+                raise WittyFusionError(self.violation, sent="yes")
+            self.runner.finish(result, reported=self.reported, stopped=bool(self.boundary))
             return TurnEnd(self.boundary or "done", steps=self.steps)
         except BaseException:
             if resuming and not requested and turn is not None and self._prompt_turn_id != turn.id:
@@ -896,24 +808,11 @@ class AcpRun(GuardedState):
             self.active = False
             self._flush()
             self._flush_snapshots()
+            usage = self.prompt_usage()
             if requested and fusion is not None:
-                # ACP reports whole-prompt totals, not the first native model request's input.
-                fusion.metrics.request(self.host.session_id, bool(self._usage))
-            if self._usage:
-                tokens = Tokens()
-                for more in self._usage.values():
-                    tokens = tokens.plus(more)
-                self.host._add_usage(
-                    Usage(
-                        input_tokens=tokens.input_tokens
-                        + tokens.cache_read_tokens
-                        + (tokens.cache_creation_tokens or 0),
-                        output_tokens=tokens.output_tokens,
-                        cached_tokens=tokens.cache_read_tokens,
-                        cache_write_tokens=tokens.cache_creation_tokens,
-                    ),
-                    measures_context=False,
-                )
+                fusion.metrics.request(self.host.session_id, usage is not None)
+            if usage is not None:
+                self.host._add_usage(usage, measures_context=False)
             elif requested and fusion is not None:
                 fusion.registry.unmetered = fusion.registry.had_unknown = True
                 fusion.checkpoint()

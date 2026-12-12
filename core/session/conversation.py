@@ -62,7 +62,7 @@ from core.session.meter.token_count import TurnMeter
 from core.harness.permissions import ToolApprovals, normalize_level
 from core.tool.registry import ToolContext
 from core.tool.shell_watch import ShellStatus
-from core.fusion.native_seat import NativeSeat
+from core.fusion.native.seat import NativeSeat
 from core.session.summary import commands as summary_commands
 from core.session.turn import flow as turn_flow, lifetime as turn_lifetime
 
@@ -388,7 +388,7 @@ class HarnessSession(SessionHandle):
 
     def _check_fusion_title_source(self, *, native_account=None):
         if self.team.title.pending is not None:
-            from core.fusion.title import verify
+            from core.harness.title import verify
 
             verify(self, native_account=native_account)
 

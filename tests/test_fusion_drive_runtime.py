@@ -12,7 +12,7 @@ import asyncio
 
 import pytest
 
-from core.fusion.acp import AcpRun
+from core.fusion.native.guard import AcpRun
 from core.fusion.drive.fingerprint import fingerprint
 from core.fusion.drive.retention import Retention
 from core.fusion.drive.store import Drive

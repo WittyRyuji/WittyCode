@@ -11,8 +11,7 @@ from __future__ import annotations
 import asyncio
 
 from core.fusion.team.reasoning import configured_effort
-from core.provider.chatgpt.models import split_speed_model
-from core.provider.sources import NATIVE_ENGINES
+from core.provider.sources import NATIVE_ENGINES, split_speed_model
 from core.session.state import SessionState
 from desktop.setting.catalog import OWN_ENGINE, SPEED_PREFIX
 from desktop.setting.binding_models import BindingModels

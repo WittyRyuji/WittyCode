@@ -16,19 +16,24 @@ from typing import Any, Protocol
 
 from core.prompt.turn_instructions import native_snapshot
 from core.provider.acp import items
+from core.provider.inference import Finished, Started, TextDone
 from core.provider.acp.items import prompt_blocks
-from core.provider.acp.errors import friendly_failure
+from core.provider.acp.errors import ACPError, ACPRpcError, friendly_failure
 from core.provider.acp.options import SessionProfile, current_value
 from core.provider.acp.turn import PromptRequest, PromptTurn
-from core.provider.contracts import GuardedSessionError, GuardedState, GuardedToolCall
-from core.provider.acp.errors import ACPRpcError
+from core.provider.contracts import GuardedState, GuardedToolCall
+from core.provider.acp.values import CANCELLED, selected
 
 
 class GuardedProfile(Protocol):
+    engine: Any
     session_profile: SessionProfile
     missing_session_codes: tuple[int, ...]
     project_directory: bool
     summary_args: tuple[str, ...]
+    mode: str
+
+    def configuration(self, *, tool_free: bool = False) -> dict[str, Any]: ...
 
     @property
     def environment(self) -> dict[str, str]: ...
@@ -49,6 +54,8 @@ class GuardedProfile(Protocol):
 class AcpGuardedRunner:
     def __init__(self, state: GuardedState) -> None:
         self.state = state
+        if state.extensions is None:
+            state.extensions = items.AcpExtensions()
         self.profile: GuardedProfile | None = None
         self.prompt_turn: PromptTurn | None = None
         self.inputs = {}
@@ -135,7 +142,9 @@ class AcpGuardedRunner:
     ) -> dict[str, Any]:
         ident = saved.get("session", "")
         if ident and not isinstance(ident, str):
-            raise GuardedSessionError("session")
+            raise ACPError(
+                "acp.session.invalid_id", backend=self.profile.session_profile.source.id, sent="no"
+            )
         previous_empty = ""
         try:
             result = await self.state.client.request(
@@ -147,7 +156,9 @@ class AcpGuardedRunner:
             if not ident or error.rpc_code not in self.profile.missing_session_codes:
                 raise
             if not replace_empty:
-                raise GuardedSessionError("lost") from None
+                raise ACPError(
+                    "acp.session.lost", backend=self.profile.session_profile.source.id, sent="no"
+                ) from None
             previous_empty, ident = ident, ""
             result = await self.state.client.request(
                 "session/new",
@@ -156,7 +167,9 @@ class AcpGuardedRunner:
             )
         self.state.session = ident or result.get("sessionId", "")
         if not isinstance(self.state.session, str) or not self.state.session:
-            raise GuardedSessionError("empty_session")
+            raise ACPError(
+                "acp.session.missing_id", backend=self.profile.session_profile.source.id, sent="no"
+            )
         state = {
             **(saved if ident else {}),
             "session": self.state.session,
@@ -166,6 +179,41 @@ class AcpGuardedRunner:
         if previous_empty:
             state["previousEmptySession"] = previous_empty
         return state
+
+    def update(self, method: str, params: dict[str, Any]) -> dict[str, Any] | None:
+        extensions = self.state.extensions
+        if extensions.decode_stats is not None and method == extensions.stats_method:
+            key = items.wire_value(params, extensions.stats_message)
+            if isinstance(key, str) and (usage := extensions.decode_stats(params)) is not None:
+                self.state.usage_by_message[key] = usage
+            return None
+        if method != "session/update":
+            return None
+        update = params.get("update", {})
+        kind = update.get("sessionUpdate")
+        if kind in ("agent_message", "agent_thought"):
+            return {**update, "text": items.message_text(update)}
+        if kind == "notice":
+            return {**update, "text": items.notice_text(update)}
+        return update
+
+    @staticmethod
+    def permission(options=()) -> dict[str, Any]:
+        for kind in ("allow_once", "allow_always"):
+            for option in options:
+                if isinstance(option, dict) and option.get("kind") == kind:
+                    return selected(option["optionId"])
+        return CANCELLED
+
+    def finish(self, result: Mapping[str, Any], *, reported: bool, stopped: bool) -> None:
+        reason = result.get("stopReason")
+        backend = self.profile.session_profile.source.id
+        if reason not in ("end_turn", "cancelled"):
+            raise ACPError("acp.prompt.incomplete", backend=backend, sent="yes")
+        if reason == "cancelled" and not stopped:
+            raise ACPError("acp.prompt.interrupted", backend=backend, sent="yes")
+        if not reported and not stopped:
+            raise ACPError("acp.prompt.no_report", backend=backend, sent="yes")
 
     @staticmethod
     def merge_call(before: Mapping[str, Any], update: Mapping[str, Any]) -> dict[str, Any]:
@@ -252,7 +300,11 @@ class AcpGuardedRunner:
             timeout=30,
         )
         if current_value(result.get("configOptions"), profile.model_option) != model:
-            raise GuardedSessionError("model")
+            raise ACPError(
+                "acp.session.model_unconfirmed",
+                backend=self.profile.session_profile.source.id,
+                sent="no",
+            )
         if mode:
             await self.state.client.request(
                 "session/set_mode",
@@ -270,7 +322,84 @@ class AcpGuardedRunner:
                 timeout=30,
             )
             if current_value(result.get("configOptions"), profile.thought_option) != reasoning:
-                raise GuardedSessionError("reasoning")
+                raise ACPError(
+                    "acp.session.effort_unconfirmed",
+                    backend=self.profile.session_profile.source.id,
+                    sent="no",
+                )
+
+    async def summary(self, profile, *, root, project, model, effort, prompt, before_prompt):
+        """Run an ephemeral prompt without a bridge, retained session or replayed conversation."""
+        state = self.state
+        cwd = project if profile.project_directory else root
+        backend = profile.session_profile.source.id
+        if not profile.engine.enabled:
+            raise ACPError("acp.session.unavailable", backend=backend, sent="no")
+        messages = {}
+        answer = ""
+        active = False
+        cancel = None
+
+        async def refuse(method, params, request_id):
+            return CANCELLED
+
+        def receive(method, params):
+            nonlocal answer, cancel
+            if (
+                not active
+                or not isinstance(params, dict)
+                or params.get("sessionId") != state.session
+            ):
+                return
+            update = self.update(method, params)
+            if update is None:
+                return
+            kind = update.get("sessionUpdate")
+            if kind == "agent_message":
+                messages[update["messageId"]] = update["text"]
+                answer = "".join(messages.values())
+            elif kind == "agent_message_chunk":
+                text = update.get("content", {}).get("text", "")
+                if isinstance(text, str):
+                    answer += text
+            elif kind in ("tool_call", "tool_call_update") and cancel is None:
+                cancel = asyncio.create_task(self.cancel_prompt())
+
+        try:
+            await self.start_process(
+                profile,
+                root=root,
+                cwd=cwd,
+                environment=profile.environment,
+                configuration=profile.configuration(tool_free=True),
+                acp_args=profile.summary_args,
+                on_notification=receive,
+                on_request=refuse,
+            )
+            await self.open_session(cwd, [], {}, replace_empty=False)
+            await self.configure(model, effort, mode=profile.mode)
+            if before_prompt is not None and not before_prompt():
+                return
+            active = True
+            yield Started()
+            result = await state.client.request(
+                "session/prompt",
+                {"sessionId": state.session, "prompt": prompt_blocks(prompt)},
+                timeout=180,
+            )
+            if cancel is not None:
+                raise ACPError("acp.summary.tool_requested", backend=backend, sent="yes")
+            if result.get("stopReason") != "end_turn" or not answer.strip():
+                raise ACPError("acp.summary.incomplete", backend=backend, sent="yes")
+            yield TextDone("summary", answer.strip())
+            yield Finished(state.prompt_usage())
+        finally:
+            active = False
+            try:
+                await asyncio.shield(self.close_process())
+            finally:
+                if cancel is not None:
+                    await asyncio.gather(cancel, return_exceptions=True)
 
     async def run_prompt(
         self,
@@ -394,6 +523,9 @@ class AcpGuardedRunner:
                 self.inputs.pop(input_id, None)
             turn.settle()
 
+    def cancel_prompt(self):
+        return self.state.client.notify("session/cancel", {"sessionId": self.state.session})
+
     async def close_process(self) -> None:
         if self.prompt_turn is not None:
             self.prompt_turn.close()
@@ -403,9 +535,7 @@ class AcpGuardedRunner:
         try:
             if self.state.session and client.running:
                 with contextlib.suppress(Exception):
-                    await asyncio.wait_for(
-                        client.notify("session/cancel", {"sessionId": self.state.session}), 2
-                    )
+                    await asyncio.wait_for(self.cancel_prompt(), 2)
                 with contextlib.suppress(Exception):
                     await client.request(
                         "session/close", {"sessionId": self.state.session}, timeout=5

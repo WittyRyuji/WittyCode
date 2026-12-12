@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.fusion.acp import AcpRun
+from core.fusion.native.guard import AcpRun
 from core.harness.command_call import ToolDispatcher
 
 

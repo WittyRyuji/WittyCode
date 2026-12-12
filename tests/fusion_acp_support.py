@@ -26,6 +26,7 @@ def make_guarded_engine(tmp_path, *, main_release=None, **options):
         if "--config" not in binary.command:
             return ordinary(binary, **handlers)
         env = dict(env or {})
+        env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
         env["FAKE_DEVIN_HOME"] = str(tmp_path / "guarded" / Path(cwd).name)
         if main_release is not None:
             env["FAKE_FUSION_MAIN_RELEASE"] = str(main_release)

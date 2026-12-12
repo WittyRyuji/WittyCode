@@ -301,6 +301,12 @@ def _expand_root(text: str, plugin: Path | None) -> str:
 # ---------------------------------------------------------------------------------------------------------- skills
 
 
+def read_body(path: Path) -> str:
+    """Read the instructions without front matter from an explicit SKILL.md path."""
+    text = _read(path)
+    return split_front_matter(text)[1].strip()[:BODY_LIMIT] if text is not None else ""
+
+
 @dataclass(frozen=True, slots=True)
 class Skill:
     name: str
@@ -317,10 +323,7 @@ class Skill:
         return self.path.parent
 
     def body(self) -> str:
-        text = _read(self.path)
-        if text is None:
-            return ""
-        return _expand_root(split_front_matter(text)[1].strip()[:BODY_LIMIT], self.plugin)
+        return _expand_root(read_body(self.path), self.plugin)
 
     def files(self) -> list[str]:
         """The files beside ``SKILL.md`` (relative, forward slashes), a few."""

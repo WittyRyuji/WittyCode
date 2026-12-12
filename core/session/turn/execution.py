@@ -31,12 +31,10 @@ from core.provider.openai.errors import (
     AuthError,
     ChatGPTError,
     RequestNotSent,
-    friendly_failure,
     is_transient,
     request_refused,
 )
 from core.provider.common.responses import user_item
-from core.provider.common.responses import build_request
 from core.provider.acp.errors import ACPRpcError
 from core.session.turn.masking import mask_after_turn
 from core.session.turn.attempt import AttemptRecord
@@ -243,7 +241,7 @@ class SubmittedTurn:
                 reconnect_interval=session.manager.settings.reconnect_interval,
                 reconnect_limit=session.manager.settings.reconnect_limit,
                 max_continuations=2,
-                prepare_request=build_request,
+                prepare_request=session.manager.prepare_request,
                 **session.meter.carry(model, session.saved.compaction, session.context),
             )
             loop = binding.loop
@@ -423,6 +421,8 @@ class SubmittedTurn:
         if session._fusion_parent is not None:
             if isinstance(error, TimeoutError):
                 session.slot.retry_reason = "timeout"
+            elif isinstance(error, WittyError) and error.reason == "acp.prompt.no_report":
+                session.slot.retry_reason = "incomplete run"
             elif (
                 isinstance(error, ChatGPTError)
                 and not isinstance(error, (AuthError, RequestNotSent))
@@ -430,21 +430,15 @@ class SubmittedTurn:
             ):
                 if error.code in ("timeout", "stream_idle"):
                     session.slot.retry_reason = "timeout"
-                elif is_transient(error) or error.code in (
-                    "stream",
-                    "fusion_acp_no_report",
-                    "fusion_factory_no_report",
-                ):
+                elif is_transient(error) or error.code == "stream":
                     session.slot.retry_reason = "incomplete run"
         if isinstance(error, InferenceError):
-            message = friendly_failure(error)
+            message = session.manager.failure_message(error)
             log.warning("a ChatGPT turn failed: %s", error)
             if isinstance(error, AuthError) and error.terminal:
                 session.manager.subscription.publish()
         elif isinstance(error, WittyError):
-            message = str(
-                error.to_payload(getattr(session.manager, "translate_error", None))["ErrorMsg"]
-            )
+            message = session.manager.failure_message(error)
             if error.sent == "no":
                 self.receipt.refuse()
         elif isinstance(error, ExtensionError):

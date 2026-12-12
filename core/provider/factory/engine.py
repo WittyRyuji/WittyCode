@@ -37,9 +37,9 @@ class FactoryEngine(AcpSessions):
         self.rating_stream = None
         self.open_url = None
         self.index = FactoryIndex(self.root)
-        self.models = FactoryModels(self._metadata_connection)
+        self.models = FactoryModels(self.metadata_connection)
         self.account_service = FactoryAccount(
-            self.binary, lambda: self.enabled, self._metadata_connection
+            self.binary, lambda: self.enabled, self.metadata_connection
         )
         super().__init__(authorize=lambda: self.account_service.ensure_signed_in())
 
@@ -71,7 +71,7 @@ class FactoryEngine(AcpSessions):
             raise ACPError("acp.cli.missing", backend="factory", sent="no")
         return OrderedRpcClient([binary, *ACP_ARGS], cwd=project, name="Factory CLI", **handlers)
 
-    def _scratch(self):
+    def scratch(self):
         self.root.mkdir(parents=True, exist_ok=True)
         return str(self.root)
 
@@ -87,7 +87,7 @@ class FactoryEngine(AcpSessions):
     def _draft_marker(self, session_id):
         return self.root / "drafts" / sha256(session_id.encode("utf-8")).hexdigest()
 
-    def _set_new_draft(self, session_id, draft):
+    def set_new_draft(self, session_id, draft):
         marker = self._draft_marker(session_id)
         if draft:
             marker.parent.mkdir(parents=True, exist_ok=True)
@@ -95,8 +95,8 @@ class FactoryEngine(AcpSessions):
         else:
             marker.unlink(missing_ok=True)
 
-    def _notify(self, controller, kind):
-        if controller.session_id and controller.history_ready and controller._history_loaded:
+    def notify_session(self, controller, kind):
+        if controller.session_id and controller.history_ready and controller.history_loaded:
             raw = self.index.get(controller.project, controller.session_id) or {}
             row = {
                 **raw,
@@ -108,7 +108,7 @@ class FactoryEngine(AcpSessions):
             }
             if row != raw:
                 self.index.save(controller.session_id, row)
-        super()._notify(controller, kind)
+        super().notify_session(controller, kind)
 
     async def list_sessions(self, project, limit=50):
         return self.index.list(project, limit)
@@ -121,15 +121,18 @@ class FactoryEngine(AcpSessions):
             title=title or cached.get("title"),
             modified=modified if modified is not None else cached.get("modified"),
         )
-        if tokens := Tokens.of(cached.get("usage")):
-            controller._usage_baseline["self"] = tokens
-        for model, raw in (cached.get("models") or {}).items():
-            if tokens := Tokens.of(raw):
-                controller._usage_model_baseline[f"model:{model}"] = (model, tokens)
+        controller.restore_usage(
+            Tokens.of(cached.get("usage")),
+            {
+                model: tokens
+                for model, raw in (cached.get("models") or {}).items()
+                if (tokens := Tokens.of(raw)) is not None
+            },
+        )
         return controller
 
     def stop_starting(self):
-        self._closing = True
+        self.closing = True
 
     async def close_all(self, timeout=20.0):
         self.stop_starting()
@@ -147,11 +150,4 @@ class FactoryEngine(AcpSessions):
 
     async def path_changed(self):
         self.models.invalidate()
-        if self.open_controllers():
-            return False
-        async with self._client_lock:
-            client, self._client = self._client, None
-        if client is not None:
-            self._retired.append(client)
-            await client.close()
-        return True
+        return await self.retire_after_path_change()

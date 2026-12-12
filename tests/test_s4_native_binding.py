@@ -62,13 +62,13 @@ def test_factory_handle_does_not_settle_on_submission_receipt(tmp_path) -> None:
 
 
 def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) -> None:
-    """Run through the actual ACP client and guard bridge with a local synthetic peer."""
+    """Run through the actual ACP client with a tool-free local synthetic peer."""
 
     async def scenario() -> None:
         """Confirm rating did not run as a second prompt in the writable native session."""
 
         from functools import partial
-        from core.fusion.summary import native_advisory
+        from core.harness.native_summary import native_advisory
 
         rig = make_guarded_engine(tmp_path)
         engine = rig.engine
@@ -93,7 +93,7 @@ def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) ->
 def test_factory_rating_uses_a_separate_acp_process_with_no_tools(tmp_path, monkeypatch):
     from functools import partial
     from types import SimpleNamespace
-    from core.fusion.summary import native_advisory
+    from core.harness.native_summary import native_advisory
     from tests.fusion_backend_support import factory_peer, factory_turns
 
     async def scenario():
@@ -122,34 +122,103 @@ def test_factory_rating_uses_a_separate_acp_process_with_no_tools(tmp_path, monk
     asyncio.run(scenario())
 
 
-def test_native_summary_decodes_its_configured_statistics_without_vendor_defaults(tmp_path):
+@pytest.mark.parametrize("tool_attempt", [False, True])
+def test_native_summary_decodes_its_configured_statistics_without_vendor_defaults(
+    tmp_path, tool_attempt
+):
+    from dataclasses import replace
     from types import SimpleNamespace
-    from core.fusion.summary import AcpSummary
+    from unittest.mock import AsyncMock
+
+    from core.harness.native_summary import native_advisory
+    from core.provider.devin.guarded import DevinGuardedProfile
+    from core.provider.devin.session import DevinSessionProfile
     from tests.acp_extension_support import EXTENSIONS, STATS
 
-    summary = AcpSummary(SimpleNamespace(), tmp_path)
-    summary.extensions = EXTENSIONS
-    summary.session, summary.summary_active = "native-session", True
-    summary._notify(EXTENSIONS.stats_method, {"sessionId": summary.session, **STATS})
-    assert summary._usage["prompt-1"].to_json() == {
-        "input": 90,
-        "output": 8,
-        "cacheWrite": None,
-        "cacheRead": 30,
-    }
-    summary._notify(
-        "_cognition.ai/turn_stats",
-        {
-            "sessionId": summary.session,
-            "turnClientMessageId": "unrelated",
-            "responseDimensions": [{"uid": "output_tokens", "kind": {"value": 99}}],
-        },
-    )
-    assert "unrelated" not in summary._usage
+    async def scenario():
+        session = replace(DevinSessionProfile(), extensions=EXTENSIONS)
+        engine = SimpleNamespace(
+            root=tmp_path,
+            enabled=True,
+            session_profile=session,
+            account_service=SimpleNamespace(snapshot=lambda: {}),
+            cli=SimpleNamespace(env={}),
+        )
+        profile = engine.guarded_profile = DevinGuardedProfile(engine)
+        peer = SimpleNamespace(
+            start=AsyncMock(), running=True, notify=AsyncMock(), close=AsyncMock()
+        )
+
+        async def request(method, params, **_options):
+            if method == "session/new":
+                assert params["mcpServers"] == []
+                return {"sessionId": "native-session"}
+            if method == "session/set_config_option":
+                return {
+                    "configOptions": [{"id": params["configId"], "currentValue": params["value"]}]
+                }
+            if method == "session/prompt":
+                handlers = profile.create_client.call_args.kwargs
+                notify = handlers["on_notification"]
+                notify(EXTENSIONS.stats_method, {"sessionId": "native-session", **STATS})
+                if tool_attempt:
+                    from core.provider.acp.values import CANCELLED
+
+                    target = {"sessionId": "native-session"}
+                    reply = await handlers["on_request"]("session/request_permission", target, 1)
+                    assert reply == CANCELLED
+                    notify("session/update", {**target, "update": {"sessionUpdate": "tool_call"}})
+                    await asyncio.sleep(0)
+                    peer.notify.assert_awaited_once_with("session/cancel", target)
+                notify(
+                    "_cognition.ai/turn_stats",
+                    {
+                        "sessionId": "native-session",
+                        "turnClientMessageId": "unrelated",
+                        "responseDimensions": [{"uid": "output_tokens", "kind": {"value": 99}}],
+                    },
+                )
+                notify(
+                    "session/update",
+                    {
+                        "sessionId": "native-session",
+                        "update": {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"text": "result"},
+                        },
+                    },
+                )
+                return {"stopReason": "end_turn"}
+            return {}
+
+        peer.request = request
+        profile.create_client = AsyncMock(return_value=peer)
+        stream = native_advisory(engine, tmp_path, {"model": "native-model"})
+        if tool_attempt:
+            from core.provider.acp.errors import ACPError
+
+            with pytest.raises(ACPError, match="acp.summary.tool_requested") as failure:
+                async for event in stream:
+                    assert not isinstance(event, (TextDone, Finished))
+            assert failure.value.sent == "yes"
+            peer.close.assert_awaited_once()
+            return
+        events = [event async for event in stream]
+        assert [event.text for event in events if isinstance(event, TextDone)] == ["result"]
+        assert isinstance(events[-1], Finished)
+        assert events[-1].usage.tokens().to_json() == {
+            "input": 90,
+            "output": 8,
+            "cacheWrite": None,
+            "cacheRead": 30,
+        }
+        peer.close.assert_awaited_once()
+
+    asyncio.run(scenario())
 
 
 def test_v2_guarded_summary_keeps_only_the_latest_native_snapshots(tmp_path):
-    from core.fusion.summary import native_advisory
+    from core.harness.native_summary import native_advisory
     from tests.test_factory import peer_requests
 
     async def scenario():

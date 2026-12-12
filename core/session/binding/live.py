@@ -91,7 +91,7 @@ class LiveSession:
             not self.history
             or self.switching
             or source.state not in (SessionState.READY, SessionState.RUNNING)
-            or not getattr(source, "_history_loaded", True)
+            or not getattr(source, "history_loaded", True)
         ):
             return
         prefix = self.history["turns"]

@@ -26,7 +26,6 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from core.provider.inference import CallBegun, CallDone, Finished, Started, TextDelta, TextDone
-from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 from core.fusion.reference import profiles
 from core.fusion.routing import review_seat
@@ -358,7 +357,7 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
     topic = " ".join(topic.split())
     if not topic:
         raise FusionError("A debate needs a topic.")
-    from core.fusion.summary import native_stream
+    from core.harness.native_summary import native_stream
     from core.harness.side_stream import seat_stream
 
     policy = fusion.registry.policy
@@ -415,7 +414,7 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
         native = model.startswith(GUARDED)
         items = [user_message(_bound(text))]
         fusion.budget.check(compact.estimate_items(items) + compact.estimate_text(instructions))
-        request = build_request(
+        request = controller.manager.prepare_request(
             model=model,
             instructions=instructions,
             items=items,

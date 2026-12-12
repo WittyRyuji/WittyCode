@@ -18,7 +18,7 @@ from operator import attrgetter
 from typing import Any
 
 from core.extension import customization
-from core.fusion.title import offer_unnamed
+from core.harness.title import offer_unnamed
 from core.harness.backend_change import BackendChange
 from core.harness.switcher import BackendSwitcher
 from core.session import title as session_title

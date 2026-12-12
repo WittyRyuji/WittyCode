@@ -541,6 +541,8 @@
     "tests/provider/test_acp_guarded.py": [
       "test_cancelled_guarded_handshake_releases_its_client",
       "test_guarded_load_keeps_opaque_native_session_ids",
+      "test_guarded_receipts_keep_backend_and_distinguish_pauses_from_missing_reports",
+      "test_guarded_stats_replace_each_message_then_sum_the_prompt",
       "test_guarded_turn_waits_for_reserved_steer_and_its_history_receipt",
       "test_shared_guarded_runner_reuses_then_loads_native_session_and_instruction_snapshot"
     ],
@@ -2333,6 +2335,7 @@
     "tests/test_fusion_debate_runtime.py": [
       "test_a_plain_answer_needs_no_declaration",
       "test_an_undeclared_turn_cannot_delegate",
+      "test_execute_declaration_rolls_back_when_the_task_cannot_be_saved",
       "test_gates_off_keeps_the_undeclared_flow",
       "test_read_only_work_can_have_an_opening_without_debate",
       "test_the_gate_covers_map_tools_and_untrusted_mcp_reads",

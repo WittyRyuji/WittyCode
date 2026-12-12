@@ -108,7 +108,7 @@ def test_the_answer_comes_back_from_a_free_model_in_ask_mode_and_the_session_is_
         since = Since(harness)
         assert await side.ask(engine, str(project), PROMPT) == "echo: " + PROMPT
         session = asked(since)
-        assert since.requests("session/new") == [{"cwd": engine._scratch(), "mcpServers": []}]
+        assert since.requests("session/new") == [{"cwd": engine.scratch(), "mcpServers": []}]
         assert since.options() == [("model", "swe-2-flash-medium"), ("thought_level", "medium")], (
             "the free cheap one, its lowest level"
         )
@@ -122,9 +122,9 @@ def test_the_answer_comes_back_from_a_free_model_in_ask_mode_and_the_session_is_
         )
         assert str(project) not in json.dumps(harness.received())
         assert session not in sessions(harness) and session not in await listed(
-            harness, engine._scratch()
+            harness, engine.scratch()
         )
-        assert await engine.list_sessions(engine._scratch()) == []
+        assert await engine.list_sessions(engine.scratch()) == []
         assert (
             not engine.endpoints.session_ids() and engine.controllers == [] and not engine.running
         )
@@ -547,12 +547,12 @@ def test_two_questions_in_a_row_each_get_their_own_session_and_delete_it(tmp_pat
 def test_metadata_discovery_cannot_close_an_inflight_side_question(tmp_path):
     async def scenario():
         harness = await connected(tmp_path)
-        client = harness.engine._client
+        client = harness.engine.active_client
         since = Since(harness)
         asking = asyncio.create_task(side.ask(harness.engine, str(tmp_path), "[slow] inspect"))
         await until(lambda: bool(since.requests("session/prompt")))
         assert await harness.engine.list_models(refresh=True)
-        assert client.running and harness.engine._client is client
+        assert client.running and harness.engine.active_client is client
         await client.notify("session/cancel", {"sessionId": asked(since)})
         assert await asking is None
         assert not client.running and not harness.engine.running

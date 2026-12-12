@@ -8,13 +8,22 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `acp.cli.missing` | 503 | acp | `error.acp.cli.missing` | — | Native backend CLI was not found |
 | `acp.connection.closed` | 503 | acp | `error.acp.connection.closed` | — | Native backend connection closed |
 | `acp.connection.failed` | 503 | acp | `error.acp.connection.failed` | — | Native backend connection failed |
+| `acp.prompt.incomplete` | 502 | acp | `error.acp.prompt.incomplete` | — | The native turn did not finish normally and was not replayed. |
+| `acp.prompt.interrupted` | 409 | acp | `error.acp.prompt.interrupted` | — | The native turn was interrupted and was not replayed. |
 | `acp.prompt.no_report` | 502 | acp | `error.acp.prompt.no_report` | — | Native backend ended without a report |
 | `acp.request.timeout` | 504 | acp | `error.acp.request.timeout` | — | Native backend did not respond in time |
 | `acp.rpc.failed` | 502 | acp | `error.acp.rpc.failed` | — | Native backend returned an RPC error |
+| `acp.session.closing` | 409 | acp | `error.acp.session.closing` | — | The app is closing. No new native process was started. |
+| `acp.session.config_path` | 422 | acp | `error.acp.session.config_path` | — | The native configuration path contains a link. The process was not started. |
 | `acp.session.effort_unconfirmed` | 502 | acp | `error.acp.session.effort_unconfirmed` | — | Native backend did not confirm the original reasoning effort; message not sent |
+| `acp.session.invalid_id` | 422 | acp | `error.acp.session.invalid_id` | — | The saved native session ID is invalid. The session was not recreated. |
 | `acp.session.load_unavailable` | 409 | acp | `error.acp.session.load_unavailable` | — | Native session cannot be restored |
+| `acp.session.lost` | 409 | acp | `error.acp.session.lost` | — | The native session is unavailable. Requests may already have run. Check the saved evidence before resuming; nothing was replayed. |
 | `acp.session.missing_id` | 502 | acp | `error.acp.session.missing_id` | — | Native backend did not return a session ID |
 | `acp.session.model_unconfirmed` | 502 | acp | `error.acp.session.model_unconfirmed` | — | Native backend did not confirm the original model; message not sent |
+| `acp.session.unavailable` | 503 | acp | `error.acp.session.unavailable` | — | The native backend is unavailable. No substitute model was selected. |
+| `acp.summary.incomplete` | 502 | acp | `error.acp.summary.incomplete` | — | The native summary did not finish. The original model and history were retained. |
+| `acp.summary.tool_requested` | 502 | acp | `error.acp.summary.tool_requested` | — | The summary attempted to use a tool. The original model and history were retained. |
 | `app.host.disconnected` | 503 | app | `error.app.host.disconnected` | — | Desktop service disconnected |
 | `app.host.start_failed` | 503 | app | `error.app.host.start_failed` | — | Desktop startup failed |
 | `app.internal` | 500 | app | `error.app.internal` | — | Application internal error |
@@ -23,6 +32,13 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `budget.tokens` | 409 | fusion | `error.budget.tokens` | — | The user-specified token limit was reached |
 | `fusion.detail.inference` | 502 | fusion | `error.fusion.detail.inference` | — | Evidence request failed |
 | `fusion.detail.protocol` | 502 | fusion | `error.fusion.detail.protocol` | — | Evidence response did not match the requested protocol |
+| `fusion.native.checkpoint` | 507 | fusion | `error.fusion.native.checkpoint` | — | A tool or evidence checkpoint failed. The native turn was stopped. |
+| `fusion.native.context` | 422 | fusion | `error.fusion.native.context` | — | The saved native context is invalid. The original history was retained. |
+| `fusion.native.handoff` | 507 | fusion | `error.fusion.native.handoff` | — | The handoff evidence could not be saved. Compact the conversation and try again. |
+| `fusion.native.inactive` | 409 | fusion | `error.fusion.native.inactive` | — | The private tool bridge requires an active Fusion session. |
+| `fusion.native.legacy_limit` | 409 | fusion | `error.fusion.native.legacy_limit` | — | The old token limit cannot be applied to the native seat. Start a Fusion session without a fixed token limit. |
+| `fusion.native.steer_unknown` | 502 | fusion | `error.fusion.native.steer_unknown` | — | Steering delivery is uncertain. The message was not sent again. |
+| `fusion.native.unavailable` | 503 | fusion | `error.fusion.native.unavailable` | — | The native seat is unavailable. No substitute model was selected. |
 | `fusion.observer.repeat` | 409 | fusion | `error.fusion.observer.repeat` | — | Expert paused after repeated identical calls |
 | `fusion.observer.stuck` | 409 | fusion | `error.fusion.observer.stuck` | — | Expert paused because progress has stalled |
 | `fusion.order.lost_run` | 502 | fusion | `error.fusion.order.lost_run` | — | Expert execution was interrupted |

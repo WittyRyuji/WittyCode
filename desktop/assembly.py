@@ -38,7 +38,7 @@ from core.session.record.history import ConversationHistory
 from desktop.setting.managed_test_hook import MANAGED_TEST_HOOK
 from desktop.ui.panel.memory_view import MemoryBridge
 from core.provider.acp import side as devin_side
-from core.fusion.title import draft_request as harness_title_request
+from core.harness.title import draft_request as harness_title_request
 from core.extension.skill_marketplace import SkillMarketplace
 from core.provider.discovery import ModelSources
 from desktop.setting.devin_panel import DevinPanel
