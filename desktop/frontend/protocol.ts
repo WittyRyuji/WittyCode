@@ -77,8 +77,6 @@ export interface SettingsView {
   fusionLight?: string;
   fusionReasoning?: Record<string, string>;
   fusionPreference?: number;
-  fusionMaxCalls?: number;
-  fusionMaxTokens?: number;
   fusionMaxSeconds?: number;
   fusionMaxSecondsAdaptive?: boolean;
   /** per-delegation step band shared by all experts; each side is adaptive or the remembered number; missing on an older sender: 16/adaptive, 32/adaptive */
@@ -484,7 +482,6 @@ export interface Calls {
   "experts.delete": { params: { stableId: string }; result: ExpertCatalogView };
   "fusion.transferExpert": { params: { id: string; agentId: string; model: string; role: "worker" | "light" }; result: { ok: boolean; agentId: string } };
   "fusion.resumeExpert": { params: { id: string; agentId: string }; result: { ok: boolean } };
-  "fusion.updateBudget": { params: { id: string; maxCalls: number; maxTokens: number; acceptUnknown: boolean }; result: { ok: boolean } };
   "fusion.authorizeModel": { params: { id: string; model: string }; result: { ok: boolean } };
   "fusion.changeMain": { params: { id: string; model: string }; result: { ok: boolean } };
   /** A file the conversation named, for the side panel; `path` as the model wrote it (relative to the project, an optional

@@ -395,14 +395,7 @@ class SubmittedTurn:
                 and session.active_team is not None
                 and end.reason in ("done", "plan")
             ):
-                session.slot.dispatch.keep()
-                if session.active_team.registry.policy.max_tokens:
-                    # With a finite budget, keep the original reservation: the next turn waits for title usage.
-                    session.active_team.metrics.settle(turn, session.usage)
-                    if task := session.team.title.start(turn, model):
-                        await task
-                else:
-                    session._model_progress()  # A successful prompt need not emit a progress event.
+                session._model_progress()  # A successful prompt need not emit a progress event.
         finally:
             await settle(session, turn)
             session.refresh_context()

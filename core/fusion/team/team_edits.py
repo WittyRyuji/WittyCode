@@ -26,13 +26,12 @@ class TeamEdits:
         current: Callable[[], bool],
         available: Callable[[str], bool],
         load_archive: Callable[[str], Awaitable[Any]],
-        known_tokens: Callable[[], int],
         checkpoint: Callable[[], None],
         changed: Callable[[], None],
         added: Callable[[Expert], None],
     ) -> None:
         self.registry, self._current, self._available = registry, current, available
-        self._load, self._tokens = load_archive, known_tokens
+        self._load = load_archive
         self._checkpoint, self._changed, self._added = checkpoint, changed, added
 
     def _ready(self) -> None:
@@ -85,31 +84,6 @@ class TeamEdits:
             raise
         self._changed()
         return True
-
-    def update_budget(self, calls: int, tokens: int, *, accept_unknown: bool) -> None:
-        self._ready()
-        policy = self.registry.policy
-        if (
-            type(calls) is not int
-            or not policy.max_calls <= calls <= 1000
-            or type(tokens) is not int
-            or not max(1, policy.max_tokens, self._tokens()) <= tokens <= 2**53 - 1
-            or type(accept_unknown) is not bool
-            or (self.registry.unmetered and not accept_unknown)
-        ):
-            raise FusionError(
-                "Budget changes must cover known usage and acknowledge unknown usage."
-            )
-        unknown = self.registry.unmetered
-        self.registry.policy = replace(policy, max_calls=calls, max_tokens=tokens)
-        if accept_unknown:
-            self.registry.unmetered = False
-        try:
-            self._checkpoint()
-        except BaseException:
-            self.registry.policy, self.registry.unmetered = policy, unknown
-            raise
-        self._changed()
 
     async def resume_expert(self, agent_id: str) -> bool:
         self._ready()

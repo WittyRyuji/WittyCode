@@ -74,8 +74,10 @@
       ]
     },
     "F11": {
-      "state": "pending",
-      "cases": []
+      "state": "partial",
+      "cases": [
+        "tests/fusion/test_budget_handoff.py"
+      ]
     },
     "F12": {
       "state": "partial",
@@ -495,6 +497,9 @@
       "test_logging_handler_captures_legacy_exceptions_without_their_messages",
       "test_rotation_and_seven_day_retention",
       "test_threads_and_host_helper_share_complete_json_lines"
+    ],
+    "tests/fusion/test_budget_handoff.py": [
+      "test_legacy_limits_are_not_grants_and_accounting_survives_a_rewrite"
     ],
     "tests/fusion/test_detail_protocol.py": [
       "test_dispatch_preserves_verified_negative_and_reuses_one_inventory",
@@ -2360,7 +2365,6 @@
       "test_a_spent_cap_skips_without_touching_the_responder",
       "test_a_turn_without_a_user_request_charges_the_pending_entry",
       "test_each_band_maps_its_default_and_cap",
-      "test_low_slider_respects_a_whole_round_call_budget",
       "test_the_default_stops_when_no_new_issue_remains",
       "test_the_fingerprint_follows_the_user_request_not_the_topic",
       "test_the_ledger_never_stores_the_users_words",
@@ -2697,7 +2701,6 @@
     "tests/test_fusion_registry.py": [
       "test_changed_scope_link_does_not_silently_reassign_a_module",
       "test_malformed_fusion_archive_never_opens_as_an_ordinary_session",
-      "test_no_retry_of_unfinished_work_after_restore_and_budget_is_enforced",
       "test_policy_pins_the_main_and_authorises_only_configured_models",
       "test_registry_round_trips_identity_and_new_attempts_and_loads_legacy",
       "test_registry_round_trips_owner_and_budget_without_cross_session_reuse",
@@ -2727,13 +2730,11 @@
     ],
     "tests/test_fusion_runtime.py": [
       "test_app_settings_start_fusion_explicitly_and_pin_the_main",
-      "test_budget_extension_requires_explicit_acknowledgement_of_unknown_usage",
       "test_explicit_main_model_change_preserves_session_and_never_falls_back",
       "test_fixed_main_model_cannot_be_changed_without_leaving_fusion",
       "test_fusion_injects_changed_project_rules_before_the_next_request",
       "test_incomplete_model_response_never_starts_an_expert",
-      "test_rule_change_stops_remaining_tools_before_injecting_the_new_rule",
-      "test_unknown_main_usage_blocks_automatic_delegation_and_further_requests"
+      "test_rule_change_stops_remaining_tools_before_injecting_the_new_rule"
     ],
     "tests/test_fusion_session_driver.py": [
       "test_managed_plan_uses_the_actual_team_roster_and_quality_without_a_model_call",
@@ -2754,8 +2755,7 @@
       "test_main_only_change_keeps_all_34_experts_and_session_authorisations",
       "test_refresh_failure_never_sends_message_or_changes_policy",
       "test_running_turn_keeps_policy_and_queued_turn_applies_latest",
-      "test_stopping_preset_cleanup_returns_the_prepared_message_and_settles_send",
-      "test_summary_unknown_usage_survives_policy_replacement_and_blocks_legacy_budget"
+      "test_stopping_preset_cleanup_returns_the_prepared_message_and_settles_send"
     ],
     "tests/test_fusion_sharing_runtime.py": [
       "test_pointer_sharing_only_allows_facts_and_always_allows_own_and_map"
@@ -2800,12 +2800,11 @@
     ],
     "tests/test_fusion_titles.py": [
       "test_api_fusion_main_uses_its_provider_without_a_plan_account",
-      "test_api_title_failure_only_locks_a_finite_budget_if_it_could_have_spent_tokens",
       "test_guarded_devin_main_titles_with_the_same_native_model",
       "test_legacy_devin_question_is_not_resent_to_the_new_main_for_naming",
       "test_legacy_untitled_fusion_is_only_named_when_a_user_sends_again",
-      "test_main_title_precedes_main_and_uses_the_fusion_budget",
-      "test_optional_title_respects_names_and_budget_without_failing_the_main_turn",
+      "test_main_title_precedes_main_and_counts_usage_once",
+      "test_optional_title_respects_names_without_failing_the_main_turn",
       "test_slow_title_does_not_block_a_second_turn_or_overwrite_a_later_choice"
     ],
     "tests/test_fusion_v12_contract.py": [
@@ -2842,7 +2841,6 @@
       "test_a_done_mark_after_a_failed_check_is_not_accepted_but_checked_again",
       "test_a_goal_sent_first_waits_for_its_new_session_and_refuses_a_closed_one",
       "test_a_manual_stop_ends_the_goal_and_keeps_it_for_an_explicit_resume",
-      "test_an_exhausted_budget_stops_the_goal_and_is_never_raised_here",
       "test_an_unrecoverable_failure_or_a_dead_session_never_goes_on",
       "test_an_unsaved_turn_neither_accepts_nor_continues",
       "test_old_checkpoints_load_and_a_new_one_keeps_the_state",

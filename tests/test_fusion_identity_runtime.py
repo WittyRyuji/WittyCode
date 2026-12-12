@@ -69,7 +69,6 @@ async def _fusion(tmp_path, *, active=("brief",), max_seconds=30):
                 MAIN,
                 (WORKER,),
                 LIGHT,
-                0,
                 max_seconds=max_seconds,
                 preference=25,
                 reasoning={f"worker:{WORKER}": "medium"},

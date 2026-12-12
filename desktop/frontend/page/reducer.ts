@@ -77,8 +77,6 @@ export interface LiveData {
   fusionLight: string;
   fusionReasoning: Record<string, string>;
   fusionPreference: number;
-  fusionMaxCalls: number;
-  fusionMaxTokens: number;
   fusionMaxSeconds: number;
   fusionMaxSecondsAdaptive: boolean;
   /** per-delegation step band shared by all experts; each side is adaptive or the remembered number */
@@ -191,8 +189,6 @@ export function emptyLiveData(theme: ThemeChoice = "system", fontScale: FontScal
     fusionLight: "",
     fusionReasoning: {},
     fusionPreference: 50,
-    fusionMaxCalls: 8,
-    fusionMaxTokens: 500000,
     fusionMaxSeconds: 900,
     fusionMaxSecondsAdaptive: true,
     fusionStepsMin: 16,
@@ -302,8 +298,6 @@ export function settingsFields(v: SettingsView): Partial<LiveData> {
     fusionLight: (v.fusionLights ?? (v.fusionLight ? [v.fusionLight] : []))[0] ?? "",
     fusionReasoning: v.fusionReasoning ?? {},
     fusionPreference: v.fusionPreference ?? 50,
-    fusionMaxCalls: v.fusionMaxCalls ?? 8,
-    fusionMaxTokens: v.fusionMaxTokens ?? 500000,
     fusionMaxSeconds: v.fusionMaxSeconds ?? 900,
     fusionMaxSecondsAdaptive: v.fusionMaxSecondsAdaptive ?? (v.fusionMaxSeconds === undefined),
     fusionStepsMin: v.fusionStepsMin ?? 16,

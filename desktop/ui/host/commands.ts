@@ -168,7 +168,6 @@ export const commands = {
   "experts.delete": fields({ stableId: text }),
   "fusion.transferExpert": fields({ id: text, agentId: text, model: text, role: oneOf("worker", "light") }),
   "fusion.resumeExpert": fields({ id: text, agentId: text }),
-  "fusion.updateBudget": fields({ id: text, maxCalls: number, maxTokens: number, acceptUnknown: flag }),
   "fusion.authorizeModel": fields({ id: text, model: text }),
   "fusion.changeMain": fields({ id: text, model: text }),
 };

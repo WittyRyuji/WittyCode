@@ -36,7 +36,6 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `fusion.native.context` | 422 | fusion | `error.fusion.native.context` | — | The saved native context is invalid. The original history was retained. |
 | `fusion.native.handoff` | 507 | fusion | `error.fusion.native.handoff` | — | The handoff evidence could not be saved. Compact the conversation and try again. |
 | `fusion.native.inactive` | 409 | fusion | `error.fusion.native.inactive` | — | The private tool bridge requires an active Fusion session. |
-| `fusion.native.legacy_limit` | 409 | fusion | `error.fusion.native.legacy_limit` | — | The old token limit cannot be applied to the native seat. Start a Fusion session without a fixed token limit. |
 | `fusion.native.steer_unknown` | 502 | fusion | `error.fusion.native.steer_unknown` | — | Steering delivery is uncertain. The message was not sent again. |
 | `fusion.native.unavailable` | 503 | fusion | `error.fusion.native.unavailable` | — | The native seat is unavailable. No substitute model was selected. |
 | `fusion.observer.repeat` | 409 | fusion | `error.fusion.observer.repeat` | — | Expert paused after repeated identical calls |

@@ -42,7 +42,7 @@ def test_work_order_expert_writer_reader_symmetry(tmp_path, seat, role, model, s
     """Use the production assignment and completion path for every writable work-order seat."""
 
     registry = FusionRegistry(
-        tmp_path, Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:light", 0)
+        tmp_path, Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:light")
     )
     expert = registry.assign_workstream(
         "Synthetic check", (), model, role, seat=seat, stage="work_order"
@@ -55,7 +55,6 @@ def test_work_order_expert_writer_reader_symmetry(tmp_path, seat, role, model, s
     restored = FusionRegistry.from_json(tmp_path, json.loads(json.dumps(raw)))
     if status == "running":
         assert restored.agents[expert.id].status == "interrupted"
-        assert restored.unmetered and restored.had_unknown
     else:
         assert restored.to_json() == raw
     assert restored.agents[expert.id].role == role
@@ -65,7 +64,7 @@ def test_retired_l1_check_survives_main_model_change(tmp_path):
     """Generate retirement through the actual policy-edit writer, not a hand-edited archive."""
 
     registry = FusionRegistry(
-        tmp_path, Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:light", 0)
+        tmp_path, Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:light")
     )
     expert = registry.assign_workstream(
         "Historical check", (), "chatgpt:main", "main", seat="L1", stage="work_order"
@@ -87,7 +86,7 @@ def test_l1_check_archive_opens_in_a_fresh_process_without_writing(tmp_path):
     from core.session.record.store import SessionStore
 
     registry = FusionRegistry(
-        tmp_path, Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:light", 0)
+        tmp_path, Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:light")
     )
     registry.assign_workstream(
         "Synthetic check", (), "chatgpt:main", "main", seat="L1", stage="work_order"
@@ -127,7 +126,6 @@ def test_policy_writer_reader_symmetry():
         "chatgpt:main",
         ("chatgpt:worker", "api:demo:worker"),
         "chatgpt:light",
-        0,
         lights=("chatgpt:light", "devin:small"),
     )
     assert Policy.from_json(json.loads(json.dumps(policy.to_json()))) == policy
@@ -157,7 +155,7 @@ def test_restore_reports_the_failed_stage_without_rewriting_the_archive(tmp_path
             ident = "a" * 32
             save_conversation(engine, project, ident, "Synthetic history")
             saved = engine.sessions.load(ident)
-            registry = FusionRegistry(project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, 0))
+            registry = FusionRegistry(project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL))
             registry.assign_workstream(
                 "Synthetic check", (), MODEL, "main", seat="L1", stage="work_order"
             )

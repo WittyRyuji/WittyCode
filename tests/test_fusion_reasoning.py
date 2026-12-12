@@ -46,7 +46,7 @@ def test_global_and_saved_worker_pools_preserve_order_and_reject_oversized_updat
         OTHER_MODEL,
     ]
     assert settings_from_dict({"fusion_workers": []}).fusion_workers == []
-    policy = Policy(MODEL, (MODEL, OTHER_MODEL), OTHER_MODEL, 0)
+    policy = Policy(MODEL, (MODEL, OTHER_MODEL), OTHER_MODEL)
     assert Policy.from_json(policy.to_json()).workers == (MODEL, OTHER_MODEL)
 
     async def go():
@@ -70,7 +70,7 @@ def test_global_and_saved_worker_pools_preserve_order_and_reject_oversized_updat
 def test_settings_and_policy_copy_and_round_trip_per_model_efforts():
     levels = {MODEL: "high", OTHER_MODEL: "low", "api:demo:small": "off", "devin:demo": "dynamic"}
     restored = settings_from_dict({"fusion_reasoning": levels})
-    policy = Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, 0, reasoning=levels)
+    policy = Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, reasoning=levels)
     levels[MODEL] = "low"
     assert restored.fusion_reasoning[MODEL] == policy.reasoning[MODEL] == "high"
     assert settings_from_dict(settings_to_dict(restored)).fusion_reasoning == policy.reasoning
@@ -87,7 +87,7 @@ def test_settings_and_policy_copy_and_round_trip_per_model_efforts():
 def test_invalid_saved_efforts_do_not_reach_a_policy(value):
     assert settings_from_dict({"fusion_reasoning": value}).fusion_reasoning == {}
     with pytest.raises(FusionError):
-        Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, 0, reasoning=value)
+        Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, reasoning=value)
 
 
 def test_setting_validates_supported_levels_before_saving_and_can_clear(tmp_path, monkeypatch):

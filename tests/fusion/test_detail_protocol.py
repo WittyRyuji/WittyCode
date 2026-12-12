@@ -8,7 +8,6 @@
 # --------------------------------------------------------------------------
 
 import asyncio
-from dataclasses import replace
 import json
 import os
 import subprocess
@@ -37,7 +36,6 @@ def test_protocol_correction_reuses_read_evidence_and_safe_diagnostics(tmp_path,
     async def run():
         async with _fusion(tmp_path, active=("v3",)) as (main, fake):
             registry = main.active_team.registry
-            registry.policy = replace(registry.policy, max_calls=0, max_tokens=0)
             (main.project / "inventory").write_text("items = 4\n", encoding="utf-8")
             fact = {"path": "inventory", "line": 1, "fact": "items = 4"}
             fake.script(
@@ -76,7 +74,6 @@ def test_truncated_stream_can_correct_and_exhausted_corrections_remain_unknown(t
     async def run():
         async with _fusion(tmp_path, active=("v3",)) as (main, fake):
             registry = main.active_team.registry
-            registry.policy = replace(registry.policy, max_calls=0, max_tokens=0)
             (main.project / "file").write_text("value = 2", encoding="utf-8")
             fact = {"path": "file", "line": 1, "fact": "value = 2"}
             fake.script(
@@ -296,7 +293,6 @@ def test_dispatch_preserves_verified_negative_and_reuses_one_inventory(tmp_path,
     async def run():
         async with _fusion(tmp_path, active=("v3",)) as (main, fake):
             registry = main.active_team.registry
-            registry.policy = replace(registry.policy, max_calls=0, max_tokens=0)
             (main.project / "file").write_text("present", encoding="utf-8")
             calls, original = [], detail_query.project_files
 
@@ -336,8 +332,6 @@ def test_dispatch_preserves_verified_negative_and_reuses_one_inventory(tmp_path,
 def test_single_success_does_not_hide_other_unresolved_questions(tmp_path):
     async def run():
         async with _fusion(tmp_path, active=("v3",)) as (main, fake):
-            registry = main.active_team.registry
-            registry.policy = replace(registry.policy, max_calls=0, max_tokens=0)
             (main.project / "file").write_text("present", encoding="utf-8")
 
             def question(qid):

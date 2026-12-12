@@ -212,11 +212,7 @@ class TaskAssembly:
                 for agent in agents
             ],
             "calls_used": registry.calls,
-            "max_calls": registry.policy.max_calls or None,
             "expert_tokens": registry.tokens,
-            "max_tokens": registry.policy.max_tokens or None,
-            "usage_unknown": registry.unmetered,
-            "historical_usage_unknown": registry.had_unknown,
         }
         if saved.plan.get("status") == "approved":
             data["approved_plan"] = saved.plan.get("text", "")

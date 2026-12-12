@@ -224,7 +224,7 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
                 "done",
                 "failed",
             ] and "[drop-wire]" in str(main.saved.items)
-            assert not main.archive_mirror.broken and main.active_team.registry.had_unknown
+            assert not main.archive_mirror.broken
             row = "cg:" + main.session_id
             await core.call("session.close", {"id": cid})
             await until(lambda: main.state.value == "closed")

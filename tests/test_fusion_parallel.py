@@ -35,7 +35,7 @@ def task(name, paths):
 
 
 def test_workstream_spans_files_reuses_context_and_round_trips(tmp_path):
-    registry = FusionRegistry(tmp_path, Policy(MAIN, (WORKER,), WORKER, 0))
+    registry = FusionRegistry(tmp_path, Policy(MAIN, (WORKER,), WORKER))
     first = registry.assign_workstream(
         "Login flow", ("frontend/login.ts", "desktop/auth.py"), WORKER, "worker"
     )
@@ -61,7 +61,7 @@ def test_workstream_spans_files_reuses_context_and_round_trips(tmp_path):
 
 
 def test_concurrent_writers_conflicts_and_restored_incomplete_work(tmp_path):
-    registry = FusionRegistry(tmp_path, Policy(MAIN, (WORKER,), WORKER, 0))
+    registry = FusionRegistry(tmp_path, Policy(MAIN, (WORKER,), WORKER))
     a = registry.assign_workstream("Login", ("frontend/auth", "desktop/auth.py"), WORKER, "worker")
     b = registry.assign_workstream("Icons", ("frontend/icons",), WORKER, "worker")
     conflict = registry.assign_workstream(
@@ -86,7 +86,7 @@ def test_concurrent_writers_conflicts_and_restored_incomplete_work(tmp_path):
 
 
 def test_legacy_module_archive_and_transferred_owner_can_adopt_a_workstream(tmp_path):
-    registry = FusionRegistry(tmp_path, Policy(MAIN, (MAIN, WORKER), WORKER, 0))
+    registry = FusionRegistry(tmp_path, Policy(MAIN, (MAIN, WORKER), WORKER))
     old = registry.assign("src/auth", WORKER, "worker")
     archive = registry.to_json()
     archive["version"] = 1
@@ -171,7 +171,7 @@ def test_acp_main_pushes_two_independent_work_orders_that_run_together(tmp_path)
                 )
             )["id"]
             main = core.sessions[cid].controller
-            main.team.enable(Policy("devin:swe-2-high", (WORKER,), WORKER, 0))
+            main.team.enable(Policy("devin:swe-2-high", (WORKER,), WORKER))
             evidence = "Deliver the two independent module reports."
             (main.project / "evidence.txt").write_text(evidence, encoding="utf-8")
             fake.script(

@@ -19,7 +19,7 @@ from tests.chatgpt_support import finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, say
 from tests.test_fusion_identity_runtime import _brief, _fusion, _turn
 
-POLICY = Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 5)
+POLICY = Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna")
 LEGACY = {"scope": "src", "model": "chatgpt:gpt-6-luna", "role": "worker", "task": "Inspect."}
 DRIVE_COUNTS = {
     "shared_hits",

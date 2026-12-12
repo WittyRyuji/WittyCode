@@ -12,11 +12,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import contextlib
 import json
 from dataclasses import replace
 from typing import Any
-from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import Finished, Usage
 from core.provider.sources import GUARDED
 from core.harness import compact
@@ -118,7 +116,6 @@ async def compact_turn(
                 fusion.metrics.summary_request(
                     source.session_id, response is not None and response.usage is not None
                 )
-                fusion.budget.record_request(response, failed)
             entry = source._trace.record(request, response, seconds, failed)
             entry["kind"] = "summary"
             source.saved.requests.append(entry)
@@ -128,21 +125,6 @@ async def compact_turn(
     from core.harness.side_stream import seat_stream
 
     stream = seat_stream(source, model, native=native_stream)
-
-    async def summary_stream(request: dict[str, Any]):
-        if fusion is not None:
-            estimate = compact.estimate_items(request.get("input") or ()) + compact.estimate_text(
-                str(request.get("instructions") or "")
-            )
-            try:
-                fusion.budget.check(estimate)
-            except ValueError as error:
-                raise ChatGPTError(
-                    "Fusion 预算不足或用量未知，已暂停摘要请求。", code="fusion_budget"
-                ) from error
-        async with contextlib.aclosing(stream(request)) as events:
-            async for event in events:
-                yield event
 
     def thinking():
         source.transcript.set_working_state("thinking")
@@ -158,7 +140,7 @@ async def compact_turn(
         current=lambda: source._turn is owner,
         thinking=thinking,
         model=model,
-        stream=summary_stream if fusion is not None else stream,
+        stream=stream,
         effort=summary_effort(info),
         target=target,
         fixed=fixed,

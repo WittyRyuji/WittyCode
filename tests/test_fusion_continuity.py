@@ -18,7 +18,7 @@ from core.session.meter.token_count import UsageLedger
 
 def test_retained_usage_belongs_to_one_registry_and_never_counts_the_previous_main_again(tmp_path):
     main, worker = "chatgpt:main", "devin:worker"
-    registry = FusionRegistry(tmp_path, Policy(main, (worker,), worker, 3))
+    registry = FusionRegistry(tmp_path, Policy(main, (worker,), worker))
     expert = registry.assign("src/reports", worker, "worker")
     key = "agent:" + expert.id
     ledger = UsageLedger()

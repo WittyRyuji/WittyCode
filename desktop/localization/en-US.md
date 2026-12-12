@@ -163,7 +163,6 @@ error.fusion.native.context: "The saved native context is invalid. The original 
 error.fusion.native.handoff: "The handoff evidence could not be saved. Compact the conversation and try again."
 error.fusion.native.inactive: "The private tool bridge requires an active Fusion session."
 error.fusion.native.unavailable: "The native seat is unavailable. No substitute model was selected."
-error.fusion.native.legacy_limit: "The old token limit cannot be applied to the native seat. Start a Fusion session without a fixed token limit."
 error.budget.steps: "Expert round reached its step budget"
 error.budget.seconds: "Expert round reached its time budget"
 error.budget.tokens: "The user-specified token limit was reached"

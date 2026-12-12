@@ -244,33 +244,6 @@ def test_explicit_single_model_selection_takes_priority_over_changed_fusion_pres
     asyncio.run(go())
 
 
-def test_summary_unknown_usage_survives_policy_replacement_and_blocks_legacy_budget(tmp_path):
-    async def go():
-        core, fake, _, _, _ = await ready_core(tmp_path)
-        try:
-            cid, main = await open_fusion(core, tmp_path)
-            main.active_team.registry.policy = replace(
-                main.active_team.registry.policy, max_tokens=5_000_000
-            )
-            main.active_team.checkpoint()
-            fake.script(say("Initial result."))
-            await core.call("session.send", {"id": cid, "text": "Initial"})
-            await finish_turn(main)
-            await configure(core, main=LUNA)
-            summary = say("Initial result summary.")
-            summary[-1]["response"]["usage"] = None
-            fake.script(summary, say("Must not request the target model."))
-            with pytest.raises(AppError, match="Fusion"):
-                await core.call("session.send", {"id": cid, "text": "Next"})
-            assert main.active_team.registry.unmetered and main.active_team.registry.had_unknown
-            assert main.saved.fusion["unmetered"] and len(fake.requests) == 2
-            assert main.model == "gpt-6.1-sol" and len(main.saved.turns) == 1
-        finally:
-            await core.shutdown()
-
-    asyncio.run(go())
-
-
 @pytest.mark.parametrize("target_images", [False, True])
 def test_image_support_is_checked_against_destination_not_old_fusion_main(
     tmp_path, monkeypatch, target_images

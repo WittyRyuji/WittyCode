@@ -307,7 +307,7 @@ def test_sidebar_refreshes_legacy_fusion_rows_and_hydrates_the_refreshed_cache(t
                 save_conversation(engine, project, native, native)
                 saved = engine.sessions.load(native)
                 saved.fusion = FusionRegistry(
-                    project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, max_calls=0)
+                    project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL)
                 ).to_json()
                 if native == "paused":
                     saved.fusion["enabled"] = False

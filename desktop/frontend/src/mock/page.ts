@@ -101,8 +101,6 @@ export function mockData(): LiveData {
     fusionLight: "",
     fusionReasoning: {},
     fusionPreference: 50,
-    fusionMaxCalls: 8,
-    fusionMaxTokens: 500000,
     fusionMaxSeconds: 900,
     fusionMaxSecondsAdaptive: true,
     fusionStepsMin: 16,
@@ -314,7 +312,6 @@ export function previewCommands({ setState: set, getState: get }: StoreApi<Store
     closeAgent: () => set({ agentPanel: null, agentTurns: [] }),
     transferFusionExpert: () => get().say("（演示）已确认转交。"),
     resumeFusionExpert: () => get().say("（演示）已允许继续。"),
-    updateFusionBudget: () => get().say("（演示）已调整会话预算。"),
     authorizeFusionModel: () => get().say("（演示）已授权工作模型。"),
     changeFusionMain: () => get().say("（演示）已更换主模型。"),
     openFile: (ref, how = "panel") => {

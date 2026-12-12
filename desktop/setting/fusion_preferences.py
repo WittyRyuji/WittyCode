@@ -57,8 +57,6 @@ def view(settings: AppSettings) -> dict:
         "fusionLight": lights[0] if lights else "",
         "fusionReasoning": dict(settings.fusion_reasoning),
         "fusionPreference": settings.fusion_preference,
-        "fusionMaxCalls": settings.fusion_max_calls,
-        "fusionMaxTokens": settings.fusion_max_tokens,
         "fusionMaxSeconds": settings.fusion_max_seconds,
         "fusionMaxSecondsAdaptive": settings.fusion_max_seconds_adaptive,
         "fusionStepsMin": settings.fusion_steps_min,
@@ -128,10 +126,6 @@ async def apply(
         s.fusion_reasoning = levels
     elif key == "fusionPreference" and type(value) is int and 0 <= value <= 100:
         s.fusion_preference = value
-    elif key == "fusionMaxCalls" and type(value) is int and 1 <= value <= 1000:
-        s.fusion_max_calls = value
-    elif key == "fusionMaxTokens" and type(value) is int and 1 <= value <= 2**53 - 1:
-        s.fusion_max_tokens = value
     elif key == "fusionMaxSeconds":
         pair = {"seconds": value, "adaptive": False} if type(value) is int else value
         if not (

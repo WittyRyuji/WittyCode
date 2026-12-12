@@ -16,7 +16,6 @@ from core.error.base import WittyError
 from core.provider.sources import GUARDED, native_model
 from core.fusion.discussion.detail_evidence import ReadEvidence
 from core.fusion.discussion.detail_query import DECLARATION, REPLY_CHARS, DetailQuery, decode
-from core.harness import compact
 from core.harness.side_stream import request as side_request, seat_stream
 from core.prompt.input import user_message
 from core.provider.inference import build_request
@@ -70,7 +69,6 @@ async def investigate(main, level, question, dependencies, *, queries=None):
         )
 
     def charged(request, response, seconds, failed):
-        team.budget.record_request(response, failed)
         if response and response.usage is not None:
             main._add_usage(response.usage, measures_context=False, counts_speed=False, model=model)
         main.checkpoints.schedule()
@@ -98,14 +96,6 @@ async def investigate(main, level, question, dependencies, *, queries=None):
             for _ in range(8):
                 if not live():
                     return unknown("The turn stopped or changed")
-                policy = team.registry.policy
-                if policy.max_tokens:
-                    # These stream adapters do not guarantee a hard upper bound on billed output.
-                    return unknown(
-                        "Cannot reserve a guaranteed token bound for this investigation backend"
-                    )
-                if policy.max_calls and team.registry.calls >= policy.max_calls:
-                    return unknown("Fusion call limit reached")
                 request = build_request(
                     model=model,
                     instructions=_INSTRUCTIONS,
@@ -113,10 +103,6 @@ async def investigate(main, level, question, dependencies, *, queries=None):
                     tools=[DECLARATION],
                     reasoning=effort,
                     shape=main.manager.shape,
-                )
-                team.budget.check(
-                    compact.estimate_items(history)
-                    + compact.fixed_tokens(_INSTRUCTIONS, [DECLARATION], main.manager.shape)
                 )
                 team.registry.calls += 1
                 usage_record = []

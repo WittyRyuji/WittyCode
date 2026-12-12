@@ -61,7 +61,6 @@ class FusionPanel:
             "fusion.transferExpert": self.transfer,
             "fusion.changeMain": self.change_main,
             "fusion.authorizeModel": self.authorize,
-            "fusion.updateBudget": self.budget,
             "fusion.resumeExpert": self.resume,
         }
 
@@ -146,25 +145,6 @@ class FusionPanel:
             return {"ok": edits.authorize_worker(model)}
         except FusionError as error:
             raise AppError("模型当前不可用，或本会话的工作模型池已满。") from error
-
-    async def budget(self, params: dict) -> dict:
-        unknown = params.get("acceptUnknown", False)
-        team = await self._team(
-            params,
-            valid=type(unknown) is bool
-            and all(type(params.get(key)) is int for key in ("maxCalls", "maxTokens")),
-        )
-        if team is None:
-            raise AppError("会话未就绪，暂时不能调整 Fusion 预算。")
-        if team.session.first_title.running or team.handle.team.title.running:
-            raise AppError("正在记录会话标题的用量，请稍后再调整预算。")
-        try:
-            team.runtime.settings.edits(team.ready).update_budget(
-                params.get("maxCalls"), params.get("maxTokens"), accept_unknown=unknown
-            )
-        except FusionError as error:
-            raise AppError("预算不能低于原上限或已知用量；存在未知用量时须明确确认。") from error
-        return {"ok": True}
 
     async def resume(self, params: dict) -> dict:
         expert = params.get("agentId")

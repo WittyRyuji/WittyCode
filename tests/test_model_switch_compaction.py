@@ -380,7 +380,7 @@ def test_acp_handoff_never_retains_image_payloads_and_respects_summary_boundary(
             ]
             if summarised:
                 main.saved.compaction = {"upto": 1, "summary": "COMPACTED_IMAGE_CONTEXT", "at": 1}
-            main.team.enable(Policy("devin:swe-2-high", (LUNA,), LUNA, 0))
+            main.team.enable(Policy("devin:swe-2-high", (LUNA,), LUNA))
             assert main.send_prompt("Continue from the handoff")
             await finish_turn(main, timeout=30)
             assert main.saved.turns[-1].status == "done", main.saved.turns[-1].error

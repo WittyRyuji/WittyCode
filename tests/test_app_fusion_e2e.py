@@ -514,11 +514,7 @@ def test_configure_and_start_fusion_with_a_local_fake(tmp_path, monkeypatch):
             assert len(rig.plan.requests) == 13 and len(main.agents) == 1
             assert all(view.record.status == "done" for view in main.agents.values())
             assert not await rig.exists(".fusion-budget")
-            assert (
-                main.active_team.registry.policy.max_calls,
-                main.active_team.registry.policy.max_tokens,
-                main.active_team.registry.policy.preference,
-            ) == (0, 0, 100)
+            assert main.active_team.registry.policy.preference == 100
             assert "Work order task." in str(rig.plan.requests[9]["input"])
             await rig.click(".tab.current .tab-x")
             await rig.wait_text(".srow:not(.open) .stitle", title)

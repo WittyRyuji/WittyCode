@@ -186,7 +186,7 @@ def test_mode_switch_is_blocked_until_idle_with_no_pending_work(tmp_path, active
             conv = core.sessions[cid]
             main = conv.controller
             if active:
-                main.team.enable(Policy(SOL, (LUNA,), LUNA, 0))
+                main.team.enable(Policy(SOL, (LUNA,), LUNA))
             if blocked == "running":
                 fake.script(("hold", "busy"))
                 await core.call("session.send", {"id": cid, "text": "Wait"})

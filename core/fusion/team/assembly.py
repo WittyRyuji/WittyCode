@@ -118,8 +118,6 @@ class FusionTeam:
         )
         self.budget = TeamBudget(
             registry=lambda: self.registry,
-            main_tokens=lambda: self.main_tokens,
-            main_usage=lambda: self.parent.usage,
             agents=lambda: self.agents,
             checkpoint=self.checkpoint,
         )
@@ -147,20 +145,6 @@ class FusionTeam:
         if expert is not None and expert.session_id == child.session_id:
             return ExpertWatch(self, expert)
         return None
-
-    def allows_title(self, estimate: int) -> bool:
-        if self.registry.policy.max_tokens and self.orders.driver.busy:
-            return False
-        try:
-            self.budget.check(estimate)
-        except FusionError:
-            return False
-        return True
-
-    def mark_title_unmetered(self) -> None:
-        self.registry.unmetered = self.registry.had_unknown = True
-        if self in (self.parent.active_team, self.parent.paused_team):
-            self.parent.saved.fusion.update(unmetered=True, hadUnknown=True)
 
     def _drive_root(self):
         return self.parent.manager.root.parent / "fusion-drive"

@@ -163,7 +163,6 @@ error.fusion.native.context: "原生会话检查点损坏，未继续；原历�
 error.fusion.native.handoff: "上下文交接证据无法保存，未发送请求；原历史保留，请先压缩后重试。"
 error.fusion.native.inactive: "私有工具桥需要已启用的 Fusion 会话。"
 error.fusion.native.unavailable: "原生席位当前不可用，未选择替代模型。"
-error.fusion.native.legacy_limit: "旧会话的 Token 上限无法约束原生席位；请新建无固定 Token 上限的 Fusion 会话。"
 error.budget.steps: "专家本轮已用完步数额度"
 error.budget.seconds: "专家本轮已用完时间额度"
 error.budget.tokens: "已达到用户指定的 Token 上限"

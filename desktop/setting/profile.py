@@ -155,10 +155,6 @@ class AppSettings:
     fusion_reasoning: dict[str, str] = field(default_factory=dict)
     """Role:page-model-id -> effort for new Fusion sessions; legacy per-model keys remain readable."""
     fusion_preference: int = 50
-    fusion_max_calls: int = (
-        8  # Legacy defaults are kept for settings compatibility, not applied to new sessions.
-    )
-    fusion_max_tokens: int = 500_000
     fusion_max_seconds: int = 900  # Remembered manual limit, not an adaptive ceiling.
     fusion_max_seconds_adaptive: bool = True
     fusion_steps_min: int = STEP_BUDGET_DEFAULT[0]
@@ -632,16 +628,6 @@ def settings_from_dict(raw: object) -> AppSettings:
         and not isinstance(raw.get("fusion_preference"), bool)
         and 0 <= raw["fusion_preference"] <= 100
         else defaults.fusion_preference,
-        fusion_max_calls=raw.get("fusion_max_calls")
-        if isinstance(raw.get("fusion_max_calls"), int)
-        and not isinstance(raw.get("fusion_max_calls"), bool)
-        and 1 <= raw["fusion_max_calls"] <= 1000
-        else defaults.fusion_max_calls,
-        fusion_max_tokens=raw.get("fusion_max_tokens")
-        if isinstance(raw.get("fusion_max_tokens"), int)
-        and not isinstance(raw.get("fusion_max_tokens"), bool)
-        and 1 <= raw["fusion_max_tokens"] <= 2**53 - 1
-        else defaults.fusion_max_tokens,
         fusion_max_seconds=seconds if has_seconds else defaults.fusion_max_seconds,
         fusion_max_seconds_adaptive=seconds_adaptive,
         fusion_steps_min=steps_min,

@@ -48,12 +48,11 @@ def turn(text="", tools=(), *, status=TurnStatus.DONE, blocks=(), prompts=()):
     return found
 
 
-def controller(*turns, team=None):
+def controller(*turns):
     return SimpleNamespace(
         transcript=SimpleNamespace(turns=list(turns)),
         state=SessionState.READY,
         reply_committed=lambda _turn: True,
-        active_team=team,
     )
 
 
@@ -138,18 +137,6 @@ def test_a_declined_or_unanswered_permission_waits_for_the_user():
     assert run.after_turn(
         controller(turn("Wrote it.", [tool("a")], prompts=[allowed])), require_receipt=True
     ).prompt
-
-
-def test_an_exhausted_budget_stops_the_goal_and_is_never_raised_here():
-    def exhausted():
-        raise RuntimeError("The Fusion token budget is exhausted")
-
-    team = SimpleNamespace(budget=SimpleNamespace(check=exhausted))
-    run = started()
-    step = run.after_turn(
-        controller(turn("Progress.", [tool("a")]), team=team), require_receipt=True
-    )
-    assert not step.prompt and "预算" in step.notice and run.active.reason == "budget"
 
 
 def test_rounds_that_repeat_the_same_verifiable_results_stop_for_lack_of_progress():

@@ -71,7 +71,7 @@ def enable_fusion(ctl, model):
     ctl.manager.settings.fusion_gates = {
         key: True for key in ("route", "v3", "brief", "report", "inject", "acceptance")
     }
-    ctl.team.enable(Policy(main=f"chatgpt:{model}", workers=(worker,), light=worker, max_calls=4))
+    ctl.team.enable(Policy(main=f"chatgpt:{model}", workers=(worker,), light=worker))
     assert ctl.model == model and not ctl.saved.prompt
 
 

@@ -26,7 +26,6 @@ from core.provider.sources import GROK_PREFIX, GUARDED
 from core.harness.native_summary import native_stream
 from core.harness.side_stream import seat_stream
 from core.provider.errors import classify
-from core.harness import compact
 from core.harness.diagnostics import MAX_RECORDS
 
 log = logging.getLogger(__name__)
@@ -166,10 +165,6 @@ async def generate(
         return None
     instructions = session_title.FIRST_SYSTEM if draft else session_title.SYSTEM
     items = [user_message(session_title.prompt(question, first=draft))]
-    if fusion is not None and not fusion.allows_title(
-        compact.estimate_items(items) + compact.estimate_text(instructions)
-    ):
-        return None
 
     native = model.startswith(GUARDED)
     request = controller.manager.prepare_request(
@@ -239,8 +234,6 @@ async def generate(
                 }
             )
             del controller.saved.requests[:-MAX_RECORDS]
-            if usage is None and fusion is not None:
-                fusion.mark_title_unmetered()
         if not draft:
             before = controller.saved.title
             if title and not session_title.is_default(title):

@@ -141,7 +141,6 @@ def _controller(
         "chatgpt:gpt-6.1-sol",
         ("chatgpt:gpt-6.1-sol",),
         "chatgpt:gpt-6-luna",
-        0,
         max_seconds=30,
         preference=preference,
         reasoning={},
@@ -149,7 +148,6 @@ def _controller(
     return SimpleNamespace(
         active_team=SimpleNamespace(
             registry=SimpleNamespace(policy=policy, calls=0),
-            budget=SimpleNamespace(check=lambda *a, **k: None, record_request=lambda *a, **k: None),
             experts=SimpleNamespace(reasoning_for=lambda *a, **k: None),
         ),
         _turn=SimpleNamespace(id=turn_id, user_block=SimpleNamespace(text=text), stopping=False),
@@ -195,22 +193,6 @@ def test_the_fingerprint_follows_the_user_request_not_the_topic(tmp_path):
     c = debate_bridge._request_key(_controller(tmp_path, "Another question entirely."))
     assert a == b and a != c and a.startswith("u:")
     assert debate_bridge._request_key(_controller(tmp_path, "   ")) is None
-
-
-def test_low_slider_respects_a_whole_round_call_budget(tmp_path):
-    from dataclasses import replace
-    from core.fusion.team.policy import FusionError
-
-    controller = _controller(tmp_path, preference=10)
-    registry = controller.active_team.registry
-    registry.policy = replace(registry.policy, max_calls=1)
-    calls = _script(controller, "challenge", _verdict(hypothesis="Check the cache."))
-    with pytest.raises(FusionError, match="Insufficient Fusion calls"):
-        asyncio.run(debate_bridge.discuss(controller, "Cache?"))
-    assert not calls and registry.calls == 0
-    registry.policy = replace(registry.policy, max_calls=2)
-    result = asyncio.run(debate_bridge.discuss(controller, "Cache?"))
-    assert result.rounds == 1 and len(calls) == registry.calls == 2
 
 
 def test_a_failed_seat_still_spent_the_round(tmp_path):

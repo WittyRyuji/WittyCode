@@ -17,7 +17,6 @@ from typing import Any
 
 from core.fusion.task.types import TaskContext
 from core.fusion.task.job_store import DomainError, encode, key, task_of, task_view
-from core.fusion.team.policy import FusionError
 from core.fusion.task.task_get_result import latest_result, total_usage
 from core.usage import Tokens
 
@@ -110,51 +109,22 @@ def task_budget(
 
 
 class TeamBudget:
-    """The team's token ledger. Execution reports usage facts; this decides whether a request fits."""
+    """Record known expert usage and expose each open session’s measurements."""
 
     def __init__(
         self,
         *,
         registry: Callable[[], Any],
-        main_tokens: Callable[[], int],
-        main_usage: Callable[[], Tokens | None],
         agents: Callable[[], Mapping[str, Any]],
         checkpoint: Callable[[], None],
     ) -> None:
-        self._registry, self._main_tokens, self._main_usage = registry, main_tokens, main_usage
+        self._registry = registry
         self._agents, self._checkpoint = agents, checkpoint
-
-    def known_tokens(self) -> int:
-        usage = self._main_usage()
-        return (
-            self._main_tokens()
-            + (usage.total if usage is not None else 0)
-            + self._registry().tokens
-        )
 
     def record_expert_usage(self, tokens: Tokens) -> None:
         """Count each provider usage event once, before another request or a handoff."""
         self._registry().tokens += tokens.total
         self._checkpoint()
-
-    def check(self, estimate: int = 0) -> None:
-        registry = self._registry()
-        limit = registry.policy.max_tokens
-        if not limit:
-            return
-        used = self.known_tokens()
-        reserve = min(8192, max(2048, estimate // 10)) if estimate else 0
-        if registry.unmetered or used + estimate + reserve > limit:
-            raise FusionError(
-                "The Fusion token budget is exhausted, insufficient for the next request, or usage is unknown."
-            )
-
-    def record_request(self, finished: Any, failed: bool) -> None:
-        registry = self._registry()
-        if registry.policy.max_tokens and (failed or finished is None or finished.usage is None):
-            registry.unmetered = True
-            registry.had_unknown = True
-            self._checkpoint()  # Persist uncertainty before any further tool or model request can run.
 
     def usage_series(self) -> dict[str, Tokens]:
         return {

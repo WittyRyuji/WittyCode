@@ -400,7 +400,7 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
         )  # An offline refresh must not erase the verified result.
         advisory = catalog_path(root).with_name(profiles.FRONTIERCODE_FILE)
         stored = advisory.read_bytes()
-        policy = Policy(MODEL, (MODEL, SWE), MODEL, 0, reasoning={f"worker:{SWE}": "max"})
+        policy = Policy(MODEL, (MODEL, SWE), MODEL, reasoning={f"worker:{SWE}": "max"})
         manager = SimpleNamespace(
             model_info=lambda model: SimpleNamespace(efforts=("medium", "max")), profile_root=root
         )
@@ -419,7 +419,7 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
         assert "not used for automatic ranking" in plan and cognition_benchmark.URL in plan
         for effort, expected in (("medium", "26.1%, $0.77"), (None, None), ("high", None)):
             fusion.registry.policy = Policy(
-                MODEL, (SWE,), MODEL, 0, reasoning={f"worker:{SWE}": effort} if effort else {}
+                MODEL, (SWE,), MODEL, reasoning={f"worker:{SWE}": effort} if effort else {}
             )
             plan = await team_snapshot(fusion, manager.profile_root)
             if expected:

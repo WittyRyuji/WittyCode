@@ -8,7 +8,6 @@
 # --------------------------------------------------------------------------
 import asyncio
 import json
-from dataclasses import replace
 
 import pytest
 
@@ -24,7 +23,6 @@ def test_production_question_reads_real_file_and_checks_its_own_receipt(tmp_path
     async def scenario():
         async with _fusion(tmp_path, active=("v3",)) as (main, fake):
             registry = main.active_team.registry
-            registry.policy = replace(registry.policy, max_tokens=0, max_calls=3)
             root = main.project
             (root / "inventory.py").write_text("items = 4\n", encoding="utf-8")
             fact = {"path": "inventory.py", "line": 2 if wrong else 1, "fact": "items = 4"}
@@ -38,14 +36,6 @@ def test_production_question_reads_real_file_and_checks_its_own_receipt(tmp_path
             assert len(fake.requests) == registry.calls == 2
             assert "items = 4" in json.dumps(fake.requests[1]["input"])
             assert all(req["tools"][0]["name"] == "detail_query" for req in fake.requests)
-            registry.policy = replace(registry.policy, max_calls=2)
-            assert (await investigate(main, level, q, []))["status"] == "unknown"
-            assert len(fake.requests) == 2
-            # A context-window hint is not an enforceable ceiling on billed tokens.
-            registry.policy = replace(registry.policy, max_calls=0, max_tokens=30000)
-            limited = await investigate(main, level, q, [])
-            assert limited["status"] == "unknown" and "token bound" in limited["unknown"][0]
-            assert len(fake.requests) == registry.calls == 2
 
     asyncio.run(scenario())
 

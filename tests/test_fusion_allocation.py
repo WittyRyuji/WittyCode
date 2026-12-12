@@ -68,7 +68,7 @@ def _item(**overrides):
 def _registry(tmp_path, preference=50):
     project = tmp_path / "project"
     project.mkdir(exist_ok=True)
-    return FusionRegistry(project, Policy(MAIN, (WORKER,), LIGHT, 0, preference=preference))
+    return FusionRegistry(project, Policy(MAIN, (WORKER,), LIGHT, preference=preference))
 
 
 def test_seal_derives_the_seat_from_the_session_preference():
@@ -420,7 +420,6 @@ async def _seats(tmp_path, *, active=("route", "brief", "v3"), preference=50, re
                 MAIN,
                 (WORKER,),
                 LIGHT,
-                0,
                 max_seconds=30,
                 preference=preference,
                 reasoning=reasoning or {},

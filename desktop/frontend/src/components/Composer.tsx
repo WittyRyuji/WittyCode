@@ -8,7 +8,7 @@ import { fusionEffort } from "../lib/fusionReasoning";
 import { CHATGPT_USAGE_URL, chatgptReady } from "../lib/chatgpt";
 import { LIVE } from "../mode";
 import { commandNamed, fromSkills, parseSlash, suggestions, unavailable, type Scene, type SlashCommand } from "../lib/commands";
-import type { Engine, Session, SessionSettings } from "../../types";
+import type { Engine, SessionSettings } from "../../types";
 import { AttachmentCard } from "./Attachments";
 import { buildModelMenu, type ModelMenuInput } from "./modelMenu";
 import { QueueStrip } from "./QueueStrip";
@@ -98,35 +98,6 @@ function Controls({ values, disabled, fixedModel, fusion, live, onChoose }: { va
       <Chip label="模式" extra="chip-mode" value={shown(MODES.find((r) => r.value === values.mode)?.label ?? values.mode)} disabled={disabled} items={pick("mode", MODES)} />
     </div>
   );
-}
-
-function FusionBudget({ session }: { session: Session }) {
-  const open = useStore((s) => s.openDialog);
-  const update = useStore((s) => s.updateFusionBudget);
-  const say = useStore((s) => s.say);
-  const policy = session.fusionPolicy;
-  if (!policy || (!policy.maxCalls && !policy.maxTokens)) return null;
-  const change = () => open({
-    title: "专家调用总上限", body: `目前已调用 ${policy.calls} 次，当前上限 ${policy.maxCalls} 次；只能提高或保持原上限。`,
-    confirmLabel: "下一步", onConfirm: () => undefined,
-    input: { value: String(policy.maxCalls), onSubmit: (rawCalls) => {
-      const calls = Number(rawCalls);
-      if (!Number.isSafeInteger(calls) || calls < policy.maxCalls || calls > 1000) return say("调用上限必须是不低于原值的整数，最多 1000 次。");
-      open({ title: "已知 Token 总上限", body: `已知用量 ${policy.knownTokens.toLocaleString()}，当前上限 ${policy.maxTokens.toLocaleString()}；未知用量不包含在内。`,
-        confirmLabel: "下一步", onConfirm: () => undefined,
-        input: { value: String(policy.maxTokens), onSubmit: (rawTokens) => {
-          const tokens = Number(rawTokens);
-          if (!Number.isSafeInteger(tokens) || tokens < Math.max(1, policy.maxTokens, policy.knownTokens)) return say("Token 上限不能低于原上限或已知用量。");
-          open({ title: "确认本会话预算？", noEnter: true, confirmLabel: "确认预算", onConfirm: () => update(session.id, calls, tokens, policy.unknown),
-            body: `专家调用上限 ${calls} 次，已知 Token 上限 ${tokens.toLocaleString()}。${policy.unknown || policy.hadUnknown ? "此前有未知用量，无法保证历史总额；确认表示你接受这一不确定性。" : "单次请求实际用量可能超过估算。"}确认不会自动启动任务。` });
-        } },
-      });
-    } },
-  });
-  return <button type="button" className="linkbtn fusion-budget" disabled={session.mark !== "ready"} onClick={change}
-    title={`专家调用 ${policy.calls}/${policy.maxCalls} · 已知 Token ${policy.knownTokens}/${policy.maxTokens}${policy.unknown || policy.hadUnknown ? " · 存在未知用量" : ""}`}>
-    {policy.unknown ? "用量未知 · 预算…" : "预算…"}
-  </button>;
 }
 
 /** OpenAI's guideline: say that the plan is in use, near the composer, with the way to manage it. It sits at the right end of
@@ -491,7 +462,6 @@ export function Composer() {
       {(!session || session.fusion || (dead && session) || (session?.handoff && !running) || onPlan) && (
         <div className={`hint${session?.handoff && !running ? " handoff" : ""}`}>
           {!session && <ProjectChip disabled={landing.starting} />}
-          {session?.fusion && <FusionBudget session={session} />}
           {session && dead ? (
             <span className="hint-text">
               连接已断开 ·{" "}

@@ -723,8 +723,6 @@ class AcpRun(GuardedState):
             )
         )
         fusion = self.host.active_team or getattr(self.host._fusion_parent, "active_team", None)
-        if fusion is not None and fusion.registry.policy.max_tokens:
-            raise WittyFusionError("fusion.native.legacy_limit", sent="no")
         selected = self.host.slot.model or self.host.model
         source = source_for(selected)
         model = selected.removeprefix(source.prefix) if source is not None else selected
@@ -838,9 +836,6 @@ class AcpRun(GuardedState):
                 fusion.metrics.request(self.host.session_id, usage is not None)
             if usage is not None:
                 self.host._add_usage(usage, measures_context=False)
-            elif requested and fusion is not None:
-                fusion.registry.unmetered = fusion.registry.had_unknown = True
-                fusion.checkpoint()
             self.watcher = None
 
     def _start_close(self) -> asyncio.Task[None]:

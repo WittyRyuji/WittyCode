@@ -31,8 +31,6 @@ class Policy:
     main: str
     workers: tuple[str, ...]
     light: str
-    max_calls: int
-    max_tokens: int = 0
     max_seconds: int = 900
     preference: int = 50  # 0 favours cost, 100 favours quality
     reasoning: Mapping[str, str] = field(default_factory=dict)
@@ -64,13 +62,7 @@ class Policy:
         if not valid_model(self.light):
             raise FusionError("Choose a valid lightweight model.")
         if (
-            isinstance(self.max_calls, bool)
-            or not isinstance(self.max_calls, int)
-            or self.max_calls < 0
-            or isinstance(self.max_tokens, bool)
-            or not isinstance(self.max_tokens, int)
-            or self.max_tokens < 0
-            or type(self.max_seconds_adaptive) is not bool
+            type(self.max_seconds_adaptive) is not bool
             or isinstance(self.max_seconds, bool)
             or not isinstance(self.max_seconds, int)
             or not 1 <= self.max_seconds <= 86_400
@@ -108,8 +100,8 @@ class Policy:
             "main": self.main,
             "workers": list(self.workers),
             "light": self.light,
-            "maxCalls": self.max_calls,
-            "maxTokens": self.max_tokens,
+            "maxCalls": 0,  # The 0.4.0 reader requires this integer.
+            "maxTokens": 0,
             "maxSeconds": self.max_seconds,
             "maxSecondsAdaptive": self.max_seconds_adaptive,
             "preference": self.preference,
@@ -127,8 +119,6 @@ class Policy:
             raw.get("main"),
             tuple(raw["workers"]),
             raw.get("light"),
-            raw.get("maxCalls"),
-            raw.get("maxTokens", 0),
             raw.get("maxSeconds", 900),
             raw.get("preference", 50),
             raw.get("reasoning", {}),

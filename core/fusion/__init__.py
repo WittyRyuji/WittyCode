@@ -78,7 +78,7 @@ __all__ = [
 
 
 def session_policy(settings) -> Policy:
-    """Take a new session's seat snapshot; legacy global call/token defaults are not grants."""
+    """Take a new session's seat snapshot."""
     lights = tuple(fusion_light_pool(settings))
     try:
         return Policy(
@@ -86,8 +86,6 @@ def session_policy(settings) -> Policy:
             workers=tuple(settings.fusion_workers),
             lights=lights,
             light=lights[0] if lights else "",
-            max_calls=0,
-            max_tokens=0,
             max_seconds=settings.fusion_max_seconds,
             preference=settings.fusion_preference,
             reasoning=settings.fusion_reasoning,

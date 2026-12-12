@@ -135,7 +135,7 @@ def test_read_only_archive_mode_wins_over_stale_sidebar_and_cached_preview(
             indexed_fusion = mode != "ordinary"
             if indexed_fusion:
                 saved.fusion = FusionRegistry(
-                    project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, max_calls=0)
+                    project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL)
                 ).to_json()
                 engine.sessions.save(saved)
             await core.call("project.refresh")

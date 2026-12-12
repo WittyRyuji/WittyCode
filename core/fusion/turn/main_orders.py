@@ -18,7 +18,7 @@ from core.fusion.task import order_checkpoint
 from core.fusion.reference import profiles
 from core.provider.sources import GROK_PREFIX, native_model
 from core.fusion.check.checks import Checks
-from core.fusion.task.job_store import DomainError, JobStore
+from core.fusion.task.job_store import JobStore
 from core.fusion.turn.main_turn import MainTurnProtocol
 from core.fusion.team.policy import FusionError
 from core.fusion.task.prepare_order import prepare_order
@@ -58,14 +58,7 @@ class MainOrders:
                 candidate["actual_model"] = spec.native
             return candidate
 
-        def admit(estimate: int) -> None:
-            try:
-                runtime.budget.check(estimate)
-            except FusionError as error:
-                raise DomainError(409, str(error)) from error
-
         def record_request(request, finished, seconds, failed) -> None:
-            runtime.budget.record_request(finished, failed)
             if finished is not None and finished.usage is not None:
                 parent._add_usage(
                     finished.usage,
@@ -91,7 +84,6 @@ class MainOrders:
             enabled=lambda feature: gates.enabled(parent.manager.settings, feature),
             step_settings=step_settings,
             checkpoint=partial(order_checkpoint.valid, runtime),
-            admit=admit,
             record_request=record_request,
         )
         self.eligible = eligible

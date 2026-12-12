@@ -63,7 +63,6 @@ export interface PageCommands<AttachmentFile> {
   closeAgent: () => void;
   transferFusionExpert: (sessionId: string, agentId: string, model: string, role: "worker" | "light") => void;
   resumeFusionExpert: (sessionId: string, agentId: string) => void;
-  updateFusionBudget: (sessionId: string, maxCalls: number, maxTokens: number, acceptUnknown: boolean) => void;
   authorizeFusionModel: (sessionId: string, model: string) => void;
   changeFusionMain: (sessionId: string, model: string) => void;
   /** open a file the conversation named (`ref` as the model wrote it): in the side panel, or outside the window with the

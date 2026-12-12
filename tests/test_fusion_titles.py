@@ -44,7 +44,7 @@ async def reopen(core, events, project, cid, row):
     return opened["id"]
 
 
-def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
+def test_main_title_precedes_main_and_counts_usage_once(tmp_path):
     async def scenario():
         core, plan, events, _, engine = await ready_core(tmp_path)
         try:
@@ -53,9 +53,6 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
             cid = await new_session(core, events, project, fusion=True)
             ctl = core.sessions[cid].controller
             row = core.sessions[cid].row
-            assert await core.call(
-                "fusion.updateBudget", {"id": cid, "maxCalls": 1, "maxTokens": 200_000}
-            ) == {"ok": True}
             plan.script(
                 [("hold", "main"), *say("主营结果", used=usage(400, 30))],
                 say("后续结果", used=usage(600, 20)),
@@ -73,7 +70,7 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
             )
             assert "重复条目" in str(request["input"]) and "再看事务" not in str(request["input"])
             plan.release("title")
-            assert (await send)["ok"] and ctl.active_team.budget.known_tokens() == 45
+            assert (await send)["ok"] and ctl.usage.total == 45
             await until(lambda: len(plan.requests) == 1)
             assert (
                 await core.call("session.send", {"id": cid, "text": "再看事务", "how": "queue"})
@@ -81,7 +78,7 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
             plan.release("main")
             await until(lambda: len(plan.requests) == 2)
             await idle(core, cid)
-            assert ctl.active_team.budget.known_tokens() == 1095
+            assert ctl.usage.total == 1095
             assert ctl.saved.context_used == 620
             assert [entry for entry in ctl.saved.requests if entry.get("kind") == "title"] == [
                 {"kind": "title", "model": "gpt-6.1-sol", "usage": Tokens(40, 5).to_json()}
@@ -109,10 +106,8 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize(
-    "outcome", ["manual", "invalid", "missing usage", "insufficient", "unknown"]
-)
-def test_optional_title_respects_names_and_budget_without_failing_the_main_turn(tmp_path, outcome):
+@pytest.mark.parametrize("outcome", ["manual", "invalid", "missing usage"])
+def test_optional_title_respects_names_without_failing_the_main_turn(tmp_path, outcome):
     async def scenario():
         core, plan, events, _, engine = await ready_core(tmp_path)
         try:
@@ -124,15 +119,7 @@ def test_optional_title_respects_names_and_budget_without_failing_the_main_turn(
             plan.script(say("Already discussed.", used=usage(0, 0)))
             assert ctl.send_prompt("Previous question without a title.")  # Legacy archive.
             await idle(core, cid)
-            assert await core.call(
-                "fusion.updateBudget", {"id": cid, "maxCalls": 1, "maxTokens": 200_000}
-            ) == {"ok": True}
-            main = say(
-                "Main task completed", used=usage(199_000 if outcome == "insufficient" else 400, 30)
-            )
-            if outcome == "unknown":
-                main[-1]["response"].pop("usage")
-            plan.script(main)
+            plan.script(say("Main task completed", used=usage(400, 30)))
             if outcome == "manual":
                 plan.fake.title_turn = [("hold", "title"), *say("自动摘要")]
             elif outcome == "invalid":
@@ -146,12 +133,11 @@ def test_optional_title_respects_names_and_budget_without_failing_the_main_turn(
                 await core.call("session.rename", {"id": cid, "title": "用户指定的名字"})
                 plan.release("title")
             await idle(core, cid)
+            await until(lambda: not ctl.team.title.running)
             saved = engine.sessions.load(ctl.session_id)
             assert saved.turns[-1].status == "done" and len(ctl.transcript.turns) == 2
-            attempted = outcome in ("manual", "invalid", "missing usage")
-            assert len(plan.fake.title_requests) == int(attempted)
-            assert (ATTEMPT in saved.origin) == attempted and not saved.title
-            assert saved.fusion["unmetered"] == (outcome in ("unknown", "missing usage"))
+            assert len(plan.fake.title_requests) == 1
+            assert ATTEMPT in saved.origin and not saved.title
             expected = "用户指定的名字" if outcome == "manual" else "新会话"
             assert core.rows.title(conv) == expected
             if outcome in ("invalid", "manual"):
@@ -224,7 +210,7 @@ def test_legacy_untitled_fusion_is_only_named_when_a_user_sends_again(tmp_path, 
             first = "修复入库时重复计数"
             old.items[0]["content"][0]["text"] = first
             old.fusion = FusionRegistry(
-                project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, max_calls=0)
+                project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL)
             ).to_json()
             engine.sessions.save(old)
             cid = (
@@ -418,78 +404,6 @@ def test_api_fusion_main_uses_its_provider_without_a_plan_account(tmp_path):
                 assert ctl.active_team.registry.task_metrics[-1]["main"]["tokens"] == 220
             finally:
                 release.set()
-                await core.shutdown()
-
-    asyncio.run(scenario())
-
-
-@pytest.mark.parametrize("sent", [False, True], ids=["missing-local-key", "posted-no-usage"])
-def test_api_title_failure_only_locks_a_finite_budget_if_it_could_have_spent_tokens(
-    tmp_path, monkeypatch, sent
-):
-    from tests.llm_support import FakeApi
-    from tests.test_app_api import api_core, api_model_id, says
-
-    async def scenario():
-        with FakeApi() as api:
-            core, _, events, engine, store = await api_core(tmp_path, api)
-            try:
-                model = api_model_id(events)
-                configure(core, model, model)
-                cid = await new_session(core, events, tmp_path / "proj", fusion=True)
-                ctl = core.sessions[cid].controller
-                api.script(says("Prior answer.", used=(0, 0)))
-                assert ctl.send_prompt("Previous question without a title.")  # Legacy archive.
-                await idle(core, cid)
-                api.posts.clear()
-                assert await core.call(
-                    "fusion.updateBudget", {"id": cid, "maxCalls": 1, "maxTokens": 200_000}
-                ) == {"ok": True}
-                api.script(says("First main answer."), says("Second main answer."))
-                api.title_turn = []  # Records the POST but reports no usage or start event.
-                key = store.api_key
-                key_lookups = 0
-
-                def lookup(spec):
-                    nonlocal key_lookups
-                    key_lookups += 1
-                    if key_lookups == 2 and not sent:
-                        # Only the title's lookup finds the key missing, via the real ApiAccount error path.
-                        with monkeypatch.context() as missing:
-                            missing.setattr(store, "_environ", {})
-                            return key(spec)
-                    return key(spec)
-
-                monkeypatch.setattr(store, "api_key", lookup)
-                assert (
-                    await core.call("session.send", {"id": cid, "text": "Check inventory imports"})
-                )["ok"]
-                await idle(core, cid)
-                saved = engine.sessions.load(ctl.session_id)
-                assert saved.turns[-1].status == "done" and "First main answer." in str(saved.items)
-                assert not saved.title and len(saved.turns) == len(ctl.transcript.turns) == 2
-                assert (
-                    key_lookups == 2 and len(api.posts) == 1 and len(api.title_posts) == int(sent)
-                )
-                assert saved.fusion["unmetered"] == sent
-                assert len(
-                    [entry for entry in saved.requests if entry.get("kind") == "title"]
-                ) == int(sent)
-
-                assert (
-                    await core.call("session.send", {"id": cid, "text": "Check inventory exports"})
-                )["ok"]
-                await idle(core, cid)
-                assert len(api.title_posts) == int(sent)
-                if sent:
-                    assert len(api.posts) == 1 and key_lookups == 2
-                    assert ctl.transcript.turns[-1].status is TurnStatus.FAILED
-                else:
-                    assert len(api.posts) == 2 and key_lookups == 3
-                    assert ctl.saved.turns[-1].status == "done" and "Second main answer." in str(
-                        ctl.saved.items
-                    )
-            finally:
                 await core.shutdown()
 
     asyncio.run(scenario())

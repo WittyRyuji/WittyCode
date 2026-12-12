@@ -43,8 +43,6 @@ class FusionRegistry:
     agents: dict[str, Expert] = field(default_factory=dict)
     calls: int = 0
     tokens: int = 0
-    unmetered: bool = False
-    had_unknown: bool = False
     misroutes: int = 0
     task_metrics: list[dict] = field(default_factory=list)
     allocations: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
@@ -393,10 +391,6 @@ class FusionRegistry:
         return replacement
 
     def begin(self, agent_id: str, *, resume: bool = False) -> Expert:
-        if (self.policy.max_calls and self.calls >= self.policy.max_calls) or (
-            self.policy.max_tokens and (self.unmetered or self.tokens >= self.policy.max_tokens)
-        ):
-            raise FusionError("The Fusion budget is exhausted or usage is unknown.")
         expert = self.agents.get(agent_id)
         if expert is None:
             raise FusionError("The expert is not part of this conversation.")
@@ -439,10 +433,6 @@ class FusionRegistry:
         for other in self.agents.values():
             if other.status != "running":
                 continue
-            if self.policy.max_tokens:
-                raise FusionError(
-                    "This legacy token-limited session runs experts serially to protect its shared budget."
-                )
             occupied = self.write_paths(other)
             if (expert.identity and not paths) or (other.identity and not occupied):
                 continue  # An empty structured brief has no declared writes, not a whole-project reservation.
@@ -628,12 +618,9 @@ class FusionRegistry:
             or status not in ("done", "failed", "interrupted")
         ):
             raise FusionError("The expert has no matching running task.")
-        if tokens is None:
-            self.unmetered = True
-            self.had_unknown = True
-        elif isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
-            raise FusionError("The expert's usage is invalid.")
-        else:
+        if tokens is not None:
+            if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
+                raise FusionError("The expert's usage is invalid.")
             self.tokens += tokens
         expert.status = status
         expert.finished_at = time.time()
@@ -648,8 +635,7 @@ class FusionRegistry:
             "agents": [agent.to_json() for agent in self.agents.values()],
             "calls": self.calls,
             "tokens": self.tokens,
-            "unmetered": self.unmetered,
-            "hadUnknown": self.had_unknown,
+            "unmetered": False,  # Required by the 0.4.0 archive reader.
             "misroutes": self.misroutes,
             "metrics": self.task_metrics[-RETAINED_TASKS:],
             **({"unitPlans": deepcopy(self.plans)} if self.plans else {}),
@@ -667,8 +653,7 @@ class FusionRegistry:
             ):
                 raise FusionError("The Fusion state is missing or damaged.")
             reason = "fusion.restore.budget"
-            calls, tokens, unmetered = raw.get("calls"), raw.get("tokens"), raw.get("unmetered")
-            had_unknown = raw.get("hadUnknown", unmetered)
+            calls, tokens = raw.get("calls"), raw.get("tokens")
             if (
                 isinstance(calls, bool)
                 or not isinstance(calls, int)
@@ -676,9 +661,6 @@ class FusionRegistry:
                 or isinstance(tokens, bool)
                 or not isinstance(tokens, int)
                 or tokens < 0
-                or not isinstance(unmetered, bool)
-                or not isinstance(had_unknown, bool)
-                or (unmetered and not had_unknown)
             ):
                 raise FusionError("The Fusion budget state is invalid.")
             misroutes = raw.get("misroutes", 0)
@@ -690,8 +672,6 @@ class FusionRegistry:
                 Policy.from_json(raw.get("policy")),
                 calls=calls,
                 tokens=tokens,
-                unmetered=unmetered,
-                had_unknown=had_unknown,
                 misroutes=misroutes,
                 task_metrics=retained_tasks(raw.get("metrics")),
             )
@@ -925,8 +905,6 @@ class FusionRegistry:
                     or any(a.session_id == (session or ident) for a in result.agents.values())
                 ):
                     raise FusionError("Invalid expert session binding.")
-                if status == "running":
-                    result.unmetered = result.had_unknown = True
                 result.agents[ident] = Expert(
                     ident,
                     canonical,

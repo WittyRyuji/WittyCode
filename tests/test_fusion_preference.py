@@ -41,7 +41,7 @@ def test_public_session_policy_snapshots_the_selected_seats_and_reports_invalid_
 
 
 def test_unlimited_calls_and_preference_round_trip(tmp_path):
-    policy = Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:small", 0, 0, 60, 75)
+    policy = Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:small", 60, 75)
     registry = FusionRegistry(tmp_path, policy)
     expert = registry.assign("src", "chatgpt:worker", "worker")
     for _ in range(10):
@@ -56,15 +56,13 @@ def test_unlimited_calls_and_preference_round_trip(tmp_path):
     view = team.agents[expert.id]
     assert isinstance(view.transcript, Transcript) and not view.transcript.turns
     assert view.controller is None
-    snapshot = json.loads(team.packet.context_snapshot())
-    assert snapshot["max_calls"] is None and snapshot["max_tokens"] is None
     restored.begin(expert.id)  # unknown usage does not impose a hidden budget
     legacy = policy.to_json()
     del legacy["preference"]
     assert Policy.from_json(legacy).preference == 50
     for invalid in (-1, 101, True, 1.5, "50"):
         with pytest.raises(FusionError):
-            Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:small", 0, 0, 60, invalid)
+            Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:small", 60, invalid)
 
 
 def test_invalid_saved_preferences_do_not_become_instructions():

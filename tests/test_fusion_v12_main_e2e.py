@@ -268,7 +268,7 @@ def test_plans_are_drafted_by_the_first_directly_callable_seat() -> None:
     from core.fusion.task.work_policy import RuntimeWorkPolicy
 
     def planner(main: str, worker: str) -> str:
-        policy = Policy(main, (worker,), "chatgpt:light", 0)
+        policy = Policy(main, (worker,), "chatgpt:light")
         return RuntimeWorkPolicy(lambda: policy, None).planner()
 
     assert planner("chatgpt:main", "devin:worker") == "chatgpt:main"

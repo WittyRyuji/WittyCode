@@ -239,19 +239,6 @@ def step(goal: Goal, facts: Round) -> Step:
     return Step(goal.next_message())
 
 
-def budget_exhausted(controller) -> bool:
-    """A team budget that cannot admit another request ends the goal; nothing raises the budget here."""
-    team = getattr(controller, "active_team", None)
-    budget = getattr(team, "budget", None)
-    if budget is None:
-        return False
-    try:
-        budget.check()
-    except Exception:
-        return True
-    return False
-
-
 class GoalRefused(DeliveryRejected):
     """The requested start, continuation or checkpoint did not commit."""
 
@@ -387,7 +374,7 @@ class GoalRun:
                 goal.rounds += 1
                 goal.retries += 1
                 goal.status, goal.reason = CONTINUE, "retry"
-                if goal.rounds < ROUNDS and not budget_exhausted(controller):
+                if goal.rounds < ROUNDS:
                     return Step(
                         goal.next_message(),
                         note=f"这一轮出错了（可恢复），按原目标再续一轮（连续第 {goal.retries} 次）。",
@@ -404,11 +391,7 @@ class GoalRun:
             return Step(
                 notice="目标先停下了：这一轮未正常完成或未成功保存，未接受完成标记，也不会自动续跑。检查结果后可用 /goal resume 继续。"
             )
-        result = step(goal, round_of(turn))
-        if result.prompt and budget_exhausted(controller):
-            goal.hold("budget")
-            return Step(notice="目标先停下了：预算不足以再发下一轮，未自动追加预算。")
-        return result
+        return step(goal, round_of(turn))
 
     @staticmethod
     def _recoverable(controller, turn) -> bool:

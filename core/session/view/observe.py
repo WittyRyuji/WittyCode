@@ -373,7 +373,6 @@ class TurnObserver(Observer):
                     usage is not None,
                     usage.input_tokens if usage is not None else None,
                 )
-                fusion.budget.record_request(finished, failed)
             self.ctl.saved.requests.append(
                 self.ctl._trace.record(request, finished, seconds, failed)
             )
@@ -437,12 +436,6 @@ class TurnObserver(Observer):
             0,
             self._compact_at(window) - 1 - estimate,
             compact.step_tokens(self.ctl._economic_window(window) or window) - step,
-        )
-
-    def retry_allowed(self) -> bool:
-        fusion = self.ctl.active_team or getattr(self.ctl._fusion_parent, "active_team", None)
-        return (
-            fusion is None or not fusion.registry.policy.max_tokens or not fusion.registry.unmetered
         )
 
     async def _fusion_context(self) -> tuple[str, dict[str, str], list[str], Any]:
@@ -515,13 +508,6 @@ class TurnObserver(Observer):
             await self.ctl.checkpoints.durable(required=True)
         if fusion is not None:
             estimate += await self._refresh_fusion_context(history)
-            try:
-                fusion.budget.check(estimate)
-            except ValueError as error:
-                raise ChatGPTError(
-                    "Fusion 预算不足或用量未知，已暂停后续请求；请检查预算及模型用量。",
-                    code="fusion_budget",
-                ) from error
         window = self.ctl.context_window()
         over = False
         if not overflow:

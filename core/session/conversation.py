@@ -386,7 +386,6 @@ class HarnessSession(SessionHandle):
         if (
             self.team.title.pending is not None
             and fusion is not None
-            and not fusion.registry.policy.max_tokens
             and self.history_ready
             and not self._close_requested
             and self.slot.turn is not None

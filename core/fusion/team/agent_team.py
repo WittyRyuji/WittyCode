@@ -53,7 +53,6 @@ class AgentTeam:
             raise WittyFusionRestoreError("fusion.restore.main_model")
         if saved.origin.get(TITLE_ATTEMPT) == "pending":
             saved.origin[TITLE_ATTEMPT] = "attempted"
-            registry.unmetered = registry.had_unknown = True
         try:
             runtime = self._create(host, registry)
         except FusionError as error:
@@ -391,9 +390,8 @@ class TeamSettings:
             )
         before = team.registry, team.agents
         current = team.registry
-        # The source-model summary may report usage (or uncertainty) after preparation. Never roll that evidence back.
+        # The source-model summary may report usage after preparation. Never roll that evidence back.
         prepared.calls, prepared.tokens = current.calls, current.tokens
-        prepared.unmetered, prepared.had_unknown = current.unmetered, current.had_unknown
         prepared.misroutes = current.misroutes
         team.registry = prepared
         team.agents = {
@@ -430,7 +428,6 @@ class TeamSettings:
             and team.parent.active_team is team,
             available=lambda model: team.parent.manager.model_info(native_model(model)) is not None,
             load_archive=partial(expert_context, team),
-            known_tokens=team.budget.known_tokens,
             checkpoint=team.checkpoint,
             changed=team.parent._changed,
             added=added,

@@ -145,10 +145,6 @@ class Observer:
         """The tool-driven end reason (e.g. plan or report), or empty if the turn should continue."""
         return ""
 
-    def retry_allowed(self) -> bool:
-        """Whether an unmetered failure may be retried automatically."""
-        return True
-
     def has_steer(self) -> bool:
         """Is something the user said waiting to be given to the model? (Asked when a step brought no tool call.)"""
         return False
@@ -465,11 +461,7 @@ class AgentLoop(ToolDispatcher):
                 else:
                     reconnect = getattr(error, "status", None) == 502
                     limit = self._reconnect_limit if reconnect else len(self._retry_delays)
-                    if (
-                        repeats >= limit
-                        or not is_transient(error)
-                        or not self.observer.retry_allowed()
-                    ):
+                    if repeats >= limit or not is_transient(error):
                         raise
                     delay = (
                         self._reconnect_interval if reconnect else self._retry_pause(repeats, error)

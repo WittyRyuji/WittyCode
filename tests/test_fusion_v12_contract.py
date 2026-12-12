@@ -127,7 +127,7 @@ def test_order_seat_survives_amendment_takeover_and_revocation(tmp_path) -> None
     from core.fusion.task.work_policy import RuntimeWorkPolicy
 
     async def scenario():
-        policy = Policy("devin:lead", ("api:first", "api:second"), "chatgpt:light", 0)
+        policy = Policy("devin:lead", ("api:first", "api:second"), "chatgpt:light")
         fixed = RuntimeWorkPolicy(lambda: policy, None)
         driver = _Driver()
         driver.place, driver.authorize = fixed.place, fixed.authorize

@@ -298,7 +298,7 @@ def test_the_acp_handoff_binds_the_real_native_session_and_moves_the_store(tmp_p
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
             main = core.sessions[cid].controller
             main.team.enable(
-                Policy("devin:swe-2-high", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 0)
+                Policy("devin:swe-2-high", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna")
             )
             assert main.send_prompt("run through the bridge")
             await finish_turn(main, timeout=30)

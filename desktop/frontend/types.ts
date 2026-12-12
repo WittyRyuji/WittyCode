@@ -290,12 +290,6 @@ export interface Speed {
 export interface FusionSessionPolicy {
   workers: string[];
   light: string;
-  maxCalls: number;
-  calls: number;
-  maxTokens: number;
-  knownTokens: number;
-  unknown: boolean;
-  hadUnknown: boolean;
 }
 
 export interface TurnHistory {

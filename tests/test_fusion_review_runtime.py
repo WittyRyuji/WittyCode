@@ -24,7 +24,7 @@ pytestmark = pytest.mark.fusion_gates
 
 def _runtime(tmp_path, preference=50, reasoning=None, **gate_overrides):
     policy = Policy(
-        "chatgpt:main", ("chatgpt:worker",), "chatgpt:light", 0, 0, 60, preference, reasoning or {}
+        "chatgpt:main", ("chatgpt:worker",), "chatgpt:light", 60, preference, reasoning or {}
     )
     registry = FusionRegistry(tmp_path, policy)
     settings = SimpleNamespace(

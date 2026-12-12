@@ -41,7 +41,6 @@ from core.fusion.discussion.debate import (
     run_debate,
 )
 from core.fusion.team.policy import FusionError
-from core.harness import compact
 from core.harness.diagnostics import MAX_RECORDS
 
 from core.fusion.team.host import TeamHost
@@ -412,7 +411,6 @@ async def discuss(controller: TeamHost, topic: str) -> DebateResult:
         model, effort = seats[seat]
         native = model.startswith(GUARDED)
         items = [user_message(_bound(text))]
-        fusion.budget.check(compact.estimate_items(items) + compact.estimate_text(instructions))
         request = controller.manager.prepare_request(
             model=model,
             instructions=instructions,
@@ -423,14 +421,9 @@ async def discuss(controller: TeamHost, topic: str) -> DebateResult:
         )
         stream = seat_stream(controller, model, before_prompt=alive, native=native_stream)
         registry = fusion.registry
-        needed = 2 if seat == SEAT_L2 else 1
-        if registry.policy.max_calls and registry.calls + needed > registry.policy.max_calls:
-            raise FusionError("Insufficient Fusion calls for the discussion round.")
         registry.calls += 1  # Reserve on the turn's event loop, before handing off to the stream.
         if seat == SEAT_L2:
-            entry["rounds"] += (
-                1  # Count the attempt even if a seat then fails, not a rejected budget check.
-            )
+            entry["rounds"] += 1
             controller.checkpoints.now()
         body, finished, tool_call, requested = "", None, False, not native
         try:
@@ -474,9 +467,6 @@ async def discuss(controller: TeamHost, topic: str) -> DebateResult:
                 registry.calls -= 1
             else:
                 usage = finished.usage if finished is not None else None
-                fusion.budget.record_request(
-                    finished, failed=finished is None or finished.incomplete or tool_call
-                )
                 if usage is not None:
                     controller._add_usage(
                         usage, measures_context=False, counts_speed=False, model=model

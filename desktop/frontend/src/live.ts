@@ -385,10 +385,6 @@ export function desktopPage(store: StoreApi<Store<File>>) {
         const result = await attempt(liveCall("fusion.resumeExpert", { id, agentId }));
         if (result !== FAILED) get().say(result.ok ? "已允许原专家继续；不会自动重做，请告诉主代理下一步。" : "现在不能继续，请检查专家和会话状态。");
       },
-      updateFusionBudget: async (id, maxCalls, maxTokens, acceptUnknown) => {
-        const result = await attempt(liveCall("fusion.updateBudget", { id, maxCalls, maxTokens, acceptUnknown }));
-        if (result !== FAILED && result.ok) get().say("本会话的 Fusion 预算已更新；不会自动继续任务。");
-      },
       authorizeFusionModel: async (id, model) => {
         const result = await attempt(liveCall("fusion.authorizeModel", { id, model }));
         if (result !== FAILED) get().say(result.ok ? "已授权本会话的工作模型；不会自动启动任务。" : "这个模型已经获得授权。");

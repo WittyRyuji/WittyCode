@@ -152,7 +152,6 @@ class BindingModels:
                 effort = configured_effort(policy.reasoning, policy.main, info.efforts)
                 if model != source.model:
                     await self._handoff.compact(session, policy.main)
-                team.budget.check()
                 team.settings.apply(
                     prepared, effort if effort is not None else settings.get("reasoning", "")
                 )

@@ -18,7 +18,7 @@ from desktop.ui.service.platform import AppError
 from core.fusion.team.policy import Policy
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn, make_engine
-from tests.fake_responses import FakeResponses, call, say, usage
+from tests.fake_responses import FakeResponses, call, say
 from tests.fakes import until
 
 
@@ -30,8 +30,6 @@ def test_app_settings_start_fusion_explicitly_and_pin_the_main(tmp_path):
                 "fusionMain": "chatgpt:gpt-6.1-sol",
                 "fusionWorkers": ["chatgpt:gpt-6-luna"],
                 "fusionLight": "chatgpt:gpt-6-luna",
-                "fusionMaxCalls": 3,
-                "fusionMaxTokens": 50_000,
                 "fusionMaxSeconds": 60,
             }
             for key, value in values.items():
@@ -46,10 +44,7 @@ def test_app_settings_start_fusion_explicitly_and_pin_the_main(tmp_path):
                 main.model == "gpt-6.1-sol"
                 and core.views.metadata(core.sessions[cid])["fusion"] is True
             )
-            assert (
-                core.settings.fusion_max_calls == 3
-                and main.active_team.registry.policy.max_seconds == 60
-            )
+            assert main.active_team.registry.policy.max_seconds == 60
             assert not await main.update_settings(model="gpt-6-luna")
             assert main.model == "gpt-6.1-sol"
             assert (
@@ -73,10 +68,7 @@ def test_app_settings_start_fusion_explicitly_and_pin_the_main(tmp_path):
             from desktop.setting.profile import settings_from_dict, settings_to_dict
 
             restored = settings_from_dict(settings_to_dict(core.settings))
-            assert (
-                restored.fusion_workers == ["chatgpt:gpt-6-luna"]
-                and restored.fusion_max_tokens == 50_000
-            )
+            assert restored.fusion_workers == ["chatgpt:gpt-6-luna"]
         finally:
             await core.shutdown()
 
@@ -103,7 +95,7 @@ def test_fusion_injects_changed_project_rules_before_the_next_request(tmp_path, 
             engine = make_engine(tmp_path, fake)
             main = await engine.open_new(project, model="gpt-6.1-sol")
             main.team.enable(
-                Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 5)
+                Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna")
             )
             fake.script(call("read_file", {"file_path": "readme.txt"}), say("Finished."))
             try:
@@ -138,7 +130,7 @@ def test_rule_change_stops_remaining_tools_before_injecting_the_new_rule(tmp_pat
             engine = make_engine(tmp_path, fake)
             main = await engine.open_new(project, model="gpt-6.1-sol")
             main.team.enable(
-                Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 5)
+                Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna")
             )
             batch = [
                 *call("read_file", {"file_path": "one.txt"}, call_id="one", item_id="one-item")[
@@ -169,7 +161,7 @@ def test_incomplete_model_response_never_starts_an_expert(tmp_path):
             engine = make_engine(tmp_path, fake)
             main = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
             main.team.enable(
-                Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 5)
+                Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna")
             )
             events = call("plan_init", {"goal": "Write code."})
             events[-1] = {
@@ -197,32 +189,6 @@ def test_incomplete_model_response_never_starts_an_expert(tmp_path):
     asyncio.run(go())
 
 
-def test_unknown_main_usage_blocks_automatic_delegation_and_further_requests(tmp_path):
-    async def go():
-        with FakeResponses() as fake:
-            engine = make_engine(tmp_path, fake)
-            main = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
-            main.team.enable(
-                Policy(
-                    "chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 3, 50_000
-                )
-            )
-            event = call("plan_init", {"goal": "Inspect."})
-            event[-1]["response"]["usage"] = None
-            fake.script(event, say("must not be sent"))
-            try:
-                assert main.send_prompt("Inspect")
-                await finish_turn(main)
-                assert len(fake.requests) == 1 and not main.agents
-                assert (
-                    main.active_team.registry.unmetered and main.saved.turns[-1].status == "failed"
-                )
-            finally:
-                await engine.close_all()
-
-    asyncio.run(go())
-
-
 def test_explicit_main_model_change_preserves_session_and_never_falls_back(tmp_path, monkeypatch):
     async def go():
         core, model, events, _, _ = await ready_core(tmp_path)
@@ -230,7 +196,7 @@ def test_explicit_main_model_change_preserves_session_and_never_falls_back(tmp_p
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
             main = core.sessions[cid].controller
             main.team.enable(
-                Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 5)
+                Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna")
             )
             model.script(say("Ready."))
             await core.call("session.send", {"id": cid, "text": "Start"})
@@ -288,69 +254,6 @@ def test_explicit_main_model_change_preserves_session_and_never_falls_back(tmp_p
     asyncio.run(go())
 
 
-def test_budget_extension_requires_explicit_acknowledgement_of_unknown_usage(tmp_path):
-    async def go():
-        core, model, events, _, _ = await ready_core(tmp_path)
-        try:
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
-            main = core.sessions[cid].controller
-            main.team.enable(
-                Policy(
-                    "chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 2, 50_000
-                )
-            )
-            events = call(
-                "delegate_task",
-                {
-                    "scope": "src",
-                    "model": "chatgpt:gpt-6-luna",
-                    "role": "worker",
-                    "task": "Inspect.",
-                },
-            )
-            events[-1]["response"]["usage"] = None
-            model.script(events)
-            await core.call("session.send", {"id": cid, "text": "Inspect"})
-            await finish_turn(main)
-            from desktop.ui.service.platform import AppError
-
-            with pytest.raises(AppError):
-                await core.call(
-                    "fusion.updateBudget",
-                    {"id": cid, "maxCalls": 3, "maxTokens": 100_000, "acceptUnknown": False},
-                )
-            assert main.active_team.registry.unmetered and len(model.requests) == 1
-            assert (
-                await core.call(
-                    "fusion.updateBudget",
-                    {"id": cid, "maxCalls": 3, "maxTokens": 100_000, "acceptUnknown": True},
-                )
-            )["ok"]
-            assert not main.active_team.registry.unmetered and main.active_team.registry.had_unknown
-            assert len(model.requests) == 1
-            native = main.session_id
-            await core.call("session.close", {"id": cid})
-            await until(lambda: main.state.value == "closed")
-            cid = (
-                await core.call(
-                    "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}
-                )
-            )["id"]
-            await until(lambda: core.sessions[cid].controller.state.value == "ready")
-            assert not core.chatgpt.controllers
-            await core.tabs.activate(core.sessions[cid])
-            restored = core.sessions[cid].controller
-            assert (
-                restored.active_team.registry.had_unknown
-                and not restored.active_team.registry.unmetered
-            )
-            assert restored.active_team.registry.policy.max_calls == 3
-        finally:
-            await core.shutdown()
-
-    asyncio.run(go())
-
-
 def test_fixed_main_model_cannot_be_changed_without_leaving_fusion(tmp_path):
     async def go():
         with FakeResponses() as fake:
@@ -358,7 +261,7 @@ def test_fixed_main_model_cannot_be_changed_without_leaving_fusion(tmp_path):
             main = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
             try:
                 main.team.enable(
-                    Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 2)
+                    Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna")
                 )
                 assert not await main.update_settings(model="gpt-6-luna")
                 assert main.model == "gpt-6.1-sol"

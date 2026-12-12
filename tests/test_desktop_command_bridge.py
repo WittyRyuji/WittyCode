@@ -79,7 +79,6 @@ def test_invalid_tab_controls_preserve_a_read_only_history_handle(tmp_path, monk
             monkeypatch.setattr(core.tabs, "activate", activate)
             for name, data in (
                 ("session.choose", {"field": "model", "value": "example", "attachments": 1}),
-                ("fusion.updateBudget", {"maxTokens": "wrong", "maxCalls": 1}),
                 ("fusion.authorizeModel", {"model": None}),
                 ("fusion.changeMain", {}),
                 ("fusion.transferExpert", {"agentId": "x", "model": "m", "role": "bad"}),

@@ -51,7 +51,6 @@ class RuntimeWorkPolicy:
         enabled: Callable[[str], bool] = lambda _: False,
         step_settings: Callable[[], tuple[step_budget.Side, step_budget.Side, int]] | None = None,
         checkpoint: Callable[[Mapping[str, Any]], bool] | None = None,
-        admit: Callable[[int], None] = lambda _: None,
         record_request=None,
     ) -> None:
         """Read the current policy at each decision, including the final delivery fence."""
@@ -59,7 +58,7 @@ class RuntimeWorkPolicy:
         self._policy, self._stream = policy, stream
         self._offers, self._eligible, self._enabled = offers, eligible, enabled
         self._step_settings, self._checkpoint = step_settings, checkpoint
-        self._admit, self._record_request = admit, record_request
+        self._record_request = record_request
 
     def place(self, ordinal: int) -> tuple[str, str, str | None, str]:
         """Rank eligible candidates before freezing the binding; never reroute a frozen task."""
@@ -135,7 +134,6 @@ class RuntimeWorkPolicy:
                 cache_developer_instructions=False,
             ),
         )
-        self._admit(compact.estimate_text(body) + compact.estimate_text(PLAN_FORMAT))
         return await compact.ask(
             self._stream,
             model,
@@ -150,7 +148,7 @@ class RuntimeWorkPolicy:
     def estimate(
         self, task: Mapping[str, Any], previous: Mapping[str, Any] | None, used: Mapping[str, int]
     ) -> Mapping[str, int]:
-        """What is left of the policy's per-task time and token allowance after the recorded use."""
+        """Estimate work from the configured step and time allowances."""
 
         policy = self._policy()
         steps, seconds = DEFAULT_STEPS, policy.max_seconds
@@ -190,8 +188,7 @@ class RuntimeWorkPolicy:
                 seconds = max(0, seconds - used.get("seconds", 0))
         else:
             seconds = max(0, seconds - used.get("seconds", 0))
-        tokens = max(policy.max_tokens - used.get("tokens", 0), 0) if policy.max_tokens else 0
-        return {"seconds": seconds, "tokens": tokens, "steps": steps}
+        return {"seconds": seconds, "tokens": 0, "steps": steps}
 
     def conditions(self, task: Mapping[str, Any]) -> str:
         """A policy change invalidates estimates made under the previous one."""
@@ -205,9 +202,8 @@ class RuntimeWorkPolicy:
         )
 
     def authorize(self, task: Mapping[str, Any], estimated: Mapping[str, int]) -> bool:
-        """Time must remain, and tokens too when the policy caps them."""
+        """Verify the current authorization for the frozen seat and its estimated run."""
 
-        self._admit(0)
         policy = self._policy()
         fixed = task.get("placement")
         if not isinstance(fixed, Mapping):
@@ -222,9 +218,7 @@ class RuntimeWorkPolicy:
             return False
         if self._step_settings is not None and estimated.get("steps", 0) <= 0:
             return False
-        return estimated.get("seconds", 0) > 0 and (
-            not policy.max_tokens or estimated.get("tokens", 0) > 0
-        )
+        return estimated.get("seconds", 0) > 0
 
     def checkpoint_valid(self, result: Mapping[str, Any]) -> bool:
         """An unverified reference is not permission to create another attempt."""

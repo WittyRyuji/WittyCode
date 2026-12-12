@@ -39,10 +39,6 @@ def test_factory_title_discards_result_if_credential_changes(monkeypatch, change
         model = "factory:demo"
         factory = SimpleNamespace(settings=SimpleNamespace(factory_path="demo-factory.exe"))
         saved = SimpleNamespace(origin={}, title="Before request", requests=[], fusion={})
-        fusion = SimpleNamespace(
-            allows_title=lambda _: True,
-            mark_title_unmetered=lambda: saved.fusion.update(unmetered=True),
-        )
         writes, notices = [], []
         controller = SimpleNamespace(
             manager=SimpleNamespace(
@@ -51,7 +47,7 @@ def test_factory_title_discards_result_if_credential_changes(monkeypatch, change
             model=model,
             saved=saved,
             _close_requested=False,
-            active_team=fusion,
+            active_team=SimpleNamespace(),
             paused_team=None,
             history_ready=True,
             _summary_effort=lambda: None,
@@ -91,7 +87,6 @@ def test_factory_title_discards_result_if_credential_changes(monkeypatch, change
         assert writes == ["Before request", expected or "Before request"]
         assert notices == (["fusion_title"] if expected else [])
         assert saved.origin == {ATTEMPT: "attempted"}
-        assert saved.fusion == {"unmetered": True}
         assert saved.requests == [{"kind": "title", "model": model, "usage": None}]
 
     asyncio.run(go())
