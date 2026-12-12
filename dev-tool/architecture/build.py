@@ -51,7 +51,7 @@ def tracked() -> list[str]:
         if p.startswith(("desktop/frontend/", "desktop/asset/")):
             continue
         if p.endswith(".py") or (
-            p.startswith("desktop/ui/") and len(parts) == 3 and p.endswith(".ts")
+            p.startswith("desktop/ui/host/") and p.endswith(".ts")
         ):
             paths.append(p)
     return sorted(paths)

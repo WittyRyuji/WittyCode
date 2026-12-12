@@ -19,7 +19,7 @@ from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState
 from desktop.setting.catalog import SPEED_PREFIX, settings_for_model
 from desktop.setting.model_menu import ModelMenu
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 
 
 @dataclass(frozen=True)

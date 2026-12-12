@@ -49,7 +49,7 @@ from core.prompt.attachment import (
     unique_name,
 )
 from samples import make_pdf, sample_picture
-from desktop.ui import pictures
+from desktop.ui.media import pictures
 from tests.support import tiny_png
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"

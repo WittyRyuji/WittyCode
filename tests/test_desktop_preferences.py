@@ -11,12 +11,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from desktop.ui.cache import Cache
+from desktop.ui.page.cache import Cache
 from desktop.setting.preferences import Preferences
 from desktop.setting.profile import AppSettings, load_settings
 from desktop.setting.storage import StorageSettings
-from desktop.ui.audio import DesktopAudio
-from desktop.ui.platform import AppError
+from desktop.ui.media.audio import DesktopAudio
+from desktop.ui.service.platform import AppError
 
 
 def test_single_chat_and_work_order_edits_are_independent_and_invalid_edits_do_not_commit(tmp_path):

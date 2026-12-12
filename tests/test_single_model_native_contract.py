@@ -17,7 +17,7 @@ from core.session.binding.identity import row_id
 from core.session.state import SessionState
 from core.session.turn.record import TurnStatus
 from desktop.setting.catalog import ENGINE_PREFIXES, OWN_ENGINE
-from desktop.ui.cache import Cache
+from desktop.ui.page.cache import Cache
 from tests.app_support import ready_core
 from tests.antigravity_support import make_engine as antigravity_engine, received
 from tests.devin_support import make_engine, run

@@ -16,7 +16,7 @@ import pytest
 from desktop import sidebar
 from desktop.setting.profile import AppSettings
 from desktop.sidebar import LiveRow, SavedRow, Sidebar
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 from workspace.project import Workspace
 
 
@@ -52,7 +52,7 @@ def test_pin_uses_live_display_id_but_persists_only_the_saved_key(tmp_path):
 @pytest.mark.parametrize("invalidate", ["newer", "remove-and-add", "shutdown"])
 def test_late_native_summary_cannot_admit_a_draft_or_repopulate_the_index(tmp_path, invalidate):
     from types import SimpleNamespace
-    from desktop.ui.sidebar_listings import SidebarListings
+    from desktop.ui.sidebar.listings import SidebarListings
 
     async def scenario():
         root = str(tmp_path)
@@ -174,7 +174,7 @@ def test_linked_head_inherits_the_fusion_source_without_opening_a_backend(tmp_pa
 
     from desktop.setting.profile import AppSettings
     from desktop.sidebar import Sidebar
-    from desktop.ui.sidebar_listings import SidebarListings
+    from desktop.ui.sidebar.listings import SidebarListings
     from workspace.project import Workspace
 
     async def scenario():

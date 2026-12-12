@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.fake_responses import fail

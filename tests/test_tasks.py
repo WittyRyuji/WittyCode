@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from desktop.ui.service import Service, read_frame
+from desktop.ui.service.service import Service, read_frame
 
 
 def _call(number: int, method: str) -> dict[str, Any]:

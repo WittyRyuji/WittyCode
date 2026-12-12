@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from desktop.ui.cache import Cache
+from desktop.ui.page.cache import Cache
 from core.session.state import SessionState
 from core.session.meter.token_count import Tokens
 from tests.app_support import ready_core
@@ -108,7 +108,7 @@ def test_usage_is_attributed_to_the_running_model_not_the_next_model_chosen(tmp_
             plan.script([("hold", "one"), *say("done", used=usage(100, 10, cached=20))])
             await core.call("session.send", {"id": cid, "text": "first"})
             await until(lambda: len(plan.requests) == 1)
-            from desktop.ui.platform import AppError
+            from desktop.ui.service.platform import AppError
 
             with pytest.raises(AppError, match="本轮还在运行"):
                 await core.call(

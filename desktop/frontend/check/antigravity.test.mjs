@@ -3,7 +3,7 @@ import test from "node:test";
 import { engineOfSource, sourceLabel, sourceTag } from "../src/lib/models.ts";
 import { permissionsFor, startingLevel } from "../src/lib/vocab.ts";
 import { buildModelMenu } from "../src/components/modelMenu.ts";
-import { commands } from "../../ui/commands.ts";
+import { commands } from "../../ui/host/commands.ts";
 
 const model = { id: "antigravity:test-gemini", label: "Synthetic Gemini", source: "antigravity", efforts: ["low", "high"], defaultEffort: "high", window: 0 };
 

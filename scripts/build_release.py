@@ -34,58 +34,7 @@ EMBED_URL = (
 EMBED_MD5 = "6d9aa08531d48fcc261ba667e2df17c4"
 """From https://www.python.org/downloads/release/python-3119/ (the embeddable package, 64-bit)."""
 RUNTIME_ROOTS = ("Pillow", "pypdf", "pypdfium2")
-HOST_PYTHON = frozenset(
-    {
-        "__init__.py",
-        "audio.py",
-        "browse_session.py",
-        "composer.py",
-        "display_cache.py",
-        "documents.py",
-        "electron_platform.py",
-        "expert_history.py",
-        "expert_roster.py",
-        "file_panel.py",
-        "files.py",
-        "inline_svg.py",
-        "history_pages.py",
-        "history_panel.py",
-        "project_panel.py",
-        "pictures.py",
-        "platform.py",
-        "service.py",
-        "service_entry.py",
-        "service_lifetime.py",
-        "page_bootstrap.py",
-        "session_events.py",
-        "tab_release.py",
-        "session_presentation.py",
-        "session_tabs.py",
-        "session_rows.py",
-        "command_bridge.py",
-        "page_updates.py",
-        "page_wiring.py",
-        "session_owners.py",
-        "memory_wiring.py",
-        "session_controls.py",
-        "sidebar_listings.py",
-        "sounds.py",
-        "turn_projection.py",
-        "turn_window.py",
-        "turn_delta.py",
-        "viewmodel.py",
-        "cache.py",
-        "toolinfo.py",
-        "timefmt.py",
-        "sidebar_order.py",
-        "history_projection.py",
-        "video_files.py",
-        "errors.py",
-        "import_panel.py",
-        "memory_panel.py",
-        "memory_view.py",
-    }
-)
+HOST_PACKAGES = frozenset({"service", "session", "history", "page", "sidebar", "media", "panel"})
 
 
 def normalized(name: str) -> str:
@@ -164,13 +113,17 @@ def copy_app(target: Path) -> None:
     except ValueError as error:
         raise SystemExit(str(error)) from error
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "connector-clients.json")
+    ui = ROOT / "desktop" / "ui"
 
     def exclude(folder: str, names: list[str]) -> set[str]:
-        if Path(folder) == ROOT / "desktop" / "asset":
+        path = Path(folder)
+        if path == ROOT / "desktop" / "asset":
             return set(ignore(folder, names)) | {"sound"}
-        if Path(folder) == ROOT / "desktop" / "ui":
-            return set(names) - HOST_PYTHON
-        if Path(folder) == ROOT / "desktop":
+        if path == ui:
+            return set(names) - HOST_PACKAGES - {"__init__.py"}
+        if path.parent == ui:
+            return {name for name in names if not name.endswith(".py")}
+        if path == ROOT / "desktop":
             return set(ignore(folder, names)) | {"__main__.py", "frontend"}
         return set(ignore(folder, names))
 
@@ -238,7 +191,7 @@ def copy_electron(target: Path) -> None:
 
     host = ROOT / "desktop" / "ui"
     runtime = host / "node_modules" / "electron" / "dist"
-    compiled = host / "build"
+    compiled = host / "build" / "host"
     if not (runtime / "electron.exe").is_file() or not (compiled / "entry.js").is_file():
         raise SystemExit(
             "Build desktop/ui with npm ci, electron/install.js and npm run build first"
@@ -253,17 +206,12 @@ def copy_electron(target: Path) -> None:
     icon = target / "WittyCode.ico"
     shutil.copy2(ROOT / "desktop" / "asset" / "icon.ico", icon)
     app = target / "resources" / "app"
-    app.mkdir(parents=True)
+    (app / "host").mkdir(parents=True)
     (app / "package.json").write_text(
-        json.dumps({"name": "WittyCode", "main": "entry.js"}), encoding="utf-8"
+        json.dumps({"name": "WittyCode", "main": "host/entry.js"}), encoding="utf-8"
     )
-    for path in compiled.rglob("*.js"):
-        relative = path.relative_to(compiled)
-        if "tests" in relative.parts:
-            continue
-        destination = app / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, destination)
+    for path in compiled.glob("*.js"):
+        shutil.copy2(path, app / "host" / path.name)
     subprocess.run(
         [
             str(build_venv_python()),

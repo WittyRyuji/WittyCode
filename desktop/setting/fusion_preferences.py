@@ -19,7 +19,7 @@ from core.fusion.continuity import RetainedTeam
 from core.fusion.policy import FusionError, Policy
 from core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT, fusion_light_pool
 from desktop.setting.profile import AppSettings, STEP_BUDGET_RANGE
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 
 
 def session_policy(settings: AppSettings) -> Policy:

@@ -28,15 +28,15 @@ from core.fusion.catalog.expert_catalog import CatalogSource
 from core.fusion.profile_refresh import ProfileRefresh
 from desktop.setting.factory_panel import FactoryPanel
 from desktop.setting.antigravity_panel import AntigravityPanel
-from desktop.ui.platform import Platform
+from desktop.ui.service.platform import Platform
 from desktop.localization.messages import message
-from desktop.ui.cache import Cache
+from desktop.ui.page.cache import Cache
 from desktop.setting.extension_panel import ExtensionPanel
 from core.extension.connections import ConnectionStore
 from core.extension.connector_auth import ConnectorStore
 from core.session.record.history import ConversationHistory
 from desktop.setting.managed_test_hook import MANAGED_TEST_HOOK
-from desktop.ui.memory_view import MemoryBridge
+from desktop.ui.panel.memory_view import MemoryBridge
 from core.provider.acp import side as devin_side
 from core.fusion.title import draft_request as harness_title_request
 from core.extension.skill_marketplace import SkillMarketplace
@@ -45,8 +45,8 @@ from desktop.setting.devin_panel import DevinPanel
 from desktop.setting.model_menu import ModelMenu
 from desktop.setting.plan_panel import PlanPanel
 from desktop.setting.preferences import Preferences
-from desktop.ui.audio import DesktopAudio
-from desktop.ui.display_cache import DisplayCache
+from desktop.ui.media.audio import DesktopAudio
+from desktop.ui.page.display_cache import DisplayCache
 from desktop.setting.storage import StorageSettings
 from core.session.binding.identity import row_id
 from core.session.binding.engines import SessionEngines
@@ -56,20 +56,20 @@ from desktop.setting.profile import (
     AppSettings,
     default_settings_path,
 )
-from desktop.ui.history_pages import HistoryPages
+from desktop.ui.history.pages import HistoryPages
 from workspace.project import Workspace
 from collections.abc import Mapping
 from core.provider.grok.account import GrokAccount
-from desktop.ui.platform import AppError
-from desktop.ui.service_lifetime import ServiceLifetime
+from desktop.ui.service.platform import AppError
+from desktop.ui.service.lifetime import ServiceLifetime
 from core.session import title as session_title
 from desktop.setting.grok_panel import GrokPanel
-from desktop.ui.memory_panel import MemoryPanel
+from desktop.ui.panel.memory_panel import MemoryPanel
 from core.memory.turn_capture import SessionCuration
 from desktop.setting.expert_panel import ExpertPanel
-from desktop.ui.session_tabs import SessionTab
-from desktop.ui.page_wiring import wire_page
-from desktop.ui.session_owners import wire_sessions
+from desktop.ui.session.tabs import SessionTab
+from desktop.ui.service.page_wiring import wire_page
+from desktop.ui.service.session_owners import wire_sessions
 from desktop.setting.backends import (
     make_chatgpt,
     make_antigravity,
@@ -78,7 +78,7 @@ from desktop.setting.backends import (
     memory_launch,
     prompt_hooks,
 )
-from desktop.ui.memory_wiring import wire_memory
+from desktop.ui.service.memory_wiring import wire_memory
 
 
 class Desktop:

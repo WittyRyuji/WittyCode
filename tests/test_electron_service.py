@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from desktop.ui.service import MAX_FRAME, Service, read_frame, write_frame
+from desktop.ui.service.service import MAX_FRAME, Service, read_frame, write_frame
 
 
 def _call(number: int, method: str) -> dict[str, Any]:

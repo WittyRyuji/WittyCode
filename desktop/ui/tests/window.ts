@@ -7,7 +7,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
-import { desktopWindow, previewWindow } from "../main";
+import { desktopWindow, previewWindow } from "../host/main";
 
 const workspace = process.env.WITTYCODE_TEST_WORK!;
 const evidence = process.env.WITTYCODE_TEST_EVIDENCE!;
@@ -91,7 +91,7 @@ async function main() {
   await app.whenReady();
   const child = spawn(python, ["-B", "-m", "tests.electron_window_fixture", fixture,
     ...(mode === "review" ? ["--review"] : [])], { stdio: "pipe", windowsHide: true });
-  const { win, loaded, finished } = desktopWindow(page, resolve(__dirname, "../preload.js"), child);
+  const { win, loaded, finished } = desktopWindow(page, resolve(__dirname, "../host/preload.js"), child);
   const facts: Record<string, unknown> = {};
   const screenshot = async (name: string) => {
     const key = await win.webContents.insertCSS(".ppath, .fp-dir { visibility: hidden !important }");

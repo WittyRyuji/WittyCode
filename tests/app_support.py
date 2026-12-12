@@ -23,7 +23,7 @@ from desktop.assembly import assemble_desktop
 from core.prompt.context_envelope import wrap
 from desktop.setting import official_skill
 from core.prompt.attachment import Attachment, Thumbnail
-from desktop.ui.files import FileProblem
+from desktop.ui.media.files import FileProblem
 from desktop.setting.profile import AppSettings
 from workspace.project import Workspace, normalize_folder
 from tests.chatgpt_support import make_engine

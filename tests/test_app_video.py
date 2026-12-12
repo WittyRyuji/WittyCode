@@ -12,8 +12,8 @@ import asyncio
 
 import pytest
 
-from desktop.ui import files
-from desktop.ui.platform import AppError
+from desktop.ui.media import files
+from desktop.ui.service.platform import AppError
 from tests.app_support import ready_core
 
 

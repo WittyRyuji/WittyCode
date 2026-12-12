@@ -25,7 +25,7 @@ from core.prompt.handoff import build_handoff
 from desktop.setting.profile import settings_from_dict, settings_to_dict
 from core.session.view.transcript import Transcript
 from core.session.turn.record import TurnStatus
-from desktop.ui.viewmodel import turn_json
+from desktop.ui.page.viewmodel import turn_json
 from tests.support import tiny_png
 
 

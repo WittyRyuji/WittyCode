@@ -19,12 +19,12 @@ from pathlib import Path
 from shutil import copyfile
 from typing import Any
 
-from desktop.ui.errors import error_payload
+from desktop.ui.service.errors import error_payload
 from core.provider.common.responses import user_item
 from core.session.record.saved import SavedTurn
 from desktop.setting.profile import SETTINGS_ENV
-from desktop.ui.electron_platform import ElectronPlatform
-from desktop.ui.service import Service
+from desktop.ui.service.electron_platform import ElectronPlatform
+from desktop.ui.service.service import Service
 from tests.app_support import make_core, save_conversation
 from tests.fake_responses import say
 

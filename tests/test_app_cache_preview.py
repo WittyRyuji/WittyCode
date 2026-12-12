@@ -17,9 +17,9 @@ from datetime import datetime, timezone
 
 import pytest
 
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 from desktop.sidebar import SavedRow
-from desktop.ui.cache import Cache
+from desktop.ui.page.cache import Cache
 from core.session.state import SessionState
 from tests.app_support import ready_core, save_conversation
 from tests.devin_support import make_engine as make_devin

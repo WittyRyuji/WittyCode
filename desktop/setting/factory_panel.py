@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 
 
 class FactoryPanel:

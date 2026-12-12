@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { formatBuildInfo, getBuildId } from "../buildinfo";
+import { formatBuildInfo, getBuildId } from "../host/buildinfo";
 
 const sha1 = "abcdef1234".repeat(4);
 
@@ -51,7 +51,7 @@ test("source metadata uses host checkout, not parent checkout or Git environment
   try {
     git(temp, "init", "--initial-branch=unrelated");
     git(temp, "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", "commit", "--allow-empty", "-m", "test");
-    const archive = join(temp, "archive"), host = join(archive, "desktop", "ui", "build");
+    const archive = join(temp, "archive"), host = join(archive, "desktop", "ui", "build", "host");
     mkdirSync(host, { recursive: true });
     assert.equal(getBuildId(false, temp, host), "");
     git(archive, "init", "--initial-branch=demo");

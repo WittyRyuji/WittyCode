@@ -19,7 +19,7 @@ from core.session.state import SessionState
 from desktop.setting.catalog import OWN_ENGINE, settings_for_model
 from desktop.setting.fusion_preferences import selected_team
 from desktop.setting.model_menu import ModelMenu
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 
 
 class BindingModels:

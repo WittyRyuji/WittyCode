@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import Any
 
 from core.session.storage import policy as storage_policy
-from desktop.ui.cache import Cache
+from desktop.ui.page.cache import Cache
 from core.session.storage.meter import ArchiveMeter
 from desktop.setting.profile import AppSettings
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 
 
 class StorageSettings:

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { commands } from "../../ui/commands.ts";
+import { commands } from "../../ui/host/commands.ts";
 import { CallError, ElectronTransport } from "../src/transport.ts";
-import { ServiceClient, ServiceError } from "../../ui/serviceClient.ts";
+import { ServiceClient, ServiceError } from "../../ui/host/serviceClient.ts";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 

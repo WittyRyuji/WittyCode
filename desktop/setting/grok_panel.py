@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from core.provider.grok.account import GrokAccount
 from desktop.localization.messages import message
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 
 
 class GrokPanel:

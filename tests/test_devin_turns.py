@@ -32,7 +32,7 @@ from core.session.turn.record import (
 )
 from core.session.view.transcript import Transcript
 from core.session.meter.token_count import Tokens
-from desktop.ui.session_presentation import status_label
+from desktop.ui.session.presentation import status_label
 from tests.devin_support import finish_turn, make_engine, run, until
 from tests.support import tiny_png
 
@@ -482,7 +482,7 @@ def test_devin_may_ask_questions_and_the_answers_go_back_to_it(tmp_path):
         controller.send_prompt("[ask] pick one")
         prompt = await pending_prompt(controller)
         first, second = prompt.questions
-        from desktop.ui.viewmodel import prompt_json
+        from desktop.ui.page.viewmodel import prompt_json
 
         assert prompt_json(prompt)["who"] == "Devin", (
             "the engine that asked, not the app displaying the card"
@@ -514,7 +514,7 @@ def test_devin_may_ask_questions_and_the_answers_go_back_to_it(tmp_path):
 
 def test_a_devin_form_does_not_repeat_its_description_and_keeps_the_actual_asker(tmp_path):
     async def scenario():
-        from desktop.ui.viewmodel import prompt_json
+        from desktop.ui.page.viewmodel import prompt_json
 
         harness = make_engine(tmp_path)
         controller = await opened(harness, tmp_path, autonomy="code")

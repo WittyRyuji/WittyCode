@@ -15,7 +15,7 @@ import asyncio
 import pytest
 
 from desktop import sidebar
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 from tests.app_support import ready_core
 from tests.fake_responses import http_error, say
 from tests.fakes import until

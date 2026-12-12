@@ -14,8 +14,8 @@ import asyncio
 
 import pytest
 
-from desktop.ui.platform import AppError
-from desktop.ui.cache import Cache
+from desktop.ui.service.platform import AppError
+from desktop.ui.page.cache import Cache
 from tests.app_support import ready_core, save_conversation
 from tests.fake_responses import fail, say
 from tests.fakes import until

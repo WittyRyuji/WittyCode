@@ -44,7 +44,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     host = _ROOT / "desktop/ui"
     package = host / "node_modules/electron/dist"
     electron = package / "electron.exe" if sys.platform == "win32" else package / "electron"
-    entry = host / "build/entry.js"
+    entry = host / "build/host/entry.js"
     page = options.page or _ROOT / "desktop/ui_dist/index.html"
     if not electron.is_file() or not entry.is_file():
         raise SystemExit(

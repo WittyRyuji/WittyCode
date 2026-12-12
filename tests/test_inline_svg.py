@@ -10,7 +10,7 @@
 
 import pytest
 
-from desktop.ui.inline_svg import SvgProblem, static_svg
+from desktop.ui.media.inline_svg import SvgProblem, static_svg
 
 
 CHART = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300">

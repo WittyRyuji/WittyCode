@@ -15,7 +15,7 @@ import pytest
 
 from core.extension import customization
 from core.prompt import language
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 from core.prompt.instructions import build_instructions, changed_context
 from core.extension.hooks import PromptEvent
 from desktop.setting.profile import default_settings_path, settings_from_dict, settings_to_dict

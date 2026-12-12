@@ -22,7 +22,7 @@ import pytest
 from core.session.archive import manifest as archive_manifest
 from core.session.archive import index as archive_index
 from core.session.archive import io as archive_io
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 from desktop.setting import preferences
 from desktop.setting.profile import load_settings
 from core.session.archive.store import SessionArchive

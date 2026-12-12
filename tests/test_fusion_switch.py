@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 from core.session.archive.binding import archive_sid_of
 from core.provider.openai.errors import ChatGPTError
 from core.fusion.policy import Policy

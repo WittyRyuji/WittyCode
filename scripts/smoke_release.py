@@ -30,8 +30,8 @@ from pathlib import Path
 from PIL import Image
 from pypdf import PdfWriter
 from core.prompt.attachment import Attachment
-from desktop.ui.electron_platform import ElectronPlatform
-from desktop.ui.service import Service
+from desktop.ui.service.electron_platform import ElectronPlatform
+from desktop.ui.service.service import Service
 
 folder = Path(sys.argv[1])
 platform = ElectronPlatform(Service(BytesIO()))
@@ -80,7 +80,7 @@ def read_build_info(folder: Path) -> dict[str, str]:
 def smoke(folder: Path, profile: Path) -> None:
     """Open the bundled service, complete app.init and confirm normal EOF shutdown."""
 
-    from desktop.ui.service import read_frame, write_frame
+    from desktop.ui.service.service import read_frame, write_frame
 
     read_build_info(folder)
     subprocess.run(
@@ -94,7 +94,7 @@ def smoke(folder: Path, profile: Path) -> None:
         check=True,
         timeout=120,
     )
-    host = folder / "resources" / "app"
+    host = folder / "resources" / "app" / "host"
     python = folder / "python" / "python.exe"
     for expected in (
         folder / "WittyCode.exe",
@@ -126,7 +126,7 @@ def smoke(folder: Path, profile: Path) -> None:
                 str(python),
                 "-B",
                 "-m",
-                "desktop.ui.service_entry",
+                "desktop.ui.service.entry",
                 "--settings",
                 str(profile / "settings.json"),
                 "--project",

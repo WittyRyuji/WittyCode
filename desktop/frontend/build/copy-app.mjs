@@ -1,5 +1,5 @@
 // `npm run build:app`: after `npm run build`, the app's copy of the page (desktop/ui_dist/index.html, loaded by
-// desktop/ui/shell.py), once it is certain that the page stands alone and carries its Content-Security-Policy.
+// desktop/ui/host/entry.ts), once it is certain that the page stands alone and carries its Content-Security-Policy.
 import { copyFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { EXPECTED_CSP, cspComesFirst, declaredCsp, externalReferences } from "./selfcontained.mjs";

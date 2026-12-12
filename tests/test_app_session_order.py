@@ -16,7 +16,7 @@ import time
 
 import pytest
 
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 from desktop.setting.profile import load_settings, settings_from_dict, settings_to_dict
 from workspace.project import folder_key
 from tests.app_support import make_core, ready_core, save_conversation

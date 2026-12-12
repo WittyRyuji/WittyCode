@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.ui import page_updates
+from desktop.ui.page import updates as page_updates
 from core.prompt.interaction import QuestionView
 from tests.app_support import ready_core
 from tests.fake_responses import call, fail, say
@@ -26,7 +26,7 @@ def test_staged_notification_belongs_to_the_same_turn_and_handle():
 
     from core.session.state import SessionState
     from core.session.turn.record import Turn, TurnStatus
-    from desktop.ui.session_presentation import PageActivity
+    from desktop.ui.session.presentation import PageActivity
 
     activity = PageActivity()
     turn = Turn("t1", status=TurnStatus.DONE)

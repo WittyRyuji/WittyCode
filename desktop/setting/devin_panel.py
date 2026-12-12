@@ -14,7 +14,7 @@ from collections.abc import Callable
 from core.provider.devin.account import DevinAccount
 from core.provider.acp.errors import friendly_failure
 from desktop.setting.profile import AppSettings
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 
 
 class DevinPanel:

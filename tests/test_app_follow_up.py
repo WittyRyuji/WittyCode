@@ -18,8 +18,8 @@ import base64
 
 import pytest
 
-from desktop.ui.platform import AppError
-from desktop.ui.cache import Cache
+from desktop.ui.service.platform import AppError
+from desktop.ui.page.cache import Cache
 from core.session.state import SessionState, SteerOutcome
 from desktop.setting.profile import FOLLOW_UPS, AppSettings, settings_from_dict
 from tests.app_support import ready_core, without_numbered_reply
@@ -952,7 +952,7 @@ def test_a_switch_that_fails_does_not_disturb_the_total(tmp_path):
 
 
 def test_a_cache_from_before_ledgers_is_read_as_one_sessions_total(tmp_path):
-    from desktop.ui.browse_session import ledger_from_snapshot
+    from desktop.ui.session.browse import ledger_from_snapshot
     from core.session.meter.token_count import Tokens
 
     ledger = ledger_from_snapshot(

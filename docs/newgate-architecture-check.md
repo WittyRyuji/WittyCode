@@ -5,14 +5,14 @@
 | 项 | 实际入口 → 所有者 | 核对点（测试文件在 `tests/`） |
 | --- | --- | --- |
 | F1.01 装配 | `desktop/assembly.py` → 具名 `CommandBridge`、`PageBootstrap`、`ServiceLifetime` | `test_desktop_command_bridge.py`、`test_desktop_lifetime.py`：接入页面不提交提示，退出后迟到的首屏不返回成功；多个退出调用只关闭一次引擎。 |
-| F1.02 项目/侧栏 | `desktop/ui/project_panel.py` → `workspace/project.py`；`desktop/sidebar.py` 消费显示行 | `test_workspace_project.py`、`test_app_project_order.py`：移除登记不删项目；侧栏排序不改变会话身份。 |
+| F1.02 项目/侧栏 | `desktop/ui/panel/project_panel.py` → `workspace/project.py`；`desktop/sidebar.py` 消费显示行 | `test_workspace_project.py`、`test_app_project_order.py`：移除登记不删项目；侧栏排序不改变会话身份。 |
 | F1.03 会话 | `SessionLifetime`、`OwnedSessions`、`Replacement` → 归档、重开与候选提交 | `test_session_lifetime.py`、`test_session_replacement.py`：历史和用量在绑定提交时一起接管，不需要页面回调补写。 |
 | F1.04 回合 | Composer → Prompt → `SessionOutbox` / `TurnDispatch` → Harness | `test_submitted_turn_isolation.py`、`test_session_delivery.py`：旧流、旧速度查询、旧目标回调不能更新新绑定；静默 EOF 不重发。 |
 | F1.05 页面 | `desktop/frontend/page` 持有状态合同、首屏事件交付、归约、分页与导航；`store.ts` 只组装选中的动作集 | `page-startup.test.mjs`：快照前缓存会话增量，断线、拒收后丢弃迟到的快照及增量，窗口仍可关闭。`test_shell.py`：生产窗口缺 preload 只报错；显式预览无桥也能用演示数据发送。`test_app_turn_window_e2e.py` 实测首开 96–100、空闲无正文读、向上再读 91–95。 |
 | F1.06 账号/模型 | `core/provider` 管认证和发现；`openai/{directory,plan_transport}.py` 不创建会话 | `test_chatgpt_engine.py`、`test_app_speed_options.py`、`test_fusion_backend_contract.py`：过期目录不授权速度档；非套餐模型按实际后端查能力。 |
 | F1.07 换绑 | `core/harness/{backend_change,switcher}.py` → `core/session/replacement.py` | `test_backend_switcher.py`、`test_session_replacement.py`：候选失败或失去原绑定时不发布，不改原账本。 |
 | F1.08 团队 | `core/fusion/protocol.py` → 六个操作；`SessionDriver` 绑定已有执行器 | `test_fusion_protocol.py`、`test_fusion_session_driver.py`：查询不启动。`plan_join` 在内部使用；`recovery.py` 中旧委派的字面量用来识别存档回执，不是工具注册。此处不验算法。 |
-| F1.09 文件 | `desktop/ui/file_panel.py` 用户预览；`core/prompt` 附件；`core/tool` 工作区读写 | `test_app_files.py`、`test_attachments.py` 和 Electron 预览用例分开验证。 |
+| F1.09 文件 | `desktop/ui/media/file_panel.py` 用户预览；`core/prompt` 附件；`core/tool` 工作区读写 | `test_app_files.py`、`test_attachments.py` 和 Electron 预览用例分开验证。 |
 | F1.10 设置 | `desktop/setting/preferences.py` 写配置，`engine_values.py` 在装配时为三种引擎提供各自的只读值 | `test_profile_data_layout.py`：生产引擎能看到后续设置变更，不能写回字段、修改团队席位列表或访问其他后端的路径和界面偏好；`test_desktop_preferences.py` 验证持久化。 |
 | F1.11 扩展 | `core/extension` 的发现、清单、主机和 Hook；桌面面板编辑配置 | `test_connections.py`、`test_app_connections_e2e.py`；扩展声明不代替工具授权。 |
 | F1.12 导入 | `core/importer` 协调候选；`core/{session,memory}/import_target.py` 持有各自写端 | `test_import_destinations.py`、`test_app_import.py` 区分预览、确认和撤销。 |
@@ -23,7 +23,7 @@
 
 基准是 `da03127` 中 `test_code_conventions.py` 的 `PENDING_SPLIT`，不是从当前最大的文件倒推。现在实现文件检查统一上限，没有这 15 项的豁免。以下列出分开的职责，而非只列新路径：
 
-- `app_core`、`fusion/runtime`、`session/conversation`、`session/turn_flow`：桌面装配和显示 / 工单驱动、授权与结果 / 会话状态与记录 / 单次投递、结算与中断。
+- `app_core`、`fusion/runtime`、`session/conversation`、`session/turn/flow`：桌面装配和显示 / 工单驱动、授权与结果 / 会话状态与记录 / 单次投递、结算与中断。
 - `providers`、`devin/controller`、`factory`：配置存储、模型发现和各线协议 / ACP 会话、事件、交互、恢复 / 原生引擎、运行会话、离线索引和历史。
 - `session/archive`、`transcript`：归档卷、清单、索引、事务与计量 / 正文块、回合状态与转录投影。
 - `harness/fs_tools`、`harness/permissions`：只读搜索与写入操作 / 路径范围、权限判决与实际工具调用。
@@ -54,7 +54,7 @@
 
 - 会话句柄（F5.01/F5.02、F8.01/F8.03，2026-12-07 起）：两种引擎的会话都是 `core/session/handle.py` 的 `SessionHandle`（监听、后台任务、忙/开/被挤出、标题，以及经各自 `lifecycle` 的打开、关闭、重连和放弃），中立、不导入自有循环。状态迁移在 `core/session/lifecycle.py`（`HandleLifecycle`）；自有循环的步骤在 `core/session/service.py`（`SessionLifecycle`），ACP 的步骤在 `core/provider/acp/rpc.py`（`NativeLifecycle`：session/new、session/load、停放后恢复、设置、关闭、断线与重连）。HTML 的 F5/F8 归属已按此改写并重新生成。
 - `DevinController`（749 → 354 行）只剩 ACP 特有的字段、读数和一行入口；一轮原生回合及追加、停止归 `core/provider/acp/turn.py`（`NativeTurns`），停放与唤醒归 `engine.py`（`WarmConnection`）。`HarnessSession`（811 → 679 行）的计划模式归 `core/session/plan_mode.py`（`PlanMode`）；它仍是自有循环的会话记录、设置、工具与 Fusion 入口。`tests/test_acp_headless.py` 的隔离合同保持不变并通过。
-- 桌面装配：`desktop/assembly.py`（842 → 420 行）只留组合根（`Desktop` 及关闭顺序、`assemble_desktop`、`make_core`）；生产引擎在 `desktop/setting/backends.py`，会话所有者在 `desktop/ui/session_owners.py`，页面面板与命令桥在 `desktop/ui/page_wiring.py`，记忆整理与导入在 `desktop/ui/memory_wiring.py`。HTML 的 assembly 节点已同步。
+- 桌面装配：`desktop/assembly.py`（842 → 420 行）只留组合根（`Desktop` 及关闭顺序、`assemble_desktop`、`make_core`）；生产引擎在 `desktop/setting/backends.py`，会话所有者在 `desktop/ui/service/session_owners.py`，页面面板与命令桥在 `desktop/ui/service/page_wiring.py`，记忆整理与导入在 `desktop/ui/service/memory_wiring.py`。HTML 的 assembly 节点已同步。
 - `desktop/sandbox/` 的最终位置 HTML 写明另行评审，未动。原在 `desktop/` 根下的导入、记忆面板与错误文案已归 `desktop/ui/`，官方技能与受管测试提示归 `desktop/setting/`。
 - 页面工程的构建与检查已分开：`desktop/frontend/build/` 只放构建工具，`desktop/frontend/check/` 放单元测试、页面检查和截图；`npm run build` 只构建，`npm run check` 做类型检查和单元测试，`npm run check:page` 做构建后的页面检查。
 

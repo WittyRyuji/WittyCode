@@ -16,7 +16,7 @@ import threading
 from core.session import side_request as side
 from core.provider.common import http
 from core.provider.inference import Usage
-from desktop.ui.turn_delta import changed_blocks
+from desktop.ui.page.turn_delta import changed_blocks
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses, say, usage
 
@@ -172,7 +172,7 @@ def test_live_delta_does_not_resend_large_unchanged_output():
 
 def test_a_cache_snapshot_ahead_of_the_page_cannot_supply_delta_references():
     from types import SimpleNamespace
-    from desktop.ui.turn_projection import TurnProjection
+    from desktop.ui.page.turn_projection import TurnProjection
 
     projection = TurnProjection()
     turn = SimpleNamespace(id="turn", version=1)

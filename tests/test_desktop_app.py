@@ -17,8 +17,8 @@ import time
 
 import pytest
 
-from desktop.ui.platform import AppError
-from desktop.ui.cache import Cache
+from desktop.ui.service.platform import AppError
+from desktop.ui.page.cache import Cache
 from core.prompt.context_envelope import strip as strip_context
 from core.fusion.policy import Policy
 from core.fusion.registry import FusionRegistry

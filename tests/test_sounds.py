@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.ui import sounds
+from desktop.ui.media import sounds
 
 
 @pytest.mark.parametrize(
@@ -125,7 +125,7 @@ def test_installed_defaults_live_beside_the_launcher_not_under_app(tmp_path):
     import shutil
 
     (tmp_path / "WittyCode.exe").touch()
-    module = tmp_path / "app/desktop/ui/sounds.py"
+    module = tmp_path / "app/desktop/ui/media/sounds.py"
     module.parent.mkdir(parents=True)
     shutil.copyfile(sounds.__file__, module)
     installed = runpy.run_path(str(module))["sound_path"]

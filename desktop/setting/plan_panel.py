@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Callable
 from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.provider.chatgpt.account import ChatGPTAccount
 from desktop.setting.profile import AppSettings
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 
 
 class PlanPanel:

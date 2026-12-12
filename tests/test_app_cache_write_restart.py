@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from desktop.ui.cache import Cache
+from desktop.ui.page.cache import Cache
 from core.session.meter.token_count import Tokens
 from tests.app_support import ready_core
 from tests.fake_responses import say, usage

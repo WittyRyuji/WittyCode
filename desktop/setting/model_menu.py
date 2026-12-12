@@ -29,7 +29,7 @@ from desktop.setting.catalog import (
     settings_for_model,
 )
 from desktop.setting.profile import AppSettings, CHATGPT_PERMISSIONS, DEVIN_PERMISSIONS
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 
 
 class ModelMenu:

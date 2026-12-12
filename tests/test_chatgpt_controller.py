@@ -24,7 +24,7 @@ from core.memory.launch import MemoryLaunch
 from core.memory.store import MemoryStore
 from core.session.state import SessionState
 from core.session.turn.record import PromptStatus, ToolStatus, TurnStatus
-from desktop.ui.session_presentation import status_label
+from desktop.ui.session.presentation import status_label
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, calls, fail, say, usage
 

@@ -32,7 +32,7 @@ from core.limits import (
     RECONNECT_INTERVAL_RANGE,
     RECONNECT_LIMIT_RANGE,
 )
-from desktop.ui.sidebar_order import merge_pins
+from desktop.ui.sidebar.order import merge_pins
 from workspace.project import decode_projects
 
 log = logging.getLogger("desktop.settings")

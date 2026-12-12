@@ -13,9 +13,9 @@ import pytest
 from core.session.input.messages import MessageQueue
 from core.session.meter.token_count import UsageLedger
 from desktop.setting.catalog import Catalog
-from desktop.ui.browse_session import BrowseSession
-from desktop.ui.display_cache import DisplayIndex
-from desktop.ui.session_presentation import PageFrame, SessionPresentation
+from desktop.ui.session.browse import BrowseSession
+from desktop.ui.page.display_cache import DisplayIndex
+from desktop.ui.session.presentation import PageFrame, SessionPresentation
 
 
 def test_refreshing_the_activity_age_never_timestamps_the_session_or_a_replacement():

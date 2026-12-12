@@ -29,10 +29,10 @@ from core.session.state import SessionState
 from core.provider.sources import SOURCE_BY_ID
 from desktop.localization.messages import message
 from desktop.setting.catalog import OWN_ENGINE
-from desktop.ui.viewmodel import carry_choices
-from desktop.ui.errors import error_text
+from desktop.ui.page.viewmodel import carry_choices
+from desktop.ui.service.errors import error_text
 from desktop.setting.fusion_preferences import retained_snapshot
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 
 
 def engine_label(engine):

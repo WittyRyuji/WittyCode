@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 from core.prompt.attachment import text_attachment
 from desktop.setting.profile import settings_from_dict, settings_to_dict
 from tests.app_support import MODEL, make_core
@@ -87,7 +87,7 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
 @pytest.mark.parametrize("pending", [False, True])
 def test_cold_cache_and_fresh_index_agree_on_staged_candidate(tmp_path, committed, pending):
     from core.session.binding.switch_intent import SwitchIntent
-    from desktop.ui.cache import Cache
+    from desktop.ui.page.cache import Cache
     from tests.app_support import save_conversation
 
     async def scenario():

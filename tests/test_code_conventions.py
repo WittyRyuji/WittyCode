@@ -154,16 +154,16 @@ def test_model_wire_protocols_cannot_start_a_loop_dispatch_work_or_execute_a_too
 
 
 def test_the_host_copy_contains_every_imported_desktop_ui_module():
-    from scripts.build_release import HOST_PYTHON
+    from scripts.build_release import HOST_PACKAGES
 
     required = {
-        name.split(".")[2] + ".py"
+        name.split(".")[2]
         for path in _sources()
         if path.startswith("desktop/")
         for _, name in _imports(path)
         if name.startswith("desktop.ui.")
     }
-    assert not required - HOST_PYTHON, sorted(required - HOST_PYTHON)
+    assert not required - HOST_PACKAGES, sorted(required - HOST_PACKAGES)
 
 
 def test_the_harness_imports_no_provider_adapter():

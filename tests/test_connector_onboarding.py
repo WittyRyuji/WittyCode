@@ -340,36 +340,25 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
     (root / "core/config.toml").write_text("[steps]\ndefault = 80\n", encoding="utf-8")
     (root / "config/agents/professors").mkdir(parents=True)
     (root / "config/agents/professors/coder.md").write_text("Synthetic expert", encoding="utf-8")
-    (root / "desktop/ui").mkdir()
-    host_modules = (
-        "service_entry",
-        "audio",
-        "browse_session",
-        "composer",
-        "display_cache",
-        "history_pages",
-        "history_panel",
-        "project_panel",
-        "session_presentation",
-        "session_tabs",
-        "session_rows",
-        "command_bridge",
-        "page_updates",
-        "session_controls",
-        "sidebar_listings",
-        "expert_history",
-        "expert_roster",
-        "turn_projection",
-        "pictures",
-        "documents",
-        "file_panel",
-        "files",
-        "platform",
-        "sounds",
-    )
-    for module in host_modules:
-        (root / f"desktop/ui/{module}.py").write_text("pass\n", encoding="utf-8")
-    (root / "desktop/ui/app.py").write_text("legacy Qt entry", encoding="utf-8")
+    ui = root / "desktop/ui"
+    host_modules = {
+        "service": "entry service command_bridge platform",
+        "session": "browse composer presentation tabs rows controls",
+        "page": "display_cache updates turn_projection cache",
+        "history": "pages panel expert_history expert_roster",
+        "panel": "project_panel memory_view import_panel",
+        "sidebar": "listings",
+        "media": "audio pictures documents file_panel files sounds",
+    }
+    expected = {"__init__.py"}
+    for package, modules in host_modules.items():
+        expected.update(f"{package}/{name}.py" for name in ["__init__", *modules.split()])
+    for path in expected:
+        (ui / path).parent.mkdir(parents=True, exist_ok=True)
+        (ui / path).write_text("pass\n", encoding="utf-8")
+    for path in ("app.py", "host/entry.ts", "build/host/entry.js", "service/__pycache__/temp.pyc"):
+        (ui / path).parent.mkdir(parents=True, exist_ok=True)
+        (ui / path).touch()
     monkeypatch.setattr(build_release, "ROOT", root)
     monkeypatch.setenv(connector_clients.CLIENT_ENV["github"], "demo-client")
     monkeypatch.setenv(
@@ -391,7 +380,8 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
     assert (target / "workspace/project.py").read_text(encoding="utf-8") == "pass\n"
     assert (target / "core/config.toml").read_bytes() == (root / "core/config.toml").read_bytes()
     assert (target / "config/agents/professors/coder.md").is_file()
-    assert {p.name for p in (target / "desktop/ui").iterdir()} == {f"{m}.py" for m in host_modules}
+    shipped = target / "desktop/ui"
+    assert {p.relative_to(shipped).as_posix() for p in shipped.rglob("*") if p.is_file()} == expected
     bundled = target / "core/extension/connector-clients.json"
     assert json.loads(bundled.read_text(encoding="utf-8")) == {
         "github": "demo-client",

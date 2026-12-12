@@ -23,7 +23,7 @@ from core.tool.description import (
     tail_preview,
     tool_category,
 )
-from desktop.ui.toolinfo import (
+from desktop.ui.page.toolinfo import (
     count_categories,
     counts_text,
     format_count,

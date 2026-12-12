@@ -17,7 +17,7 @@ from core.provider.acp.history import Replay
 from core.provider.devin.session import DevinSessionProfile
 from core.session.turn.record import ToolStatus
 from core.session.view.transcript import Transcript
-from desktop.ui.viewmodel import turn_json
+from desktop.ui.page.viewmodel import turn_json
 
 
 def steps(first="pending", second="pending"):

@@ -20,7 +20,7 @@ from core.extension.connections import ConnectionStore
 from core.extension.connector_auth import ConnectorStore
 from core.extension.plugin_http import PluginError
 from core.extension.skill_marketplace import SkillMarketplace
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 from workspace.project import Workspace, normalize_folder
 
 

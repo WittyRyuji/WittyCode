@@ -24,9 +24,9 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from desktop.assembly import Desktop
-from desktop.ui.errors import error_payload
-from desktop.ui.electron_platform import ElectronPlatform
-from desktop.ui.service import MAX_FRAME, Service, write_frame
+from desktop.ui.service.errors import error_payload
+from desktop.ui.service.electron_platform import ElectronPlatform
+from desktop.ui.service.service import MAX_FRAME, Service, write_frame
 from tests.app_support import Plan, make_core, save_conversation
 from tests.ui_support import wait_for
 

@@ -16,15 +16,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.ui.cache import Cache
+from desktop.ui.page.cache import Cache
 from core.session.record.saved import SavedSession, SavedTurn
 from core.session.record.store import SessionStore
 from core.session.record.indexed import IndexedSessionStore
 from tests.app_support import make_core
 from tests.fakes import until
 
-from desktop.ui.turn_delta import changed_blocks
-from desktop.ui.turn_window import view_window
+from desktop.ui.page.turn_delta import changed_blocks
+from desktop.ui.page.turn_window import view_window
 
 
 def test_view_window_only_renders_the_tail_and_explicit_pages():
@@ -174,7 +174,7 @@ def bodies(reads, tag=b"body"):
 
 def test_expert_index_preparation_checks_the_same_binding_as_reading(tmp_path):
     from core.harness.binding import InstanceBinding
-    from desktop.ui.expert_roster import ExpertRoster
+    from desktop.ui.history.expert_roster import ExpertRoster
 
     store = IndexedSessionStore(tmp_path)
     saved = hundred(tmp_path, "physical")

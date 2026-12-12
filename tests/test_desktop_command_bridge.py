@@ -14,8 +14,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from core.session.input.messages import DeliveryUncertain
-from desktop.ui.command_bridge import CommandBridge
-from desktop.ui.platform import AppError
+from desktop.ui.service.command_bridge import CommandBridge
+from desktop.ui.service.platform import AppError
 
 
 def test_every_service_command_has_one_named_renderer_entry(tmp_path):
@@ -24,7 +24,7 @@ def test_every_service_command_has_one_named_renderer_entry(tmp_path):
     async def check():
         core, *_ = make_core(tmp_path, projects=False, plan=False)
         try:
-            contract = Path(__file__).resolve().parents[1] / "desktop/ui/commands.ts"
+            contract = Path(__file__).resolve().parents[1] / "desktop/ui/host/commands.ts"
             named = set(re.findall(r'^  "([\w.]+)":', contract.read_text(encoding="utf-8"), re.M))
             window = {
                 "window.minimize",

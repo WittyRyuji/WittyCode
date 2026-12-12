@@ -26,7 +26,7 @@ import pytest
 
 from core.provider.acp.errors import ACPProcessError
 from core.provider.acp.jsonrpc import JsonRpcClient
-from desktop.ui.service import Service, read_frame
+from desktop.ui.service.service import Service, read_frame
 
 EOF_SERVER = "import sys, time; sys.stdin.read(); time.sleep(0.2)"
 

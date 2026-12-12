@@ -6,7 +6,7 @@ import { writeSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
-import { desktopWindow, previewWindow } from "../main";
+import { desktopWindow, previewWindow } from "../host/main";
 
 const MAX_FRAME = 280 * 1024 * 1024;
 const inputMethods = new Set([
@@ -81,7 +81,7 @@ async function testWindow(): Promise<void> {
     kill: () => { stdin.end(); return true; },
   });
   const opened = mode === "preview" ? previewWindow(resolve(page)) : desktopWindow(
-    resolve(page), mode === "missing-preload" ? resolve(profile, "missing-preload.js") : resolve(__dirname, "../preload.js"),
+    resolve(page), mode === "missing-preload" ? resolve(profile, "missing-preload.js") : resolve(__dirname, "../host/preload.js"),
     peer, resolve(profile, "window.json"),
   );
   const { win, loaded } = opened;

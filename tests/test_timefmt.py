@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from desktop.ui.timefmt import format_relative
+from desktop.ui.page.timefmt import format_relative
 
 NOW = datetime(2026, 3, 15, 12, 0, 0).astimezone()  # aware, local zone
 

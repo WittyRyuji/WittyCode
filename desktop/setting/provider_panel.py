@@ -15,7 +15,7 @@ from typing import Any
 from core.provider.api.account import ApiAccount
 from desktop.setting.catalog import API_PREFIX
 from desktop.setting.profile import AppSettings
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 
 
 class ProviderPanel:

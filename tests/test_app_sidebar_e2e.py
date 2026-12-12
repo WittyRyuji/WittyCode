@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from desktop.ui.browse_session import BrowseSession
-from desktop.ui.cache import Cache
+from desktop.ui.session.browse import BrowseSession
+from desktop.ui.page.cache import Cache
 from core.session.state import SessionState
 from tests.app_support import save_conversation
 from tests.devin_support import make_engine as make_devin

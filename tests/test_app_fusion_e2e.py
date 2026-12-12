@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from desktop.ui.browse_session import BrowseSession
-from desktop.ui.cache import Cache
+from desktop.ui.session.browse import BrowseSession
+from desktop.ui.page.cache import Cache
 from core.session.state import SessionState
 from tests.electron_support import open_rig, run
 from tests.fake_responses import call, fail, say
@@ -823,7 +823,7 @@ def test_a_menu_item_stays_under_the_pointer_when_settings_finishes_opening(tmp_
 
 
 def test_the_step_band_saves_as_one_group_in_fusion_settings(tmp_path):
-    from desktop.ui.platform import AppError
+    from desktop.ui.service.platform import AppError
 
     async def scenario():
         rig = await open_rig(tmp_path)

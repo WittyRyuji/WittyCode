@@ -23,7 +23,7 @@ from core.fusion.catalog.expert_catalog import (
     WORK_TYPES,
     WORK_TYPE_LABELS,
 )
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 
 
 class ExpertPanel:

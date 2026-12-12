@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 from core.session.record.store import SessionStore
 from core.importer.workflow import ImportWorkflow
 from core.session.record.import_target import ImportedHistory

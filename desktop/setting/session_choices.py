@@ -17,7 +17,7 @@ from core.session.state import SessionState
 from desktop.setting.catalog import OWN_ENGINE, SPEED_PREFIX
 from desktop.setting.binding_models import BindingModels
 from desktop.setting.fusion_preferences import selected_team
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 
 
 class SessionChoices:

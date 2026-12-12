@@ -38,9 +38,9 @@ from desktop.setting.profile import (
     valid_inspector_width,
 )
 from desktop.setting.storage import StorageSettings
-from desktop.ui import sounds
-from desktop.ui.audio import DesktopAudio
-from desktop.ui.platform import AppError
+from desktop.ui.media import sounds
+from desktop.ui.media.audio import DesktopAudio
+from desktop.ui.service.platform import AppError
 
 log = logging.getLogger(__name__)
 CHOICES = {

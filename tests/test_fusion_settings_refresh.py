@@ -17,7 +17,7 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.ui.platform import AppError
+from desktop.ui.service.platform import AppError
 from desktop.setting.profile import (
     default_settings_path,
     load_settings,
