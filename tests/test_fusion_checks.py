@@ -119,6 +119,7 @@ def test_a_qs_check_starts_by_itself_on_another_model_and_reports_a_fixed_review
             writer = next(t for t in plan["tasks"] if not t.get("check"))
             check = next(t for t in plan["tasks"] if t.get("check"))
             assert check["check"] == "qs" and check["target"] == writer["task_id"]
+            assert (writer["identity"], check["identity"]) == ("Coder", "QualitySampler")
             with api.store.transaction() as db:
                 seat = db.execute(
                     "SELECT seat,model FROM check_seats WHERE task=?", (check["task_id"],)
@@ -222,6 +223,7 @@ def test_main_can_still_ask_for_a_runner_and_plan_read_only_research(tmp_path):
             assert code == 0, plan
             names = sorted(json.dumps(t.get("check")) for t in plan["tasks"])
             assert names == ['"runner"', "null", "null"], "no check for the read-only task"
+            assert [t["identity"] for t in plan["tasks"] if t.get("check")] == ["Runner"]
             assert (await api.plan_init("Bad", {"tasks": [{"id": "x", "goal": "g", "risk": 101}]}))[
                 0
             ] == 400
@@ -267,6 +269,15 @@ def test_main_asks_for_one_more_check_of_a_completed_task_and_wittycode_starts_i
             assert code == 0, asked
             ended = await asyncio.wait_for(api.next_notice(), 8)
             assert (ended["task_id"], ended["status"]) == (asked["task_id"], "completed")
+            with api.store.transaction() as db:
+                assert dict(db.execute("SELECT task,identity FROM task_identity")) == {
+                    writer: "Coder",
+                    asked["task_id"]: "QualitySampler",
+                }
+            assert {e.identity for e in main.active_team.registry.agents.values()} == {
+                "Coder",
+                "QualitySampler",
+            }
             code, result = api.task_get_result(asked["task_id"], 0)
             assert result["review"]["status"] == "failed" and result["review"]["kind"] == "qs"
             assert (await desk.request(api, asked["task_id"], "qs"))[0] == 400, (

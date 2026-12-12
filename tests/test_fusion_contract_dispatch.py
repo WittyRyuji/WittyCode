@@ -57,7 +57,7 @@ def test_contract_dispatch_checks_current_artifacts_and_actual_verdict(tmp_path,
         desk = Checks(lambda: SimpleNamespace(preference=0), None)
         desk.seat = lambda *_: ("L3", "review", None, "other author")
         driver.checks = desk
-        driver.place = lambda ordinal: ("L2", "writer", None, "configured")
+        driver.place = lambda ordinal, identity: ("L2", "writer", None, "configured")
         api = _api(tmp_path / "ledger.db", driver)
         api.project, api.plan_quality = tmp_path, lambda: 0
         code, plan = await api.plan_init("contracts", proposal())

@@ -28,6 +28,7 @@ from core.fusion.errors import WittyFusionRestoreError
 from core.fusion.team.policy import FusionError, Policy, SEATS, SEAT_ROLES, valid_model
 from core.fusion.plan import graph, verification_case
 from core.fusion.routing import router
+from core.fusion.catalog.expert_catalog import valid_stable_id
 from core.fusion.catalog.identity import load
 from core.fusion.budget.metrics import RETAINED_TASKS, retained_tasks
 
@@ -71,7 +72,9 @@ class FusionRegistry:
     def authorized(self, model, role, seat, identity, unit, plan, stage):
         if not plan:
             if stage == "work_order":
-                return not identity and self.policy.allows_order(model, role, seat)
+                return (identity == "" or valid_stable_id(identity)) and self.policy.allows_order(
+                    model, role, seat
+                )
             return not stage and self.policy.allowed(model, role, seat)
         bound = self.binding(plan, unit, stage)
         pool = {"L1": (self.policy.main,), "L2": self.policy.workers, "L3": self.policy.lights}.get(
@@ -125,7 +128,7 @@ class FusionRegistry:
     ) -> Expert:
         if not self.authorized(model, role, seat, identity, workstream, plan, stage):
             raise FusionError("The requested model is not in the authorised pool for this role.")
-        if identity and not plan and identity not in _IDENTITIES:
+        if identity and not plan and stage != "work_order" and identity not in _IDENTITIES:
             raise FusionError("The expert identity is invalid.")
         label = self._workstream(workstream)
         if not isinstance(paths, (list, tuple)) or len(paths) > 128:
@@ -161,6 +164,7 @@ class FusionRegistry:
                     )
                 previous.workstream, previous.paths = previous.workstream or label, canonical
                 previous.seat, previous.allocation_workstream = seat, ""
+                previous.identity = identity
                 return previous
         expert = Expert(
             uuid.uuid4().hex,
@@ -203,7 +207,7 @@ class FusionRegistry:
         matches = [
             agent
             for agent in self.agents.values()
-            if agent.identity == identity
+            if (agent.identity == identity or stage == "work_order" and not agent.identity)
             and agent.plan == plan
             and agent.stage == stage
             and (revision is None or agent.revision == revision)
@@ -716,6 +720,9 @@ class FusionRegistry:
                 )
                 seat = item.get("seat", "")
                 plan, stage = item.get("plan", ""), item.get("stage", "")
+                identity = item.get("identity", "")
+                if stage == "work_order" and not plan:
+                    identity = item.get("orderIdentity", identity)
                 if (
                     not isinstance(ident, str)
                     or len(ident) != 32
@@ -731,7 +738,7 @@ class FusionRegistry:
                             model,
                             role,
                             seat,
-                            item.get("identity"),
+                            identity,
                             item.get("workstream"),
                             plan,
                             stage,
@@ -745,7 +752,6 @@ class FusionRegistry:
                     workstream = result._workstream(workstream)
                 elif workstream != "":
                     raise FusionError("The expert workstream is invalid.")
-                identity = item.get("identity", "")
                 name = item.get("displayName", "")
                 if (
                     not isinstance(name, str)
@@ -778,7 +784,14 @@ class FusionRegistry:
                         or seat != bound["seat"]
                     ):
                         raise FusionError("A saved expert does not match its frozen binding.")
-                elif identity != "" and (identity not in _IDENTITIES or not workstream):
+                elif identity != "" and (
+                    not workstream
+                    or not (
+                        valid_stable_id(identity)
+                        if stage == "work_order"
+                        else identity in _IDENTITIES
+                    )
+                ):
                     raise FusionError("The expert identity is invalid.")
                 paths_raw = item.get("paths", [])
                 if (

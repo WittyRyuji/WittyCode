@@ -152,5 +152,6 @@ class TaskContext(Operations, Protocol):
     stopped: bool
     plan_candidates: Callable[[], list[dict[str, Any]]] | None
     plan_quality: Callable[[], int] | None
+    identity_versions: Callable[[], Mapping[str, int]]
     user_quote_turn: Callable[[str], str | None] | None
     project: Path | None

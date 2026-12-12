@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from core.fusion.check import verdict as check_verdict
 from core.fusion.team import gates
 from core.fusion.task import handoff, order_checkpoint
+from core.fusion.task.job_store import default_identity
 from core.fusion.task.order_evidence import confirmed_reads, evidence
 from core.fusion.check.review import review_order
 from core.fusion.task.task_assemble import task_packet
@@ -207,12 +208,14 @@ async def prepare_order(
         raise StartRefused(
             409, "The frozen work-order model or reasoning level is no longer available"
         )
+    stable_id = task.get("identity", default_identity(task))
     try:
         expert = runtime.registry.assign_workstream(
             task["task_id"],
             tuple(task.get("paths") or ()),
             model,
             role,
+            identity=stable_id,
             seat=seat,
             stage="work_order",
             reuse=True,
@@ -250,10 +253,13 @@ async def prepare_order(
         runtime.agents[expert.id] = runtime.expert_view(expert)
     view = runtime.agents[expert.id]
     shown = view.controller
-    identity_name = {"runner": "Runner", "qs": "QualitySampler"}.get(task.get("check"), "Coder")
     try:
         catalog = await asyncio.to_thread(parent.manager.professors.open)
-        identity = (await asyncio.to_thread(catalog.resolve, identity_name)).identity
+        identity = (
+            await asyncio.to_thread(
+                catalog.resolve_version, stable_id, task.get("identity_version", 0)
+            )
+        ).identity
         child = await parent.manager.owned.worker(
             parent,
             session_id=expert.session_id,

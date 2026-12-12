@@ -98,6 +98,9 @@
         "tests/test_fusion_identity.py::test_builtin_identity_fields",
         "tests/test_fusion_expert_catalog.py",
         "tests/test_fusion_inject.py::test_carry_table",
+        "tests/fusion/test_identity_affinity.py",
+        "tests/persistence/test_job_store_schema.py",
+        "tests/test_fusion_checks.py",
         "tests/test_dragon_nest_art.py",
         "tests/test_app_expert_catalog_e2e.py",
         "tests/test_profile_data_layout.py"
@@ -546,6 +549,11 @@
       "test_unsent_inference_request_releases_its_call_reservation",
       "test_zero_match_search_has_no_independent_file_count_limit"
     ],
+    "tests/fusion/test_identity_affinity.py": [
+      "test_frozen_custom_expert_survives_edits_deletion_and_resume",
+      "test_identity_change_rechecks_independence_of_existing_checks",
+      "test_plan_freezes_stable_id_once_and_rebinds_only_before_join"
+    ],
     "tests/fusion/test_identity_tools.py": [
       "test_a_new_all_worker_can_ask_main_write_and_use_its_own_recall_contract",
       "test_all_exposes_the_full_session_manifest_and_runs_external_and_memory_writes",
@@ -592,7 +600,8 @@
       "test_schema_failure_rolls_back_ddl_version_and_original_bytes",
       "test_v040_plan_writer_and_result_reader_on_upgraded_store",
       "test_v2_upgrade_preserves_all_rows_and_attaches_v3_evidence",
-      "test_v3_failure_after_trigger_creation_rolls_back_to_v2"
+      "test_v3_failure_after_trigger_creation_rolls_back_to_v2",
+      "test_v3_upgrade_keeps_unbound_orders_and_freezes_new_identities_atomically"
     ],
     "tests/persistence/test_result_metadata.py": [
       "test_legacy_and_previous_extension_writers_preserve_original_documents",

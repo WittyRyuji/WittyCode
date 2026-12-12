@@ -76,6 +76,7 @@ def test_empty_store_and_legacy_store_open_at_the_latest_version(tmp_path):
             "handoffs",
             "observations",
             "watch_reports",
+            "task_identity",
         }
 
 
@@ -108,7 +109,7 @@ def test_v2_upgrade_preserves_all_rows_and_attaches_v3_evidence(tmp_path, monkey
             schema = dict(db.execute("SELECT name,sql FROM sqlite_master WHERE type='table'"))
             assert set(schema) == {*LEGACY_TABLES, "delivery_baseline", "usage_ledger"}
     with JobStore(path).transaction(write=True) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert db.execute("PRAGMA user_version").fetchone()[0] == job_schema.VERSION
         upgraded = dict(db.execute("SELECT name,sql FROM sqlite_master WHERE type='table'"))
         assert schema.items() <= upgraded.items()
         assert {
@@ -162,6 +163,38 @@ def test_v2_upgrade_preserves_all_rows_and_attaches_v3_evidence(tmp_path, monkey
         assert tuple(db.execute("SELECT * FROM results").fetchone()) == original["results"]
 
 
+def test_v3_upgrade_keeps_unbound_orders_and_freezes_new_identities_atomically(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "v3.sqlite"
+    with monkeypatch.context() as patch:
+        patch.setattr(job_schema, "VERSION", 3)
+        with JobStore(path).transaction(write=True) as db:
+            db.execute("INSERT INTO plans VALUES ('p','owner','turn','goal','{}','active',NULL,0)")
+            db.execute("INSERT INTO tasks VALUES ('t','p','task','{}','planned',0,NULL,NULL,NULL)")
+            schema = dict(db.execute("SELECT name,sql FROM sqlite_master WHERE type='table'"))
+    before = path.read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setitem(job_schema.MIGRATIONS, 4, job_schema.MIGRATIONS[4] + "invalid sql;")
+        with pytest.raises(DomainError):
+            JobStore(path)
+    assert path.read_bytes() == before
+    from core.fusion.task.job_store import task_of, task_view
+
+    with JobStore(path).transaction() as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        upgraded = dict(db.execute("SELECT name,sql FROM sqlite_master WHERE type='table'"))
+        assert schema.items() <= upgraded.items() and upgraded.keys() - schema.keys() == {
+            "task_identity"
+        }
+        assert not db.execute("SELECT 1 FROM task_identity").fetchall()
+        assert task_view(task_of(db, "owner", "t"))["identity"] == "Coder"
+        fields = {row[1]: row[3] for row in db.execute("PRAGMA table_info(task_identity)")}
+        assert fields["identity"] == fields["version"] == 1
+        (fk,) = db.execute("PRAGMA foreign_key_list(task_identity)").fetchall()
+        assert tuple(fk)[2:5] == ("tasks", "task", "id")
+
+
 def test_v040_plan_writer_and_result_reader_on_upgraded_store(tmp_path):
     """Exercise 306345f plan_init and task_get_result SQL against current protocol writes."""
 
@@ -200,7 +233,9 @@ def test_v040_plan_writer_and_result_reader_on_upgraded_store(tmp_path):
             )
             db.commit()
         reopened = _api(path, driver)
-        assert _get_plan(reopened, old_plan)["tasks"][0]["task_id"] == old_task
+        legacy = _get_plan(reopened, old_plan)["tasks"][0]
+        assert legacy["task_id"] == old_task
+        assert (legacy["identity"], legacy["identity_version"]) == ("Coder", 0)
         ticket = _queue(reopened, old_task)
         assert await reopened.task_push(old_task) == 0
         assert record_result(reopened, ticket, facts) == 0

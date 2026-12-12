@@ -90,7 +90,13 @@ class Expert:
             "aliases": list(self.aliases),
             "workstream": self.workstream,
             "paths": list(self.paths),
-            "identity": self.identity,
+            # The 0.4.0 reader requires an empty legacy identity for work orders.
+            "identity": "" if self.stage == "work_order" else self.identity,
+            **(
+                {"orderIdentity": self.identity}
+                if self.stage == "work_order" and self.identity
+                else {}
+            ),
             "seat": self.seat,
             **(
                 {"plan": self.plan, "stage": self.stage, "revision": self.revision}

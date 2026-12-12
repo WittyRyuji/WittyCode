@@ -32,8 +32,8 @@ PLAN_FORMAT = generation_prompt(
     'risk is 0-100, how hard and risky the task is. The "paths" of a task are only the project files or folders it may create or change: any project file can be '
     "read, so leave out what a task only reads, and a task that only reads or checks lists none. "
     "Tasks can run in parallel only when their prerequisites are met and write paths do not overlap. "
-    "Give dependencies by local id. Do not "
-    "choose models, budgets or experts."
+    "Give dependencies by local id. An optional identity is an expert catalog stable id (default Coder; "
+    "use Researcher for experiments). Do not choose models or budgets."
 )
 DEFAULT_STEPS = 24
 
@@ -60,7 +60,7 @@ class RuntimeWorkPolicy:
         self._step_settings, self._checkpoint = step_settings, checkpoint
         self._record_request = record_request
 
-    def place(self, ordinal: int) -> tuple[str, str, str | None, str]:
+    def place(self, ordinal: int, identity: str) -> tuple[str, str, str | None, str]:
         """Rank eligible candidates before freezing the binding; never reroute a frozen task."""
 
         policy = self._policy()

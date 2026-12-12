@@ -14,6 +14,7 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
+from core.fusion.catalog.identity import load
 from core.fusion.task.types import Driver, Notices, Receipt, TaskContext, ready
 from core.fusion.task.job_store import DomainError, JobStore, Ticket
 from core.fusion.plan.plan_init import plan_init
@@ -48,6 +49,9 @@ class FusionProtocol:
         self.stopped = False
         self.plan_candidates = None
         self.plan_quality = None
+        self.identity_versions: Callable[[], Mapping[str, int]] = lambda: dict.fromkeys(
+            load(None).names, 0
+        )
         self.user_quote_turn: Callable[[str], str | None] | None = None
         self.project = None
 

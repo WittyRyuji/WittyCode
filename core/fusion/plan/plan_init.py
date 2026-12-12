@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from collections.abc import Mapping
@@ -17,7 +18,15 @@ from typing import Any
 
 from core.fusion.task.types import TaskContext
 from core.fusion.check.checks import KINDS
-from core.fusion.task.job_store import DomainError, encode, identifier, key, plan_of, task_view
+from core.fusion.task.job_store import (
+    DomainError,
+    bind_identity,
+    encode,
+    identifier,
+    key,
+    plan_of,
+    task_view,
+)
 from core.fusion.plan.complexity import calculate
 from core.fusion.plan import graph as plan_graph
 from core.harness.planning import parse_plan
@@ -32,6 +41,7 @@ def _proposal(raw: object) -> list[dict[str, Any]]:
     fields = {
         "id",
         "goal",
+        "identity",
         "paths",
         "constraints",
         "acceptance",
@@ -49,7 +59,7 @@ def _proposal(raw: object) -> list[dict[str, Any]]:
             extra = sorted(task.keys() - fields) if isinstance(task, dict) else []
             raise ValueError(
                 f"Plan task contains an unknown field {', '.join(map(str, extra))}; a task has "
-                "only id, goal, paths, acceptance, deps, constraints, risk and checks"
+                "only id, goal, identity, paths, acceptance, deps, constraints, risk, checks, inputs and outputs"
             )
         if any(not isinstance(task.get(k), str) or not task[k].strip() for k in ("id", "goal")):
             raise ValueError("Every proposed task requires a local id and a goal")
@@ -101,8 +111,9 @@ def plan_view(db: sqlite3.Connection, owner: str, plan_id: str) -> dict[str, Any
 
     plan = plan_of(db, owner, plan_id)
     tasks = db.execute(
-        """SELECT * FROM tasks WHERE plan=? OR id IN
-                          (SELECT task FROM members WHERE plan=?) ORDER BY name""",
+        """SELECT t.*, i.identity, i.version AS identity_version
+           FROM tasks t LEFT JOIN task_identity i ON i.task=t.id
+           WHERE t.plan=? OR t.id IN (SELECT task FROM members WHERE plan=?) ORDER BY t.name""",
         (plan_id, plan_id),
     )
     constraints = json.loads(plan["constraints_json"])
@@ -208,6 +219,7 @@ async def plan_init(
                     raise DomainError(409, f"No contract check is available for {producer}")
     except ValueError as error:
         raise DomainError(400, str(error)) from error
+    versions = await asyncio.to_thread(api.identity_versions)
     with api.store.transaction(write=True) as db:
         if plan_id is None:
             plan_id = identifier()
@@ -237,7 +249,16 @@ async def plan_init(
                                                   user_turn=excluded.user_turn""",
                 (plan_id, *limits),
             )
-        old = {r["name"]: r for r in db.execute("SELECT * FROM tasks WHERE plan=?", (plan_id,))}
+        old = {
+            r["name"]: r
+            for r in db.execute(
+                """SELECT t.*, i.identity FROM tasks t LEFT JOIN task_identity i ON i.task=t.id
+               WHERE t.plan=? ORDER BY t.rowid""",
+                (plan_id,),
+            )
+        }
+        slots = {name: slot for slot, name in enumerate(n for n in old if "~" not in n)}
+        reseated = set()
         ids = {
             spec["id"]: (old[spec["id"]]["id"] if spec["id"] in old else identifier())
             for spec in tasks
@@ -246,16 +267,17 @@ async def plan_init(
         place = getattr(api.driver, "place", None)
         for spec in tasks:
             name = spec["id"]
-            data = {k: v for k, v in spec.items() if k not in ("id", "deps")} | {
+            data = {k: v for k, v in spec.items() if k not in ("id", "deps", "identity")} | {
                 "deps": [ids[dep] for dep in spec["deps"]]
             }
-            if spec.get("check"):
+            kind = spec.get("check")
+            identity = spec.get("identity", "Coder")
+            if kind:
                 data["target"] = ids[spec["target"]]
             facts = encode(data)
-            if name in old:
-                prior = old[name]
-                # A withdrawn task that never ran may return in the same plan under its old id.
-                # A formally cancelled execution is history, not a new dispatch opportunity.
+            prior = old.get(name)
+            if prior is not None:
+                # Withdrawn tasks that never ran may return under the same id.
                 withdrawn = (
                     prior["state"] == "cancelled"
                     and not db.execute(
@@ -263,36 +285,58 @@ async def plan_init(
                         (prior["id"],),
                     ).fetchone()
                 )
-                if withdrawn or prior["specification"] != facts:
-                    if not withdrawn and prior["state"] != "planned":
-                        raise DomainError(
-                            409, f"Task {prior['id']} already has an execution binding"
-                        )
-                    db.execute(
-                        "UPDATE tasks SET specification=?, state='planned', estimate=NULL WHERE id=?",
-                        (facts, ids[name]),
-                    )
-            else:
-                if spec.get("check"):
-                    # (no model other than the author's: there is no independent check, and no task for it)
-                    inserted = desk.insert(db, plan_id, ids[name], name, facts, data["target"])
-                    if managed and not inserted:
-                        raise DomainError(409, f"No independent seat for required check {name}")
+                rebind = (
+                    withdrawn or data["target"] in reseated
+                    if kind
+                    else (prior["identity"] or "Coder") != identity
+                )
+                if not withdrawn and prior["specification"] == facts and not rebind:
                     continue
+                if not withdrawn and prior["state"] != "planned":
+                    raise DomainError(409, f"Task {prior['id']} already has an execution binding")
+                db.execute(
+                    "UPDATE tasks SET specification=?, state='planned', estimate=NULL WHERE id=?",
+                    (facts, ids[name]),
+                )
+                if not rebind:
+                    continue
+            if kind:
+                inserted = desk.insert(
+                    db,
+                    plan_id,
+                    ids[name],
+                    name,
+                    facts,
+                    data["target"],
+                    kind,
+                    versions,
+                    reseat=prior is not None,
+                )
+                if not inserted and (managed or prior is not None):
+                    raise DomainError(409, f"No independent seat for required check {name}")
+                continue
+            if prior is None:
                 db.execute(
                     "INSERT INTO tasks(id,plan,name,specification,state) VALUES(?,?,?,?,'planned')",
                     (ids[name], plan_id, name, facts),
                 )
-                if place is not None:
-                    seat, model, effort, reason = place(next_slot)
-                    db.execute(
-                        "INSERT INTO order_seats(task,seat,model,effort) VALUES(?,?,?,?)",
-                        (ids[name], seat, model, effort),
-                    )
-                    db.execute(
-                        "INSERT INTO order_choices(task,reason) VALUES(?,?)", (ids[name], reason)
-                    )
+            bind_identity(db, ids[name], identity, versions)
+            if place is not None:
+                seat, model, effort, reason = place(slots.get(name, next_slot), identity)
+                db.execute(
+                    """INSERT INTO order_seats(task,seat,model,effort) VALUES(?,?,?,?)
+                       ON CONFLICT(task) DO UPDATE SET seat=excluded.seat,model=excluded.model,effort=excluded.effort""",
+                    (ids[name], seat, model, effort),
+                )
+                db.execute(
+                    """INSERT INTO order_choices(task,reason) VALUES(?,?)
+                       ON CONFLICT(task) DO UPDATE SET reason=excluded.reason""",
+                    (ids[name], reason),
+                )
+                if prior is None:
                     next_slot += 1
+                else:
+                    reseated.add(ids[name])
         for name in old.keys() - ids.keys():
             prior = old[name]
             if (

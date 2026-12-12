@@ -16,7 +16,7 @@ import re
 import secrets
 import sqlite3
 import string
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -218,13 +218,29 @@ def plan_of(db: sqlite3.Connection, owner: str, plan_id: str) -> sqlite3.Row:
     return row
 
 
+CHECK_IDENTITIES = {"runner": "Runner", "qs": "QualitySampler"}
+
+
+def bind_identity(
+    db: sqlite3.Connection, task: str, identity: str, versions: Mapping[str, int]
+) -> None:
+    if not isinstance(identity, str) or identity not in versions:
+        raise DomainError(400, "Task identity must be an enabled expert's stable id")
+    db.execute(
+        """INSERT INTO task_identity(task,identity,version) VALUES(?,?,?)
+           ON CONFLICT(task) DO UPDATE SET identity=excluded.identity,version=excluded.version""",
+        (task, identity, versions[identity]),
+    )
+
+
 def task_of(db: sqlite3.Connection, owner: str, task_id: str) -> sqlite3.Row:
     """Find a task and its current plan; membership in older plans remains historical."""
 
     row = db.execute(
-        """SELECT t.*, p.state AS plan_state, p.held, p.owner, p.user_turn, u.limits AS user_limits
+        """SELECT t.*, p.state AS plan_state, p.held, p.owner, p.user_turn, u.limits AS user_limits,
+                  i.identity, i.version AS identity_version
            FROM tasks t JOIN plans p ON t.plan=p.id LEFT JOIN user_limits u ON u.plan=p.id
-           WHERE t.id=? AND p.owner=?""",
+           LEFT JOIN task_identity i ON i.task=t.id WHERE t.id=? AND p.owner=?""",
         (task_id, owner),
     ).fetchone()
     if row is None:
@@ -232,11 +248,18 @@ def task_of(db: sqlite3.Connection, owner: str, task_id: str) -> sqlite3.Row:
     return row
 
 
+def default_identity(spec: Mapping[str, Any]) -> str:
+    return CHECK_IDENTITIES.get(spec.get("check"), "Coder")
+
+
 def task_view(row: sqlite3.Row) -> dict[str, Any]:
     """Expose stable task facts, leaving internal generations out of the public data."""
 
+    spec = json.loads(row["specification"])
     return {
-        **json.loads(row["specification"]),
+        **spec,
+        "identity": row["identity"] or default_identity(spec),
+        "identity_version": row["identity_version"] if row["identity"] is not None else 0,
         "task_id": row["id"],
         "plan_id": row["plan"],
         "state": row["state"],

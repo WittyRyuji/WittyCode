@@ -105,6 +105,7 @@ def _archived_row(raw):
         "effort": "",
         "fusionModel": raw["model"],
         "fusionRole": raw["role"],
+        "fusionIdentity": raw.get("orderIdentity") or raw.get("identity") or None,
         "fusionState": state,
         "status": {"done": "done", "failed": "failed", "idle": "pending"}.get(state, "stopped"),
         "startedAt": int((raw.get("startedAt") or 0) * 1000),

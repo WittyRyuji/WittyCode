@@ -13,7 +13,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Mapping
 
-VERSION = 3
+VERSION = 4
 MIGRATIONS: Mapping[int, str] = {
     2: """
 CREATE TABLE IF NOT EXISTS delivery_baseline (
@@ -66,6 +66,11 @@ CREATE TRIGGER IF NOT EXISTS watch_reports_no_update BEFORE UPDATE ON watch_repo
 BEGIN SELECT RAISE(ABORT, 'watch report is immutable'); END;
 CREATE TRIGGER IF NOT EXISTS watch_reports_no_delete BEFORE DELETE ON watch_reports
 BEGIN SELECT RAISE(ABORT, 'watch report is immutable'); END;
+""",
+    4: """
+CREATE TABLE IF NOT EXISTS task_identity (
+    task TEXT PRIMARY KEY REFERENCES tasks(id), identity TEXT NOT NULL, version INTEGER NOT NULL
+);
 """,
 }
 

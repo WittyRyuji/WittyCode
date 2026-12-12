@@ -18,6 +18,7 @@ for one more with the ``task_check`` tool (``request``). A check ends with a pas
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Callable, Mapping
@@ -26,7 +27,14 @@ from typing import Any
 from core.fusion.check import review
 from core.fusion.routing import review_seat
 from core.fusion.task.types import TaskContext
-from core.fusion.task.job_store import DomainError, encode, identifier, task_of
+from core.fusion.task.job_store import (
+    CHECK_IDENTITIES,
+    DomainError,
+    bind_identity,
+    encode,
+    identifier,
+    task_of,
+)
 from core.fusion.team.reasoning import requested_effort
 from core.fusion.team.policy import SEAT_ROLES
 from core.fusion.task.task_budget import task_budget
@@ -35,7 +43,7 @@ from core.fusion.task.task_join import task_join
 
 log = logging.getLogger(__name__)
 
-KINDS = ("runner", "qs")
+KINDS = tuple(CHECK_IDENTITIES)
 """A Runner runs a delivery's acceptance checks; a QualitySampler reviews it."""
 
 CHECK_DECLARATION: dict[str, Any] = {
@@ -143,20 +151,36 @@ class Checks:
 
     # ------------------------------------------------------------------ adding one
 
-    def insert(self, db, plan_id: str, check_id: str, name: str, facts: str, target: str) -> bool:
-        """Add a planned check of ``target`` frozen on its seat; ``False`` (nothing added) without one."""
+    def insert(
+        self,
+        db,
+        plan_id: str,
+        check_id: str,
+        name: str,
+        facts: str,
+        target: str,
+        kind: str,
+        versions: Mapping[str, int],
+        *,
+        reseat: bool = False,
+    ) -> bool:
+        """Freeze a check against the author's selected seat; return False without an independent seat."""
 
         author = db.execute("SELECT seat,model FROM order_seats WHERE task=?", (target,)).fetchone()
         chosen = self.seat(author["model"], author["seat"]) if author is not None else None
         if chosen is None:
             return False
-        db.execute(
-            "INSERT INTO tasks(id,plan,name,specification,state) VALUES(?,?,?,?,'planned')",
-            (check_id, plan_id, name, facts),
-        )
+        if not reseat:
+            db.execute(
+                "INSERT INTO tasks(id,plan,name,specification,state) VALUES(?,?,?,?,'planned')",
+                (check_id, plan_id, name, facts),
+            )
+            bind_identity(db, check_id, CHECK_IDENTITIES[kind], versions)
         # (a check may sit on Main's own L1 model, so it has a seat table of its own)
         db.execute(
-            "INSERT INTO check_seats(task,seat,model,effort,reason) VALUES(?,?,?,?,?)",
+            """INSERT INTO check_seats(task,seat,model,effort,reason) VALUES(?,?,?,?,?)
+               ON CONFLICT(task) DO UPDATE SET seat=excluded.seat,model=excluded.model,
+                                               effort=excluded.effort,reason=excluded.reason""",
             (check_id, *chosen),
         )
         return True
@@ -224,6 +248,7 @@ class Checks:
         if kind not in KINDS:
             return [400, 'kind must be "runner" or "qs"']
         try:
+            versions = await asyncio.to_thread(api.identity_versions)
             with api.store.transaction(write=True) as db:
                 task = task_of(db, api.owner, task_id)
                 spec = json.loads(task["specification"])
@@ -258,7 +283,9 @@ class Checks:
                         **({"supplemental_version": graph["version"]} if graph else {}),
                     }
                 )
-                if not self.insert(db, task["plan"], check_id, name, facts, task_id):
+                if not self.insert(
+                    db, task["plan"], check_id, name, facts, task_id, kind, versions
+                ):
                     return [409, "No configured model other than the task's author can check it"]
         except DomainError as error:
             return [error.code, str(error)]

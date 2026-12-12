@@ -223,8 +223,12 @@ def split_tags(tags: str | Iterable[str]) -> tuple[str, ...]:
     return tuple(result)
 
 
+def valid_stable_id(value: object) -> bool:
+    return isinstance(value, str) and _STABLE_ID.fullmatch(value) is not None
+
+
 def _stable_id(value: str) -> str:
-    if not isinstance(value, str) or not _STABLE_ID.fullmatch(value):
+    if not valid_stable_id(value):
         raise ValueError(
             "stable_id must be 1-64 ASCII letters, digits, '_' or '-', starting with a letter or digit."
         )

@@ -161,6 +161,11 @@ class MainOrders:
             self._bound.refresh_card = self.refresh_cards
             self._bound.project = self._main.project
             self._bound.user_quote_turn = self._main.transcript.user_quote_turn
+            self._bound.identity_versions = lambda: {
+                entry.stable_id: entry.version
+                for entry in self._main.manager.professors.open().snapshot().entries
+                if entry.enabled
+            }
             if self._runtime.gates.on("v3"):
                 self._bound.plan_candidates = self.candidates
                 self._bound.plan_quality = lambda: self._runtime.registry.policy.preference

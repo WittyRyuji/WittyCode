@@ -53,7 +53,9 @@ _TOOLS = {
         "Paths must be exact project-relative files, not directories. "
         "Use plan_id to revise in this turn; use resume(0, plan_id) to reconcile an earlier plan, "
         "and task_get_result to query an exact task turn. "
-        "Each task supplies id, goal, paths, acceptance, inputs and outputs. Each input/output is "
+        "Each task supplies id, goal, paths, acceptance, inputs and outputs. Optional identity is an enabled "
+        "expert catalog stable id (default Coder; use Researcher for experiments and algorithm questions). "
+        "The host freezes its version and assigns Runner and QualitySampler to checks. Each input/output is "
         "{artifact: project-relative file, contract: required interface}. The host checks existing input files. "
         "List all changed files as outputs. The host computes dependencies. "
         "Use deps only for extra ordering. Independent paths run in parallel only after all versioned "
@@ -64,7 +66,23 @@ _TOOLS = {
         "authorize work.",
         {
             "goal": {"type": "string"},
-            "constraints": {},
+            "constraints": {
+                "type": "object",
+                "properties": {
+                    "tasks": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "identity": {
+                                    "type": "string",
+                                    "description": "Expert catalog stable id; defaults to Coder.",
+                                }
+                            },
+                        },
+                    },
+                },
+            },
             "plan_id": _ID,
             "preview": {"type": "boolean"},
         },
