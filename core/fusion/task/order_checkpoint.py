@@ -2,7 +2,7 @@
 # Info      :   Validate a resumable work-order boundary against its private archive.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-12-06
-# Guide     :   Only an authoritative, saved step stop is safe to resume; never infer delivery.
+# Guide     :   Match the saved stop and original expert before resuming; never infer delivery.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
@@ -16,17 +16,31 @@ from core.fusion.task.job_store import encode
 from workspace.project import same_folder
 
 
+def observer_pause(saved) -> tuple[str, str] | None:
+    if not saved.turns or saved.turns[-1].status != "interrupted":
+        return None
+    header, _, _ = saved.turns[-1].note.partition("\n")
+    prefix, _, finding = header.partition(": ")
+    reason, _, ref = finding.partition(" ")
+    if prefix == "Observer" and reason in ("fusion.observer.repeat", "fusion.observer.stuck"):
+        return reason, ref
+    return None
+
+
 def boundary(saved):
-    """Fingerprint the latest finished, step-limited session turn and its retained input/output."""
+    """Bind an explicit stop to its archive; preserve the legacy step-limit fingerprint."""
 
     if not saved.turns:
         return None
     last = saved.turns[-1]
-    if last.status != "limit" or last.finished is None or not 0 <= last.start < len(saved.items):
+    if last.finished is None or not 0 <= last.start < len(saved.items):
         return None
-    return sha256(
-        encode([last.at, last.finished, last.start, saved.items[last.start :]]).encode()
-    ).hexdigest()
+    parts = [last.at, last.finished, last.start, saved.items[last.start :]]
+    if pause := observer_pause(saved):
+        parts.extend([pause, saved.origin.get("fusionAcp", {}).get("session")])
+    elif last.status != "limit":
+        return None
+    return sha256(encode(parts).encode()).hexdigest()
 
 
 def matches(parent, expert, saved, checkpoint) -> bool:
@@ -37,6 +51,10 @@ def matches(parent, expert, saved, checkpoint) -> bool:
         and saved.origin.get("parent") == parent.session_id
         and saved.origin.get("expert") == expert.id
         and saved.model == native_model(expert.model)
+        and (
+            not expert.model.startswith(GUARDED)
+            or observer_pause(saved) and saved.origin.get("fusionAcp", {}).get("session")
+        )
         and saved.project
         and same_folder(saved.project, parent.project)
         and (fingerprint := boundary(saved)) is not None
@@ -47,7 +65,7 @@ def matches(parent, expert, saved, checkpoint) -> bool:
 def capture(parent, expert, child):
     """A native seat without a proven restorable checkpoint stops, rather than replaying a prompt."""
 
-    if expert.model.startswith(GUARDED) or child.checkpoints.failed:
+    if child.checkpoints.failed:
         return None
     checkpoint = {"session": child.session_id, "boundary": boundary(child.saved)}
     saved = parent.manager.sessions.load(child.session_id)
@@ -66,7 +84,6 @@ def valid(runtime, result: Mapping) -> bool:
             and row.workstream == result.get("task_id")
             and row.status != "retired"
             and row.session_id == checkpoint.get("session")
-            and not row.model.startswith(GUARDED)
         ),
         None,
     )

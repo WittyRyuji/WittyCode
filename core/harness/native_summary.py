@@ -114,7 +114,7 @@ def native_advisory(engine, project, request):
     return _summary(engine, engine.root, project, request, advisory=True)
 
 
-def native_stream(controller, model, *, before_prompt=None):
+def native_stream(controller, model, *, before_prompt=None, advisory=False):
     if not model.startswith(GUARDED):
         return None
     source = source_for(model)
@@ -128,6 +128,7 @@ def native_stream(controller, model, *, before_prompt=None):
             controller.manager.root,
             controller.project,
             request,
+            advisory=advisory,
             before_prompt=before_prompt,
         )
 

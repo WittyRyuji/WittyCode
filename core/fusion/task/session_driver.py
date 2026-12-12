@@ -227,6 +227,7 @@ class SessionDriver:
                     "approval_seconds": ceil(approval),
                 }
                 if timed_out:
+                    report.pop("watch_report", None)
                     report.pop("checkpoint", None)
                     report.update(
                         outcome="cancelled", reason="The work-order time allowance expired"

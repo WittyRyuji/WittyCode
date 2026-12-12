@@ -41,6 +41,7 @@ def _stored_result(facts: Mapping[str, Any]) -> dict[str, Any]:
 
     data = dict(facts)
     data.pop("out_of_scope", None)
+    data.pop("watch_report", None)
     if isinstance(data.get("usage"), Mapping):
         data["usage"] = {
             key: value
@@ -63,6 +64,12 @@ def _result_view(
     ).fetchone()
     if usage is not None:
         data["usage"] = {**data["usage"], **dict(usage)}
+    finding = db.execute(
+        "SELECT ref FROM watch_reports WHERE task=? AND run_turn=? AND kind=?",
+        (task["id"], run_turn, data["reason"].removeprefix("fusion.observer.")),
+    ).fetchone()
+    if finding:
+        data["watch_report"] = finding[0]
     if project is not None:
         root = project.resolve()
         planned = tuple(
@@ -152,6 +159,7 @@ def settle(
         "checkpoint",
         "review",
         "out_of_scope",
+        "watch_report",
     }:
         raise DomainError(400, "Formal result has unsupported fields")
     judged = data.get("review")
@@ -182,6 +190,13 @@ def settle(
             isinstance(v, str) for v in data[field]
         ):
             raise DomainError(400, f"Formal result requires a string list for {field}")
+    if "watch_report" in data and (
+        outcome != "paused"
+        or reason not in ("fusion.observer.repeat", "fusion.observer.stuck")
+        or not isinstance(data["watch_report"], str)
+        or not data["watch_report"]
+    ):
+        raise DomainError(400, "An Observer report requires its pause reason and Drive reference")
     document = {"task_id": task["id"], "run_turn": run_turn, **data}
     if len(encode(document)) > 32_000:
         raise DomainError(400, "Formal result is too large; retain large evidence by reference")
@@ -203,8 +218,12 @@ def settle(
             usage.get("approval_seconds", 0),
         ):
             raise DomainError(409, f"Formal result for turn {run_turn} has already been committed")
+        saved = _result_view(db, task, run_turn, project, previous)
+        if saved.get("watch_report") != data.get("watch_report"):
+            raise DomainError(
+                409, f"Observer finding for turn {run_turn} has already been committed"
+            )
         if project is not None:
-            saved = _result_view(db, task, run_turn, project, previous)
             recorded = {(project / path).resolve() for path in saved.get("out_of_scope", [])}
             reported = {(project / path).resolve() for path in data.get("out_of_scope", [])}
             if recorded != reported:
@@ -217,6 +236,11 @@ def settle(
     db.execute(
         "INSERT INTO results(task,run_turn,facts) VALUES(?,?,?)", (ticket.task, run_turn, encoded)
     )
+    if "watch_report" in data:
+        db.execute(
+            "INSERT INTO watch_reports(task,run_turn,kind,ref) VALUES(?,?,?,?)",
+            (ticket.task, run_turn, reason.removeprefix("fusion.observer."), data["watch_report"]),
+        )
     db.execute("UPDATE tasks SET state=?, estimate=NULL WHERE id=?", (outcome, ticket.task))
     db.execute(
         "UPDATE dispatch SET phase='ended' WHERE task=? AND generation=?",

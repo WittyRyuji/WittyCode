@@ -71,7 +71,7 @@ def task_packet(task: Mapping[str, Any], previous: Mapping[str, Any] | None) -> 
     """The expert's first message: the task facts only, with the earlier formal result when resuming."""
 
     if task.get("check"):
-        return check_packet(task)
+        return check_packet(task) + _continuation(task, previous)
     lines = ["Work order task.", "Goal: " + str(task.get("goal", ""))]
     if task.get("acceptance"):
         lines.append("Acceptance: " + str(task["acceptance"]))
@@ -83,9 +83,19 @@ def task_packet(task: Mapping[str, Any], previous: Mapping[str, Any] | None) -> 
                 f"{field.title()} (artifact contracts): "
                 + json.dumps(task[field], ensure_ascii=False)
             )
-    if previous:
-        lines.append("Continue remaining work from this checkpoint. Do not repeat settled actions.")
-        lines.append("Previous formal result: " + json.dumps(previous, ensure_ascii=False))
+    return "\n".join(lines) + _continuation(task, previous)
+
+
+def _continuation(task, previous) -> str:
+    if not previous:
+        return ""
+    lines = [
+        "",
+        "Continue remaining work from this checkpoint. Do not repeat settled actions.",
+        "Previous formal result: " + json.dumps(previous, ensure_ascii=False),
+    ]
+    if task.get("approach"):
+        lines.append("Changed approach from Main: " + task["approach"])
     return "\n".join(lines)
 
 

@@ -43,7 +43,8 @@ SWE‑2.1 另存 [Cognition FrontierCode 2.0 官方分档成绩](https://cogniti
 - **Fusion Drive**（`drive`）：每个项目一个本地库，在应用数据目录的 `fusion-drive` 下。任务书、回报、路由、裁决、Observer 报告和工具调用记录自动写入，代理用 `read_record` 按指针读一页。写入前密钥会被打码；疑似注入指令的记录不会被自动注入。
 - **上下文与反馈**（`inject`）：冻结包 P1–P9 序列化后上限 8192 token；未知 tokenizer 时用 UTF-8 字节数作保守上界。上限针对派工正文，不是完整模型请求或账单。项目规则、上游证据和同工单交接引用按授权展开；长期笔记只列可选标题和引用。专家的交付不以评分为条件，笔记提议由 Main 决定是否长期保存。
 - **项目地图**（`map`）：一个项目第一次委派写入工作之前，主代理要调用 `choose_map_location`，由用户在提问卡片里选择把地图写进项目目录的 `.witty_map.md`，还是只存本机；跳过按只存本机处理。主代理用 `update_map_entry` 逐条补充。
-- **Observer**（`observer`）：专家写出声明范围之外的文件，或同一调用连同相同结果连续三次，会在两次工具调用之间被暂停，报告交给主代理决定继续、改派或接手。判断型上报默认关闭（`fusion_observer_judgement`），关闭时不调用模型。
+- **Observer**（`fusion_gates.observer`）：自有循环和原生 ACP 专家连续三次用相同参数调用同一工具且结果相同，主机在工具调用之间暂停该专家（`fusion.observer.repeat`）。超时、步数和越界写入不由 Observer 判定。可选的 `fusion_observer_judgement` 默认关闭；打开后，只有连续四次工具调用同错且无改动，才请两个不同模型分别按 Observer 身份判断。两者均判定卡住且置信度都不低于 0.9 才暂停（`fusion.observer.stuck`）。不足两个不同模型时保留重复检测，不用单个意见代替共识。
+- **暂停后**：工单状态为 `paused`，不自动续派。Drive 可写时，`task_get_result` 的 `watch_report` 是可用 `read_record` 读取的报告指针。Main 可接手、改派，或在 `resume(1, task_id, approach=...)` 中说明换用的做法，从原专家、原会话的检查点继续。关闭 `observer` 不创建观测器，也不请求判断模型。
 
 ### 专家目录
 

@@ -212,6 +212,8 @@ class SubmittedTurn:
                 instructions=pack.cached,
                 candidate=session.active_team is not None,
             )
+            if session._fusion_parent is not None and (team := session._fusion_parent.active_team):
+                watch.expert_watch = team.watch_for(session)
             native_run = session.native_seat.bind(
                 model,
                 session,
@@ -323,8 +325,9 @@ class SubmittedTurn:
         session.slot.end = end
         if end.reason == "observer":
             release_steers(session, turn)
+            note = await watch.expert_watch.pause(receipt.ensure_current)
             session.transcript.abort_turn("Observer 已暂停此专家。")
-            self.record.finish("interrupted")
+            self.record.finish("interrupted", note=note)
             await settle(session, turn)
             return
         if end.reason == "plan":

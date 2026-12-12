@@ -99,7 +99,12 @@ def _formal(
                 root=runtime.parent.manager.profile_root,
             )
     checkpoint = None
-    if (
+    pause = (
+        order_checkpoint.observer_pause(child.saved)
+        if facts.end and facts.end.reason == "observer"
+        else None
+    )
+    if pause or (
         code == 0
         and not remaining
         and facts.end is not None
@@ -108,7 +113,12 @@ def _formal(
     ):
         checkpoint = order_checkpoint.capture(runtime.parent, expert, child)
     outcome = "completed" if done else "cancelled" if code == 2 else "failed"
-    if checkpoint is not None:
+    if pause:
+        outcome, answer, reason = "paused", "", pause[0]
+        remaining.append(
+            "Main must inspect the Observer finding and specify a different approach before continuing"
+        )
+    elif checkpoint is not None:
         outcome, answer, reason = "paused", "", "The attempt reached its step allowance"
         remaining.append("Finish the acceptance work that is not confirmed in this checkpoint")
     elif not done:
@@ -140,6 +150,7 @@ def _formal(
         # (a refused step is that step's failure: a completed result does not report it, a failed or paused one does)
         **({"refused": refused} if refused and outcome != "completed" else {}),
         **({"checkpoint": checkpoint} if checkpoint is not None else {}),
+        **({"watch_report": pause[1]} if pause and pause[1] else {}),
         **({"review": judged} if judged is not None else {}),
     }
 

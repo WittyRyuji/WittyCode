@@ -138,6 +138,16 @@ class FusionTeam:
     def expert_view(self, record: Expert, controller: TeamHost | None = None) -> ExpertView:
         return ExpertView(record, self._transcript_factory(), controller)
 
+    def watch_for(self, child: TeamHost):
+        from core.fusion.budget.watch import ExpertWatch
+
+        if not self.gates.on("observer"):
+            return None
+        expert = self.registry.agents.get(child.saved.origin.get("expert"))
+        if expert is not None and expert.session_id == child.session_id:
+            return ExpertWatch(self, expert)
+        return None
+
     def allows_title(self, estimate: int) -> bool:
         if self.registry.policy.max_tokens and self.orders.driver.busy:
             return False

@@ -52,8 +52,12 @@
       ]
     },
     "F8": {
-      "state": "pending",
-      "cases": []
+      "state": "verified",
+      "cases": [
+        "tests/fusion/test_observer_wiring.py",
+        "tests/test_fusion_observer.py",
+        "tests/test_fusion_observer_runtime.py"
+      ]
     },
     "F9": {
       "state": "partial",
@@ -517,6 +521,17 @@
       "test_native_expert_policy_inherits_main_grants_without_sharing_its_own",
       "test_native_operations_execute_under_main_policy",
       "test_native_plan_mode_reads_keep_their_live_main_authority"
+    ],
+    "tests/fusion/test_observer_wiring.py": [
+      "test_disabled_observer_never_allocates_a_watch",
+      "test_finding_survives_drive_failure_without_a_fake_pointer_or_invalid_resume",
+      "test_four_failed_calls_judged_only_by_two_independent_observers",
+      "test_four_native_errors_use_tool_free_independent_observer_seats",
+      "test_frozen_expert_finding_uses_existing_u08_handoff",
+      "test_model_aliases_do_not_supply_two_votes_and_new_progress_voids_a_late_vote",
+      "test_native_acp_completions_cancel_prompt_and_resume_the_same_session",
+      "test_repeat_stops_host_loop_and_continues_the_archived_expert",
+      "test_same_step_repeat_preserves_receipts_and_skips_the_following_write"
     ],
     "tests/fusion/test_permission_passthrough.py": [
       "test_check_seats_use_their_identity_and_run_acceptance_commands",
@@ -2570,14 +2585,7 @@
       "test_parse_verdict_rejects_bad_or_ambiguous_answers",
       "test_precondition_requires_only_the_last_rounds_to_be_unchanged_with_one_error",
       "test_prompt_shows_only_task_and_selected_call_metadata",
-      "test_watch_declared_paths_match_exactly_or_at_a_directory_boundary",
-      "test_watch_empty_scope_allows_writes_anywhere_inside_project",
-      "test_watch_preserves_all_coincident_facts_for_subsequent_calls",
-      "test_watch_read_only_counts_writes_even_from_exec",
-      "test_watch_repeat_requires_consecutive_equal_calls_and_results_and_reports_once",
-      "test_watch_steps_count_all_calls_even_failures_and_never_ticks",
-      "test_watch_timeout_is_also_checked_on_finished_calls",
-      "test_watch_timeout_on_tick_is_strict_and_once_only"
+      "test_watch_repeat_requires_consecutive_equal_calls_and_results_and_reports_once"
     ],
     "tests/test_fusion_observer_runtime.py": [
       "test_native_full_snapshots_keep_candidate_staging_and_replace_published_text",

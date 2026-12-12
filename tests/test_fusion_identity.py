@@ -34,7 +34,7 @@ from core.fusion.catalog.identity import (
             False,
             "without the Coder's process history",
         ),
-        ("Observer", "light", {"read"}, False, "loops, out-of-scope writes and stalls"),
+        ("Observer", "light", {"read"}, False, "repeated identical calls and stalled progress"),
     ],
 )
 def test_builtin_identity_fields(name, role, tools, reuse, instruction):

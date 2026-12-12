@@ -51,6 +51,14 @@ def task_join(api: TaskContext, task_id: str, *, internal: bool = False) -> int:
                 "WittyCode starts this check itself, on another model, once the task it checks "
                 "completes; wait for its work-order notification",
             )
+        if task["state"] == "paused":
+            from core.fusion.task.task_get_result import latest_result
+
+            previous = latest_result(db, task_id, api.project)
+            if previous and previous["reason"].startswith("fusion.observer."):
+                raise DomainError(
+                    409, "Use resume(1, task_id, approach=...) to change the expert's approach"
+                )
         from core.fusion.task.contract_receipts import current_graph
 
         current_graph(db, api, task)

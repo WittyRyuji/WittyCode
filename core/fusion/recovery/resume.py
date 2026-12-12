@@ -23,7 +23,7 @@ from core.fusion.task.task_join import enqueue
 from core.fusion.task.task_push import commit_start, task_push, void_claim
 
 
-async def resume(api: TaskContext, typeid: int, id: str) -> int:
+async def resume(api: TaskContext, typeid: int, id: str, *, approach: str = "") -> int:
     """Dispatch only explicitly paused tasks; plan takeover is a read-and-rebind operation."""
 
     if type(typeid) is not int or typeid not in (0, 1):
@@ -31,10 +31,10 @@ async def resume(api: TaskContext, typeid: int, id: str) -> int:
     ident = key(id, "plan_id" if typeid == 0 else "task_id")
     if typeid == 0:
         return await _resume_plan(api, ident)
-    return await _resume_task(api, ident)
+    return await _resume_task(api, ident, approach)
 
 
-async def _resume_task(api: TaskContext, task_id: str) -> int:
+async def _resume_task(api: TaskContext, task_id: str, approach: str) -> int:
     """Check the formal paused result, re-estimate, authorize and queue before pushing."""
 
     with api.store.transaction(write=True) as db:
@@ -42,12 +42,18 @@ async def _resume_task(api: TaskContext, task_id: str) -> int:
         previous = latest_result(db, task_id, api.project)
         if task["state"] != "paused" or previous is None or previous["outcome"] != "paused":
             raise DomainError(409, "Resume requires a paused execution with a formal result")
+        if not isinstance(approach, str) or (
+            previous["reason"].startswith("fusion.observer.") and not approach.strip()
+        ):
+            raise DomainError(
+                400, "Describe the changed approach before continuing an Observer pause"
+            )
         estimated = estimate_for(db, api, task, previous, refresh=True)
         verify(db, api, task, estimated, previous)
         enqueue(db, task)
         command = Ticket(task_id, task["generation"] + 1)
     api.notices("task_queued", task["plan"], task_id)
-    return await task_push(api, command)
+    return await task_push(api, command, approach=approach.strip())
 
 
 async def _resume_plan(api: TaskContext, plan_id: str) -> int:

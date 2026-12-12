@@ -155,7 +155,9 @@ class GuardedFake(Fake):
             )
             advisory = summary and text.startswith("Assess the finished deliverable")
             assert summary == (
-                advisory or "Do not call any tools. Return only the summary." in text
+                advisory
+                or "Assess whether the expert is stuck" in text
+                or "Do not call any tools. Return only the summary." in text
             )
             if summary:
                 assert sid not in self.bridges
@@ -183,6 +185,40 @@ class GuardedFake(Fake):
                     )
                 elif "[fusion-frozen-recheck]" in current:
                     action = "frozen-recheck"
+            if (
+                action == "v12-expert"
+                and ("[fusion-observe]" in current or "[fusion-stall]" in current)
+                and "Changed approach from Main:" not in current
+            ):
+                stalled = "[fusion-stall]" in current
+                for n in range(4 if stalled else 3):
+                    ident = f"native-read-{n}"
+                    self.update(
+                        sid,
+                        {
+                            "sessionUpdate": "tool_call",
+                            "toolCallId": ident,
+                            "kind": "read",
+                            "title": "Read evidence",
+                            "status": "in_progress",
+                            "rawInput": {
+                                "file_path": "evidence.txt",
+                                "offset": n + 1 if stalled else 1,
+                            },
+                            "_meta": {"cognition.ai/inferenceToolName": "read"},
+                        },
+                    )
+                    completed = {
+                        "sessionUpdate": "tool_call_update",
+                        "toolCallId": ident,
+                        "status": "failed" if stalled else "completed",
+                        "rawOutput": {"text": "Missing input" if stalled else "Matrix evidence"},
+                    }
+                    self.update(sid, completed)
+                    self.update(sid, completed)
+                await asyncio.wait_for(turn["cancel"].wait(), 10)
+                stop = "cancelled"
+                return
             if action == "token-limit":
                 stop = "max_tokens"
             if action == "steer":

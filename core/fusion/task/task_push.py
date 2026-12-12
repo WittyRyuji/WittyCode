@@ -268,7 +268,7 @@ def void_claim(db: sqlite3.Connection, ticket: Ticket) -> None:
         )
 
 
-async def task_push(api: TaskContext, ticket: Ticket) -> int:
+async def task_push(api: TaskContext, ticket: Ticket, *, approach: str = "") -> int:
     """Claim once, start via the selected adapter, then commit the acknowledged execution."""
 
     with api.store.transaction(write=True) as db:
@@ -287,6 +287,8 @@ async def task_push(api: TaskContext, ticket: Ticket) -> int:
             (ticket.task, ticket.generation),
         )
         packet = execution_view(db, task)
+        if approach:
+            packet["approach"] = approach
     delivery = Delivery(api, ticket)
     try:
         binding = await api.driver.start(delivery, packet)

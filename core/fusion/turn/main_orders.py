@@ -95,6 +95,8 @@ class MainOrders:
             record_request=record_request,
         )
         self.eligible = eligible
+        self.offer = offer
+        self.record_request = record_request
         self.candidates = lambda: profiles.candidates(
             parent.manager.profile_root, runtime.registry.policy
         )

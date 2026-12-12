@@ -60,6 +60,7 @@ class GuardedToolCall:
     title: str
     output: str
     status: str
+    diffs: tuple[Any, ...] = ()
 
 
 @runtime_checkable

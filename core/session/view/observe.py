@@ -102,6 +102,7 @@ class TurnObserver(Observer):
         self.tools = tools
         self.owner = owner
         self.execution = controller.execution
+        self.expert_watch = None
         self.instructions = instructions
         """The turn's instructions: with the tool declarations, what every request holds besides the conversation."""
         self._planning_outputs: tuple[list[str], bool] = ([], False)
@@ -557,9 +558,21 @@ class TurnObserver(Observer):
             and self.tools.recovery_pause is not None
         )
 
+    def tool_completed(self, call: Call, outcome: Outcome, *, kind="", native=None):
+        if self.current and self.expert_watch is not None:
+            spec = self.tools.registry.get(call.name)
+            self.expert_watch.completed(
+                call, outcome, kind or (spec.kind if spec else "other"), native
+            )
+            if self.expert_watch.pending:
+                return self.expert_watch.assess
+        return None
+
     def finish_requested(self) -> str:
         if not self.current:
             return ""
+        if self.expert_watch is not None and self.expert_watch.watch.report:
+            return "observer"
         if self.ctl.slot.mode == PLAN and self.ctl._proposed_plan:
             return "plan"
         if self.tools.recovery_pause is not None and self.tools.recovery_pause():

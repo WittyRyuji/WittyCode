@@ -14,7 +14,7 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from core.fusion.task.types import Driver, Notices, Receipt, ready
+from core.fusion.task.types import Driver, Notices, Receipt, TaskContext, ready
 from core.fusion.task.job_store import DomainError, JobStore, Ticket
 from core.fusion.plan.plan_init import plan_init
 from core.fusion.recovery.resume import resume
@@ -86,7 +86,7 @@ class FusionProtocol:
     async def resume(self, typeid: int, id: str) -> Receipt:
         """Reconcile and take over a plan or resume a formally paused task."""
 
-        return await _async(resume(self, typeid, id), operation="Reconciliation")
+        return await resume_receipt(self, typeid, id)
 
     def task_get_result(self, task_id: str, run_turn: int) -> Receipt:
         """Read the immutable result for an exact task turn."""
@@ -101,6 +101,10 @@ class FusionProtocol:
         return await _async(
             task_push(self, ticket), operation="Task start; reconcile delivery before retrying"
         )
+
+
+async def resume_receipt(api: TaskContext, typeid: int, id: str, *, approach: str = "") -> Receipt:
+    return await _async(resume(api, typeid, id, approach=approach), operation="Reconciliation")
 
 
 def _sync(work: Callable[[], Receipt], *, operation: str) -> Receipt:

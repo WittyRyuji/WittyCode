@@ -81,6 +81,7 @@ class AcpRun(GuardedState):
         self._item = ""
         self._connections: set[asyncio.Task[Any]] = set()
         self._cancel: asyncio.Task[Any] | None = None
+        self._review: asyncio.Task[None] | None = None
         self._idle_timer: asyncio.TimerHandle | None = None
         self._closing_task: asyncio.Task[None] | None = None
         self._prompt_turn_id = ""
@@ -242,6 +243,8 @@ class AcpRun(GuardedState):
         if method != "tools/call" or not isinstance(params, dict):
             raise ValueError("Unsupported bridge request.")
         async with self.lock:
+            if self._review is not None:
+                await self._review
             dispatcher = self.dispatcher
             if (
                 not self.active
@@ -423,6 +426,7 @@ class AcpRun(GuardedState):
             outcome = Outcome(
                 described.output,
                 described.status == "error",
+                diffs=described.diffs,
                 cancelled=described.status == "cancelled",
             )
             self.watcher.call_done(call, outcome)
@@ -433,7 +437,23 @@ class AcpRun(GuardedState):
             }
             self.history.append(item)
             self.watcher.history_grew([item])
+            if completed := getattr(self.watcher, "tool_completed", None):
+                review = completed(
+                    call, outcome, kind=described.kind, native=self._native_calls[described.call_id]
+                )
+                if self.watcher.finish_requested() == "observer":
+                    self.boundary = "observer"
+                    self._stop()
+                elif review and (self._review is None or self._review.done()):
+                    self._review = asyncio.create_task(self._review_calls(review))
         return call
+
+    async def _review_calls(self, review) -> None:
+        # The ACP receive loop must remain free to process replies, including session/cancel.
+        await review()
+        if self.active and self.watcher.finish_requested() == "observer":
+            self.boundary = "observer"
+            self._stop()
 
     def _notify(self, method: str, params: Any) -> None:
         if (
@@ -497,6 +517,8 @@ class AcpRun(GuardedState):
             self.watcher.thinking_delta(self._item, text)
 
     async def _request(self, method: str, params: Any, request_id: Any) -> Any:
+        if self._review is not None:
+            await self._review
         if not (
             method == "session/request_permission"
             and self.active
@@ -781,6 +803,8 @@ class AcpRun(GuardedState):
                 compact=compact_prompt,
                 before_send=before_send,
             )
+            if self._review is not None:
+                await self._review
             # The reused session's notifications do not reliably identify this prompt. Its reply does.
             acknowledged = isinstance(result, dict) and isinstance(result.get("stopReason"), str)
             if acknowledged:
@@ -803,6 +827,10 @@ class AcpRun(GuardedState):
             raise
         finally:
             self.active = False
+            if self._review is not None:
+                self._review.cancel()
+                await asyncio.gather(self._review, return_exceptions=True)
+                self._review = None
             self._flush()
             self._flush_snapshots()
             usage = self.prompt_usage()

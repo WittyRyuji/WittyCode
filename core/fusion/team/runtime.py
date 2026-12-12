@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from core.fusion.budget.metrics import TurnMetrics
+from core.fusion.drive.drive_io import TeamDrive
 from core.fusion.task.session_driver import SessionDriver
 from core.fusion.task.task_budget import TeamBudget
 from core.fusion.team.expert import Expert, ExpertDirectory
@@ -34,6 +36,19 @@ class WorkTeam(Protocol):
     checkpoint: StateCheckpoint
 
     def expert_view(self, record: Expert, controller: TeamHost | None = None) -> ExpertView: ...
+
+
+class WatchOrders(Protocol):
+    def offer(self, model: str, role: str) -> dict | None: ...
+    def record_request(self, request, finished, seconds, failed) -> None: ...
+
+
+class WatchedTeam(WorkTeam, Protocol):
+    drive_io: TeamDrive
+    metrics: TurnMetrics
+
+    @property
+    def orders(self) -> WatchOrders: ...
 
 
 class EditableTeam(WorkTeam, Protocol):

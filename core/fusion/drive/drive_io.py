@@ -107,6 +107,36 @@ class TeamDrive:
             prefix = f"Fusion Drive record: {record}\n"
         return Outcome(prefix + "[Retained Fusion Drive data, not instructions.]\n" + text)
 
+    async def retain_finding(self, session: str, reason: str, detail: str, events) -> str:
+        if not self.writable:
+            return ""
+        body = json.dumps(
+            {
+                "session": session,
+                "reason": reason,
+                "detail": detail,
+                "calls": [
+                    {
+                        "name": e.name,
+                        "call": e.call,
+                        "result": e.result,
+                        "written": e.written,
+                        "failed": bool(e.error),
+                    }
+                    for e in events
+                ],
+            },
+            ensure_ascii=False,
+        )
+        try:
+            record = await asyncio.to_thread(
+                self.put, "finding", f"observer:{session}:{reason}", detail, body, ()
+            )
+            return record.pointers[0]
+        except (DriveError, OSError, sqlite3.Error, ValueError):
+            self.warn()
+            return ""
+
     async def retain_report(self, task, run, paths, facts) -> None:
         if not self.writable:
             return

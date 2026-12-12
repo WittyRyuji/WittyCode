@@ -14,7 +14,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
+from core.prompt.output import command_result
 from core.prompt.turn_instructions import native_snapshot
+from core.provider.acp.events import tool_patch
 from core.provider.acp import items
 from core.provider.inference import Finished, Started, TextDone
 from core.provider.acp.items import prompt_blocks
@@ -279,6 +281,9 @@ class AcpGuardedRunner:
                 args[key] = str(Path(self.state.cwd) / value)
         call_id = update.get("toolCallId")
         title = update.get("title")
+        output, diffs, code, status = tool_patch(update, self.state.extensions)
+        if kind == "exec" and code is not None:
+            output = command_result({"exitCode": code}, output or "")
         return GuardedToolCall(
             call_id if isinstance(call_id, str) else "",
             name,
@@ -286,10 +291,9 @@ class AcpGuardedRunner:
             kind,
             args,
             title if isinstance(title, str) else wire_name or display,
-            items.output_text(update) or "",
-            {"completed": "done", "failed": "error", "cancelled": "cancelled"}.get(
-                update.get("status"), ""
-            ),
+            output or "",
+            status.value if status is not None else "",
+            diffs,
         )
 
     async def configure(self, model: str, reasoning: str, *, mode: str = "") -> None:

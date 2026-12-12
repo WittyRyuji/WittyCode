@@ -277,6 +277,11 @@ class ToolDispatcher:
                     self._image_prefix_changed(first)
             answered.add(call.call_id)
             self.observer.history_grew([item])
+            if not outcome.cancelled and (
+                completed := getattr(self.observer, "tool_completed", None)
+            ):
+                if review := completed(call, outcome):
+                    await review()
 
         async def execute(index: int) -> None:
             outcomes[index] = await self._execute(calls[index])

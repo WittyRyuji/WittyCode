@@ -15,7 +15,8 @@ from collections.abc import Awaitable, Mapping
 from copy import deepcopy
 from typing import Any
 
-from core.fusion.task.types import Operations, Receipt, ready
+from core.fusion.task.protocol import resume_receipt
+from core.fusion.task.types import Receipt, TaskContext, ready
 
 _ID = {"type": "string", "pattern": "^[A-Za-z0-9]{16}$"}
 _TASK = {"task_id": _ID}
@@ -78,8 +79,8 @@ _TOOLS = {
     ),
     "task_push": _tool("Start the current authorized enqueue batch once.", _TASK, ("task_id",)),
     "resume": _tool(
-        "Reconcile a plan (0) or continue a formally paused task (1).",
-        {"typeid": {"type": "integer", "enum": [0, 1]}, "id": _ID},
+        "Reconcile a plan (0) or continue a formally paused task (1). After an Observer pause, describe the changed approach.",
+        {"typeid": {"type": "integer", "enum": [0, 1]}, "id": _ID, "approach": {"type": "string"}},
         ("typeid", "id"),
     ),
     "task_get_result": _tool(
@@ -104,6 +105,8 @@ MAIN_GUIDE = (
     "Do not silently retry failed, cancelled, or unconfirmed delivery as new work. "
     "resume(0, plan_id) takes over a plan from an earlier user turn. "
     "On explicit continuation, resume(1, task_id) may continue only a paused task at its verified checkpoint. "
+    "Never automatically resume an Observer pause. Inspect its watch_report if present; decide whether to take over, "
+    "reassign, or pass approach with a concrete change of method to resume the same expert. "
     "Do not choose models, experts or budgets."
 )
 SIMPLE_GUIDE = (
@@ -119,7 +122,7 @@ def declarations() -> list[dict[str, Any]]:
 
 
 def dispatch(
-    api: Operations,
+    api: TaskContext,
     name: str,
     arguments: Mapping[str, Any],
 ) -> Awaitable[Receipt]:
@@ -130,6 +133,8 @@ def dispatch(
     schema = _TOOLS[name]["parameters"]
     if set(arguments) - schema["properties"].keys() or set(schema["required"]) - arguments.keys():
         return ready([400, f"Arguments do not match the {name} signature"])
+    if name == "resume" and "approach" in arguments:
+        return resume_receipt(api, **arguments)
     # Never resolve an arbitrary model-supplied attribute on the protocol or its driver.
     method = getattr(api, name)
     receipt = method(**arguments)
