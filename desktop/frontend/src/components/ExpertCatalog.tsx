@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
 import { messageOf } from "../lib/errors";
+import { t } from "../lib/locale";
 import { defaultExpertTools, EXPERT_TOOLS, toolsFromMarkdown, withExpertTools } from "../lib/expertTools";
 import { useStore } from "../store";
 import type { ExpertCatalogView, ExpertDetail, ExpertDraft, ExpertSummary } from "../../protocol";
@@ -31,12 +32,14 @@ let designCatalog = {
     designExpert("Runner", "Runner", "verify", []),
     designExpert("QualitySampler", "QualitySampler", "review", []),
     designExpert("Observer", "Observer", "observe", []),
+    designExpert("Researcher", "Researcher", "research", []),
   ],
   markdown: {
     Coder: "---\ndescription: 实现和修复\n---\n按目标完成实现，并保持改动可验证。",
     Runner: "---\ndescription: 运行验证\n---\n运行命令、收集证据并回报事实。",
     QualitySampler: "---\ndescription: 独立审查\n---\n核对实现是否满足验收条件。",
     Observer: "---\ndescription: 观察专家运行\n---\n报告循环、越界或停滞。",
+    Researcher: `---\ndescription: ${t("fusion.expert.research")}\n---\n${t("fusion.expert.researcher")}`,
   } as Record<string, string>,
 };
 
@@ -156,7 +159,7 @@ export function ExpertCatalog() {
 
   useEffect(() => { void load(); }, []);
 
-  const workItems = (view?.workTypes ?? DESIGN_WORK_TYPES).map((type) => ({ id: type.id, label: `${type.label} · ${type.id}`, checked: draft.workType === type.id, onSelect: () => setDraft((cur) => ({ ...cur, workType: type.id, ...(creating ? { markdown: withExpertTools(cur.markdown, defaultExpertTools(type.id)) } : {}) })) }));
+  const workItems = (view?.workTypes ?? DESIGN_WORK_TYPES).map((type) => ({ id: type.id, label: `${type.id === "research" ? t("fusion.expert.research") : type.label} · ${type.id}`, checked: draft.workType === type.id, onSelect: () => setDraft((cur) => ({ ...cur, workType: type.id, ...(creating ? { markdown: withExpertTools(cur.markdown, defaultExpertTools(type.id)) } : {}) })) }));
   const tools = toolsFromMarkdown(draft.markdown, detail?.tools ?? defaultExpertTools(draft.workType));
   const toolItems = EXPERT_TOOLS.map((tool) => ({
     ...tool,
@@ -278,7 +281,7 @@ export function ExpertCatalog() {
         <Select value={toolItems.filter((item) => item.checked).map((item) => item.label).join("、") || "未选择工具"} ariaLabel="专家工具" disabled={busy} items={toolItems} />
       </Stack>
       {builtin ? <>
-        <Stack label="描述"><input className="textin selectable" aria-label="专家描述" value={description} disabled={busy} onChange={(e) => setDescription(e.target.value)} /></Stack>
+        <Stack label="描述" hint={selected?.stableId === "Researcher" && selected.version === 0 ? t("fusion.expert.researcher") : undefined}><input className="textin selectable" aria-label="专家描述" value={description} disabled={busy} onChange={(e) => setDescription(e.target.value)} /></Stack>
         <Stack label="角色提示词" hint="写下专家的职责和工作方式。工具按你的选择提供，执行按 Main 当前权限确认。">
           <textarea className="rules-editor selectable" rows={6} aria-label="专家角色提示词" value={body} disabled={busy} spellCheck={false} onChange={(e) => setBody(e.target.value)} />
         </Stack>

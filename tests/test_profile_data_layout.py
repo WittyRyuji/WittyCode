@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-
+from core.fusion import DEFAULT_PROFESSORS
 from desktop.setting.data_layout import MigrationError, active_paths, layout, migrate
 from desktop.setting.install import install_profile
 
@@ -71,7 +71,10 @@ def test_migration_refuses_occupied_new_root_and_installer_preserves_edited_defa
     assert not active_paths(fresh).professors.exists()
     installed = install_profile(fresh)
     names = {p.name for p in installed.professors.glob("*.md")}
-    assert names == {"coder.md", "runner.md", "quality-sampler.md", "observer.md"}
+    assert names == {"coder.md", "runner.md", "quality-sampler.md", "observer.md", "researcher.md"}
+    assert (installed.professors / "researcher.md").read_bytes() == (
+        DEFAULT_PROFESSORS / "researcher.md"
+    ).read_bytes()
     (installed.professors / "coder.md").write_bytes(b"local user edit")
     assert install_profile(fresh) == installed
     assert (installed.professors / "coder.md").read_bytes() == b"local user edit"

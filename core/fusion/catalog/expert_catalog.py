@@ -85,7 +85,7 @@ WORK_TYPE_CEILING = {
     "execute": "Coder",
     "manage": "Coder",
     "review": "QualitySampler",
-    "research": "Runner",
+    "research": "Researcher",
     "verify": "Runner",
     "observe": "Observer",
 }
@@ -114,6 +114,7 @@ _BUILTIN_WORK_TYPES = {
     "Runner": "verify",
     "QualitySampler": "review",
     "Observer": "observe",
+    "Researcher": "research",
 }
 
 

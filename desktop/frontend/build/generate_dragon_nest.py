@@ -1,12 +1,12 @@
 # --------------------------------------------------------------------------
-# Info      :   Generate the four role nests and the labeled sheet with Python and Pillow.
+# Info      :   Generate the role nests and the labeled sheet with Python and Pillow.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-19
 # Guide     :   Build-time tool of the frontend; run from desktop/frontend/.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Generate the four role nests and the labeled sheet with Python and Pillow.
+"""Generate the role nests and the labeled sheet with Python and Pillow.
 
     python desktop/frontend/build/generate_dragon_nest.py
 
@@ -63,6 +63,7 @@ ROLES = (
     ("quality-sampler", "QualitySampler (QS)", "Magnifying glass"),
     ("runner", "Runner", "Swept wing + scarf"),
     ("observer", "Observer", "Telescope + lookout"),
+    ("researcher", "Researcher", "Bubbling flask"),
 )
 
 FRONT_DRAGON = (
@@ -167,6 +168,25 @@ TELESCOPE = (
     "nimin.nnn...",
     ".nnn........",
 )
+FLASK = (
+    "...nnnn...",
+    "...nwwn...",
+    "...nwwn...",
+    "..nwjwwn..",
+    ".nwiijjin.",
+    "nwiiiijjin",
+    "niimiiiiin",
+    ".nnnnnnnn.",
+)
+BUBBLES = (
+    "..nn..",
+    ".njin.",
+    "..nn..",
+    "......",
+    "nj....",
+    "......",
+    "...ij.",
+)
 LOOKOUT = (
     "....rccccccccccccccr....",
     ".....rsr........rsr.....",
@@ -230,6 +250,10 @@ def draw_frame(front, rear, role=None):
         dragon(11, 2, REAR_DRAGON, rear, "mlj")
         dragon(3, 5, FRONT_DRAGON, front, "BDp")
         layer(3, 3 - rear_lift, TELESCOPE)
+    elif role == "researcher":
+        dragon(12, 3, REAR_DRAGON, rear, "BDp")
+        dragon(6, 6, FRONT_DRAGON, front, "bda")
+        layer(0, 2 - front_lift, BUBBLES)
     else:
         dragon(11, 4, REAR_DRAGON, rear, "BDA")
         dragon(2, 7, FRONT_DRAGON, front)
@@ -239,6 +263,8 @@ def draw_frame(front, rear, role=None):
         layer(4, 15, KEYBOARD)
     elif role == "observer":
         layer(0, 18, LOOKOUT)
+    elif role == "researcher":
+        layer(0, 10, FLASK)
     return pixels
 
 
@@ -327,7 +353,7 @@ def write_role_sheet(path, assets):
 
     from PIL import Image, ImageDraw, ImageFont
 
-    sheet = Image.new("RGB", (860, 360), "#e9edf2")
+    sheet = Image.new("RGB", (36 + len(ROLES) * 206, 360), "#e9edf2")
     painter = ImageDraw.Draw(sheet)
 
     def label(at, text, size, colour, *, centered=True):

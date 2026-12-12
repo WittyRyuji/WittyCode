@@ -17,7 +17,7 @@ from PIL import Image, ImageSequence
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "desktop/frontend/src/assets"
-ROLES = ("coder", "quality-sampler", "runner", "observer")
+ROLES = ("coder", "quality-sampler", "runner", "observer", "researcher")
 
 
 def rgba(image: Image.Image) -> tuple[int, ...]:

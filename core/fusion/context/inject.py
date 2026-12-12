@@ -24,8 +24,10 @@ MEMORY_NOTES = 3
 RULES_TOKENS = 2_000
 REQUEST_TOKENS = 300
 
+_WORK_FIELDS = ("goal", "constraints", "acceptance", "paths", "budget", "request")
 _FIELDS = {
-    "Coder": ("goal", "constraints", "acceptance", "paths", "budget", "request"),
+    "Coder": _WORK_FIELDS,
+    "Researcher": _WORK_FIELDS,
     "Runner": ("acceptance",),
     "QualitySampler": ("goal", "acceptance"),
     "Observer": ("goal", "paths"),
@@ -139,7 +141,7 @@ def build(
     """
     if identity not in _FIELDS:
         raise ValueError(f"Unknown expert identity: {identity}")
-    with_entries = identity in ("Coder", "QualitySampler")
+    with_entries = identity in ("Coder", "Researcher", "QualitySampler")
     dropped: dict[str, int] = {}
     task_parts: list[str] = []
     for field in _FIELDS[identity]:

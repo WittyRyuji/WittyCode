@@ -66,7 +66,7 @@ ALLOCATION = f"""Before delegating writes, freeze one item per workstream in sub
 - V3 exception to the sampling guidance above: if all frozen items seat L3 and there are no risk signals, selected optional checks or required L1 review, keep the Runner checks but do not add a QualitySampler. Use runner, not runner_and_sampler, in this case."""
 
 _EXPERT_BOUNDARY = "Do not delegate or write to long-term memory."
-_DEFAULT_NAMES = ("coder", "runner", "quality-sampler", "observer")
+_DEFAULT_NAMES = ("coder", "runner", "quality-sampler", "observer", "researcher")
 DEFAULT_PROFESSORS = Path(__file__).resolve().parents[3] / "config" / "agents" / "professors"
 _BUILTIN_TEXT = tuple(
     (DEFAULT_PROFESSORS / f"{name}.md").read_text(encoding="utf-8").rstrip("\r\n")

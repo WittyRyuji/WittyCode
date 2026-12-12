@@ -93,8 +93,15 @@
       ]
     },
     "F13": {
-      "state": "pending",
-      "cases": []
+      "state": "partial",
+      "cases": [
+        "tests/test_fusion_identity.py::test_builtin_identity_fields",
+        "tests/test_fusion_expert_catalog.py",
+        "tests/test_fusion_inject.py::test_carry_table",
+        "tests/test_dragon_nest_art.py",
+        "tests/test_app_expert_catalog_e2e.py",
+        "tests/test_profile_data_layout.py"
+      ]
     },
     "F14": {
       "state": "verified",
@@ -2518,6 +2525,7 @@
       "test_legacy_oversize_version_stays_readable_but_new_versions_are_rejected",
       "test_multibyte_body_uses_the_utf8_upper_bound_not_the_character_estimate",
       "test_namespace_collisions_are_rejected_and_deleted_names_can_be_reused",
+      "test_research_entries_inherit_the_new_role_without_changing_their_document",
       "test_stable_id_rejects_paths_whitespace_and_overlong_values",
       "test_unmatched_body_identity_never_publishes_bytes",
       "test_update_enable_disable_and_delete_keep_frozen_versions_resolvable"

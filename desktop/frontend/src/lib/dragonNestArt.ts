@@ -8,6 +8,8 @@ import runnerGif from "../assets/dragon-nests/runner.gif";
 import runnerPng from "../assets/dragon-nests/runner.png";
 import observerGif from "../assets/dragon-nests/observer.gif";
 import observerPng from "../assets/dragon-nests/observer.png";
+import researcherGif from "../assets/dragon-nests/researcher.gif";
+import researcherPng from "../assets/dragon-nests/researcher.png";
 
 type NestArt = { gif: string; png: string };
 const generic: NestArt = { gif: genericGif, png: genericPng };
@@ -18,6 +20,7 @@ const artByIdentity = new Map<string, NestArt>([
   ["QS", qualitySampler],
   ["Runner", { gif: runnerGif, png: runnerPng }],
   ["Observer", { gif: observerGif, png: observerPng }],
+  ["Researcher", { gif: researcherGif, png: researcherPng }],
 ]);
 
 /** Use the exact displayed group identity, not a model, workstream, or name substring. */

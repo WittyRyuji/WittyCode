@@ -80,6 +80,8 @@ steer.withdraw_hint: "Withdraw only this input before the native SDK adopts it; 
 
 # Fusion
 fusion.drive_unavailable: "Fusion Drive is temporarily unavailable; delegation can continue."
+fusion.expert.research: "Research"
+fusion.expert.researcher: "Uses experiments and evidence to answer research and algorithm questions. Reports data and conclusions, not production code."
 
 # Status of the six Fusion work-order operations (3.10)
 fusion.plan.planning: "Planning"

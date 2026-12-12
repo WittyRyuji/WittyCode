@@ -699,7 +699,7 @@ async function checkNestArt(page, patch, label, ok) {
   const identities = new Map([
     ["Coder", "dragon-nests/coder"], ["QualitySampler", "dragon-nests/quality-sampler"],
     ["QS", "dragon-nests/quality-sampler"], ["Runner", "dragon-nests/runner"], ["Observer", "dragon-nests/observer"],
-    ["Coder helper", "dragon-nest"],
+    ["Researcher", "dragon-nests/researcher"], ["Coder helper", "dragon-nest"],
   ]);
   // Same model, role, and names on purpose: only the real identity can choose the artwork.
   const team = [...identities.keys()].flatMap((fusionIdentity, i) => [0, 1].map((j) => ({
@@ -724,7 +724,7 @@ async function checkNestArt(page, patch, label, ok) {
       return selected[identity] !== prefix + expected.toString("base64");
     }).map(([identity]) => identity);
     ok(label(`${motion}: each role nest selects its exact 48×48 ${ext.toUpperCase()}, QS aliases QualitySampler, and unknown uses generic`),
-      mismatches.length === 0 && new Set(Object.values(selected)).size === 5, { mismatches });
+      mismatches.length === 0 && new Set(Object.values(selected)).size === new Set(identities.values()).size, { mismatches });
   }
   await setMotion(page, "no-preference");
 }

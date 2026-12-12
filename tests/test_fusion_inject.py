@@ -51,6 +51,7 @@ _MEMORY = ("Memory note marker",)
     "identity, carried",
     [
         ("Coder", (True, True, True, True, True, True, True, True, True, True)),
+        ("Researcher", (True, True, True, True, True, True, True, True, True, True)),
         ("Runner", (False, False, False, True, False, False, False, False, False, True)),
         ("QualitySampler", (True, True, False, True, False, False, False, True, True, True)),
         ("Observer", (False, True, False, False, True, False, False, False, False, False)),

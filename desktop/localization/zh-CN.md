@@ -80,6 +80,8 @@ steer.withdraw_hint: "仅撤回原生 SDK 尚未采纳的这条消息，当前�
 
 # Fusion
 fusion.drive_unavailable: "Fusion Drive 暂不可用；委派仍可继续。"
+fusion.expert.research: "研究"
+fusion.expert.researcher: "用实验和证据回答研究与算法问题，提供数据和结论，不交付生产代码。"
 
 # Fusion 工单六个操作的界面状态（3.10）
 fusion.plan.planning: "正在计划"

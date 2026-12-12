@@ -38,7 +38,7 @@ def test_all_is_independent_of_the_work_type_and_survives_catalog_reopen(tmp_pat
     assert "tools: all" in reopened.markdown
 
 
-@pytest.mark.parametrize("name", ["Coder", "Runner", "QualitySampler", "Observer"])
+@pytest.mark.parametrize("name", load(None).names)
 def test_builtin_tools_are_versioned_and_can_be_changed_to_all(tmp_path, name):
     catalog = ExpertCatalog(tmp_path / "catalog")
     original = catalog.resolve(name)

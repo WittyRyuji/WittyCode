@@ -35,11 +35,12 @@ from core.fusion.catalog.identity import (
             "without the Coder's process history",
         ),
         ("Observer", "light", {"read"}, False, "repeated identical calls and stalled progress"),
+        ("Researcher", "worker", {"read", "exec"}, False, "reproducible experiments"),
     ],
 )
 def test_builtin_identity_fields(name, role, tools, reuse, instruction):
     identities = load(None)
-    assert identities.names == ("Coder", "Runner", "QualitySampler", "Observer")
+    assert identities.names == ("Coder", "Runner", "QualitySampler", "Observer", "Researcher")
     assert identities.main == DECOMPOSITION
     assert identities.problems == ()
     assert identities.get("main") is None

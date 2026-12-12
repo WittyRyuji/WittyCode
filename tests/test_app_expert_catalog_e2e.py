@@ -115,6 +115,17 @@ def test_identity_tool_dropdown_writes_builtin_all_and_custom_categories(tmp_pat
             await rig.click('[aria-label="专家目录下拉"]')
             await rig.click_text(".menu-item", "Tool Fixture")
             await rig.wait_text('[aria-label="专家工具"]', "编辑、执行")
+            await rig.click('[aria-label="专家目录下拉"]')
+            await rig.click_text(".menu-item", "Researcher")
+            await rig.wait_text(".expert-editor h4", "Researcher")
+            await rig.wait_text('[aria-label="专家工具"]', "读取、执行")
+            await rig.wait_text(".expert-editor", "用实验和证据回答研究与算法问题")
+            await rig.js(
+                'document.querySelector(".expert-editor").scrollIntoView({block:"center"})'
+            )
+            await rig.shot(
+                ".expert-editor", Path(os.environ["WITTYCODE_TEST_EVIDENCE"]) / "researcher.png"
+            )
             assert not rig.plan.requests and not rig.plan.fake.title_requests
         finally:
             await rig.finish()

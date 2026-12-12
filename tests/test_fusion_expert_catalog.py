@@ -67,6 +67,7 @@ def test_builtin_identities_are_visible_legacy_resolvable_and_protected(tmp_path
         "Runner",
         "QualitySampler",
         "Observer",
+        "Researcher",
     ]
     assert catalog.snapshot().revision == 0
     coder = catalog.get("coder")
@@ -90,7 +91,7 @@ def test_builtin_identities_are_visible_legacy_resolvable_and_protected(tmp_path
         catalog.resolve_version("Coder", 1)
 
 
-@pytest.mark.parametrize("name", ["Coder", "Runner", "QualitySampler", "Observer"])
+@pytest.mark.parametrize("name", load(None).names)
 def test_builtin_text_edits_keep_canonical_capabilities_and_frozen_versions(tmp_path, name):
     catalog = _catalog(tmp_path)
     factory = catalog.resolve(name)
@@ -102,7 +103,7 @@ def test_builtin_text_edits_keep_canonical_capabilities_and_frozen_versions(tmp_
     assert catalog.update(name, markdown=text) == second  # no-op does not consume a version
     reopened = _catalog(tmp_path)
     assert reopened.get("显示名") is None and reopened.get("新版") == second
-    assert len(reopened.list()) == 4 and second in reopened.query(work_type=first.work_type)
+    assert len(reopened.list()) == 5 and second in reopened.query(work_type=first.work_type)
     assert reopened.snapshot().get(name) == second and reopened.snapshot().revision == 2
     assert reopened.resolve_version(name, 0) == factory
     assert reopened.resolve_version(name, 1).summary.name == "显示名"
@@ -155,7 +156,7 @@ def test_builtin_update_checks_conflicts_and_never_changes_protected_fields(tmp_
         ("execute", "worker", {"read", "edit", "exec"}, True),
         ("manage", "worker", {"read", "edit", "exec"}, True),
         ("review", "worker", {"read", "exec"}, False),
-        ("research", "light", {"read", "exec"}, False),
+        ("research", "worker", {"read", "exec"}, False),
         ("verify", "light", {"read", "exec"}, False),
         ("observe", "light", {"read"}, False),
     ],
@@ -179,6 +180,28 @@ def test_every_stable_work_type_maps_to_existing_identity_permissions(
     assert resolved.identity.reuse is reuse
     assert resolved.identity.instructions.endswith("Do not delegate or write to long-term memory.")
     assert set(WORK_TYPES) == {"execute", "manage", "review", "research", "verify", "observe"}
+
+
+def test_research_entries_inherit_the_new_role_without_changing_their_document(
+    tmp_path, monkeypatch
+):
+    catalog = _catalog(tmp_path)
+    with monkeypatch.context() as old:
+        old.setitem(catalog_module.WORK_TYPE_CEILING, "research", "Runner")
+        before = catalog.create(
+            stable_id="lab",
+            name="Lab",
+            work_type="research",
+            markdown=_markdown(header="tools: all\n"),
+        )
+        assert before.role == "light"
+    current = _catalog(tmp_path)
+    assert current.get("Researcher").work_type == "research"
+    resolved = current.resolve("lab")
+    assert resolved.identity.role == resolved.summary.role == "worker"
+    assert resolved.identity.tools == {"all"}
+    assert resolved.summary.content_hash == before.content_hash
+    assert current.resolve_version("lab", before.version) == resolved
 
 
 def test_create_list_get_snapshot_and_work_type_tag_index_are_lightweight(tmp_path, monkeypatch):
