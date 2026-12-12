@@ -9,20 +9,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
 
 from core.provider.sources import native_model
 from core.fusion.team.expert import Expert
 from core.session.view.transcript import Transcript
 
-if TYPE_CHECKING:
-    from core.session.conversation import HarnessSession
+from core.fusion.team.host import TeamHost
 
 
 @dataclass(slots=True)
 class ExpertView:
     record: Expert
-    controller: HarnessSession | None = None
+    controller: TeamHost | None = None
     empty: Transcript = field(default_factory=Transcript)
 
     @property

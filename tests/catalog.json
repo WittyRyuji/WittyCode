@@ -56,7 +56,7 @@
       "cases": []
     },
     "F9": {
-      "state": "pending",
+      "state": "partial",
       "cases": [
         "tests/architecture/test_layers.py"
       ]
@@ -285,9 +285,14 @@
       "cases": []
     },
     "R": {
-      "state": "pending",
+      "state": "partial",
       "cases": [
-        "tests/architecture/test_residue.py"
+        "tests/architecture/test_residue.py",
+        "tests/architecture/test_layers.py",
+        "tests/test_fusion_preference.py::test_public_session_policy_snapshots_the_selected_seats_and_reports_invalid_settings",
+        "tests/test_fusion_switch.py",
+        "tests/test_fusion_titles.py",
+        "tests/test_s4_native_binding.py"
       ]
     },
     "D": {
@@ -2635,6 +2640,7 @@
     ],
     "tests/test_fusion_preference.py": [
       "test_invalid_saved_preferences_do_not_become_instructions",
+      "test_public_session_policy_snapshots_the_selected_seats_and_reports_invalid_settings",
       "test_unlimited_calls_and_preference_round_trip"
     ],
     "tests/test_fusion_protocol.py": [

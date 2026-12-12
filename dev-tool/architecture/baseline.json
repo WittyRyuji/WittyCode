@@ -172,7 +172,7 @@
     "error|desktop/setting/grok_panel.py|GrokError",
     "error|desktop/setting/model_handoff.py|ChatGPTError",
     "error|desktop/setting/model_menu.py|ChatGPTError",
-    "error|desktop/setting/model_menu.py|FusionError",
+    "error|core/fusion/__init__.py|FusionError",
     "error|desktop/setting/plan_panel.py|ChatGPTError",
     "error|desktop/ui/service/errors.py|ChatGPTError",
     "error|desktop/ui/service/errors.py|EngineError",

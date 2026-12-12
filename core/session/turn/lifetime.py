@@ -18,7 +18,7 @@ from core.harness.command_call import INTERRUPTED
 from core.session.checkpoint.repair import pair_in_place
 from core.session.state import SessionState
 from core.session.turn.record import Turn, TurnStatus
-from core.fusion.routing.router import record_cancellation
+from core.fusion import record_cancellation
 
 log = logging.getLogger(__name__)
 

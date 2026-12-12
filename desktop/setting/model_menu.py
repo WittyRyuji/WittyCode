@@ -11,11 +11,9 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 
 from core.provider.sources import GUARDED, PREFIXES, SOURCE_BY_ID, native_model, split_speed_model
-from core.fusion.team.preferences import fusion_light_pool
-from core.fusion.team.policy import FusionError
-from core.fusion.team.reasoning import configured_effort
+from core.fusion import configured_effort, fusion_light_pool, session_policy
+from core.fusion.errors import WittyFusionError
 from core.session.binding.lifetime import StartRequest
-from desktop.setting.fusion_preferences import session_policy
 from core.provider.discovery import ModelSources
 from core.session.binding.engines import SessionLaunch
 from core.provider.openai.errors import ChatGPTError
@@ -234,7 +232,7 @@ class ModelMenu:
         if fusion:
             try:
                 policy = session_policy(self.settings)
-            except FusionError as error:
+            except WittyFusionError as error:
                 raise AppError("请先在设置中配置 Fusion 的主模型、工作模型和轻量模型。") from error
             page_model = policy.main
         if not isinstance(page_model, str):

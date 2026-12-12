@@ -121,6 +121,7 @@ error.grok.plan.update: "请更新 WittyCode 以继续使用 Grok 订阅。未�
 error.grok.plan.limit: "Grok 订阅额度已用完或暂时被限流。未改用 API Key。"
 error.grok.plan.rejected: "Grok 订阅登录已被拒绝，请退出后重新登录。"
 error.grok.plan.echo: "服务端回显了 Grok 订阅凭据，已停止接收。"
+error.fusion.policy.invalid: "Fusion 模型或席位配置无效，请检查设置。"
 error.fusion.restore.state: "无法恢复 Fusion 状态"
 error.fusion.restore.expert_record: "无法恢复 Fusion 专家记录"
 error.fusion.restore.budget: "无法恢复 Fusion 用量检查点"

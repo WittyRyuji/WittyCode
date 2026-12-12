@@ -43,8 +43,7 @@ from core.session.state import PLAN
 from core.session.record.store import FIRST_PROMPT
 from core.session.turn.record import Turn, TurnStatus
 from core.harness.checkpoint import TurnDispatch
-from core.fusion.routing.router import record_cancellation, sections_for
-from core.fusion.turn.finish import finish_binding
+from core.fusion import finish_binding, record_cancellation, sections_for
 from core.session.view.observe import TurnObserver
 from core.session.turn.lifetime import release_steers, settle
 

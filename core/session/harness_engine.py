@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from core.extension.hooks import Hooks
 from core.provider.sources import GROK_PREFIX, GUARDED, SOURCES, source_for
-from core.fusion.catalog.expert_catalog import CatalogSource
+from core.fusion import CatalogSource
 from core.prompt.handoff import Handoff
 from core.provider.api import is_api_model
 from core.provider.api.transport import ApiTransport

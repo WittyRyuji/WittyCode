@@ -12,7 +12,7 @@ import asyncio
 from collections.abc import Callable
 from typing import Any
 
-from core.fusion.catalog.expert_catalog import (
+from core.fusion import (
     CatalogSource,
     ExpertCatalogError,
     ExpertConflictError,

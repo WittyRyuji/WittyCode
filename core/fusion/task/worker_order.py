@@ -23,7 +23,7 @@ from core.extension.hooks import PromptContext
 from core.session.state import PLAN, SessionState
 
 if TYPE_CHECKING:
-    from core.session.conversation import HarnessSession
+    from core.fusion.team.host import TeamHost
     from core.harness.result import ExecutionFacts
 
 
@@ -36,7 +36,7 @@ class PreparedOrder:
     """A private expert, its frozen packet and a formatter for its settled facts."""
 
     professor_id: str
-    session: HarnessSession
+    session: TeamHost
     packet: str
     formal: Callable[[ExecutionFacts, Status], Mapping[str, Any]]
     # Frees the expert again when its attempt is refused before its prompt goes out.
@@ -100,7 +100,7 @@ class PreparedOrder:
         )
 
 
-def _main_for(owner: str, work: PreparedOrder) -> HarnessSession:
+def _main_for(owner: str, work: PreparedOrder) -> TeamHost:
     """Reject stale or mismatched experts before opening the delivery fence."""
 
     child = work.session

@@ -121,6 +121,7 @@ error.grok.plan.update: "Update WittyCode to continue using your Grok subscripti
 error.grok.plan.limit: "Grok subscription usage or rate limit reached. No API key was used."
 error.grok.plan.rejected: "Grok subscription sign-in rejected. Sign out and sign in again."
 error.grok.plan.echo: "The service reflected a Grok subscription credential. The response was stopped."
+error.fusion.policy.invalid: "The Fusion model or seat settings are invalid."
 error.fusion.restore.state: "Fusion state could not be restored"
 error.fusion.restore.expert_record: "Fusion expert record could not be restored"
 error.fusion.restore.budget: "Fusion usage checkpoint could not be restored"

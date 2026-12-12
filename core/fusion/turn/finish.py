@@ -18,7 +18,7 @@ from core.harness.result import TurnEnd
 from core.harness.runtime import BoundTurn
 
 if TYPE_CHECKING:
-    from core.session.view.observe import TurnObserver
+    from core.fusion.team.host import AnswerStaging
     from core.fusion.team.assembly import FusionTeam
 
 
@@ -38,7 +38,7 @@ async def finish_binding(
     end: TurnEnd,
     *,
     binding: BoundTurn,
-    watcher: TurnObserver,
+    watcher: AnswerStaging,
     save: Callable[[], Awaitable[bool]],
     history: Callable[[], list[dict[str, Any]]],
     next_notice: Callable[[], Awaitable[str | None]] | None,

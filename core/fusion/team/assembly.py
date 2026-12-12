@@ -22,7 +22,6 @@ import asyncio
 import re
 import sqlite3
 from functools import cached_property
-from typing import TYPE_CHECKING
 
 from core.fusion.team.agent_team import TeamSettings
 from core.fusion.drive.drive_io import TeamDrive
@@ -45,8 +44,7 @@ from core.harness.command_call import Call
 from core.harness.rating import RecordRatings
 from core.prompt.interaction import answer_text
 
-if TYPE_CHECKING:
-    from core.session.conversation import HarnessSession
+from core.fusion.team.host import TeamHost
 
 _MAP_PROJECT = "写进项目目录（.witty_map.md）"
 
@@ -54,7 +52,7 @@ _MAP_PROJECT = "写进项目目录（.witty_map.md）"
 class FusionTeam:
     def __init__(
         self,
-        parent: HarnessSession,
+        parent: TeamHost,
         registry: FusionRegistry,
         *,
         owner: str | None = None,

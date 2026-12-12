@@ -26,6 +26,7 @@
   "grok.plan.limit": {"code": 429, "domain": "harness", "params": [], "message": "Grok subscription usage or rate limit reached. No API key was used."},
   "grok.plan.rejected": {"code": 401, "domain": "harness", "params": [], "message": "Grok subscription sign-in rejected. Sign out and sign in again."},
   "grok.plan.echo": {"code": 502, "domain": "harness", "params": [], "message": "The service reflected a Grok subscription credential. The response was stopped."},
+  "fusion.policy.invalid": {"code": 422, "domain": "fusion", "params": [], "message": "The Fusion model or seat settings are invalid."},
   "fusion.restore.state": {"code": 422, "domain": "fusion", "params": [], "message": "Fusion state could not be restored"},
   "fusion.restore.expert_record": {"code": 422, "domain": "fusion", "params": [], "message": "Fusion expert record could not be restored"},
   "fusion.restore.budget": {"code": 422, "domain": "fusion", "params": [], "message": "Fusion usage checkpoint could not be restored"},

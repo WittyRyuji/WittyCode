@@ -23,7 +23,7 @@ import contextlib
 import hashlib
 import re
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from core.provider.inference import CallBegun, CallDone, Finished, Started, TextDelta, TextDone
 from core.prompt.input import user_message
@@ -44,8 +44,7 @@ from core.fusion.team.policy import FusionError
 from core.harness import compact
 from core.harness.diagnostics import MAX_RECORDS
 
-if TYPE_CHECKING:
-    from core.session.conversation import HarnessSession
+from core.fusion.team.host import TeamHost
 
 SEAT_SECONDS = 120.0
 MAX_INPUT = 24_000
@@ -70,7 +69,7 @@ _LEDGER_ISSUES = 8  # Remembered open-issue keys per entry.
 _LEDGER_TEXT = 400  # Stored issue keys and the declared topic stay short — never user input.
 
 
-def _ledger(controller: HarnessSession) -> dict[str, dict[str, Any]]:
+def _ledger(controller: TeamHost) -> dict[str, dict[str, Any]]:
     """The session's bounded durable ledger in ``saved.origin``: fingerprints and short fields only.
 
     Entries keyed ``u:<hash>`` belong to a real user request (its text is hashed, never stored); keyed ``t:<norm>``
@@ -105,7 +104,7 @@ def _ledger(controller: HarnessSession) -> dict[str, dict[str, Any]]:
     return clean
 
 
-def _request_key(controller: HarnessSession) -> str | None:
+def _request_key(controller: TeamHost) -> str | None:
     """The trusted ledger key: a fingerprint of this turn's real user request — not of any model-chosen string."""
     block = getattr(getattr(controller, "_turn", None), "user_block", None)
     text = getattr(block, "text", None)
@@ -122,7 +121,7 @@ def _pending_key(entries: dict[str, dict[str, Any]]) -> str | None:
     return None
 
 
-def _turn_cache(controller: HarnessSession) -> dict[str, DebateResult]:
+def _turn_cache(controller: TeamHost) -> dict[str, DebateResult]:
     """Repeat declares inside one turn get the stored result; only the turn's id is kept, never the Turn."""
     state = getattr(controller, "_fusion_debate", None)
     turn_id = getattr(getattr(controller, "_turn", None), "id", None)
@@ -345,7 +344,7 @@ def _discussion_seats(controller, fusion) -> tuple[dict[str, tuple[str, str | No
     return {SEAT_L1: l1, SEAT_L2: workers[chosen]}, " ".join(notes)
 
 
-async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
+async def discuss(controller: TeamHost, topic: str) -> DebateResult:
     """Run the enabled read-only L1–L2 discussion and charge its real usage.
 
     Raises ``FusionError`` outside Fusion mode or without a usable seat model; a stopped controller, a seat that

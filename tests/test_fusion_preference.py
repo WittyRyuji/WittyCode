@@ -15,10 +15,28 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.fusion.team.policy import FusionError, Policy
+from core.fusion import FusionError, FusionTeam, Policy, session_policy
+from core.fusion.errors import WittyFusionError
 from core.fusion.team.registry import FusionRegistry
-from core.fusion.team.assembly import FusionTeam
 from desktop.setting.profile import settings_from_dict
+
+
+def test_public_session_policy_snapshots_the_selected_seats_and_reports_invalid_settings():
+    settings = settings_from_dict({})
+    settings.fusion_main = "chatgpt:main"
+    settings.fusion_workers = ["factory:worker"]
+    settings.fusion_lights = ["devin:small", "chatgpt:other"]
+    settings.fusion_reasoning = {"worker:factory:worker": "medium"}
+    policy = session_policy(settings)
+    settings.fusion_workers.clear()
+    settings.fusion_lights.reverse()
+    settings.fusion_reasoning.clear()
+    assert policy.main == "chatgpt:main" and policy.workers == ("factory:worker",)
+    assert policy.lights == ("devin:small", "chatgpt:other")
+    assert policy.reasoning == {"worker:factory:worker": "medium"}
+    with pytest.raises(WittyFusionError) as failure:
+        session_policy(settings)
+    assert failure.value.reason == "fusion.policy.invalid" and failure.value.sent == "no"
 
 
 def test_unlimited_calls_and_preference_round_trip(tmp_path):

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from core.extension.mcp_host import McpHost
 from core.extension.session_hooks import SessionHooks
-from core.fusion.team.agent_team import AgentTeam
+from core.fusion import AgentTeam, FusionTeam, Identity, NativeSeat
 from core.harness import recall_tool
 from core.harness.attempt import RunHandle
 from core.harness.command_call import Call
@@ -62,23 +62,15 @@ from core.session.meter.token_count import TurnMeter
 from core.harness.permissions import ToolApprovals, normalize_level
 from core.tool.registry import ToolContext
 from core.tool.shell_watch import ShellStatus
-from core.fusion.native.seat import NativeSeat
 from core.session.summary import commands as summary_commands
 from core.session.turn import flow as turn_flow, lifetime as turn_lifetime
 
 if TYPE_CHECKING:
-    from core.fusion.catalog.identity import Identity
     from core.session.harness_engine import ModelSessionEngine
 
 log = logging.getLogger("desktop.chatgpt")
 
 MODES = ("auto", PLAN)
-
-
-def _create_team(session, registry, **options):
-    from core.fusion.team.assembly import FusionTeam
-
-    return FusionTeam(session, registry, **options)
 
 
 @dataclass(eq=False)
@@ -147,7 +139,7 @@ class HarnessSession(SessionHandle):
     def __post_init__(self) -> None:
         self.saved = SavedSession(id=self.session_id, project=str(self.project))
         self.slot = ExecutionSlot(AttemptRecord(self.saved))
-        self.team = AgentTeam(self, _create_team)
+        self.team = AgentTeam(self, FusionTeam)
         self.lifecycle = SessionLifecycle(self)
         self.plan_mode = PlanMode(self)
         self.approvals = ToolApprovals(self.transcript, self._live, self._changed)

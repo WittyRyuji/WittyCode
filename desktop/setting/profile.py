@@ -21,9 +21,7 @@ from typing import Any
 
 from core.provider.sources import MEMORY_ENGINES, SOURCE_BY_ID
 from core.session.storage import policy as storage_policy
-from core.fusion.team.gates import GATES
-from core.fusion.team.preferences import FUSION_SEAT_MODEL_LIMIT
-from core.fusion.team.reasoning import reasoning_map
+from core.fusion import FUSION_SEAT_MODEL_LIMIT, GATES, reasoning_map
 from core.limits import (
     DEFAULT_MAX_STEPS,
     DEFAULT_RECONNECT_INTERVAL,

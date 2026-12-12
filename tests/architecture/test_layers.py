@@ -19,7 +19,9 @@ def test_layer_debt_does_not_grow():
     """Compare exact violation identities, not only their count."""
 
     baseline = json.loads((HERE / "baseline.json").read_text(encoding="utf-8"))
-    assert compare({"layers": snapshot(ROOT)["layers"]}, baseline) == []
+    findings = snapshot(ROOT)["layers"]
+    assert compare({"layers": findings}, baseline) == []
+    assert not [row for row in findings if row.startswith(("L1|", "L2|", "L3|", "L4|", "L7|"))]
 
 
 def test_breaking_a_large_cycle_can_leave_a_smaller_existing_component():

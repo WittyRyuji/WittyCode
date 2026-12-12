@@ -12,9 +12,7 @@ import time
 from collections.abc import Callable, Sequence
 
 from core.extension.hooks import PromptContext, PromptEvent
-from core.fusion.recovery import restore as fusion_recovery
-from core.fusion.recovery.manual import resume_notice
-from core.fusion.recovery.decisions import RecoveryDecisions
+from core.fusion import RecoveryDecisions, ResumeTarget, resume_notice
 from core.harness.attempt import start_turn
 from core.prompt.attachment import DEFAULT_PROMPT, Attachment
 from core.prompt.outgoing import assemble
@@ -43,7 +41,7 @@ def submit(
     packed_context: bool = False,
     packed_hooks: PromptContext | None = None,
     work_order_steps: int | None = None,
-    resume_target: fusion_recovery.ResumeTarget | None = None,
+    resume_target: ResumeTarget | None = None,
     on_provider_accept: Callable[[], None] | None = None,
 ) -> bool:
     text = text.strip()
