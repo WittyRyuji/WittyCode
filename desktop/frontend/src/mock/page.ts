@@ -291,8 +291,17 @@ export function previewCommands({ setState: set, getState: get }: StoreApi<Store
     },
 
     unqueue: (id, queueId) => {
-      // the design prototype: a queue is only ever shown, but the buttons work on it
-      get().patchSession(id, (s) => ({ ...s, queued: queueId ? s.queued?.filter((m) => m.id !== queueId) : undefined }));
+      get().patchSession(id, (s) => {
+        let returned = "";
+        const turns = s.turns.map((turn) => ({ ...turn, blocks: turn.blocks.filter((block) => {
+          if (block.kind === "user" && block.id === queueId && block.pending && block.retractable) {
+            returned = block.text;
+            return false;
+          }
+          return true;
+        }) }));
+        return { ...s, turns, draft: returned ? [returned, s.draft].filter(Boolean).join("\n") : s.draft, queued: queueId ? s.queued?.filter((m) => m.id !== queueId) : undefined };
+      });
     },
     editQueued: (id, queueId, text) => {
       get().patchSession(id, (s) => ({ ...s, queued: s.queued?.map((m) => (m.id === queueId ? { ...m, text: text.trim() } : m)) }));

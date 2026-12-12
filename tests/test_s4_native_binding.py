@@ -148,6 +148,32 @@ def test_native_summary_decodes_its_configured_statistics_without_vendor_default
     assert "unrelated" not in summary._usage
 
 
+def test_v2_guarded_summary_keeps_only_the_latest_native_snapshots(tmp_path):
+    from core.fusion.summary import native_advisory
+    from tests.test_factory import peer_requests
+
+    async def scenario():
+        engine, _, project = engine_for(tmp_path, peer="fake_factory_v2.py")
+        try:
+            events = [
+                event
+                async for event in native_advisory(
+                    engine,
+                    project,
+                    {"model": "demo-model", "instructions": "Synthetic advisory", "input": []},
+                )
+            ]
+            assert [event.text for event in events if isinstance(event, TextDone)] == [
+                "Factory v2 answer"
+            ]
+            calls = peer_requests(tmp_path / "peer")
+            assert any(row.get("method") == "session/close" for row in calls)
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("backend", ["devin", "factory"])
 @pytest.mark.parametrize("approved", [False, True])
 def test_native_rating_runs_after_delivery_without_occupying_the_live_session(

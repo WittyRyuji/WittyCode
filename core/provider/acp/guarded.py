@@ -19,7 +19,7 @@ from core.provider.acp import items
 from core.provider.acp.items import prompt_blocks
 from core.provider.acp.errors import friendly_failure
 from core.provider.acp.options import SessionProfile, current_value
-from core.provider.acp.turn import PromptTurn
+from core.provider.acp.turn import PromptRequest, PromptTurn
 from core.provider.contracts import GuardedSessionError, GuardedState, GuardedToolCall
 from core.provider.process_errors import EngineRpcError
 
@@ -51,6 +51,15 @@ class AcpGuardedRunner:
         self.state = state
         self.profile: GuardedProfile | None = None
         self.prompt_turn: PromptTurn | None = None
+        self.inputs = {}
+
+    @property
+    def can_retract_inputs(self):
+        return getattr(self.state.client, "request_cancellation", False)
+
+    async def retract_input(self, input_id):
+        request = self.inputs.get(input_id)
+        return await request.retract() if request is not None else False
 
     @property
     def can_steer(self) -> bool:
@@ -229,7 +238,7 @@ class AcpGuardedRunner:
             kind,
             args,
             title if isinstance(title, str) else wire_name or display,
-            items.content_text(update.get("content")),
+            items.output_text(update) or "",
             {"completed": "done", "failed": "error", "cancelled": "cancelled"}.get(
                 update.get("status"), ""
             ),
@@ -306,39 +315,83 @@ class AcpGuardedRunner:
         finally:
             turn.close()
 
-    def steer(self, *, sent: str, attachments=(), after_reply=None, on_rejected=None):
+    def steer(
+        self,
+        *,
+        sent: str,
+        attachments=(),
+        after_reply=None,
+        on_rejected=None,
+        input_id=None,
+        on_admitted=None,
+        on_retracting=None,
+    ):
         turn = self.prompt_turn
-        if turn is None or not self.can_steer or not turn.reserve():
+        turn_active = getattr(self.state.client, "turn_active", None)
+        if (
+            turn is None
+            or not self.can_steer
+            or (turn_active is not None and not turn_active(self.state.session))
+            or not turn.reserve()
+        ):
             return None
+        request = None
+        if self.can_retract_inputs and input_id is not None:
+            request = self.inputs[input_id] = PromptRequest(
+                self.state.client, on_admitted=on_admitted, on_retracting=on_retracting
+            )
         return self._submit(
-            turn, sent, attachments, after_reply=after_reply, on_rejected=on_rejected
+            turn,
+            sent,
+            attachments,
+            after_reply=after_reply,
+            on_rejected=on_rejected,
+            request=request,
+            input_id=input_id,
         )
 
-    async def _submit(self, turn, text, attachments, *, after_reply=None, on_rejected=None):
+    async def _submit(
+        self,
+        turn,
+        text,
+        attachments,
+        *,
+        after_reply=None,
+        on_rejected=None,
+        request=None,
+        input_id=None,
+    ):
         try:
             await turn.first.wait()
             if turn.closed:
                 raise asyncio.CancelledError
             try:
-                result = await self.state.client.request(
-                    "session/prompt",
-                    {
-                        "sessionId": self.state.session,
-                        "prompt": prompt_blocks(
-                            text, attachments, extensions=self.state.extensions
-                        ),
-                    },
-                    timeout=None,
+                blocks = prompt_blocks(text, attachments, extensions=self.state.extensions)
+                result = (
+                    await request.send(self.state.session, blocks)
+                    if request is not None
+                    else await self.state.client.request(
+                        "session/prompt",
+                        {"sessionId": self.state.session, "prompt": blocks},
+                        timeout=None,
+                    )
                 )
             except EngineRpcError as error:
-                if on_rejected is None:
+                if on_rejected is None or (request is not None and request.admitted):
                     raise
-                on_rejected(friendly_failure(error))
+                on_rejected(
+                    None
+                    if request is not None and request.was_withdrawn(error)
+                    else friendly_failure(error)
+                )
                 return None
             if after_reply is not None:
                 await after_reply(result)
             return result
         finally:
+            if request is not None:
+                request.finish()
+                self.inputs.pop(input_id, None)
             turn.settle()
 
     async def close_process(self) -> None:

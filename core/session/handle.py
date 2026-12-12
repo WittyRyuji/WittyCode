@@ -90,6 +90,10 @@ class SessionHandle:
         """The name a saved conversation keeps (none by default)."""
         return ""
 
+    async def retract_input(self, input_id: str) -> bool:
+        """A native owner overrides this when it can cancel a pending SDK input."""
+        return False
+
     # ------------------------------------------------------------------ opening, closing, reconnecting
 
     async def open_new(self) -> None:

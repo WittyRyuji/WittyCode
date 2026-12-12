@@ -444,7 +444,9 @@ def render(item: Mapping[str, Any]) -> str:
 
 
 def render_parts(items: Sequence[Mapping[str, Any]]) -> list[str]:
-    return [part for part in (render(item) for item in items) if part]
+    from core.prompt.history import snapshot_items
+
+    return [part for _, item in snapshot_items(items) if (part := render(item))]
 
 
 def _longest(text: str, start: int, budget: int) -> int:

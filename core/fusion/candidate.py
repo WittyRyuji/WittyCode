@@ -31,7 +31,6 @@ Two pieces live here:
 from __future__ import annotations
 
 from typing import Any, Mapping, Sequence
-
 from core.session.record import CANDIDATE
 
 
@@ -73,13 +72,27 @@ class Staging:
         self._texts[item_id] += text
         return True
 
-    def done(self, item_id: str, text: str) -> bool:
+    def done(self, item_id: str, text: str, *, streaming: bool = False) -> bool:
         if item_id in self._published:
             return False
         if item_id not in self._texts:
             self._order.append(item_id)
         self._texts[item_id] = text
-        self._done.add(item_id)
+        if streaming:
+            self._done.discard(item_id)
+        else:
+            self._done.add(item_id)
+        return True
+
+    def snapshot(self, item_id: str, text: str, *, streaming: bool = False) -> bool:
+        if text:
+            return self.done(item_id, text, streaming=streaming)
+        if item_id in self._published:
+            return False
+        if item_id in self._texts:
+            del self._texts[item_id]
+            self._order.remove(item_id)
+        self._done.discard(item_id)
         return True
 
     def staged(self) -> bool:

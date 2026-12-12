@@ -158,6 +158,25 @@ class TurnObserver(Observer):
             if text.strip():
                 self.ctl._model_progress()
 
+    def message_snapshot(self, item_id: str, kind: str, text: str, *, streaming=False) -> None:
+        turn = self._turn
+        if turn is not None:
+            if kind != "text":
+                self._release_staged()
+            staged = (
+                kind == "text"
+                and self._staging is not None
+                and self._staging.snapshot(item_id, text, streaming=streaming)
+            )
+            if not staged:
+                key = self._text_key(item_id) if kind == "text" else item_id
+                self.ctl.transcript.snapshot_message(turn, key, kind, text, streaming=streaming)
+                if kind == "text":
+                    self._emit("text_done", (key, text))
+                self.ctl._changed()
+            if text.strip():
+                self.ctl._model_progress()
+
     def thinking_delta(self, item_id: str, text: str) -> None:
         if self._turn is not None:
             self._release_staged()  # Thinking comes after the answer text it follows: that text was progress.

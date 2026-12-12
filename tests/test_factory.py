@@ -35,7 +35,7 @@ def peer_requests(folder):
     ]
 
 
-def engine_for(tmp_path):
+def engine_for(tmp_path, *, peer="fake_factory.py"):
     settings = AppSettings(
         factory_enabled=True,
         factory_path=sys.executable,
@@ -47,10 +47,12 @@ def engine_for(tmp_path):
     Workspace(settings).register(project)
 
     def client(project, **handlers):
+        environment = dict(handlers.pop("env", None) or os.environ)
+        environment["FAKE_FACTORY_HOME"] = str(tmp_path / "peer")
         return OrderedRpcClient(
-            [sys.executable, str(Path(__file__).with_name("fake_factory.py"))],
+            [sys.executable, str(Path(__file__).with_name(peer))],
             cwd=project,
-            env={**os.environ, "FAKE_FACTORY_HOME": str(tmp_path / "peer")},
+            env=environment,
             name="Factory test peer",
             **handlers,
         )

@@ -20,7 +20,7 @@ from core.provider.factory.account import FactoryAccount
 from core.provider.factory.index import FactoryIndex
 from core.provider.factory.models import FactoryModels
 from core.provider.factory.guarded import FactoryGuardedProfile
-from core.provider.factory.session import FactorySessionProfile
+from core.provider.factory.session import FactorySessionProfile, FactoryWire
 from core.session.meter.token_count import Tokens
 
 ACP_ARGS = ("exec", "--output-format", "acp")
@@ -61,6 +61,7 @@ class FactoryEngine(AcpSessions):
         return self.client(str(self.root), **handlers)
 
     def client(self, project, **handlers):
+        handlers["adapter"] = FactoryWire()
         if self._client_factory is not None:
             return self._client_factory(project, **handlers)
         binary = self.binary()

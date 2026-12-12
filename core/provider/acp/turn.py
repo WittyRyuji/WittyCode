@@ -18,6 +18,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import inspect
+import uuid
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -49,6 +51,59 @@ STOP_NOTES = {
 }
 
 
+class PromptRequest:
+    """One cancellable RPC, distinct from SDK admission and from the native turn."""
+
+    def __init__(self, client, *, on_admitted=None, on_retracting=None):
+        self.client = client
+        self.id = uuid.uuid4().hex
+        self.on_admitted, self.on_retracting = on_admitted, on_retracting
+        self.sent = asyncio.Event()
+        self.admitted = self.finished = self.retracting = False
+
+    async def admit(self, message_id):
+        self.admitted = True
+        if self.on_admitted is not None:
+            result = self.on_admitted(message_id)
+            if inspect.isawaitable(result):
+                await result
+
+    async def send(self, sid, prompt):
+        self.sent.set()
+        try:
+            return await self.client.request(
+                "session/prompt",
+                {"sessionId": sid, "prompt": prompt},
+                timeout=None,
+                request_id=self.id,
+                on_admitted=self.admit,
+            )
+        finally:
+            self.finish()
+
+    def finish(self):
+        self.finished = True
+        self.sent.set()
+
+    def was_withdrawn(self, error):
+        return (
+            self.retracting
+            and not self.admitted
+            and isinstance(error, DevinRpcError)
+            and error.code == -32800
+        )
+
+    async def retract(self):
+        await self.sent.wait()
+        if self.admitted or self.finished:
+            return False
+        self.retracting = True
+        if self.on_retracting is not None:
+            self.on_retracting()
+        await self.client.notify("$/cancel_request", {"requestId": self.id})
+        return True
+
+
 class PromptDelivery:
     def __init__(
         self, mark_draft: Callable[[str, bool], None], visible: Callable[[], None]
@@ -64,9 +119,15 @@ class PromptDelivery:
             self.history_ready = True
             self._visible()
 
-    async def submit(self, client: Any, sid: str, prompt: Sequence[dict[str, Any]]) -> Any:
+    async def submit(
+        self, client: Any, sid: str, prompt: Sequence[dict[str, Any]], *, request=None
+    ) -> Any:
         if client is None or not client.running:
             raise DevinProcessError("devin acp is not running")
+        if request is None and getattr(client, "request_cancellation", False):
+            request = PromptRequest(
+                client, on_admitted=lambda _message_id: self.keep_possible_delivery()
+            )
         first = not self.history_ready and not self._first_sent
         if first:
             # This must succeed before anything could reach ACP.
@@ -74,12 +135,17 @@ class PromptDelivery:
             self._first_sent = True
         self.pending += 1
         try:
-            result = await client.request(
-                "session/prompt", {"sessionId": sid, "prompt": prompt}, timeout=None
+            result = (
+                await request.send(sid, prompt)
+                if request is not None
+                else await client.request(
+                    "session/prompt", {"sessionId": sid, "prompt": prompt}, timeout=None
+                )
             )
         except (Exception, asyncio.CancelledError) as error:
-            refused = isinstance(error, DevinRpcError) or (
-                isinstance(error, ACPError) and error.sent == "no"
+            refused = (request is None or not request.admitted) and (
+                isinstance(error, DevinRpcError)
+                or (isinstance(error, ACPError) and error.sent == "no")
             )
             if refused:
                 if first and not self.history_ready and self.pending == 1:
@@ -133,6 +199,11 @@ class NativeTurns:
 
     def __init__(self, host: Any) -> None:
         self.host = host
+        self.inputs = {}
+
+    async def retract_input(self, input_id):
+        request = self.inputs.get(input_id)
+        return await request.retract() if request is not None else False
 
     def send(self, text: str, attachments: Sequence[Attachment] = ()) -> bool:
         """Start a turn. With attachments the text may be empty (``DEFAULT_PROMPT`` is sent instead)."""
@@ -249,6 +320,8 @@ class NativeTurns:
         attachments: Sequence[Attachment],
         steer: UserBlock | None,
         prompts: PromptTurn,
+        *,
+        request=None,
     ) -> None:
         """One ``session/prompt``: it is answered when the turn is over (all prompts sent to a turn are answered together)."""
         host = self.host
@@ -295,6 +368,7 @@ class NativeTurns:
                 host.transport.client,
                 host.session_id,
                 items.prompt_blocks(sent, attachments, extensions=host.profile.extensions),
+                request=request,
             )
         except asyncio.CancelledError:
             prompts.settle()
@@ -320,12 +394,15 @@ class NativeTurns:
         if isinstance(error, DevinProcessError):
             host._connection_lost(error)
             return
-        if steer is not None:
+        request = self.inputs.get(steer.id) if steer is not None else None
+        if steer is not None and not (request is not None and request.admitted):
             # The turn goes on without what was said to it: the words go back to the user.
             host.transcript.remove_steer(turn, steer)
             host._unadopted.append((steer.text, tuple(steer.attachments)))
             host.transcript.add_notice(
-                f"引导没有送达：{friendly_failure(error, backend=host.profile.name)}"
+                "引导已撤回，内容已放回输入框。"
+                if request is not None and request.was_withdrawn(error)
+                else f"引导没有送达：{friendly_failure(error, backend=host.profile.name)}"
             )
             host._notify("steer")
             host._changed()
@@ -436,6 +513,9 @@ class NativeTurns:
             or not host.session_id
         ):
             return SteerOutcome(False, over=True)
+        turn_active = getattr(host.transport.client, "turn_active", None)
+        if turn_active is not None and not turn_active(host.session_id):
+            return SteerOutcome(False, over=True)
         if not host.can_steer:
             return SteerOutcome(False, message="这个会话不支持运行中引导")
         if not text:
@@ -452,11 +532,39 @@ class NativeTurns:
         sent = text + wrap_context(context.text)
         if not host.prompt_turn.reserve():
             return SteerOutcome(False, over=True)
-        block = host.transcript.add_steer(turn, text, attachments, pending=False)
+        cancellable = getattr(host.transport.client, "request_cancellation", False)
+        block = host.transcript.add_steer(
+            turn, text, attachments, pending=cancellable, retractable=cancellable
+        )
+        request = None
+        if cancellable:
+
+            def admitted(message_id):
+                block.message_id = message_id
+                host.transcript.settle_steer(turn, block)
+                host._changed()
+
+            def retracting():
+                host.transcript.mark_steer_retracting(turn, block)
+                host._changed()
+
+            request = self.inputs[block.id] = PromptRequest(
+                host.transport.client, on_admitted=admitted, on_retracting=retracting
+            )
         if context.notice:
             host.transcript.add_notice(context.notice)
         host._changed()
-        host._spawn(self.run_prompt(turn, sent, attachments, block, host.prompt_turn))
+        prompts = host.prompt_turn
+
+        async def deliver():
+            try:
+                await self.run_prompt(turn, sent, attachments, block, prompts, request=request)
+            finally:
+                if request is not None:
+                    request.finish()
+                    self.inputs.pop(block.id, None)
+
+        host._spawn(deliver())
         return SteerOutcome(True)
 
     def take_unadopted(self) -> list[tuple[str, tuple[Attachment, ...]]]:

@@ -186,6 +186,8 @@ class UserBlock:
     """Said while the turn was running, to steer it: not the message that started the turn."""
     pending: bool = False
     """A steer the engine has not taken in yet (an engine does so after the step it is on)."""
+    retractable: bool = False
+    retracting: bool = False
     kind: ClassVar[str] = "user"
 
 

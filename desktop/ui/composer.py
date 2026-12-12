@@ -248,6 +248,8 @@ class ComposerPanel:
             self.withdraw_all(session)
         elif wanted is not None and (item := session.queue.withdraw(wanted)) is not None:
             self.restore(session, [(item.text, item.attachments)])
+        elif wanted is not None and session.controller is not None:
+            return {"ok": await session.controller.retract_input(wanted)}
         else:
             return {"ok": False}
         return {"ok": True}

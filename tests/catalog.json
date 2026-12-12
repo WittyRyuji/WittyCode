@@ -578,6 +578,16 @@
       "test_factory_sessions_share_the_acp_registry_process_and_running_turn",
       "test_factory_signed_out_starts_no_session_or_prompt"
     ],
+    "tests/provider/test_factory_v2.py": [
+      "test_completed_sdk_turn_does_not_accept_late_steering_while_admission_is_settling",
+      "test_guarded_v2_withdrawal_waits_for_sdk_receipt_and_does_not_cancel_main",
+      "test_native_failure_after_admission_does_not_return_an_already_consumed_sdk_input",
+      "test_sdk_admission_wins_retraction_race_without_stopping_the_turn",
+      "test_sdk_single_withdrawal_keeps_other_inputs_and_the_original_native_turn",
+      "test_v2_configuration_permission_snapshot_and_native_resume_use_the_actual_wire",
+      "test_v2_request_timeout_still_covers_native_completion_after_sdk_admission",
+      "test_v2_tool_output_snapshots_and_terminal_status_survive_native_replay"
+    ],
     "tests/provider/test_model_info.py": [
       "test_engine_model_producers_return_the_same_neutral_capabilities",
       "test_model_info_is_backend_independent_and_preserves_descriptor_fields"
@@ -822,6 +832,9 @@
     "tests/test_app_expert_catalog_e2e.py": [
       "test_builtin_expert_edits_text_without_replacing_identity",
       "test_identity_tool_dropdown_writes_builtin_all_and_custom_categories"
+    ],
+    "tests/test_app_factory_v2_e2e.py": [
+      "test_factory_sdk_input_can_be_withdrawn_without_stopping_the_live_turn"
     ],
     "tests/test_app_files.py": [
       "test_a_file_is_read_from_the_project_with_its_line",
@@ -1583,6 +1596,7 @@
       "test_a_stopped_call_is_still_cancelled_and_a_finished_one_done",
       "test_a_turn_that_is_still_running_in_the_file_is_shown_as_cut_off_not_as_finished",
       "test_a_turn_without_a_note_gets_no_notice",
+      "test_recovery_keeps_native_thought_revisions_in_the_append_only_log",
       "test_the_note_of_a_turn_is_shown_at_its_end_and_limit_and_incomplete_are_finished_turns"
     ],
     "tests/test_chatgpt_responses.py": [
@@ -2234,6 +2248,7 @@
     "tests/test_fusion_candidate.py": [
       "test_asks_without_a_continuation_release_the_draft",
       "test_cancelling_keeps_the_buffered_answer_hidden",
+      "test_native_snapshots_append_revisions_and_project_one_canonical_message",
       "test_the_mark_covers_only_what_is_still_buffered",
       "test_without_a_continuation_the_answer_publishes_as_it_always_did"
     ],
@@ -2520,6 +2535,7 @@
       "test_watch_timeout_on_tick_is_strict_and_once_only"
     ],
     "tests/test_fusion_observer_runtime.py": [
+      "test_native_full_snapshots_keep_candidate_staging_and_replace_published_text",
       "test_only_a_current_plan_or_permission_can_end_an_observation_early"
     ],
     "tests/test_fusion_order_strategies.py": [
@@ -4475,7 +4491,8 @@
       "test_factory_handle_does_not_settle_on_submission_receipt",
       "test_factory_rating_uses_a_separate_acp_process_with_no_tools",
       "test_native_rating_runs_after_delivery_without_occupying_the_live_session",
-      "test_native_summary_decodes_its_configured_statistics_without_vendor_defaults"
+      "test_native_summary_decodes_its_configured_statistics_without_vendor_defaults",
+      "test_v2_guarded_summary_keeps_only_the_latest_native_snapshots"
     ],
     "tests/test_session_archive.py": [
       "test_a_confirmed_new_native_session_claims_a_new_iid",

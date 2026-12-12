@@ -67,6 +67,10 @@ permission.harness.code.hint: "Edit project files directly; ask before commands 
 permission.harness.full.label: "Full access"
 permission.harness.full.hint: "No confirmation and no sandbox; use only in trusted projects"
 
+steer.withdraw: "Withdraw pending input"
+steer.withdrawing: "Waiting for SDK confirmation"
+steer.withdraw_hint: "Withdraw only this input before the native SDK adopts it; keep the current turn running."
+
 # Fusion
 fusion.drive_unavailable: "Fusion Drive is temporarily unavailable; delegation can continue."
 

@@ -49,6 +49,28 @@ def kinds(turn) -> list[str]:
     return [block.kind for block in turn.blocks]
 
 
+def test_recovery_keeps_native_thought_revisions_in_the_append_only_log():
+    import json
+    from core.prompt.history import NativeMessages, replayable
+    from core.session.checkpoint_repair import recover
+
+    messages = NativeMessages()
+    messages.update("thinking", "native-message", "interrupted native thought")
+    saved = SavedSession(
+        id="native-interrupted",
+        project="synthetic",
+        items=[USER, *messages.flush()],
+        turns=[SavedTurn(0, 10.0, 20.0, "interrupted")],
+    )
+    before = json.dumps(saved.items)
+    assert not recover(saved)
+    assert json.dumps(saved.items) == before
+    assert replayable(saved.items) == [USER]
+    (turn,) = build_turns(Transcript(), builtin_registry(), saved)
+    assert turn.status is TurnStatus.INTERRUPTED
+    assert "interrupted native thought" in str(turn.blocks)
+
+
 def test_a_result_that_never_reached_the_disk_is_shown_as_cancelled_whatever_else_the_file_says():
     (turn,) = page(
         [USER, call("c1"), output("c1", LOST)],

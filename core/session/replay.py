@@ -107,6 +107,9 @@ def build_turn(
     meta: SavedTurn,
     items: Sequence[Mapping[str, Any]],
 ) -> Turn:
+    from core.prompt.history import snapshot_items
+
+    items = [item for _, item in snapshot_items(items)]
     first = items[0] if items and _is_user(items[0]) else None
     text, attachments, handoff = user_parts(first) if first is not None else ("", [], None)
     turn = transcript.new_history_turn(

@@ -211,6 +211,9 @@ def block_json(block: Any, thumbnail: Thumbnailer | None = None) -> dict[str, An
             out["steer"] = True
             if block.pending:
                 out["pending"] = True
+                if block.retractable:
+                    out["retractable"] = True
+                    out["retracting"] = block.retracting
         if block.attachments:
             out["attachments"] = [attachment_json(item, thumbnail) for item in block.attachments]
         if block.handoff is not None:

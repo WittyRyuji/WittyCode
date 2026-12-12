@@ -80,7 +80,25 @@ class AcpEvents:
             and self._live()
         ):
             self.delivery.keep_possible_delivery()
-        if kind == "agent_message_chunk":
+        if kind in ("agent_message", "agent_thought"):
+            turn = self._live()
+            if turn is not None:
+                text = items.message_text(update)
+                self.transcript.snapshot_message(
+                    turn,
+                    update["messageId"],
+                    "text" if kind == "agent_message" else "thinking",
+                    text,
+                    streaming=bool(update.get("streaming")),
+                )
+                self.delivery.keep_possible_delivery()
+                if self.execution is not None and kind == "agent_message":
+                    self.execution.emit("text_done", (update["messageId"], text))
+                self._changed()
+        elif kind == "notice":
+            self.transcript.add_notice(items.notice_text(update))
+            self._changed()
+        elif kind == "agent_message_chunk":
             self._on_words("text", update)
         elif kind == "agent_thought_chunk":
             self._on_words("thinking", update)
@@ -206,14 +224,8 @@ class AcpEvents:
                 final=True,
                 accept_plan=items.call_status(update.get("status")) is not ToolStatus.ERROR,
             )
-        shown = items.content_text(
-            [
-                c
-                for c in update.get("content") or ()
-                if not (isinstance(c, Mapping) and c.get("type") == "diff")
-            ]
-        )
-        if shown:
+        shown = items.output_text(update)
+        if shown is not None:
             # (the output arrives as ever longer snapshots of the whole text: the latest one replaces the rest)
             self._outputs[call_id] = shown[-OUTPUT_KEEP_CHARS:]
             if not self._prompting(turn, call_id):

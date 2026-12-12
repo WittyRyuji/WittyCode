@@ -5,6 +5,7 @@ import { useStore } from "../store";
 import { selectedChatText } from "../lib/copyChat";
 import { turnSummary } from "../lib/format";
 import { SUGGESTIONS } from "../lib/vocab";
+import { t } from "../lib/locale";
 import { Markdown } from "./blocks/Markdown";
 import { ActivityView, TurnActivity } from "./blocks/Activity";
 import { PermissionCard, QuestionCard } from "./blocks/Prompts";
@@ -16,12 +17,18 @@ import { Menu, type Anchor } from "./ui";
 
 type OpenCopyMenu = (event: MouseEvent<HTMLDivElement>, text: string) => void;
 
-function UserView({ block, onCopyMenu }: { block: Extract<Block, { kind: "user" }>; onCopyMenu?: OpenCopyMenu }) {
+function UserView({ block, sessionId, onCopyMenu }: { block: Extract<Block, { kind: "user" }>; sessionId: string; onCopyMenu?: OpenCopyMenu }) {
+  const unqueue = useStore((s) => s.unqueue);
   const long = block.text.length > 520 || block.text.split("\n").length > 9;
   const [expanded, setExpanded] = useState(false);
   return (
     <div className={`block user${long && !expanded ? " clamp" : ""}${block.steer ? " steer" : ""}${block.pending ? " pending" : ""}`}>
       <div className="who">{block.steer ? (block.pending ? "你 · 引导（等当前这一步结束后生效）" : "你 · 引导") : (block.who ?? "你")}</div>
+      {block.pending && block.retractable && (
+        <button type="button" className="linkbtn native-retract" disabled={block.retracting} title={t("steer.withdraw_hint")} onClick={() => unqueue(sessionId, block.id)}>
+          {t(block.retracting ? "steer.withdrawing" : "steer.withdraw")}
+        </button>
+      )}
       {block.attachments && <SentAttachments items={block.attachments} />}
       <div className="body selectable" onContextMenuCapture={onCopyMenu && ((e) => onCopyMenu(e, block.text))}>{block.text}</div>
       {block.handoff && (
@@ -58,7 +65,7 @@ const BlockView = memo(function BlockView({ block, running, sessionId, inlineMed
 }) {
   switch (block.kind) {
     case "user":
-      return <UserView block={block} onCopyMenu={onCopyMenu} />;
+      return <UserView block={block} sessionId={sessionId} onCopyMenu={onCopyMenu} />;
     case "text":
       return block.markdown ? (
         <div className="block text-block" onContextMenuCapture={onCopyMenu && ((e) => onCopyMenu(e, block.markdown))}>
@@ -384,7 +391,7 @@ export function Transcript({ session, positions }: { session: Session; positions
               ))}
               {preparing && (
                 <section className="turn preparing-turn">
-                  <UserView block={{ kind: "user", ...preparing, pending: true }} onCopyMenu={openCopyMenu} />
+                  <UserView block={{ kind: "user", ...preparing, pending: true }} sessionId={session.id} onCopyMenu={openCopyMenu} />
                   <div className="turnfoot live" role="status"><span className="pulse" />{session.workingLabel}</div>
                 </section>
               )}

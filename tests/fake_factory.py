@@ -130,7 +130,7 @@ for sequence, line in enumerate(sys.stdin):
         continue
     result = {}
     if method == "initialize":
-        assert params["protocolVersion"] == 1
+        assert params["protocolVersion"] in (1, 2)
         result = {
             "protocolVersion": 1,
             "agentCapabilities": {

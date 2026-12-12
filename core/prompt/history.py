@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
+import uuid
 
 
 def message_text(item: Mapping[str, Any]) -> str:
@@ -31,6 +32,76 @@ def message_text(item: Mapping[str, Any]) -> str:
     return "".join(parts)
 
 
+NATIVE_MESSAGE = "wc_native_message"
+
+
+class NativeMessages:
+    """Mutable SDK messages become immutable revisions at native delivery boundaries."""
+
+    def __init__(self):
+        self.items = {}
+        self.dirty = {}
+
+    def clear(self):
+        self.items.clear()
+        self.dirty.clear()
+
+    def update(self, kind, source_id, text):
+        key = kind, source_id
+        if key not in self.items:
+            ident = uuid.uuid4().hex
+            self.items[key] = {"id": ident, NATIVE_MESSAGE: ident, "wc_origin": "acp"}
+        item = self.items[key]
+        present = bool(item.get("content") or item.get("summary"))
+        if kind == "text":
+            item.update(
+                type="message",
+                role="assistant",
+                content=[{"type": "output_text", "text": text}] if text else [],
+            )
+        else:
+            item.update(
+                type="reasoning", summary=[{"type": "summary_text", "text": text}] if text else []
+            )
+        self.dirty[key] = None
+        return item, present
+
+    @property
+    def reported(self):
+        return any(
+            key[0] == "text" and any(part["text"].strip() for part in row["content"])
+            for key, row in self.items.items()
+        )
+
+    def flush(self):
+        revisions = [dict(self.items[key]) for key in self.dirty]
+        self.dirty.clear()
+        return revisions
+
+
+def snapshot_items(items: Sequence[Mapping[str, Any]]) -> list[tuple[int, Mapping[str, Any]]]:
+    """Project native message revisions without changing their append-only source positions."""
+    positions: dict[str, int] = {}
+    visible: list[tuple[int, Mapping[str, Any]]] = []
+    for index, item in enumerate(items):
+        key = item.get(NATIVE_MESSAGE)
+        if isinstance(key, str) and key:
+            if key in positions:
+                visible[positions[key]] = index, item
+            else:
+                positions[key] = len(visible)
+                visible.append((index, item))
+        else:
+            visible.append((index, item))
+    return [
+        (index, item)
+        for index, item in visible
+        if not (isinstance(item.get(NATIVE_MESSAGE), str) and item[NATIVE_MESSAGE])
+        or item.get("content")
+        or item.get("summary")
+    ]
+
+
 def orphan_reasoning(items: Sequence[Mapping[str, Any]]) -> set[int]:
     """Reasoning needs a following assistant output in the same response, not a later user's turn.
 
@@ -39,8 +110,7 @@ def orphan_reasoning(items: Sequence[Mapping[str, Any]]) -> set[int]:
     """
     orphaned: set[int] = set()
     linked = False
-    for index in range(len(items) - 1, -1, -1):
-        item = items[index]
+    for index, item in reversed(snapshot_items(items)):
         kind = item.get("type")
         if kind == "reasoning":
             if not linked:
@@ -56,7 +126,7 @@ def orphan_reasoning(items: Sequence[Mapping[str, Any]]) -> set[int]:
 
 def replayable(items: Sequence[Mapping[str, Any]]) -> list[Any]:
     dropped = orphan_reasoning(items)
-    return [item for index, item in enumerate(items) if index not in dropped]
+    return [item for index, item in snapshot_items(items) if index not in dropped]
 
 
 MAX_TOOL_IMAGES = 8
@@ -124,7 +194,7 @@ def with_tool_picture_messages(
 
     labels: list[str] = []
     urls: list[str] = []
-    for item in bounded_tool_images(items):
+    for _, item in snapshot_items(bounded_tool_images(items)):
         if item.get("type") != "function_call_output":
             if urls:
                 yield user_message("Pictures from tools:\n" + "\n".join(labels), urls)

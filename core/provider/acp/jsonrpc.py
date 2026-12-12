@@ -216,12 +216,18 @@ class JsonRpcClient:
     # ------------------------------------------------------------------ outgoing
 
     async def request(
-        self, method: str, params: Any = None, *, timeout: float | None = None
+        self,
+        method: str,
+        params: Any = None,
+        *,
+        timeout: float | None = None,
+        request_id: str | int | None = None,
     ) -> Any:
         """Send a request and wait for its result. ``params=None`` leaves ``params`` out (methods that take none)."""
         if not self.running:
             raise self._gone()
-        request_id = next(self._ids)
+        if request_id is None:
+            request_id = next(self._ids)
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = future
         message: dict[str, Any] = {"id": request_id, "method": method}

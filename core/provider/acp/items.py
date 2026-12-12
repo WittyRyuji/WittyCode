@@ -220,6 +220,17 @@ def tool_spec(
     return name, raw
 
 
+def message_text(update: Mapping[str, Any]) -> str:
+    content = update.get("content")
+    if isinstance(content, Mapping):
+        return _text(content.get("text"))
+    return "\n".join(
+        _text(part.get("text"))
+        for part in content or ()
+        if isinstance(part, Mapping) and part.get("type") == "text"
+    )
+
+
 def content_text(contents: Any) -> str:
     """What a tool call's content says in words: its text, the names of the files it found, a line per diff."""
     parts: list[str] = []
@@ -241,12 +252,40 @@ def content_text(contents: Any) -> str:
     return "\n".join(parts)
 
 
+def notice_text(update: Mapping[str, Any]) -> str:
+    return "\n".join(text for key in ("title", "description") if (text := _text(update.get(key))))
+
+
+def output_text(update: Mapping[str, Any]) -> str | None:
+    """A tool output patch: absent leaves it unchanged, explicit empty text clears it."""
+    if "rawOutput" in update:
+        raw = update["rawOutput"]
+        if raw is None:
+            return ""
+        if isinstance(raw, Mapping) and isinstance(raw.get("text"), str):
+            return raw["text"]
+    content = [
+        item
+        for item in update.get("content") or ()
+        if isinstance(item, Mapping) and item.get("type") != "diff"
+    ]
+    text = content_text(content)
+    if text or any(
+        isinstance(item.get("content"), Mapping) and item["content"].get("type") == "text"
+        for item in content
+    ):
+        return text
+    return None
+
+
 def call_status(status: Any) -> ToolStatus | None:
     """The terminal status of an update; ``None`` while the tool is still going."""
     if status == "completed":
         return ToolStatus.DONE
     if status == "failed":
         return ToolStatus.ERROR
+    if status == "cancelled":
+        return ToolStatus.CANCELLED
     return None
 
 

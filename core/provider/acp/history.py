@@ -86,7 +86,15 @@ class Replay:
         stamp = items.parse_time(items.wire_value(update, self.extensions.timestamp))
         if stamp is not None and self._turn is not None:
             self._last = stamp
-        if kind == "agent_message_chunk" and _content_text(update):
+        if kind in ("agent_message", "agent_thought"):
+            turn = self._ensure_turn()
+            self.transcript.snapshot_message(
+                turn,
+                update["messageId"],
+                "text" if kind == "agent_message" else "thinking",
+                items.message_text(update),
+            )
+        elif kind == "agent_message_chunk" and _content_text(update):
             self._words("text", update)
         elif kind == "agent_thought_chunk" and _content_text(update):
             self._words("thinking", update)
@@ -198,14 +206,8 @@ class Replay:
                 final=True,
                 accept_plan=items.call_status(update.get("status")) is not ToolStatus.ERROR,
             )
-        text = items.content_text(
-            [
-                c
-                for c in update.get("content") or ()
-                if not (isinstance(c, Mapping) and c.get("type") == "diff")
-            ]
-        )
-        if text:
+        text = items.output_text(update)
+        if text is not None:
             self._outputs[call_id] = text
         diffs = items.call_diffs(update.get("content"))
         if diffs:

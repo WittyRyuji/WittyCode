@@ -34,3 +34,35 @@ def test_only_a_current_plan_or_permission_can_end_an_observation_early():
     assert watch.finish_requested() == "plan"
     ctl._turn = Turn("next")
     assert watch.finish_requested() == ""
+
+
+def test_native_full_snapshots_keep_candidate_staging_and_replace_published_text():
+    from tests.transcript_support import Transcript
+    from core.session.turn import TextBlockView
+
+    turn, transcript = Turn("native-turn"), Transcript()
+    ctl = SimpleNamespace(
+        execution=None,
+        _turn=turn,
+        _live=lambda: turn,
+        transcript=transcript,
+        saved=SimpleNamespace(items=[]),
+        active_team=None,
+        checkpoints=SimpleNamespace(schedule=lambda: None),
+        _changed=lambda: None,
+        _model_progress=lambda: None,
+    )
+    watch = TurnObserver(ctl, SimpleNamespace(), turn, candidate=True)
+    watch.message_snapshot("answer", "text", "obsolete", streaming=True)
+    watch.message_snapshot("answer", "text", "")
+    watch.release_answer()
+    assert not ctl.saved.items and not turn.blocks
+    watch.message_snapshot("answer", "text", "replacement", streaming=True)
+    assert not turn.blocks
+    watch.release_answer()
+    (block,) = [block for block in turn.blocks if isinstance(block, TextBlockView)]
+    assert block.text == "replacement" and block.streaming
+    watch.message_snapshot("answer", "text", "final answer")
+    assert block.text == "final answer" and not block.streaming
+    watch.message_snapshot("answer", "text", "")
+    assert not turn.blocks and not ctl.saved.items

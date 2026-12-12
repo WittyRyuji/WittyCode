@@ -202,6 +202,10 @@ class HarnessSession(SessionHandle):
             changed=self._changed,
         )
 
+    async def retract_input(self, input_id):
+        actor = self.native_seat.acp
+        return await actor.retract_input(input_id) if actor is not None else False
+
     def take_unadopted(self):
         return self.steering.returned()
 

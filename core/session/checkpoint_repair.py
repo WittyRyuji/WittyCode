@@ -155,10 +155,14 @@ def recover(session: SavedSession) -> bool:
     summary stops inside a step (an earlier version put it one place too early when the conversation began with a
     message that looked like a summary) is moved to the end of that step, so that no tool result is sent without its
     call. Whether anything changed (the caller saves it then, once: a recovered conversation has nothing left to recover)."""
-    from core.prompt.history import orphan_reasoning
+    from core.prompt.history import NATIVE_MESSAGE, orphan_reasoning
 
     changed = pair_in_place(session)
-    dropped = orphan_reasoning(session.items)
+    dropped = {
+        index
+        for index in orphan_reasoning(session.items)
+        if not session.items[index].get(NATIVE_MESSAGE)
+    }
     if dropped:
         items, position = [], []
         for index, item in enumerate(session.items):

@@ -15,7 +15,7 @@ import uuid
 
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import Finished, Started, TextDone, Usage
-from core.provider.acp.items import prompt_blocks, wire_value
+from core.provider.acp.items import message_text, prompt_blocks, wire_value
 from core.provider.contracts import GuardedSessionError
 from core.provider.sources import GUARDED, source_for
 from core.provider.acp.values import CANCELLED
@@ -42,6 +42,7 @@ class AcpSummary(AcpRun):
         super().__init__(host)
         self.tools = SimpleNamespace(declarations=lambda: [])
         self.answer = ""
+        self.messages = {}
         self.summary_active = False
 
     async def _request(self, method, params, request_id):
@@ -60,11 +61,14 @@ class AcpSummary(AcpRun):
                 self._usage[key] = usage.tokens()
         elif method == "session/update":
             update = params.get("update", {})
-            if update.get("sessionUpdate") == "agent_message_chunk":
+            if update.get("sessionUpdate") == "agent_message":
+                self.messages[update["messageId"]] = message_text(update)
+                self.answer = "".join(self.messages.values())
+            elif update.get("sessionUpdate") == "agent_message_chunk":
                 text = update.get("content", {}).get("text", "")
                 if isinstance(text, str):
                     self.answer += text
-            elif update.get("sessionUpdate") == "tool_call":
+            elif update.get("sessionUpdate") in ("tool_call", "tool_call_update"):
                 self.violation = "摘要请求尝试调用工具，已停止；原模型和历史保留。"
                 self._stop()
 

@@ -66,7 +66,7 @@ class LiveSteers:
         taken, self._returned = self._returned, []
         return taken
 
-    def submit(self, turn, text, attachments, *, transcript, encode, changed):
+    def submit(self, turn, text, attachments, *, transcript, encode, changed, retractable=False):
         text = text.strip()
         attachments = tuple(attachments)
         if attachments and not text:
@@ -81,7 +81,7 @@ class LiveSteers:
             item = encode(text, attachments)
         except ValueError as error:
             return SteerOutcome(False, message=f"附件无法发送：{error}")
-        block = transcript.add_steer(turn, text, attachments, pending=True)
+        block = transcript.add_steer(turn, text, attachments, pending=True, retractable=retractable)
         self.offer(turn, block, item)
         changed()
         return SteerOutcome(True)

@@ -89,6 +89,8 @@ export interface UserBlock {
   steer?: boolean;
   /** a steer the engine has not taken in yet (the own loop reads it before its next request) */
   pending?: boolean;
+  retractable?: boolean;
+  retracting?: boolean;
 }
 
 export interface TextBlock {

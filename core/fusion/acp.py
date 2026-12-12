@@ -25,7 +25,13 @@ import uuid
 from typing import Any
 
 from core.provider.openai.errors import ChatGPTError
-from core.provider.acp.items import AcpExtensions, native_name, wire_value
+from core.provider.acp.items import (
+    AcpExtensions,
+    message_text,
+    native_name,
+    notice_text,
+    wire_value,
+)
 from core.provider.contracts import GuardedState, GuardedSessionError, GuardedToolCall
 from core.provider.sources import source_for
 from core.provider.acp.values import CANCELLED
@@ -40,6 +46,7 @@ from core.fusion.acp_server import (
     bridge_prompt,
     private_mcp_name,
 )
+from core.prompt.history import NativeMessages
 from core.fusion.tools import (
     CHOOSE_MAP,
     RATE_RECORDS,
@@ -94,6 +101,7 @@ class AcpRun(GuardedState):
         self._native_calls: dict[str, dict[str, Any]] = {}
         self._native_tools: dict[str, Call] = {}
         self._native_finished: set[str] = set()
+        self._native_messages = NativeMessages()
         self._steering_tasks: set[asyncio.Task[Any]] = set()
 
     @property
@@ -118,30 +126,48 @@ class AcpRun(GuardedState):
             transcript=self.host.transcript,
             encode=encode,
             changed=self.host._changed,
+            retractable=self.runner.can_retract_inputs,
         )
         if not outcome.ok:
             return outcome
         (steer,) = self.host.steering.take(turn)
 
-        async def received(result):
-            if not isinstance(result, dict) or not isinstance(result.get("stopReason"), str):
-                raise ChatGPTError("ACP 引导投递状态不明，未自动重发。", code="fusion_acp")
-            if watcher.current:
+        adopted = False
+
+        async def admitted(_message_id=None):
+            nonlocal adopted
+            if not adopted and watcher.current:
+                adopted = True
+                self._flush_snapshots()
                 self.history.append(steer.item)
                 watcher.history_grew([steer.item])
                 watcher.steer_given(steer)
                 await self.host.checkpoints.durable(required=True)
 
+        async def received(result):
+            if not isinstance(result, dict) or not isinstance(result.get("stopReason"), str):
+                raise ChatGPTError("ACP 引导投递状态不明，未自动重发。", code="fusion_acp")
+            await admitted()
+
         def rejected(message):
             self.host.steering.return_input(turn, steer, self.host.transcript)
-            self.host.transcript.add_notice("引导未被采纳：" + message)
+            self.host.transcript.add_notice(
+                "引导已撤回，内容已放回输入框。" if message is None else "引导未被采纳：" + message
+            )
             self.host._notify("steer")
+
+        def retracting():
+            self.host.transcript.mark_steer_retracting(turn, steer.ref)
+            self.host._changed()
 
         request = self.runner.steer(
             sent=steer.text,
             attachments=steer.ref.attachments,
             after_reply=received,
             on_rejected=rejected,
+            input_id=steer.ref.id,
+            on_admitted=admitted,
+            on_retracting=retracting,
         )
         if request is None:
             self.host.transcript.remove_steer(turn, steer.ref)
@@ -163,6 +189,9 @@ class AcpRun(GuardedState):
         self._steering_tasks.add(task)
         task.add_done_callback(self._steering_tasks.discard)
         return outcome
+
+    async def retract_input(self, input_id):
+        return await self.runner.retract_input(input_id) if self.runner is not None else False
 
     async def _http(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         task = asyncio.current_task()
@@ -234,6 +263,7 @@ class AcpRun(GuardedState):
             ):
                 raise ValueError("No active ACP turn.")
             self._flush()
+            self._flush_snapshots()
             invocation = params.get("bridgeCallId")
             signature = hashlib.sha256(
                 json.dumps(
@@ -358,6 +388,11 @@ class AcpRun(GuardedState):
         self.watcher.history_grew([item])
         self._block = self._text = ""
 
+    def _flush_snapshots(self):
+        revisions = self._native_messages.flush()
+        if revisions and self.watcher is not None:
+            self.watcher.history_grew(revisions)
+
     def _allows_target(self, target: str) -> bool:
         return (
             not self.tool_free
@@ -373,6 +408,7 @@ class AcpRun(GuardedState):
         call = self._native_tools.get(described.call_id)
         if call is None:
             self._flush()
+            self._flush_snapshots()
             ident = "native-" + uuid.uuid4().hex
             call = Call(ident, ident, described.name, json.dumps(described.args), described.args)
             self._native_tools[described.call_id] = call
@@ -435,7 +471,24 @@ class AcpRun(GuardedState):
             return
         update = params.get("update", {})
         kind = update.get("sessionUpdate")
-        if kind in ("agent_message_chunk", "agent_thought_chunk"):
+        if kind in ("agent_message", "agent_thought"):
+            self._flush()
+            text = message_text(update)
+            block = "text" if kind == "agent_message" else "thinking"
+            item, present = self._native_messages.update(block, update["messageId"], text)
+            self.watcher.message_snapshot(
+                item["id"], block, text, streaming=bool(update.get("streaming"))
+            )
+            if not text and present:
+                self.history.remove(item)
+            elif text and not present:
+                self.history.append(item)
+            if not update.get("streaming"):
+                self._flush_snapshots()
+            self.reported = self._native_messages.reported
+        elif kind == "notice":
+            self.watcher.notice(notice_text(update))
+        elif kind in ("agent_message_chunk", "agent_thought_chunk"):
             text = update.get("content", {}).get("text", "")
             self.append_chunk("text" if kind == "agent_message_chunk" else "thinking", text)
         elif kind in ("tool_call", "tool_call_update"):
@@ -703,6 +756,7 @@ class AcpRun(GuardedState):
         self._native_calls.clear()
         self._native_tools.clear()
         self._native_finished.clear()
+        self._native_messages.clear()
         requested = False
         turn = self.host._turn
         receipt = self.host.slot.dispatch
@@ -818,6 +872,7 @@ class AcpRun(GuardedState):
             if acknowledged:
                 report_acceptance()
             self._flush()
+            self._flush_snapshots()
             if acknowledged:
                 if instruction_state is not None:
                     saved["instructionsSent"] = instruction_state
@@ -840,6 +895,7 @@ class AcpRun(GuardedState):
         finally:
             self.active = False
             self._flush()
+            self._flush_snapshots()
             if requested and fusion is not None:
                 # ACP reports whole-prompt totals, not the first native model request's input.
                 fusion.metrics.request(self.host.session_id, bool(self._usage))

@@ -412,6 +412,7 @@ class Transcript:
         message_id: str | None = None,
         *,
         pending: bool = True,
+        retractable: bool = False,
     ) -> UserBlock:
         """What the user said to the running turn: shown where it was said, waiting until the engine has taken it in."""
         block = UserBlock(
@@ -421,6 +422,7 @@ class Transcript:
             attachments=self._own(attachments),
             steer=True,
             pending=pending,
+            retractable=retractable,
         )
         turn.blocks.append(block)
         self._touch(turn, block)
@@ -428,8 +430,12 @@ class Transcript:
 
     def settle_steer(self, turn: Turn, block: UserBlock) -> None:
         if block.pending:
-            block.pending = False
+            block.pending = block.retractable = block.retracting = False
             self._touch(turn, block)
+
+    def mark_steer_retracting(self, turn: Turn, block: UserBlock) -> None:
+        block.retracting = True
+        self._touch(turn, block)
 
     def remove_steer(self, turn: Turn, block: UserBlock) -> None:
         """The engine did not take it: it was never part of the conversation."""
@@ -689,6 +695,38 @@ class Transcript:
         return None
 
     # ---------------------------------------------------------------- builder API for engines without SDK events (Codex)
+
+    def snapshot_message(
+        self, turn: Turn, message_id: str, kind: str, text: str, *, streaming=False
+    ):
+        key = (message_id, 0)
+        if kind == "text":
+            if not text:
+                block = turn.texts.pop(key, None)
+                if block is not None and block in turn.blocks:
+                    turn.blocks.remove(block)
+                    self._touch(turn)
+                return
+            block = self.text_block(turn, message_id, 0)
+            block.text, block.streaming = text, streaming
+            self._touch(turn, block)
+        else:
+            if not text:
+                entry = turn.thinking.pop(key, None)
+                for block in tuple(turn.blocks):
+                    if (
+                        isinstance(block, ActivityBlock)
+                        and entry is not None
+                        and entry in block.entries
+                    ):
+                        block.entries.remove(entry)
+                        if not block.entries:
+                            turn.blocks.remove(block)
+                        self._touch(turn, block)
+                return
+            entry = self.thinking_entry(turn, message_id, 0)
+            entry.text, entry.complete = text, not streaming
+            self._touch_item(turn, entry)
 
     def append_text(
         self, turn: Turn, message_id: str, block_index: int, text: str

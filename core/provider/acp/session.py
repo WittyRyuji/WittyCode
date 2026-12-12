@@ -363,6 +363,9 @@ class AcpSession(AcpEvents, SessionHandle):
     async def steer(self, text: str, attachments: Sequence[Attachment] = ()) -> SteerOutcome:
         return await self.turns.steer(text, attachments)
 
+    async def retract_input(self, input_id):
+        return await self.turns.retract_input(input_id)
+
     def take_unadopted(self) -> list[tuple[str, tuple[Attachment, ...]]]:
         return self.turns.take_unadopted()
 

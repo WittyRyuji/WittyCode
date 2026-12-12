@@ -202,8 +202,8 @@ def test_nonterminal_acp_receipts_never_complete_the_turn_or_repeat_its_preface(
             )
         )
 
-        async def finish_with_receipt(client, sid, prompt):
-            await submit(client, sid, prompt)
+        async def finish_with_receipt(client, sid, prompt, **options):
+            await submit(client, sid, prompt, **options)
             return next(receipts)
 
         monkeypatch.setattr(controller.delivery, "submit", finish_with_receipt)
