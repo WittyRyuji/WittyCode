@@ -128,6 +128,7 @@ class MainOrders:
             self._operations = None
             self._bound = MainTurnProtocol(self.store, self.driver, self._main.session_id, turn)
             self._bound.project = self._main.project
+            self._bound.user_quote_turn = self._main.transcript.user_quote_turn
             if self._runtime.gates.on("v3"):
                 self._bound.plan_candidates = self.candidates
                 self._bound.plan_quality = lambda: self._runtime.registry.policy.preference

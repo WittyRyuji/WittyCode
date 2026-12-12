@@ -22,11 +22,47 @@ from core.usage import Tokens
 
 
 def estimate_stamp(api: TaskContext, task: sqlite3.Row, previous: Mapping[str, Any] | None) -> str:
-    """Bind an estimate to its facts independently of the current allowance."""
+    """Invalidate a cached estimate when its inputs or explicit user limits change."""
 
     revision = getattr(api.driver, "conditions", None)
     conditions = revision(task_view(task)) if revision is not None else None
-    return encode([task["specification"], previous, conditions])
+    return encode([task["specification"], previous, conditions, task["user_limits"]])
+
+
+def _apply_user_limits(
+    db: sqlite3.Connection,
+    task: sqlite3.Row,
+    previous: Mapping[str, Any] | None,
+    used: Mapping[str, int],
+    estimated: dict[str, int],
+) -> None:
+    limits = json.loads(task["user_limits"])
+    for dimension, limit in limits.items():
+        if dimension == "continuations" and previous is None:
+            continue
+        spent = previous["run_turn"] if dimension == "continuations" else used.get(dimension, 0)
+        unknown = (
+            dimension == "tokens"
+            and db.execute(
+                """SELECT 1 FROM results r LEFT JOIN usage_ledger u
+               ON u.task=r.task AND u.run_turn=r.run_turn AND u.kind='round'
+               WHERE r.task=? AND (u.tokens_known IS NOT 1 OR u.tokens IS NULL) LIMIT 1""",
+                (task["id"],),
+            ).fetchone()
+            is not None
+        )
+        if unknown or spent >= limit:
+            remaining = previous["remaining"] if previous else [task_view(task)["goal"]]
+            usage = f"at least {spent}, total unknown" if unknown else str(spent)
+            raise DomainError(
+                409,
+                f"User limit {dimension}: used {usage} of {limit}. Remaining: {'; '.join(remaining)}. "
+                f"Ask the user to revise the {dimension} limit before continuing.",
+            )
+        if dimension != "continuations":
+            left = limit - spent
+            per_round = estimated.get(dimension, left)
+            estimated[dimension] = left if dimension == "tokens" else min(per_round, left)
 
 
 def estimate_for(
@@ -43,7 +79,8 @@ def estimate_for(
     cached = json.loads(task["estimate"]) if task["estimate"] else None
     if not refresh and cached is not None and cached["stamp"] == stamp:
         return cached["estimated"]
-    estimate = api.driver.estimate(task_view(task), previous, total_usage(db, task["id"]))
+    used = total_usage(db, task["id"])
+    estimate = api.driver.estimate(task_view(task), previous, used)
     if (
         not isinstance(estimate, Mapping)
         or not estimate
@@ -56,6 +93,8 @@ def estimate_for(
             500, "Budget estimator did not return finite nonnegative resource amounts"
         )
     estimated = dict(estimate)
+    if task["user_limits"] is not None:
+        _apply_user_limits(db, task, previous, used, estimated)
     db.execute(
         "UPDATE tasks SET estimate=? WHERE id=?",
         (encode({"stamp": stamp, "estimated": estimated}), task["id"]),

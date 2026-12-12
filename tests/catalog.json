@@ -499,7 +499,11 @@
       "test_threads_and_host_helper_share_complete_json_lines"
     ],
     "tests/fusion/test_budget_handoff.py": [
-      "test_legacy_limits_are_not_grants_and_accounting_survives_a_rewrite"
+      "test_legacy_limits_are_not_grants_and_accounting_survives_a_rewrite",
+      "test_main_accepts_only_user_words_and_keeps_them_out_of_legacy_plan_json",
+      "test_only_explicit_totals_reduce_each_tasks_next_round",
+      "test_per_expert_round_reuses_the_settings_not_spent_steps_or_seconds",
+      "test_quote_from_one_delivered_message_survives_amendment_and_plan_takeover"
     ],
     "tests/fusion/test_detail_protocol.py": [
       "test_dispatch_preserves_verified_negative_and_reuses_one_inventory",

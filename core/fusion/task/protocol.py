@@ -48,6 +48,7 @@ class FusionProtocol:
         self.stopped = False
         self.plan_candidates = None
         self.plan_quality = None
+        self.user_quote_turn: Callable[[str], str | None] | None = None
         self.project = None
 
     async def plan_init(

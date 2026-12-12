@@ -222,8 +222,9 @@ def task_of(db: sqlite3.Connection, owner: str, task_id: str) -> sqlite3.Row:
     """Find a task and its current plan; membership in older plans remains historical."""
 
     row = db.execute(
-        """SELECT t.*, p.state AS plan_state, p.held, p.owner, p.user_turn
-           FROM tasks t JOIN plans p ON t.plan=p.id WHERE t.id=? AND p.owner=?""",
+        """SELECT t.*, p.state AS plan_state, p.held, p.owner, p.user_turn, u.limits AS user_limits
+           FROM tasks t JOIN plans p ON t.plan=p.id LEFT JOIN user_limits u ON u.plan=p.id
+           WHERE t.id=? AND p.owner=?""",
         (task_id, owner),
     ).fetchone()
     if row is None:

@@ -93,6 +93,20 @@ class Transcript:
             return self.turns[-1]
         return None
 
+    def user_quote_turn(self, quote: str) -> str | None:
+        """Match one delivered user message, not its context, attachments or tool output."""
+        for turn in reversed(self.turns):
+            for block in turn.blocks:
+                if (
+                    isinstance(block, UserBlock)
+                    and not block.who
+                    and not block.pending
+                    and not block.retracting
+                    and quote in block.text
+                ):
+                    return turn.id
+        return None
+
     def item(self, item_id: str) -> ToolItem | None:
         return self._items.get(item_id)
 

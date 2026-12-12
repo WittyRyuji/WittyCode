@@ -171,13 +171,10 @@ def test_adaptive_resumes_one_archived_boundary_without_resetting_usage(tmp_path
             assert main.manager.owned.find(worker.session_id) is None
             assert api.task_budget(task, 0, {**first, "run_turn": 1})[0] == 409
             code, repeat = api.task_budget(task, 0, first)
-            assert code == 0 and repeat["steps"] == (0 if manual else 2)
+            assert code == 0 and repeat["steps"] == (1 if manual else 2)
             if manual:
-                # Turning the strategy off cannot clear a fixed allowance already spent.
                 settings.fusion_gates["order_adaptive"] = False
-                assert (await api.resume(1, task))[0] == 409
-                assert len(fake.requests) == 2
-            elif variant == "stale":
+            if variant == "stale":
                 store = main.manager.sessions
                 archived = store.load(worker.session_id)
                 archived.turns[-1].at += 1

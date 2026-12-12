@@ -178,6 +178,11 @@ def _transfer(db: sqlite3.Connection, source: sqlite3.Row, user_turn: str) -> st
             source["state"],
         ),
     )
+    db.execute(
+        """INSERT INTO user_limits(plan,limits,quote,user_turn)
+           SELECT ?,limits,quote,user_turn FROM user_limits WHERE plan=?""",
+        (destination, original),
+    )
     for task in db.execute("SELECT * FROM tasks WHERE plan=?", (original,)).fetchall():
         plan_join(db, original, task["id"])
         if task["state"] == "cancelled":

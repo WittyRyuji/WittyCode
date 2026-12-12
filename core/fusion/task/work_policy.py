@@ -152,42 +152,24 @@ class RuntimeWorkPolicy:
 
         policy = self._policy()
         steps, seconds = DEFAULT_STEPS, policy.max_seconds
-        if self._step_settings is not None and (
-            previous is not None or self._enabled("order_adaptive")
-        ):
+        if self._step_settings is not None:
             low, high, cap = self._step_settings()
-            spent_steps = used.get("steps", 0)
-            # Global steps bound each attempt; a manual Fusion maximum bounds the whole task.
-            remaining = cap if high.adaptive else max(0, min(cap, high.value - spent_steps))
+            if previous is None and not self._enabled("order_adaptive"):
+                steps = min(steps, cap) if high.adaptive else min(steps, cap, high.value)
+                return {"seconds": seconds, "tokens": 0, "steps": steps}
             acceptance = str(task.get("acceptance", ""))
+            work = task["goal"] if previous is None else "\n".join(previous["remaining"])
             size = step_budget.task_size(
-                paths=len(set(task["paths"])), acceptance=acceptance, text=task["goal"] + acceptance
+                paths=len(set(task["paths"])), acceptance=acceptance, text=work + acceptance
             )
-            if previous is not None:
-                # Re-estimate work still outstanding from the last formal checkpoint, not from a
-                # model's requested allowance. Observed exhaustion adds a bounded rework factor.
-                unresolved = "\n".join(previous["remaining"])
-                size = step_budget.task_size(
-                    paths=len(set(task["paths"])),
-                    acceptance=acceptance,
-                    text=unresolved + acceptance,
-                )
-            # (Main's 0-100 risk of the task is the curve's difficulty: up to half again as many steps)
             band = step_budget.resolve_curve04(
-                low, high, size, remaining, difficulty=int(task.get("risk", 0)) / 100
+                low, high, size, cap, difficulty=int(task.get("risk", 0)) / 100
             )
-            steps = band.steps if remaining else 0
+            steps = band.steps
             if previous is not None and high.adaptive:
                 steps = min(band.high, max(steps, 2 * previous["usage"].get("steps", 0)))
             if policy.max_seconds_adaptive:
-                seconds = min(
-                    step_budget.adaptive_seconds(steps),
-                    max(0, step_budget.MAX_SECONDS - used.get("seconds", 0)),
-                )
-            else:
-                seconds = max(0, seconds - used.get("seconds", 0))
-        else:
-            seconds = max(0, seconds - used.get("seconds", 0))
+                seconds = step_budget.adaptive_seconds(steps)
         return {"seconds": seconds, "tokens": 0, "steps": steps}
 
     def conditions(self, task: Mapping[str, Any]) -> str:

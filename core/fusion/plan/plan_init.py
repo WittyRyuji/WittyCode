@@ -75,6 +75,27 @@ def _proposal(raw: object) -> list[dict[str, Any]]:
     return clean
 
 
+def _user_limits(api: TaskContext, value: object) -> tuple[str, str, str]:
+    if not isinstance(value, dict):
+        raise DomainError(400, "user_limits requires an object with the user's quote")
+    amounts = dict(value)
+    quote = amounts.pop("quote", None)
+    if (
+        not amounts
+        or amounts.keys() - {"steps", "seconds", "tokens", "continuations"}
+        or any(type(n) is not int or n < 0 for n in amounts.values())
+    ):
+        raise DomainError(
+            400, "Specify user_limits as nonnegative steps, seconds, tokens or continuations"
+        )
+    if not isinstance(quote, str) or not quote.strip() or api.user_quote_turn is None:
+        raise DomainError(400, "user_limits requires a verbatim quote from this conversation")
+    source = api.user_quote_turn(quote)
+    if not source:
+        raise DomainError(400, "user_limits quote not found in a user message in this conversation")
+    return encode(amounts), quote, source
+
+
 def plan_view(db: sqlite3.Connection, owner: str, plan_id: str) -> dict[str, Any]:
     """Read a plan including the stable task ids of historical or current members."""
 
@@ -85,9 +106,20 @@ def plan_view(db: sqlite3.Connection, owner: str, plan_id: str) -> dict[str, Any
         (plan_id, plan_id),
     )
     constraints = json.loads(plan["constraints_json"])
+    limits = db.execute(
+        "SELECT limits,quote,user_turn FROM user_limits WHERE plan=?", (plan_id,)
+    ).fetchone()
+    authority = {}
+    if limits is not None:
+        authority["user_limits"] = {
+            **json.loads(limits["limits"]),
+            "quote": limits["quote"],
+            "user_turn": limits["user_turn"],
+        }
     complexity = constraints.get("_complexity") if isinstance(constraints, dict) else None
     return {
         "plan_id": plan_id,
+        **authority,
         "goal": plan["goal"],
         "constraints": constraints,
         "complexity": complexity,
@@ -116,13 +148,20 @@ async def plan_init(
     if preview:
         return [0, {"candidates": candidates}]
     managed = api.plan_quality is not None
-    if managed and (
-        not isinstance(constraints, dict) or set(constraints) - {"tasks", "complexity_detail"}
-    ):
-        raise DomainError(400, "constraints must contain only tasks and complexity_detail")
     encoded = encode(constraints)
     if len(encoded) > 32_000:
         raise DomainError(400, "constraints are too long")
+    limits = None
+    if isinstance(constraints, Mapping) and "user_limits" in constraints:
+        constraints = dict(constraints)
+        limits = _user_limits(api, constraints.pop("user_limits"))
+        encoded = encode(constraints)
+    if managed and (
+        not isinstance(constraints, dict) or set(constraints) - {"tasks", "complexity_detail"}
+    ):
+        raise DomainError(
+            400, "constraints may contain only tasks, complexity_detail and user_limits"
+        )
     if plan_id is not None:
         key(plan_id, "plan_id")
         with api.store.transaction() as db:
@@ -190,6 +229,13 @@ async def plan_init(
             db.execute(
                 "UPDATE plans SET goal=?, constraints_json=? WHERE id=?",
                 (goal.strip(), encoded, plan_id),
+            )
+        if limits is not None:
+            db.execute(
+                """INSERT INTO user_limits(plan,limits,quote,user_turn) VALUES(?,?,?,?)
+                   ON CONFLICT(plan) DO UPDATE SET limits=excluded.limits,quote=excluded.quote,
+                                                  user_turn=excluded.user_turn""",
+                (plan_id, *limits),
             )
         old = {r["name"]: r for r in db.execute("SELECT * FROM tasks WHERE plan=?", (plan_id,))}
         ids = {
