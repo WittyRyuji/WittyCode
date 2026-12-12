@@ -14,8 +14,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.fusion import checkpoint_evidence, verification_case as ledger
-from core.fusion.expert import Expert
+from core.fusion.recovery import checkpoint_evidence
+from core.fusion.plan import verification_case as ledger
+from core.fusion.team.expert import Expert
 from core.session.record.output import OutputStore
 
 

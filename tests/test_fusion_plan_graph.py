@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 import pytest
 
-from core.fusion.plan_graph import derive
+from core.fusion.plan.graph import derive
 
 
 def item(path, contract="api"):

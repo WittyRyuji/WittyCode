@@ -14,12 +14,10 @@ import json
 import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+from core.fusion.task.types import TaskContext
 from core.fusion.task.job_store import DomainError, Ticket, dispatch_of, encode, key, task_of
-
-if TYPE_CHECKING:
-    from core.fusion.protocol import FusionProtocol
 
 _OUTCOMES = frozenset({"completed", "paused", "failed", "cancelled"})
 
@@ -101,7 +99,7 @@ def total_usage(db: sqlite3.Connection, task_id: str) -> dict[str, int]:
     return total
 
 
-def task_get_result(api: FusionProtocol, task_id: str, run_turn: int) -> list[Any]:
+def task_get_result(api: TaskContext, task_id: str, run_turn: int) -> list[Any]:
     """Read an existing formal result, including failed and cancelled execution outcomes."""
 
     key(task_id, "task_id")
@@ -249,16 +247,16 @@ def settle(
     return run_turn, True
 
 
-def record_result(api: FusionProtocol, ticket: Ticket, facts: Mapping[str, Any]) -> int:
+def record_result(api: TaskContext, ticket: Ticket, facts: Mapping[str, Any]) -> int:
     """Commit a terminal observation and return its exact execution turn to the adapter."""
 
     with api.store.transaction(write=True) as db:
         task = task_of(db, api.owner, ticket.task)
         turn, changed = settle(db, ticket, task, facts, project=api.project)
         if changed:
-            from core.fusion.contract_receipts import attest
+            from core.fusion.task.contract_receipts import attest
 
             attest(db, api, task, turn, facts)
     if changed:
-        api._notice("turn_ended", task["plan"], ticket.task, turn, facts["outcome"])
+        api.notices("turn_ended", task["plan"], ticket.task, turn, facts["outcome"])
     return turn

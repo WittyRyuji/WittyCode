@@ -2780,6 +2780,7 @@
     "tests/test_fusion_v12_contract.py": [
       "test_a_refusal_raised_mid_read_leaves_the_ledger_writable",
       "test_baseline_and_content_changes_determine_shell_delivery",
+      "test_broken_notice_listener_cannot_revoke_a_committed_turn",
       "test_cancelling_the_push_waiter_holds_only_an_unconfirmed_delivery",
       "test_late_start_receipt_cannot_confirm_a_different_binding_after_reconciliation",
       "test_old_dispatch_without_baseline_uses_its_editor_receipt",

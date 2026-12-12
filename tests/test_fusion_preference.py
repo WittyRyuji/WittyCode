@@ -15,9 +15,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.fusion.policy import FusionError, Policy
-from core.fusion.registry import FusionRegistry
-from core.fusion.assembly import FusionTeam
+from core.fusion.team.policy import FusionError, Policy
+from core.fusion.team.registry import FusionRegistry
+from core.fusion.team.assembly import FusionTeam
 from desktop.setting.profile import settings_from_dict
 
 

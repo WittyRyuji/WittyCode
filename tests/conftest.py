@@ -44,7 +44,7 @@ def _no_files_of_the_real_user(tmp_path_factory, monkeypatch):
 @pytest.fixture(autouse=True)
 def _no_real_network(monkeypatch):
     """Block public profile downloads without changing urllib for local peers or injected loaders."""
-    from core.fusion import aa_catalog, cognition_benchmark
+    from core.fusion.reference import aa_catalog, cognition_benchmark
 
     def blocked(*args, **kwargs):
         raise OSError("public leaderboard downloads are disabled in tests")
@@ -56,7 +56,7 @@ def _no_real_network(monkeypatch):
 @pytest.fixture(autouse=True)
 def _fusion_gates_off(request, monkeypatch):
     """Fusion gates are off in tests; ``@pytest.mark.fusion_gates`` turns all on, with names only those."""
-    from core.fusion import gates
+    from core.fusion.team import gates
 
     marker = request.node.get_closest_marker("fusion_gates")
     if marker is None or marker.args:

@@ -27,8 +27,8 @@ GOAL = "Confirm the worktree evidence."
 
 
 def test_verified_matrix_fixture_describes_read_only_evidence(tmp_path):
-    from core.fusion.plan_complexity import calculate
-    from core.fusion.plan_graph import derive
+    from core.fusion.plan.complexity import calculate
+    from core.fusion.plan.graph import derive
     from tests.fusion_verified_support import detail_question, evidence_responses, read_constraints
 
     question = detail_question("L3")["questions"][0]
@@ -222,7 +222,7 @@ def test_v12_work_order_across_backends(
 
 
 def test_one_v12_plan_runs_both_members_of_both_expert_pools(tmp_path, monkeypatch):
-    from core.fusion.registry import FusionRegistry
+    from core.fusion.team.registry import FusionRegistry
     from evals.live.evidence import ExpertStarts
 
     async def scenario():

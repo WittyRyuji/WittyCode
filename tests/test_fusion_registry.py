@@ -15,8 +15,8 @@ import json
 import pytest
 
 from core.fusion.errors import WittyFusionRestoreError
-from core.fusion.policy import FusionError, Policy
-from core.fusion.registry import FusionRegistry
+from core.fusion.team.policy import FusionError, Policy
+from core.fusion.team.registry import FusionRegistry
 
 
 def test_policy_pins_the_main_and_authorises_only_configured_models():
@@ -110,7 +110,7 @@ def test_changed_scope_link_does_not_silently_reassign_a_module(tmp_path, monkey
     registry = FusionRegistry(project=tmp_path, policy=policy)
     target = {"value": "src/original"}
     monkeypatch.setattr(
-        "core.fusion.registry.canonical_scope", lambda project, value: target["value"]
+        "core.fusion.team.registry.canonical_scope", lambda project, value: target["value"]
     )
     expert = registry.assign("src/link", "chatgpt:worker", "worker")
     target["value"] = "src/different"

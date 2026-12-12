@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from core.fusion.work_order_tools import declarations, dispatch
+from core.fusion.tool.work_order import declarations, dispatch
 from core.provider.inference import Shape, build_request
 from core.provider.common.responses import build_request as plan_request
 from tests.test_fusion_v12_contract import _Driver, _api

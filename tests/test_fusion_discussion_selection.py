@@ -14,8 +14,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.fusion import debate_bridge, profiles
-from core.fusion.policy import FusionError
+from core.fusion.discussion import debate_bridge
+from core.fusion.reference import profiles
+from core.fusion.team.policy import FusionError
 from tests.test_fusion_debate_ledger import _controller, _script, _verdict
 
 

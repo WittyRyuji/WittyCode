@@ -11,7 +11,7 @@
 | F1.05 页面 | `desktop/frontend/page` 持有状态合同、首屏事件交付、归约、分页与导航；`store.ts` 只组装选中的动作集 | `page-startup.test.mjs`：快照前缓存会话增量，断线、拒收后丢弃迟到的快照及增量，窗口仍可关闭。`test_shell.py`：生产窗口缺 preload 只报错；显式预览无桥也能用演示数据发送。`test_app_turn_window_e2e.py` 实测首开 96–100、空闲无正文读、向上再读 91–95。 |
 | F1.06 账号/模型 | `core/provider` 管认证和发现；`openai/{directory,plan_transport}.py` 不创建会话 | `test_chatgpt_engine.py`、`test_app_speed_options.py`、`test_fusion_backend_contract.py`：过期目录不授权速度档；非套餐模型按实际后端查能力。 |
 | F1.07 换绑 | `core/harness/{backend_change,switcher}.py` → `core/session/replacement.py` | `test_backend_switcher.py`、`test_session_replacement.py`：候选失败或失去原绑定时不发布，不改原账本。 |
-| F1.08 团队 | `core/fusion/protocol.py` → 六个操作；`SessionDriver` 绑定已有执行器 | `test_fusion_protocol.py`、`test_fusion_session_driver.py`：查询不启动。`plan_join` 在内部使用；`recovery.py` 中旧委派的字面量用来识别存档回执，不是工具注册。此处不验算法。 |
+| F1.08 团队 | `core/fusion/task/protocol.py` → 六个操作；`SessionDriver` 绑定已有执行器 | `test_fusion_protocol.py`、`test_fusion_session_driver.py`：查询不启动。`plan_join` 在内部使用；`recovery/restore.py` 中旧委派的字面量用来识别存档回执，不是工具注册。此处不验算法。 |
 | F1.09 文件 | `desktop/ui/media/file_panel.py` 用户预览；`core/prompt` 附件；`core/tool` 工作区读写 | `test_app_files.py`、`test_attachments.py` 和 Electron 预览用例分开验证。 |
 | F1.10 设置 | `desktop/setting/preferences.py` 写配置，`engine_values.py` 在装配时为三种引擎提供各自的只读值 | `test_profile_data_layout.py`：生产引擎能看到后续设置变更，不能写回字段、修改团队席位列表或访问其他后端的路径和界面偏好；`test_desktop_preferences.py` 验证持久化。 |
 | F1.11 扩展 | `core/extension` 的发现、清单、主机和 Hook；桌面面板编辑配置 | `test_connections.py`、`test_app_connections_e2e.py`；扩展声明不代替工具授权。 |
@@ -41,7 +41,7 @@
 | 设计要求 | 现在的所有者 |
 | --- | --- |
 | AppCore 不保留（F1） | `desktop/app_core.py` 已删除。`desktop/assembly.py` 只装配面板和命令桥，返回只列出所有者、按序关闭的 `Desktop`；会话的各个所有者由 `core/session/service.py` 的 `SessionService` 构建。 |
-| FusionRuntime 按 F7 拆分 | `core/fusion/runtime.py` 已删除。F7.01 `gates.py`（`TeamGates`）、F7.02 `metrics.py`、F7.03 `expert.py`（`ExpertDirectory`）、F7.05/13 `router.py`、F7.06 `review.py`、F7.07 `drive/drive_io.py`、F7.08 `map.py`、F7.09 `task_assemble.py`、F7.10 `core/harness/rating.py`（`RecordRatings`）、F7.11 `task_budget.py`（`TeamBudget`）、F7.12 `agent_team.py`（`TeamSettings`）与 `agent_model_selection.py`、F7.13 实例绑定 `core/harness/binding.py`、F7.14 检查点 `core/harness/checkpoint.py`、F7.16 `assembly.py`（`FusionTeam`）。没有生产调用的主代理恢复日志、`_commit_evidence`、`_actual_model` 连同只为它们存在的测试删除（G5）。 |
+| FusionRuntime 按 F7 拆分 | `core/fusion/runtime.py` 已删除。F7.01 `team/gates.py`（`TeamGates`）、F7.02 `budget/metrics.py`、F7.03 `team/expert.py`（`ExpertDirectory`）、F7.05/13 `routing/router.py`、F7.06 `check/review.py`、F7.07 `drive/drive_io.py`、F7.08 `context/map.py`、F7.09 `task/task_assemble.py`、F7.10 `core/harness/rating.py`（`RecordRatings`）、F7.11 `task/task_budget.py`（`TeamBudget`）、F7.12 `team/agent_team.py`（`TeamSettings`）与 `team/agent_model_selection.py`、F7.13 实例绑定 `core/harness/binding.py`、F7.14 检查点 `core/harness/checkpoint.py`、F7.16 `team/assembly.py`（`FusionTeam`）。没有生产调用的主代理恢复日志、`_commit_evidence`、`_actual_model` 连同只为它们存在的测试删除（G5）。 |
 | 授权归 Harness（F5.07、F6.04） | `core/tool/permissions.py` 移为 `core/harness/permissions.py`；工具审批等待 `ToolApprovals` 也在此，模型提问 `TurnQuestions` 在 `core/session/service.py`。 |
 | 首次投递与发前检查点（F5.09/12） | `core/session/turn_dispatch.py` 移为 `core/harness/checkpoint.py`，另含状态事务用的 `StateCheckpoint`。 |
 | 用量累计（F5.10、F6.05、F8.04） | `core/session/token_count.py`（原 `tokens`、`usage`、`turn_meter`）。 |
@@ -126,7 +126,7 @@
 - 实际数字：只有一笔受影响，是 pair-api-anthropic 第 1 次的第 13 笔请求（总账里唯一一笔恰好 50 万的记录）。该组已回报并结算的请求合计 122,862；被中断的那笔没有回报任何用量，保守计提 500,000；该组合计 622,862。这条规则改动之后，再没有出现按整笔计费的请求。
 - 账本规则由你决定：一是保留现状（按整笔计入、不阻断）；二是恢复为"挂起并阻断"，那笔记录保持已计入、不退回。
 
-**4. 六组配对与另两组的实际绑定。** 评审方面，所有组都没有绑定独立的评审模型或席位：`order_review` 对每个正式结果做证据核对（`core/fusion/review.py` 的 `review_order`），"通过"即结果为 completed。L3 池与 L2 相同，单任务每次都落在 L2。
+**4. 六组配对与另两组的实际绑定。** 评审方面，所有组都没有绑定独立的评审模型或席位：`order_review` 对每个正式结果做证据核对（`core/fusion/check/review.py` 的 `review_order`），"通过"即结果为 completed。L3 池与 L2 相同，单任务每次都落在 L2。
 
 | 组 | Lead（L1 Main） | 起草计划 | 候选池 | Worker（实际绑定，1 个会话） | 结果 |
 | --- | --- | --- | --- | --- | --- |

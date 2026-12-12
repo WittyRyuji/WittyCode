@@ -28,9 +28,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from core.fusion import profiles
+from core.fusion.reference import profiles
 from core.provider.sources import native_model
-from core.fusion.policy import Policy
+from core.fusion.team.policy import Policy
 from evals.live.evidence import Faults
 
 TARGETS = {"L2": "notes/l2.txt", "L3": "notes/l3.txt"}

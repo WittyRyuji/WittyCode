@@ -15,9 +15,9 @@ from pathlib import Path
 from typing import Any
 
 from core.provider.sources import PREFIXES
-from core.fusion.continuity import RetainedTeam
-from core.fusion.policy import FusionError, Policy
-from core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT, fusion_light_pool
+from core.fusion.team.continuity import RetainedTeam
+from core.fusion.team.policy import FusionError, Policy
+from core.fusion.team.preferences import FUSION_SEAT_MODEL_LIMIT, fusion_light_pool
 from desktop.setting.profile import AppSettings, STEP_BUDGET_RANGE
 from desktop.ui.service.platform import AppError
 
@@ -122,7 +122,7 @@ async def apply(
             s.fusion_lights = chosen
             s.fusion_light = chosen[0] if chosen else ""
     elif key == "fusionReasoning":
-        from core.fusion.reasoning import reasoning_map, reasoning_model
+        from core.fusion.team.reasoning import reasoning_map, reasoning_model
 
         try:
             levels = reasoning_map(value)

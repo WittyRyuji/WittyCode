@@ -10,7 +10,7 @@
 
 import pytest
 
-from core.fusion.tool_contract import (
+from core.fusion.tool.contract import (
     RATE_DECLARATION,
     REPORT_DECLARATION,
     REPORT_PARAMETERS,

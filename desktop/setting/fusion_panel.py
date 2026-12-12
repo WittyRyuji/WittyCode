@@ -11,9 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from core.fusion.agent_model_selection import change_main
+from core.fusion.team.agent_model_selection import change_main
 from core.provider.sources import backend_for, native_model
-from core.fusion.policy import FusionError
+from core.fusion.team.policy import FusionError
 from core.provider.chatgpt.models import split_speed_model
 from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState

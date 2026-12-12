@@ -14,9 +14,9 @@ import subprocess
 
 import pytest
 
-from core.fusion import map as project_map
-from core.fusion.inject import ENTRY_TOKENS
-from core.fusion.map import (
+from core.fusion.context import map as project_map
+from core.fusion.context.inject import ENTRY_TOKENS
+from core.fusion.context.map import (
     STATUSES,
     MapEntry,
     ProjectMap,

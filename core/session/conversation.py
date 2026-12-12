@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from core.extension.mcp_host import McpHost
 from core.extension.session_hooks import SessionHooks
-from core.fusion.agent_team import AgentTeam
+from core.fusion.team.agent_team import AgentTeam
 from core.harness import recall_tool
 from core.harness.attempt import RunHandle
 from core.harness.command_call import Call
@@ -76,7 +76,7 @@ MODES = ("auto", PLAN)
 
 
 def _create_team(session, registry, **options):
-    from core.fusion.assembly import FusionTeam
+    from core.fusion.team.assembly import FusionTeam
 
     return FusionTeam(session, registry, **options)
 

@@ -47,7 +47,7 @@ from core.fusion.acp_server import (
     private_mcp_name,
 )
 from core.prompt.history import NativeMessages
-from core.fusion.tools import (
+from core.fusion.tool.declarations import (
     CHOOSE_MAP,
     RATE_RECORDS,
     READ_MAP,

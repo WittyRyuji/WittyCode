@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.fusion.recovery_decisions import RecoveryDecisions
+from core.fusion.recovery.decisions import RecoveryDecisions
 from core.harness.command_call import ASK, DENY, Call
 from core.prompt.interaction import ActionView
 

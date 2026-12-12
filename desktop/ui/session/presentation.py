@@ -25,7 +25,13 @@ from desktop.setting.catalog import Catalog, OWN_ENGINE, SPEED_PREFIX, speed_cho
 from core.session.meter.speed import speed_of
 from desktop.ui.page.timefmt import format_relative
 from desktop.ui.page.toolinfo import working_label
-from desktop.ui.page.viewmodel import attachment_json, context_json, prompt_json, turn_json, usage_json
+from desktop.ui.page.viewmodel import (
+    attachment_json,
+    context_json,
+    prompt_json,
+    turn_json,
+    usage_json,
+)
 from desktop.ui.session.browse import BrowseSession, history_page
 from desktop.ui.page.display_cache import DisplayIndex
 from desktop.ui.history.expert_roster import ExpertRoster

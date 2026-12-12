@@ -14,7 +14,7 @@ from unittest.mock import Mock
 from core.fusion.drive.fingerprint import fingerprint
 from core.fusion.drive.retention import Retention
 from core.fusion.drive.store import Drive
-from core.fusion.task_assemble import TaskAssembly
+from core.fusion.task.task_assemble import TaskAssembly
 from core.session.record.output import OutputStore
 
 

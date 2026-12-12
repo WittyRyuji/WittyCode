@@ -17,7 +17,8 @@ from contextlib import closing
 
 import pytest
 
-from core.fusion.task.job_store import Binding, DomainError, Observation
+from core.fusion.task.types import Binding, Observation
+from core.fusion.task.job_store import DomainError
 from core.fusion.task.task_get_result import record_result
 from tests.test_fusion_v12_contract import _Driver, _api, _formal, _queue
 

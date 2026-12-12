@@ -16,16 +16,13 @@ import re
 import secrets
 import sqlite3
 import string
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import Any
 
 from core.fusion.task.job_schema import migrate
-
-if TYPE_CHECKING:
-    from core.fusion.task_push import Delivery
 
 _LOG = logging.getLogger(__name__)
 
@@ -126,57 +123,6 @@ class Ticket:
 
     task: str
     generation: int
-
-
-@dataclass(frozen=True, slots=True)
-class Binding:
-    """The native execution accepted this exact expert and session binding."""
-
-    professor_id: str
-    session_id: str
-
-
-@dataclass(frozen=True, slots=True)
-class Observation:
-    """An adapter's authoritative observation about an existing private dispatch."""
-
-    state: str  # unknown, absent, running or ended
-    binding: Binding | None = None
-    result: Mapping[str, Any] | None = None
-
-
-class WorkPolicy(Protocol):
-    """Planning and authority are independent of native dispatch."""
-
-    async def draft(self, goal: str, constraints: Any) -> object:
-        """Generate proposed task facts without running a task."""
-        ...
-
-    def estimate(
-        self, task: Mapping[str, Any], previous: Mapping[str, Any] | None, used: Mapping[str, int]
-    ) -> Mapping[str, int]:
-        """Estimate remaining work without changing the authorization."""
-        ...
-
-    def authorize(self, task: Mapping[str, Any], estimated: Mapping[str, int]) -> bool:
-        """Check fixed authorization and remaining resources at dispatch time."""
-        ...
-
-    def checkpoint_valid(self, result: Mapping[str, Any]) -> bool:
-        """Validate that a paused task has a restorable native checkpoint."""
-        ...
-
-
-class Driver(WorkPolicy, Protocol):
-    """Use the same work policy while starting and observing an actual execution binding."""
-
-    async def start(self, delivery: Delivery, task: Mapping[str, Any]) -> Binding:
-        """Call delivery.begin before submitting, then return the acknowledged binding."""
-        ...
-
-    async def observe(self, ticket: Ticket, binding: Binding | None) -> Observation:
-        """Read this delivery. Absence requires proof the original sender can no longer act."""
-        ...
 
 
 class _Connection(sqlite3.Connection):

@@ -16,8 +16,8 @@ import pytest
 
 from desktop.ui.service.platform import AppError
 from core.session import side_request as side
-from core.fusion.model_selection import actual_model_id
-from core.fusion.prepare_order import prepare_order
+from core.fusion.routing.model_selection import actual_model_id
+from core.fusion.task.prepare_order import prepare_order
 from desktop.setting.profile import load_settings, save_settings
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, record
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, call, say

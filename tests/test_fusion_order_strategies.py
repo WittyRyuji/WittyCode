@@ -14,7 +14,7 @@ from dataclasses import replace
 
 import pytest
 
-from core.fusion import profiles
+from core.fusion.reference import profiles
 from core.fusion.task.task_get_result import total_usage
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, http_error, say, usage

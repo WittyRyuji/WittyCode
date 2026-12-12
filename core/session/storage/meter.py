@@ -162,7 +162,9 @@ class MeterTxn:
                 return gate(category, incoming, cleared).get("allowed", False)
 
             dropped = []
-            for rel in reclaim(self._meter.root, self._files, category, verdict, would_fit=would_fit):
+            for rel in reclaim(
+                self._meter.root, self._files, category, verdict, would_fit=would_fit
+            ):
                 self.drop(rel)
                 dropped.append(rel)
                 verdict = self._verdict(category, incoming)

@@ -14,7 +14,7 @@ import threading
 
 import pytest
 
-from core.fusion import map as project_map
+from core.fusion.context import map as project_map
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
 from tests.fakes import until
@@ -215,7 +215,7 @@ def test_existing_file_wins_then_updates_one_entry_and_imports_hand_edit(tmp_pat
 
 def test_map_choice_cannot_write_after_the_binding_is_retired(tmp_path):
     from core.fusion.drive.store import Drive
-    from core.fusion.map import ProjectMaps
+    from core.fusion.context.map import ProjectMaps
     from core.harness.command_call import Call
 
     async def scenario():
@@ -245,7 +245,7 @@ def test_map_choice_cannot_write_after_the_binding_is_retired(tmp_path):
 
 def test_two_writers_in_separate_profiles_serialize_the_portable_map(tmp_path, monkeypatch):
     from core.fusion.drive.store import Drive
-    from core.fusion.map import ProjectMaps
+    from core.fusion.context.map import ProjectMaps
     from core.harness.command_call import Call
 
     async def go():

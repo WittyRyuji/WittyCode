@@ -24,9 +24,9 @@ from core.error.log import ErrorLog, ErrorLogHandler
 from core.fusion.errors import WittyFusionRestoreError
 from desktop.localization.messages import message
 from tests.app_support import MODEL, OTHER_MODEL, ready_core, save_conversation
-from core.fusion.agent_team import TeamSettings
-from core.fusion.policy import Policy
-from core.fusion.registry import FusionRegistry
+from core.fusion.team.agent_team import TeamSettings
+from core.fusion.team.policy import Policy
+from core.fusion.team.registry import FusionRegistry
 
 
 @pytest.mark.parametrize(
@@ -102,7 +102,7 @@ def test_l1_check_archive_opens_in_a_fresh_process_without_writing(tmp_path):
     code = """
 import json, sys
 from pathlib import Path
-from core.fusion.registry import FusionRegistry
+from core.fusion.team.registry import FusionRegistry
 from core.session.record.store import SessionStore
 root = Path(sys.argv[1])
 saved = SessionStore(root).load(sys.argv[2])

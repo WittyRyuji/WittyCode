@@ -31,7 +31,7 @@ from core.fusion.catalog.expert_catalog import (
     split_tags,
 )
 from core.fusion.catalog.identity import load
-from core.fusion.first_pack import FIRST_PACK_SECTION_TOKENS, FIRST_PACK_TOKENS
+from core.fusion.context.first_pack import FIRST_PACK_SECTION_TOKENS, FIRST_PACK_TOKENS
 
 
 def test_desktop_and_execution_can_open_one_lazy_catalog_concurrently(tmp_path):

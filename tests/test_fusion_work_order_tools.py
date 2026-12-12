@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from core.fusion.work_order_tools import declarations, dispatch
+from core.fusion.tool.work_order import declarations, dispatch
 from core.provider.inference import Shape, declare_tools
 from tests.test_fusion_v12_contract import _Driver, _api, _error, _formal
 

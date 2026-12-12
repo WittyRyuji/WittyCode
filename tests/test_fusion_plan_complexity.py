@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 import pytest
 
-from core.fusion.plan_complexity import calculate
+from core.fusion.plan.complexity import calculate
 
 
 def detail(n=2, relations=1, conditions=2):

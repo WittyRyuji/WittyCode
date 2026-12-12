@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 import hashlib
 
-from core.fusion.artifacts import artifact_facts, file_fact, verify_delivery
+from core.fusion.check.artifacts import artifact_facts, file_fact, verify_delivery
 
 
 def test_changed_bytes_alone_do_not_prove_a_delivery(tmp_path):

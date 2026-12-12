@@ -19,12 +19,13 @@ from typing import Any
 
 import pytest
 
-from core.fusion.agent_model_selection import change_main
-from core.fusion.task.job_store import Binding, JobStore
-from core.fusion.protocol import FusionProtocol
-from core.fusion.session_driver import SessionDriver
-from core.fusion.worker_order import PreparedOrder
-from core.fusion.task_push import capture
+from core.fusion.task.types import Binding
+from core.fusion.team.agent_model_selection import change_main
+from core.fusion.task.job_store import JobStore
+from core.fusion.task.protocol import FusionProtocol
+from core.fusion.task.session_driver import SessionDriver
+from core.fusion.task.worker_order import PreparedOrder
+from core.fusion.task.task_push import capture
 from core.harness.attempt import Status
 from core.session.conversation import HarnessSession
 from core.harness.result import ExecutionFacts
@@ -56,7 +57,7 @@ def test_managed_plan_uses_the_actual_team_roster_and_quality_without_a_model_ca
 
 
 def test_runtime_fences_rebinding_and_drains_its_accepted_attempt(tmp_path: Path) -> None:
-    from core.fusion.policy import FusionError
+    from core.fusion.team.policy import FusionError
 
     async def scenario() -> None:
         async with _fusion(tmp_path) as (main, fake):
@@ -112,7 +113,7 @@ def test_stopped_inbox_refuses_delayed_dispatch_without_retiring_the_team(tmp_pa
             orders.stop_turn("first")
             orders.stop_turn("first")
             _error(await pending, 409)
-            first._notice("turn_ended", plan["plan_id"], task, 0, "completed")
+            first.notices("turn_ended", plan["plan_id"], task, 0, "completed")
             assert await first.next_notice() is None
             assert not fake.requests and not orders.driver.busy
             later = orders.for_turn("later")

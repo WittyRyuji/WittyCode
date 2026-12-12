@@ -15,8 +15,8 @@ import json
 
 import pytest
 
-from core.fusion.policy import FusionError, Policy
-from core.fusion.registry import FusionRegistry
+from core.fusion.team.policy import FusionError, Policy
+from core.fusion.team.registry import FusionRegistry
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, calls, say
 from tests.fakes import until

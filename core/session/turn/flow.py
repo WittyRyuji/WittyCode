@@ -12,9 +12,9 @@ import time
 from collections.abc import Callable, Sequence
 
 from core.extension.hooks import PromptContext, PromptEvent
-from core.fusion import recovery as fusion_recovery
-from core.fusion.manual_resume import resume_notice
-from core.fusion.recovery_decisions import RecoveryDecisions
+from core.fusion.recovery import restore as fusion_recovery
+from core.fusion.recovery.manual import resume_notice
+from core.fusion.recovery.decisions import RecoveryDecisions
 from core.harness.attempt import start_turn
 from core.prompt.attachment import DEFAULT_PROMPT, Attachment
 from core.prompt.outgoing import assemble

@@ -11,9 +11,9 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from core.fusion.policy import FusionError, Policy
-from core.fusion.registry import FusionRegistry
-from core.fusion.team_edits import TeamEdits
+from core.fusion.team.policy import FusionError, Policy
+from core.fusion.team.registry import FusionRegistry
+from core.fusion.team.team_edits import TeamEdits
 
 MAIN, WORKER = "chatgpt:main", "chatgpt:worker"
 

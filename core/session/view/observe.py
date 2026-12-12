@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from core.fusion.router import sections_for
+from core.fusion.routing.router import sections_for
 
 import asyncio
 from core.session.summary.source import compact_turn
@@ -20,7 +20,7 @@ from typing import Any
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import Finished, Usage
 from core.extension.customization import global_instructions
-from core.fusion.candidate import Staging, mark_candidates, unflag
+from core.fusion.turn.candidate import Staging, mark_candidates, unflag
 from core.extension import skills
 from core.harness import compact
 from core.prompt.history import prune_tool_images

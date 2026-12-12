@@ -19,8 +19,8 @@ import threading
 import pytest
 
 from desktop.ui.page.cache import Cache
-from core.fusion.policy import Policy
-from core.fusion.registry import FusionRegistry
+from core.fusion.team.policy import Policy
+from core.fusion.team.registry import FusionRegistry
 from core.session.state import SessionState
 from tests.app_support import (
     MODEL,

@@ -381,7 +381,9 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
     assert (target / "core/config.toml").read_bytes() == (root / "core/config.toml").read_bytes()
     assert (target / "config/agents/professors/coder.md").is_file()
     shipped = target / "desktop/ui"
-    assert {p.relative_to(shipped).as_posix() for p in shipped.rglob("*") if p.is_file()} == expected
+    assert {
+        p.relative_to(shipped).as_posix() for p in shipped.rglob("*") if p.is_file()
+    } == expected
     bundled = target / "core/extension/connector-clients.json"
     assert json.loads(bundled.read_text(encoding="utf-8")) == {
         "github": "demo-client",

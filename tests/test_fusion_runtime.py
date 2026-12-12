@@ -15,7 +15,7 @@ import asyncio
 import pytest
 
 from desktop.ui.service.platform import AppError
-from core.fusion.policy import Policy
+from core.fusion.team.policy import Policy
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, call, say, usage

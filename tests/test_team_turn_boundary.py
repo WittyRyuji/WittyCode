@@ -9,9 +9,9 @@
 import asyncio
 from unittest.mock import AsyncMock, Mock
 
-from core.fusion.manual_resume import ManualResume
-from core.fusion.title_job import TitleJob
-from core.fusion.router import TurnDeclaration
+from core.fusion.recovery.manual import ManualResume
+from core.fusion.team.title_job import TitleJob
+from core.fusion.routing.router import TurnDeclaration
 from core.harness.command_call import Outcome
 from core.prompt.input import user_message
 from core.session.record.saved import SavedSession, SavedTurn

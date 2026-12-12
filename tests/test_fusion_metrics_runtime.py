@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import asyncio
 
-from core.fusion.metrics import RETAINED_TASKS, Recorder
-from core.fusion.policy import Policy
-from core.fusion.registry import FusionRegistry
+from core.fusion.budget.metrics import RETAINED_TASKS, Recorder
+from core.fusion.team.policy import Policy
+from core.fusion.team.registry import FusionRegistry
 from tests.chatgpt_support import finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, say
 from tests.test_fusion_identity_runtime import _brief, _fusion, _turn

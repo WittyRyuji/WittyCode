@@ -64,7 +64,7 @@ from core.fusion.catalog.identity import (
     parse_controlled,
     split_front_matter,
 )
-from core.fusion.first_pack import (
+from core.fusion.context.first_pack import (
     FIRST_PACK_SAFETY,
     FIRST_PACK_SECTION_TOKENS,
     FIRST_PACK_TOKENS,

@@ -15,7 +15,7 @@ import json
 
 import pytest
 
-from core.fusion.work_policy import PLAN_FORMAT
+from core.fusion.task.work_policy import PLAN_FORMAT
 from core.harness import planning
 from core.harness import plan_approval
 from core.harness import rating

@@ -12,8 +12,8 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from core.fusion.gates import GATES
-from core.fusion.policy import Policy
+from core.fusion.team.gates import GATES
+from core.fusion.team.policy import Policy
 from desktop.setting.profile import AppSettings, default_settings_path
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses

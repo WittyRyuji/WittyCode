@@ -25,11 +25,12 @@ from typing import Any
 
 import pytest
 
-from core.fusion.task.job_store import Binding, DomainError, JobStore, Observation, Ticket, task_of
-from core.fusion.plan_init import plan_view
-from core.fusion.protocol import FusionProtocol
+from core.fusion.task.types import Binding, Observation
+from core.fusion.task.job_store import DomainError, JobStore, Ticket, task_of
+from core.fusion.plan.plan_init import plan_view
+from core.fusion.task.protocol import FusionProtocol
 from core.fusion.task.task_get_result import record_result
-from core.fusion.task_push import Delivery, capture, commit_start
+from core.fusion.task.task_push import Delivery, capture, commit_start
 from core.tool.shell import run_shell
 from tests.test_fusion_detail_flow import proposal
 
@@ -122,8 +123,8 @@ def _queue(api: FusionProtocol, task: str) -> Ticket:
 def test_order_seat_survives_amendment_takeover_and_revocation(tmp_path) -> None:
     from dataclasses import replace
 
-    from core.fusion.policy import Policy
-    from core.fusion.work_policy import RuntimeWorkPolicy
+    from core.fusion.team.policy import Policy
+    from core.fusion.task.work_policy import RuntimeWorkPolicy
 
     async def scenario():
         policy = Policy("devin:lead", ("api:first", "api:second"), "chatgpt:light", 0)
@@ -226,6 +227,36 @@ def test_v12_public_signatures_independent_join_and_notification_levels(tmp_path
             if event["event"] == "turn_ended":
                 expected_ids.add("status")
             assert set(event) - {"event"} == expected_ids
+
+    asyncio.run(scenario())
+
+
+def test_broken_notice_listener_cannot_revoke_a_committed_turn(tmp_path) -> None:
+    received = []
+
+    def broken_listener(event):
+        received.append(event["event"])
+        raise RuntimeError("listener disconnected")
+
+    async def scenario():
+        path = tmp_path / "ledger.sqlite"
+        driver = _Driver()
+        api = _api(path, driver, notify=broken_listener)
+        _, task, _ = await _plan(api)
+        ticket = _queue(api, task)
+        assert await api.task_push(task) == 0
+        assert record_result(api, ticket, _formal("completed")) == 0
+        reopened = _api(path, driver)
+        code, result = reopened.task_get_result(task, 0)
+        assert code == 0 and result["outcome"] == "completed"
+        assert driver.starts == [ticket]
+        assert received == [
+            "plan_ready",
+            "task_queued",
+            "plan_active",
+            "turn_started",
+            "turn_ended",
+        ]
 
     asyncio.run(scenario())
 

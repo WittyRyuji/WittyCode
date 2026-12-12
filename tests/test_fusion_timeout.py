@@ -16,8 +16,8 @@ from dataclasses import replace
 import pytest
 
 from desktop.ui.service.platform import AppError
-from core.fusion.policy import Policy
-from core.fusion.step_budget import MAX_SECONDS, Band
+from core.fusion.team.policy import Policy
+from core.fusion.budget.step import MAX_SECONDS, Band
 from tests.app_support import ready_core
 from tests.test_fusion_identity_runtime import LIGHT, MAIN, WORKER
 

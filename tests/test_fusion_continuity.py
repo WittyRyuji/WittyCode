@@ -8,10 +8,10 @@
 # --------------------------------------------------------------------------
 import pytest
 
-from core.fusion.continuity import RetainedTeam, snapshot
+from core.fusion.team.continuity import RetainedTeam, snapshot
 from core.fusion.errors import WittyFusionRestoreError
-from core.fusion.policy import Policy
-from core.fusion.registry import FusionRegistry
+from core.fusion.team.policy import Policy
+from core.fusion.team.registry import FusionRegistry
 from core.session.meter.token_count import Tokens
 from core.session.meter.token_count import UsageLedger
 
@@ -48,7 +48,7 @@ def test_retained_usage_belongs_to_one_registry_and_never_counts_the_previous_ma
 def test_retaining_metrics_keeps_a_disabled_team_disabled(tmp_path):
     import asyncio
 
-    from core.fusion.metrics import Recorder
+    from core.fusion.budget.metrics import Recorder
     from tests.test_fusion_identity_runtime import _fusion
 
     async def scenario():

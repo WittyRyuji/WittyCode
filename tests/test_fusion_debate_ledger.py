@@ -24,9 +24,9 @@ from types import SimpleNamespace
 import pytest
 
 from core.provider.inference import Finished, Shape, Started, TextDone
-from core.fusion import debate_bridge
-from core.fusion.debate import DebateError, debate_band, run_debate
-from core.fusion.policy import Policy
+from core.fusion.discussion import debate_bridge
+from core.fusion.discussion.debate import DebateError, debate_band, run_debate
+from core.fusion.team.policy import Policy
 
 
 def _verdict(hypothesis="", issue=""):
@@ -194,7 +194,7 @@ def test_the_fingerprint_follows_the_user_request_not_the_topic(tmp_path):
 
 def test_low_slider_respects_a_whole_round_call_budget(tmp_path):
     from dataclasses import replace
-    from core.fusion.policy import FusionError
+    from core.fusion.team.policy import FusionError
 
     controller = _controller(tmp_path, preference=10)
     registry = controller.active_team.registry

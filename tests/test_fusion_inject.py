@@ -13,13 +13,13 @@ from dataclasses import replace
 import pytest
 
 from core.fusion.catalog.identity import Identity
-from core.fusion.first_pack import (
+from core.fusion.context.first_pack import (
     FIRST_PACK_P9_ITEMS,
     FIRST_PACK_SECTION_TOKENS,
     FIRST_PACK_TOKENS,
     utf8_token_upper_bound,
 )
-from core.fusion.inject import (
+from core.fusion.context.inject import (
     ENTRY_TOKENS,
     MEMORY_NOTES,
     PACK_TOKENS,

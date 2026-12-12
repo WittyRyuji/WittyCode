@@ -22,11 +22,12 @@ from dataclasses import replace
 
 import pytest
 
-from core.fusion import router
+from core.fusion.plan.graph import check_deps
+from core.fusion.routing import router
 from core.fusion.catalog import identity
-from core.fusion.tool_contract import ROUTE_DECLARATION
-from core.fusion.policy import FusionError, Policy
-from core.fusion.registry import FusionRegistry
+from core.fusion.tool.contract import ROUTE_DECLARATION
+from core.fusion.team.policy import FusionError, Policy
+from core.fusion.team.registry import FusionRegistry
 from core.tool.registry import validate_arguments
 from desktop.setting.profile import AppSettings
 from tests.chatgpt_support import make_engine
@@ -108,10 +109,10 @@ def test_same_compares_supplied_fields_not_derived_ones():
 
 def test_deps_must_resolve_known_ids_without_cycles():
     first, second, third = _item(id="a"), _item(id="b", deps=["a"]), _item(id="c", deps=["a", "b"])
-    assert router.check_deps([first, second, third]) == ""
-    assert "unknown ids" in router.check_deps([second])
-    assert "itself" in router.check_deps([_item(id="a", deps=["a"])])
-    assert "cycle" in router.check_deps([_item(id="a", deps=["b"]), _item(id="b", deps=["a"])])
+    assert check_deps([first, second, third]) == ""
+    assert "unknown ids" in check_deps([second])
+    assert "itself" in check_deps([_item(id="a", deps=["a"])])
+    assert "cycle" in check_deps([_item(id="a", deps=["b"]), _item(id="b", deps=["a"])])
 
 
 def test_covers_tightens_the_delegated_write_scope():
@@ -360,9 +361,9 @@ def test_check_deps_walks_deep_chains_without_recursing():
         router.seal(_item(id=f"w{i}", workstream=f"ws{i}", deps=[f"w{i - 1}"] if i else []), 50)
         for i in range(depth)
     ]
-    assert router.check_deps(records) == ""
+    assert check_deps(records) == ""
     records[0]["deps"] = (f"w{depth - 1}",)
-    assert "cycle" in router.check_deps(records)
+    assert "cycle" in check_deps(records)
 
 
 def test_freeze_refuses_to_grow_past_the_allocation_cap(tmp_path):

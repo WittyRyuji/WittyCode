@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 
-from core.fusion.reasoning import configured_effort
+from core.fusion.team.reasoning import configured_effort
 from core.provider.chatgpt.models import split_speed_model
 from core.provider.sources import NATIVE_ENGINES
 from core.session.state import SessionState

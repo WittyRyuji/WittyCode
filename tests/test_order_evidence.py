@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 from types import SimpleNamespace
 
-from core.fusion.order_evidence import evidence
+from core.fusion.task.order_evidence import evidence
 from core.session.record.saved import CANDIDATE, SavedSession
 
 

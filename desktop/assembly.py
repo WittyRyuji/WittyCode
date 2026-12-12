@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from core.fusion.catalog.expert_catalog import CatalogSource
-from core.fusion.profile_refresh import ProfileRefresh
+from core.fusion.reference.refresh import ProfileRefresh
 from desktop.setting.factory_panel import FactoryPanel
 from desktop.setting.antigravity_panel import AntigravityPanel
 from desktop.ui.service.platform import Platform

@@ -21,7 +21,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from core.fusion.policy import Policy
+from core.fusion.team.policy import Policy
 from desktop.setting.profile import AppSettings
 from desktop.ui.page.viewmodel import turn_json
 from tests.chatgpt_support import make_engine
@@ -170,7 +170,7 @@ def test_the_gate_covers_map_tools_and_untrusted_mcp_reads(tmp_path):
     trusty.trusted_annotations = True
     tools = make(tmp_path, clients=[rogue, trusty])
     from functools import partial
-    from core.fusion.turn_tools import intent_guard
+    from core.fusion.turn.tools import intent_guard
 
     tools.turn_operations.guard = partial(intent_guard, lambda: None)
     denied = tools.check(tool_call("update_map_entry"))

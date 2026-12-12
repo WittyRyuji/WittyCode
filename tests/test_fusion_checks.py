@@ -15,9 +15,10 @@ from __future__ import annotations
 import asyncio
 import json
 
-from core.fusion import check_verdict, review_seat
-from core.fusion.checks import Checks
-from core.fusion.review_seat import Candidate
+from core.fusion.check import verdict as check_verdict
+from core.fusion.routing import review_seat
+from core.fusion.check.checks import Checks
+from core.fusion.routing.review_seat import Candidate
 from tests.fake_responses import call, say, usage
 from tests.test_fusion_identity_runtime import LIGHT, WORKER, _fusion
 

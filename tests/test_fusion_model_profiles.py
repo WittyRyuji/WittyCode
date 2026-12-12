@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.fusion import aa_catalog, cognition_benchmark, profiles
+from core.fusion.reference import aa_catalog, cognition_benchmark, profiles
 from core.provider.api.account import ApiAccount
 from desktop.setting.profile import AppSettings, default_settings_path
 from tests.app_support import MODEL, OTHER_MODEL, make_core
@@ -223,7 +223,7 @@ def test_processes_merge_into_the_latest_catalog(tmp_path):
     worker = """
 from pathlib import Path
 import sys, time
-from core.fusion import profiles
+from core.fusion.reference import profiles
 root, model, other = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 
 def fetch(_):
@@ -374,9 +374,9 @@ def test_frontiercode_download_is_bounded_and_not_redirected(monkeypatch):
 
 def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_path, monkeypatch):
     from core.session.conversation import HarnessSession
-    from core.fusion.policy import Policy
-    from core.fusion.registry import FusionRegistry
-    from core.fusion.expert import ExpertDirectory
+    from core.fusion.team.policy import Policy
+    from core.fusion.team.registry import FusionRegistry
+    from core.fusion.team.expert import ExpertDirectory
 
     async def go():
         root = default_settings_path().parent
@@ -411,7 +411,7 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
         fusion.experts = ExpertDirectory(
             lambda: manager, registry=lambda: fusion.registry, notice=print
         )
-        from core.fusion.router import team_snapshot
+        from core.fusion.routing.router import team_snapshot
 
         plan = await team_snapshot(fusion, manager.profile_root)
         assert "Cognition FrontierCode 2.0" in plan

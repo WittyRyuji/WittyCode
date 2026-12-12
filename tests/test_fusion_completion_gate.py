@@ -10,7 +10,7 @@ import asyncio
 from types import SimpleNamespace
 
 from core.fusion.task.task_get_result import record_result
-from core.fusion.turn_flow import TurnFlow
+from core.fusion.turn.flow import TurnFlow
 from tests.test_fusion_detail_flow import proposal
 from tests.test_fusion_v12_contract import _Driver, _api, _formal, _queue
 

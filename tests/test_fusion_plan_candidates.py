@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 import asyncio
 
-from core.fusion.protocol import FusionProtocol
+from core.fusion.task.protocol import FusionProtocol
 
 
 def test_preview_does_not_touch_store_or_driver():

@@ -25,10 +25,10 @@ from core.provider.inference import CallBegun, CallDone, Finished, Started, Text
 from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 from core.provider.sources import GROK_PREFIX, GUARDED
-from core.fusion.recovery import TITLE_ATTEMPT as ATTEMPT
+from core.fusion.recovery.restore import TITLE_ATTEMPT as ATTEMPT
 from core.fusion.summary import native_stream
 from core.harness.side_stream import seat_stream
-from core.fusion.policy import FusionError
+from core.fusion.team.policy import FusionError
 from core.harness import compact
 from core.harness.diagnostics import MAX_RECORDS
 
