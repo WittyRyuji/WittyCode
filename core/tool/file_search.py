@@ -72,13 +72,14 @@ def grep(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         re.compile(pattern, re.IGNORECASE if args.get("case_insensitive") else 0)
     except re.error as error:
         raise ToolError(
+            "tool.arguments",
             f"Invalid regular expression {pattern!r}: {error}. Python `re` syntax applies; "
-            "escape literal ( ) [ ] { } . * + ? | ^ $ with a backslash."
+            "escape literal ( ) [ ] { } . * + ? | ^ $ with a backslash.",
         ) from None
     project = _resolve_quietly(ctx.project)
     target = _target(ctx, args["path"]) if "path" in args else project
     if not target.exists():
-        raise ToolError(_not_found("Path", target))
+        raise ToolError("tool.not_found", _not_found("Path", target))
     request = {
         "pattern": pattern,
         "case_insensitive": bool(args.get("case_insensitive")),
@@ -150,7 +151,7 @@ def _search(request: Mapping[str, Any], aborted: Callable[[], bool]) -> tuple[li
     truncated = False
     for path, _rel in files:
         if aborted():
-            raise ToolError("Stopped by the user.")
+            raise ToolError("tool.cancelled", "Stopped by the user.")
         lines = _read_searchable(path)
         if lines is None:
             continue
@@ -192,7 +193,7 @@ def _search(request: Mapping[str, Any], aborted: Callable[[], bool]) -> tuple[li
 def _search_apart(request: Mapping[str, Any], abort: threading.Event) -> tuple[list[str], bool]:
     """Run ``_search`` in a separate Python process, killed at the time limit or when the turn is stopped."""
     if abort.is_set():
-        raise ToolError("Stopped by the user.")
+        raise ToolError("tool.cancelled", "Stopped by the user.")
     folder = Path(tempfile.mkdtemp(prefix="wittycode-grep-"))
     try:
         asked, answered = folder / "request.json", folder / "answer.json"
@@ -214,7 +215,7 @@ def _search_apart(request: Mapping[str, Any], abort: threading.Event) -> tuple[l
             )
         except OSError as error:
             raise ToolError(
-                f"The search could not be started: {error.strerror or error}."
+                "tool.unavailable", f"The search could not be started: {error.strerror or error}."
             ) from None
         try:
             _wait_for_search(process, abort, request["pattern"])
@@ -237,12 +238,13 @@ def _wait_for_search(
             process.wait(GREP_POLL_SECONDS)
             return
         if abort.is_set():
-            raise ToolError("Stopped by the user.")
+            raise ToolError("tool.cancelled", "Stopped by the user.")
         if time.monotonic() >= deadline:
             raise ToolError(
+                "tool.timeout",
                 f"The search took too long (more than {GREP_TIMEOUT_SECONDS:g} s) and was stopped. A large file set, slow "
                 "storage or regular-expression backtracking can all cause this. Narrow the path or glob_pattern first; "
-                "for nested/overlapping repetition use a simpler pattern or plain text."
+                "for nested/overlapping repetition use a simpler pattern or plain text.",
             )
 
 
@@ -252,9 +254,11 @@ def _search_answer(path: Path, code: int | None) -> tuple[list[str], bool]:
     except (OSError, ValueError):
         answer = None
     if isinstance(answer, dict) and isinstance(answer.get("failed"), str):
-        raise ToolError(f"grep failed: {answer['failed']}")
+        raise ToolError("tool.failed", f"grep failed: {answer['failed']}")
     if not isinstance(answer, dict) or not isinstance(answer.get("lines"), list):
-        raise ToolError(f"The search process ended without an answer (exit code {code}).")
+        raise ToolError(
+            "tool.failed", f"The search process ended without an answer (exit code {code})."
+        )
     return [str(line) for line in answer["lines"]], bool(answer.get("truncated"))
 
 

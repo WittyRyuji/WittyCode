@@ -18,10 +18,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from core.error.base import WittyError
 from core.http_response import HttpResponse
 
 
-class PluginError(ValueError):
+class PluginError(WittyError, ValueError):
     pass
 
 
@@ -32,13 +33,13 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def validate_url(url, *, loopback_http=False):
     if not isinstance(url, str):
-        raise PluginError("服务地址不合法。")
+        raise PluginError("plugin.http.url")
     try:
         parsed = urllib.parse.urlsplit(url)
         if parsed.port is not None and not 1 <= parsed.port <= 65535:
             raise ValueError()
     except ValueError as error:
-        raise PluginError("服务地址或端口不合法。") from error
+        raise PluginError("plugin.http.port") from error
     local = (
         loopback_http
         and parsed.scheme == "http"
@@ -52,7 +53,7 @@ def validate_url(url, *, loopback_http=False):
         or parsed.password
         or parsed.fragment
     ):
-        raise PluginError("服务地址只接受 HTTPS 或本机回环 HTTP，不包含账号密码及片段。")
+        raise PluginError("plugin.http.scheme")
     return parsed
 
 
@@ -61,14 +62,14 @@ def _read_rpc_stream(response, ident, limit, timeout):
     deadline = time.monotonic() + timeout
     while True:
         if time.monotonic() > deadline:
-            raise PluginError("MCP 流式响应超时。")
+            raise PluginError("plugin.http.timeout")
         line = response.readline(min(65536, limit - len(body) + 1))
         if not line:
             break
         body.extend(line)
         event.extend(line)
         if len(body) > limit:
-            raise PluginError("服务返回内容超过安全大小限制。")
+            raise PluginError("plugin.http.size")
         if line in (b"\n", b"\r\n"):
             data = b"\n".join(
                 part[5:].lstrip() for part in event.splitlines() if part.startswith(b"data:")
@@ -78,7 +79,7 @@ def _read_rpc_stream(response, ident, limit, timeout):
                 try:
                     value = json.loads(data)
                 except (ValueError, UnicodeError) as error:
-                    raise PluginError("MCP 流式响应不是有效的 JSON。") from error
+                    raise PluginError("plugin.http.stream") from error
                 if isinstance(value, dict) and value.get("id") == ident:
                     break  # the RPC is complete even if the server keeps its SSE connection open
     return bytes(body)
@@ -115,7 +116,7 @@ class PluginHttp:
             except urllib.error.HTTPError as error:
                 response = error
             except (OSError, ValueError, http.client.HTTPException) as error:
-                raise PluginError("无法连接服务，请检查网络或代理。") from error
+                raise PluginError("plugin.http.unavailable") from error
             try:
                 with response:
                     streamed = rpc_id is not None and "text/event-stream" in response.headers.get(
@@ -127,22 +128,27 @@ class PluginHttp:
                         else response.read(limit + 1)
                     )
                     if len(body) > limit:
-                        raise PluginError("服务返回内容超过安全大小限制。")
+                        raise PluginError("plugin.http.size")
                     return HttpResponse(
                         response.status if hasattr(response, "status") else response.code,
                         {k.lower(): v for k, v in response.headers.items()},
                         body,
                     )
             except (OSError, http.client.HTTPException) as error:
-                raise PluginError("服务连接中断，请重试。") from error
+                raise PluginError("plugin.http.interrupted") from error
 
         return await asyncio.to_thread(send)
 
 
 def checked_json(response):
     if not 200 <= response.status < 300:
-        raise PluginError(f"服务请求失败（HTTP {response.status}），请检查授权与服务配置。")
+        raise PluginError(
+            "plugin.http.request",
+            params={"status": response.status},
+            detail={"status": response.status},
+            sent="yes",
+        )
     try:
         return response.json()
     except (ValueError, UnicodeError) as error:
-        raise PluginError("服务返回了无效的 JSON。") from error
+        raise PluginError("plugin.http.json") from error

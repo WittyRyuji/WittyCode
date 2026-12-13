@@ -19,6 +19,7 @@ from pathlib import Path, PurePath
 
 from PIL import Image, ImageOps
 
+from core.error.base import WittyError
 from core.prompt.file_content import (
     MAX_TEXT_BYTES,
     MIB,
@@ -99,7 +100,7 @@ class Attachment:
 @dataclass(frozen=True, slots=True)
 class Rejection:
     name: str
-    reason: str
+    error: WittyError
     path: str = ""
     """The file's location; when set the user can have it inserted into the prompt instead."""
 
@@ -262,7 +263,7 @@ def admit(
             rejected.append(
                 Rejection(
                     item.name,
-                    f"一次最多附加 {HARD_ATTACHMENTS} 个文件（再多多半是误操作）。",
+                    WittyError("attachment.count", params={"limit": HARD_ATTACHMENTS}),
                     item.path,
                 )
             )
@@ -270,7 +271,10 @@ def admit(
             rejected.append(
                 Rejection(
                     item.name,
-                    f"附件总大小不能超过 {HARD_TOTAL_BYTES // MIB} MB（已有 {format_size(total)}）。",
+                    WittyError(
+                        "attachment.total",
+                        params={"limit": HARD_TOTAL_BYTES // MIB, "size": format_size(total)},
+                    ),
                     item.path,
                 )
             )
@@ -336,13 +340,6 @@ def too_many(o: Overage) -> str:
     )
 
 
-def describe_rejections(rejections: Sequence[Rejection], *, limit: int = 6) -> str:
-    lines = [f"• {item.name}：{item.reason}" for item in rejections[:limit]]
-    if len(rejections) > limit:
-        lines.append(f"• 还有 {len(rejections) - limit} 个文件……")
-    return "\n".join(lines)
-
-
 def insertable_path(path: str) -> str:
     """A path as it is typed into the prompt (quoted when it contains spaces)."""
     return f'"{path}"' if any(char.isspace() for char in path) else path
@@ -359,8 +356,6 @@ def is_system_reminder(text: str) -> bool:
 
 PASTED_NAME = "粘贴的图片"
 COMPRESSED = "已压缩"
-BINARY = "这是二进制文件，不是图片、PDF 或文本，模型读不了它的内容。"
-BROKEN_IMAGE = "图片已损坏，或者格式无法识别。"
 TRUNCATED = "\n[…已截断]"
 MAX_SIDE = 2048
 PIXEL_LIMIT = 8000
@@ -444,16 +439,18 @@ def _picture(name: str, where: str, data: bytes, media_type: str) -> Attachment 
         with Image.open(BytesIO(data)) as image:
             width, height = image.size
             if not width or not height or width * height > _MAX_IMAGE_PIXELS:
-                return Rejection(name, BROKEN_IMAGE, where)
+                return Rejection(name, WittyError("attachment.image"), where)
             if media_type and max(image.size) <= PIXEL_LIMIT and len(data) <= MAX_IMAGE_BYTES:
                 image.verify()
                 return image_attachment(name, data, media_type, path=where)
             fitted = _fit_image(image, lossless=media_type != "image/jpeg")
     except _IMAGE_ERRORS:
-        return Rejection(name, BROKEN_IMAGE, where)
+        return Rejection(name, WittyError("attachment.image"), where)
     if fitted is None:
         ceiling = MAX_IMAGE_BYTES // MIB
-        return Rejection(name, f"图片太大，压缩之后仍然超过 {ceiling} MB。", where)
+        return Rejection(
+            name, WittyError("attachment.image_size", params={"limit": ceiling}), where
+        )
     payload, fitted_type, compressed = fitted
     note = COMPRESSED if media_type or compressed else "已转为 PNG"
     return image_attachment(name, payload, fitted_type, note=note, path=where)
@@ -509,7 +506,10 @@ def _classify(
 
     if is_pdf(head):
         if size > MAX_PDF_BYTES:
-            reason = f"PDF 有 {format_size(size)}，超过 {MAX_PDF_BYTES // MIB} MB 的上限。"
+            reason = WittyError(
+                "attachment.pdf_size",
+                params={"size": format_size(size), "limit": MAX_PDF_BYTES // MIB},
+            )
             return Rejection(name, reason, where)
         data = whole()
         return pdf_attachment(name, data, parsed_text=pdf_text(data), path=where)
@@ -517,25 +517,30 @@ def _classify(
         return _picture(name, where, whole(), media_type)
     if kind := archive_attachments.archive_kind(name):
         if size > archive_attachments.MAX_SOURCE:
-            reason = f"压缩包超过 {archive_attachments.MAX_SOURCE // MIB} MB。"
+            reason = archive_attachments.ArchiveError(
+                "attachment.archive.source", params={"limit": archive_attachments.MAX_SOURCE // MIB}
+            )
             return Rejection(name, reason, where)
         try:
             text, note = archive_attachments.unpack_text(kind, whole())
         except archive_attachments.ArchiveError as error:
-            return Rejection(name, str(error), where)
+            return Rejection(name, error, where)
         return text_attachment(name, text, note=note, path=where)
     trusted = is_text_name(name)
     text = decode_text(head, trusted=trusted, partial=len(head) < size) if trusted else None
     if text is None and _may_be_picture(head):
         picture = _picture(name, where, whole(), "")
-        if isinstance(picture, Attachment) or picture.reason != BROKEN_IMAGE:
+        if isinstance(picture, Attachment) or picture.error.reason != "attachment.image":
             return picture
     if not trusted:
         text = decode_text(head, partial=len(head) < size)
     if text is None:
-        return Rejection(name, BINARY, where)
+        return Rejection(name, WittyError("attachment.binary"), where)
     if size > MAX_TEXT_BYTES:
-        reason = f"文本文件有 {format_size(size)}，超过 {MAX_TEXT_BYTES // MIB} MB 的上限。"
+        reason = WittyError(
+            "attachment.text_size",
+            params={"size": format_size(size), "limit": MAX_TEXT_BYTES // MIB},
+        )
         return Rejection(name, reason, where)
     if len(head) != size:
         raise OSError("attachment size changed while reading")
@@ -553,23 +558,25 @@ def load_path(path: str | Path) -> Attachment | Rejection:
     try:
         info = file.stat()
     except OSError:
-        return Rejection(name, "找不到这个文件，或者没有权限读取它。")
+        return Rejection(name, WittyError("attachment.missing"))
     if stat.S_ISDIR(info.st_mode):
-        return Rejection(name, "这是文件夹，附件只能是文件。", where)
+        return Rejection(name, WittyError("attachment.folder"), where)
     if not stat.S_ISREG(info.st_mode):
-        return Rejection(name, "这不是普通文件。", where)
+        return Rejection(name, WittyError("attachment.special"), where)
     size = info.st_size
     if size == 0:
-        return Rejection(name, "文件是空的。")
+        return Rejection(name, WittyError("attachment.empty"))
     if size > MAX_SOURCE_BYTES:
-        reason = f"文件太大（{format_size(size)}，上限 {MAX_SOURCE_BYTES // MIB} MB）。"
+        reason = WittyError(
+            "attachment.size", params={"size": format_size(size), "limit": MAX_SOURCE_BYTES // MIB}
+        )
         return Rejection(name, reason, where)
     try:
         with file.open("rb") as handle:
             head = handle.read(min(size, _FIRST_READ))
             return _classify(name, where, size, head, lambda: handle.read(size - len(head) + 1))
     except OSError:
-        return Rejection(name, "读取文件失败（可能被其他程序占用，或没有权限）。", where)
+        return Rejection(name, WittyError("attachment.read"), where)
 
 
 def load_bytes(name: str, data: bytes) -> Attachment | Rejection:
@@ -578,9 +585,11 @@ def load_bytes(name: str, data: bytes) -> Attachment | Rejection:
     name = name.strip() or PASTED_NAME
     size = len(data)
     if size == 0:
-        return Rejection(name, "文件是空的。")
+        return Rejection(name, WittyError("attachment.empty"))
     if size > MAX_SOURCE_BYTES:
-        reason = f"文件太大（{format_size(size)}，上限 {MAX_SOURCE_BYTES // MIB} MB）。"
+        reason = WittyError(
+            "attachment.size", params={"size": format_size(size), "limit": MAX_SOURCE_BYTES // MIB}
+        )
         return Rejection(name, reason)
     return _classify(name, "", size, data[:_FIRST_READ], lambda: data[_FIRST_READ:])
 
@@ -596,6 +605,10 @@ def load_paths(paths: Sequence[str | Path], *, room: int = HARD_ATTACHMENTS) -> 
             file = Path(path)
             where = str(file.absolute())
             loaded.add(
-                Rejection(file.name or where, f"一次最多附加 {HARD_ATTACHMENTS} 个文件。", where)
+                Rejection(
+                    file.name or where,
+                    WittyError("attachment.count", params={"limit": HARD_ATTACHMENTS}),
+                    where,
+                )
             )
     return loaded

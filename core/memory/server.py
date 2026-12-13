@@ -305,7 +305,7 @@ class MemoryServer:
             self._writes.popleft()
         if len(self._writes) >= WRITES_PER_HOUR:
             raise MemoryRejected(
-                "rate",
+                "memory.rate",
                 f"Too many memory changes in this conversation ({WRITES_PER_HOUR} an hour). Keep what you have and tell the user what else is worth remembering.",
             )
         self._writes.append(now)
@@ -336,7 +336,7 @@ class MemoryServer:
         scope = str(arguments.get("scope") or "project")
         if scope == "project" and not self.project:
             raise MemoryRejected(
-                "bad_scope", "This conversation has no project; write to scope 'global'."
+                "memory.bad_scope", "This conversation has no project; write to scope 'global'."
             )
         tags = arguments.get("tags")
         if tags is not None and not isinstance(tags, list):

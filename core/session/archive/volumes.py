@@ -87,7 +87,7 @@ class EventRow:
 
 def filename(number: int) -> str:
     if not 1 <= number <= 0xFFFF:
-        raise ArchiveError("Invalid event-log volume number.")
+        raise ArchiveError("archive.invalid")
     return f"events.{number:04x}.jsonl"
 
 
@@ -104,11 +104,11 @@ def _log_files(directory: Path) -> list[Path]:
     files = []
     for entry in directory.iterdir():
         if entry.name == "events.0000.jsonl":
-            raise ArchiveCorruption("Unexpected event-log volume zero.")
+            raise ArchiveCorruption("archive.event")
         if entry.name == LEGACY_LOG or VOLUME.fullmatch(entry.name):
             io.reject_link(entry)
             if not entry.is_file():
-                raise ArchiveCorruption("Expected a regular event-log file.")
+                raise ArchiveCorruption("archive.event")
             files.append(entry)
     return files
 
@@ -119,7 +119,7 @@ def files(directory: Path) -> list[Path]:
     found = {number_of(path): path for path in _log_files(directory)}
     first = 0 if 0 in found else 1
     if sorted(found) != list(range(first, first + len(found))):
-        raise ArchiveCorruption(f"Instance {directory.name} is missing an event-log volume.")
+        raise ArchiveCorruption("archive.volume_missing")
     return [found[number] for number in sorted(found)]
 
 
@@ -141,7 +141,7 @@ def needs_roll(size: int, incoming: int, turn: Any, last_turn: Any, seq: int) ->
     """Reserve the actual closing line, including its newline and the decimal width of last."""
     reserve = len(seal_line(1, seq))  # every successor name has the same width
     if incoming + reserve > VOLUME_HARD:
-        raise ArchiveError("One event and its seal exceed the event-log volume limit.")
+        raise ArchiveError("archive.volume_limit")
     return size > 0 and (
         size + incoming + reserve > VOLUME_HARD or size >= VOLUME_SEAL and turn != last_turn
     )
@@ -151,9 +151,9 @@ def decode_event(line: bytes, iid: str) -> dict:
     try:
         record = json.loads(line)
     except (ValueError, RecursionError) as error:
-        raise ArchiveCorruption("Malformed JSON in the event log.") from error
+        raise ArchiveCorruption("archive.event") from error
     if not isinstance(record, dict):
-        raise ArchiveCorruption("Expected an event-log record.")
+        raise ArchiveCorruption("archive.event")
     if not is_seal(record):
         seq = record.get("seq")
         if (
@@ -161,10 +161,10 @@ def decode_event(line: bytes, iid: str) -> dict:
             or not 1 <= seq <= SQLITE_MAX
             or record.get("id") != f"e-{iid}-{seq:06d}"
         ):
-            raise ArchiveCorruption("Malformed event identity in the event log.")
+            raise ArchiveCorruption("archive.event")
         index = record.get("index")
         if isinstance(index, int) and not 0 <= index <= SQLITE_MAX:
-            raise ArchiveCorruption("Invalid controller position in the event log.")
+            raise ArchiveCorruption("archive.event")
     return record
 
 
@@ -173,23 +173,23 @@ def records(paths: Iterable[Path], iid: str) -> Iterator[tuple[Path, int, bytes,
     seq, sealed = 0, True
     for path in paths:
         if not sealed:
-            raise ArchiveCorruption("The preceding event-log volume is not sealed.")
+            raise ArchiveCorruption("archive.seal")
         sealed = False
         for offset, line in io.iter_lines(path, require_newline=True):
             record = decode_event(line, iid)
             if sealed:
-                raise ArchiveCorruption("Unexpected data after an event-log seal.")
+                raise ArchiveCorruption("archive.seal")
             if is_seal(record):
                 if (
                     type(record.get("last")) is not int
                     or record["last"] != seq
                     or record.get("next") != filename(number_of(path) + 1)
                 ):
-                    raise ArchiveCorruption("Invalid event-log seal.")
+                    raise ArchiveCorruption("archive.seal")
                 sealed = True
                 continue
             if record["seq"] != seq + 1:
-                raise ArchiveCorruption("The session archive has a gap in its event log.")
+                raise ArchiveCorruption("archive.gap")
             seq = record["seq"]
             yield path, offset, line, record
 
@@ -247,9 +247,9 @@ def finish_repack(directory: Path) -> bool:
     # candidate sequence before removing any source; new markers also bind the bytes.
     last = len(proof) if isinstance(proof, list) else proof
     if type(last) is not int or not 1 <= last <= VOLUME_LAST:
-        raise ArchiveCorruption("Invalid verified event-log volume count.")
+        raise ArchiveCorruption("archive.repack")
     if any(not 1 <= number_of(path) <= last for path in staging.iterdir() if path != marker):
-        raise ArchiveCorruption("Unexpected files in the verified volume set.")
+        raise ArchiveCorruption("archive.repack")
     candidates = []
     for number in range(1, last + 1):
         name = filename(number)
@@ -258,7 +258,7 @@ def finish_repack(directory: Path) -> bool:
         if not candidate.is_file() or (
             isinstance(proof, list) and io.sha256_file(candidate) != proof[number - 1]
         ):
-            raise ArchiveCorruption("A verified event-log volume is missing or changed.")
+            raise ArchiveCorruption("archive.repack")
         candidates.append(candidate)
     if isinstance(proof, int):
         for _ in records(candidates, directory.name):
@@ -304,7 +304,7 @@ def _stage_volumes(paths: list[Path], staging: Path, iid: str) -> None:
             data = line + b"\n"
             if needs_roll(size, len(data), record.get("turn"), turn, record["seq"]):
                 if number >= VOLUME_LAST:
-                    raise ArchiveError(f"Instance {iid} has no event-log volume left.")
+                    raise ArchiveError("archive.volume_full")
                 stream.write(seal_line(number, seq))
                 _sync_close(stream)
                 number, size = number + 1, 0
@@ -319,7 +319,7 @@ def _stage_volumes(paths: list[Path], staging: Path, iid: str) -> None:
     for _path, _offset, line, _record in records(staged, iid):
         copy.update(line + b"\n")
     if copy.digest() != original.digest():
-        raise ArchiveCorruption(f"Instance {iid} could not be re-packed faithfully.")
+        raise ArchiveCorruption("archive.repack")
     io.atomic_write_text(
         staging / REPACK_DONE, json.dumps([io.sha256_file(path) for path in staged])
     )

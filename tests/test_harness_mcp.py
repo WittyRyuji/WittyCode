@@ -170,8 +170,10 @@ def test_a_note_written_through_the_client_says_who_wrote_it(tmp_path):
 def test_a_command_that_does_not_exist_fails_to_start(tmp_path):
     async def go() -> None:
         client = McpClient("ghost", str(tmp_path / "no-such-program.exe"))
-        with pytest.raises(McpError):
+        with pytest.raises(McpError) as caught:
             await client.start(timeout=5)
+        assert caught.value.reason == "mcp.start_missing" and caught.value.sent == "no"
+        assert "no-such-program" not in str(caught.value.to_payload())
         assert not client.running
 
     asyncio.run(go())
@@ -190,8 +192,24 @@ def test_a_server_that_exits_at_once_fails_to_start_and_is_cleaned_up(tmp_path):
 def test_a_server_that_never_answers_times_out(tmp_path):
     async def go() -> None:
         client = stub(tmp_path, "import time\ntime.sleep(60)\n")
-        with pytest.raises(McpError):
+        with pytest.raises(McpError) as caught:
             await client.start(timeout=1)
+        assert caught.value.code == 408 and caught.value.reason == "mcp.timeout"
+
+    asyncio.run(go())
+
+
+def test_rpc_error_keeps_only_the_server_status():
+    async def go():
+        client = McpClient("demo", "test")
+        future = asyncio.get_running_loop().create_future()
+        client._pending[1] = future
+        await client._dispatch({"id": 1, "error": {"code": -32603, "message": "private response"}})
+        with pytest.raises(McpError) as caught:
+            await future
+        error = caught.value
+        assert error.code == 502 and error.sent == "yes" and error.detail == {"status": -32603}
+        assert "private response" not in str(error.to_payload()) + str(error)
 
     asyncio.run(go())
 

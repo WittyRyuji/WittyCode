@@ -97,7 +97,7 @@ M = [
     ("F4 one approval covers every Git folder", PERM, '            return "edit:" + os.path.normcase(str(internals.parent)) if internals is not None else "edit"', '            return "edit:.git" if internals is not None else "edit"', GIT),
     ("F4 .git is matched with its case", PERM, 'any(os.path.normcase(part) == ".git" for part in path.parts)', 'any(part == ".git" for part in path.parts)', GIT),
     # F5
-    ("F5 a network path is resolved", T / "file_access.py", "    if is_remote_path(text):\n        raise ToolError(REMOTE_REFUSED.format(path=text))", "    if False:\n        raise ToolError(REMOTE_REFUSED.format(path=text))", PATHS),
+    ("F5 a network path is resolved", T / "file_access.py", "    if is_remote_path(text):\n        raise ToolError(\"tool.denied\", REMOTE_REFUSED.format(path=text))", "    if False:\n        raise ToolError(\"tool.denied\", REMOTE_REFUSED.format(path=text))", PATHS),
     ("F5 only backslashes count as separators", T / "paths.py", r'_REMOTE_PATH = re.compile(r"[\\/]{2}")', r'_REMOTE_PATH = re.compile(r"\\\\")', PATHS),
     ("F5 two separators anywhere count", T / "paths.py", "    return _REMOTE_PATH.match(unquoted(raw)) is not None", "    return _REMOTE_PATH.search(unquoted(raw)) is not None", PATHS),
     ("F5 quotes hide a network path", T / "paths.py", "    return _REMOTE_PATH.match(unquoted(raw)) is not None", "    return _REMOTE_PATH.match(raw) is not None", PATHS),

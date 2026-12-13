@@ -16,6 +16,7 @@ from pathlib import Path
 import stat
 import tempfile
 
+from core.error.base import WittyError
 from core.provider.sources import OWN_ENGINE
 from core.extension.hooks import PromptContext, PromptEvent
 
@@ -23,7 +24,7 @@ MAX_RULE_BYTES = 32 * 1024
 _USED_PROFILES: set[str] = set()
 
 
-class RulesError(ValueError):
+class RulesError(WittyError, ValueError):
     pass
 
 
@@ -36,12 +37,12 @@ def global_rules_path(root: Path) -> Path:
 def _safe(path: Path) -> Path:
     path = Path(os.path.abspath(path))
     if str(path).startswith(("\\\\", "//")):
-        raise RulesError("规则文件必须位于本机。")
+        raise RulesError("rules.local")
     for part in (path, *path.parents):
         try:
             info = part.lstat()
             if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
-                raise RulesError("规则文件路径含链接，未读写。")
+                raise RulesError("rules.link")
         except FileNotFoundError:
             continue
     return path
@@ -51,13 +52,13 @@ def read_rules(path: Path) -> dict:
     path = _safe(path)
     exists = path.exists()
     if exists and (not path.is_file() or path.stat().st_size > MAX_RULE_BYTES):
-        raise RulesError("规则文件超过 32 KiB，或不是普通文件。")
+        raise RulesError("rules.size")
     raw = path.read_bytes() if exists else b""
     encoding = "utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
     try:
         text = raw.decode(encoding)
     except UnicodeError as error:
-        raise RulesError("规则文件不是 UTF-8 或带 BOM 的 UTF-16；未转换原文件。") from error
+        raise RulesError("rules.encoding") from error
     revision = hashlib.sha256(bytes([exists]) + raw).hexdigest()
     return {"path": str(path), "text": text, "revision": revision, "exists": exists}
 
@@ -68,10 +69,10 @@ def save_rules(path: Path, text: str, revision: str) -> dict:
         or not isinstance(revision, str)
         or len(text.encode("utf-8")) > MAX_RULE_BYTES
     ):
-        raise RulesError("规则内容不能超过 32 KiB。")
+        raise RulesError("rules.content")
     current = read_rules(path)
     if current["revision"] != revision:
-        raise RulesError("文件已被其他程序修改，请重新加载后再保存。")
+        raise RulesError("rules.changed")
     path = _safe(path)
     raw = path.read_bytes() if current["exists"] else b""
     encoding = (
@@ -89,14 +90,14 @@ def save_rules(path: Path, text: str, revision: str) -> dict:
     if encoding.startswith("utf-16-"):
         data = raw[:2] + data
     if len(data) > MAX_RULE_BYTES:
-        raise RulesError("保存后的规则文件不能超过 32 KiB。")
+        raise RulesError("rules.save_size")
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".rules-", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as file:
             file.write(data)
         if read_rules(path)["revision"] != revision:
-            raise RulesError("文件已被其他程序修改，请重新加载后再保存。")
+            raise RulesError("rules.changed")
         os.replace(temporary, _safe(path))
     finally:
         Path(temporary).unlink(missing_ok=True)

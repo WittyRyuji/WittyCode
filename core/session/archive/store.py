@@ -316,27 +316,21 @@ class SessionArchive:
         Every call is one timeline entry, so ``GPT → Devin → GPT`` keeps the order of its three entries even
         though the third reuses the first ``iid``. A native id already bound to another session is refused."""
         if BACKEND.fullmatch(backend or "") is None:
-            raise ArchiveError(f"Illegal backend name: {backend!r}")
+            raise ArchiveError("archive.invalid")
         if (
             not isinstance(connection, str)
             or not connection
             or not isinstance(native_id, str)
             or not native_id
         ):
-            raise ArchiveError(
-                "An instance bind needs a connection identifier and a native session id."
-            )
+            raise ArchiveError("archive.invalid")
         with self._lock:
             found = self._identity_of(connection, native_id)
             if found is not None and found["backend"] != backend:
-                raise ArchiveError(
-                    f"Native session {native_id!r} is already bound to backend {found['backend']!r}."
-                )
+                raise ArchiveError("archive.binding")
             owner = locator.resolve_local(self._root, connection, native_id)
             if owner is not None and owner["sid"] != self.sid:
-                raise ArchiveError(
-                    f"Native session {native_id!r} is already bound to another session."
-                )
+                raise ArchiveError("archive.binding")
             if found is not None:
                 iid, identities, result = found["iid"], self._manifest["identities"], "resumed"
             else:
@@ -438,7 +432,7 @@ class SessionArchive:
             or instance.sid != self.sid
             or (instance.backend, instance.iid) != (identity["backend"], identity["iid"])
         ):
-            raise ArchiveError("The instance is not bound to this session.")
+            raise ArchiveError("archive.binding")
 
     # ---- snapshots: prepare, publish, abort ---------------------------------
 
@@ -461,7 +455,7 @@ class SessionArchive:
         materialized = [dict(record) for record in records]
         evicted_ids = tuple(evicted)
         if any(not isinstance(item, str) or not item for item in evicted_ids):
-            raise ArchiveError("The evicted range must be event ids of this session.")
+            raise ArchiveError("archive.invalid")
         generation = (self._manifest["latest"] or 0) + 1
         parent = self._manifest["latest"]
         header = {
@@ -485,10 +479,10 @@ class SessionArchive:
             read_back = io.gzip_read_lines(staging)
         except (OSError, EOFError) as error:
             staging.unlink(missing_ok=True)
-            raise ArchiveError("The staged snapshot failed verification.") from error
+            raise ArchiveError("archive.snapshot") from error
         if len(read_back) != len(lines) or json.loads(read_back[0])["generation"] != generation:
             staging.unlink(missing_ok=True)
-            raise ArchiveError("The staged snapshot failed verification.")
+            raise ArchiveError("archive.snapshot")
         if self._meter is not None:
             try:
                 with self._meter.txn() as tx:
@@ -514,27 +508,25 @@ class SessionArchive:
             self._staged.add(prepared)
         return prepared
 
-    def _claim_staged(self, prepared: object, what: str) -> PreparedDump:
+    def _claim_staged(self, prepared: object) -> PreparedDump:
         """Accept only a live handle this archive's own ``prepare_dump`` issued, refused before any
         path or delete operation: a fabricated handle, another archive's handle — even for the same
         sid — or one already published or aborted never reaches the filesystem checks that follow.
         ``publish`` re-verifies staleness inside the commit transaction, where the lock is held."""
         if not isinstance(prepared, PreparedDump):
-            raise ArchiveError(f"{what} takes the object prepare_dump() returned.")
+            raise ArchiveError("archive.invalid")
         instance = prepared.instance
         if not isinstance(instance, Instance) or instance.sid != self.sid:
-            raise ArchiveError("The staged snapshot belongs to another session.")
+            raise ArchiveError("archive.binding")
         self._check_instance(instance)
         if prepared not in self._staged:
-            raise ArchiveError(
-                "The staged snapshot was not issued by this archive or has already ended."
-            )
+            raise ArchiveError("archive.stale")
         name = prepared.staging.name if isinstance(prepared.staging, Path) else ""
         pattern = rf"g{prepared.generation:06d}-[0-9a-f]{{8}}\.staging"
         if re.fullmatch(pattern, name) is None or prepared.staging.parent != self._dumps_dir(
             instance
         ):
-            raise ArchiveError("The staged snapshot path is not the one this archive issued.")
+            raise ArchiveError("archive.snapshot")
         return prepared
 
     def _require_committable(self, prepared: PreparedDump, final: Path) -> None:
@@ -544,17 +536,13 @@ class SessionArchive:
         self._journal.require_writable(prepared.instance.backend, prepared.instance.iid)
         expected = (self._manifest["latest"] or 0) + 1
         if prepared not in self._staged:
-            raise ArchiveError(
-                "The staged snapshot was not issued by this archive or has already ended."
-            )
+            raise ArchiveError("archive.stale")
         if (
             prepared.generation != expected
             or prepared.parent != self._manifest["latest"]
             or final.exists()
         ):
-            raise ArchiveError(
-                "The staged snapshot is stale; it cannot replace the current latest."
-            )
+            raise ArchiveError("archive.stale")
 
     def publish(
         self,
@@ -579,29 +567,25 @@ class SessionArchive:
         is restored, the just-landed snapshot is removed and the index transaction unwinds: a mid-commit
         failure never leaves the new file as ``latest``. The hook must not call back into this archive
         (the commit lock is held). Without it the behaviour is exactly as before."""
-        self._claim_staged(prepared, "publish()")
+        self._claim_staged(prepared)
         if not isinstance(summary, Mapping) or not summary:
-            raise ArchiveError("A generation may only be published with its verified summary.")
+            raise ArchiveError("archive.boundary")
         evicted_ids = list(prepared.evicted if evicted is None else evicted)
         if any(not isinstance(item, str) or not item for item in evicted_ids):
-            raise ArchiveError("The evicted range must be event ids of this session.")
+            raise ArchiveError("archive.invalid")
         if not set(evicted_ids) <= set(prepared.evicted):
-            raise ArchiveError(
-                "The evicted range cannot widen past the boundary fixed at prepare_dump."
-            )
+            raise ArchiveError("archive.boundary")
         staging = prepared.staging
         dumps = self._dumps_dir(prepared.instance)
         final = dumps / _dump_name(prepared.generation)
         if final.exists() or io.is_link(final):
-            raise ArchiveError(
-                f"Generation {prepared.generation} already has a committed snapshot."
-            )
+            raise ArchiveError("archive.stale")
         if (
             not staging.is_file()
             or io.is_link(staging)
             or io.sha256_file(staging) != prepared.sha256
         ):
-            raise ArchiveError("The staged snapshot changed or is missing; publish refuses it.")
+            raise ArchiveError("archive.snapshot")
         lines = io.gzip_read_lines(staging)
         header = json.loads(lines[0]) if lines else {}
         expected = {
@@ -613,7 +597,7 @@ class SessionArchive:
             "parent": prepared.parent,
         }
         if any(header.get(key) != value for key, value in expected.items()):
-            raise ArchiveError("The staged snapshot's header does not match its handle.")
+            raise ArchiveError("archive.snapshot")
         positions: dict[str, int] = {}
         for number, line in enumerate(lines[1:], start=2):
             record = json.loads(line)
@@ -621,7 +605,7 @@ class SessionArchive:
                 positions.setdefault(record["id"], number)
         missing = [record_id for record_id in evicted_ids if record_id not in positions]
         if missing:
-            raise ArchiveError(f"The staged snapshot does not hold evicted record(s) {missing!r}.")
+            raise ArchiveError("archive.snapshot")
         relative = f"{prepared.instance.backend}/{prepared.instance.iid}/dumps/{final.name}"
         entry = {
             "gen": prepared.generation,
@@ -749,9 +733,7 @@ class SessionArchive:
                 final.unlink(missing_ok=True)
                 if restore is not None:
                     restore()
-                raise ArchiveError(
-                    "The commit's checkpoint failed and the previous manifest could not be restored."
-                ) from error
+                raise ArchiveError("archive.rollback") from error
             final.unlink(missing_ok=True)
             if restore is not None:
                 restore()
@@ -769,12 +751,10 @@ class SessionArchive:
         """Drop a staged snapshot: the previous latest generation stays the only valid view.
         Only a live handle this archive itself issued may delete its own staging file — an
         already-ended or foreign handle is refused before anything is removed."""
-        self._claim_staged(prepared, "abort()")
+        self._claim_staged(prepared)
         with self._lock:
             if prepared not in self._staged:
-                raise ArchiveError(
-                    "The staged snapshot was not issued by this archive or has already ended."
-                )
+                raise ArchiveError("archive.stale")
             self._staged.discard(prepared)
         if self._meter is None:
             prepared.staging.unlink(missing_ok=True)
@@ -814,7 +794,7 @@ class SessionArchive:
             or not isinstance(data.get("ranges"), list)
             or not isinstance(data.get("tokens"), int)
         ):
-            raise ArchiveError(f"Session {self.sid} has a malformed turn-budget ledger.")
+            raise ArchiveError("archive.ledger")
         return data
 
     def save_budget(self, ledger: Mapping[str, Any]) -> None:
@@ -827,9 +807,7 @@ class SessionArchive:
             or not isinstance(data.get("tokens"), int)
             or data["tokens"] < 0
         ):
-            raise ArchiveError(
-                "The recall ledger needs a turn id, delivered ranges and a token total."
-            )
+            raise ArchiveError("archive.invalid")
         content = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
         if self._meter is None:
             io.atomic_write_text(self.dir / "turn-budget.json", content)

@@ -39,8 +39,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from core.error.base import WittyError
 
-class ArchiveIOError(OSError):
+
+class ArchiveIOError(WittyError, OSError):
     """An archive path or write failed its checks."""
 
 
@@ -82,7 +84,7 @@ def is_link(path: Path) -> bool:
 
 def reject_link(path: Path) -> None:
     if is_link(path):
-        raise PathRejected(f"Archive links are not allowed: {path}")
+        raise PathRejected("archive.path")
 
 
 def check_segment(name: str) -> str:
@@ -94,7 +96,7 @@ def check_segment(name: str) -> str:
         or name.split(".")[0].upper() in RESERVED
         or len(name.encode("utf-8")) > 120
     ):
-        raise PathRejected(f"Illegal archive path segment: {name!r}")
+        raise PathRejected("archive.path")
     return name
 
 
@@ -103,7 +105,7 @@ def check_final_path(path: Path, *, extra: int = 0) -> None:
     longer than the final name (e.g. a ``.tmp`` staging file in the same directory)."""
     resolved = os.path.normcase(str(Path(os.path.abspath(path))))
     if len(resolved) + extra >= MAX_PATH:
-        raise PathRejected(f"Archive path exceeds the {MAX_PATH} character limit: {resolved}")
+        raise PathRejected("archive.path")
 
 
 def descend(root: Path, *names: str, must_exist: bool = False) -> Path:
@@ -114,7 +116,7 @@ def descend(root: Path, *names: str, must_exist: bool = False) -> Path:
         path = path / check_segment(name)
         reject_link(path)
     if must_exist and not path.is_dir():
-        raise ArchiveIOError(f"Not an archive directory: {path}")
+        raise ArchiveIOError("archive.storage")
     return path
 
 
@@ -135,7 +137,7 @@ def reserve_name(
             or len(name) != length
             or any(char not in ALPHABET for char in name)
         ):
-            raise PathRejected(f"Illegal generated archive name: {name!r}")
+            raise PathRejected("archive.path")
         if name.casefold() in existing:
             continue
         try:
@@ -146,12 +148,12 @@ def reserve_name(
         existing.add(name.casefold())
         check_final_path(parent / name)
         return name
-    raise ArchiveIOError(f"Could not claim a unique name under {parent} after {attempts} attempts.")
+    raise ArchiveIOError("archive.storage")
 
 
 def _rejected_existing(path: Path) -> None:
     if is_link(path):
-        raise PathRejected(f"Refusing to write through a link: {path}")
+        raise PathRejected("archive.path")
 
 
 def atomic_write(path: Path, data: bytes, *, temp_suffix: str = ".tmp") -> Path:
@@ -181,7 +183,7 @@ def append_bytes(path: Path, data: bytes) -> None:
     """Append to a log file and flush to disk. The file must be a regular file, never a link."""
     reject_link(path.parent)
     if path.exists() and (is_link(path) or not path.is_file()):
-        raise PathRejected(f"Refusing to append to a non-file: {path}")
+        raise PathRejected("archive.path")
     with path.open("ab") as stream:
         stream.write(data)
         stream.flush()
@@ -200,10 +202,10 @@ def read_json(path: Path) -> Any:
     with path.open("rb") as stream:
         size = os.fstat(stream.fileno()).st_size
         if size > limit:
-            raise ArchiveDataError(f"Archive file is too large to load: {path}")
+            raise ArchiveDataError("archive.too_large")
         data = stream.read(size + 1)
     if len(data) != size:
-        raise ArchiveIOError(f"Archive file changed size while being read: {path}")
+        raise ArchiveIOError("archive.changed")
     return json.loads(data.decode("utf-8"))
 
 
@@ -216,7 +218,7 @@ def read_lines(path: Path, *, limit: int = READ_LIMIT) -> list[bytes]:
             line = raw.rstrip(b"\r\n")
             total += len(line)
             if total > limit:
-                raise ArchiveDataError(f"Archive file is too large to load: {path}")
+                raise ArchiveDataError("archive.too_large")
             lines.append(line)
     return lines
 
@@ -230,7 +232,7 @@ def iter_lines(
     with path.open("rb") as stream:
         while raw := stream.readline(line_limit + 1):
             if len(raw) > line_limit:
-                raise ArchiveDataError(f"An archive line is too large to load: {path}")
+                raise ArchiveDataError("archive.too_large")
             if require_newline and not raw.endswith(b"\n"):
                 raise ValueError("The event log ends in an incomplete line.")
             if raw.strip():
@@ -256,9 +258,7 @@ def last_line(path: Path, *, window: int = 1 << 20, require_newline: bool = Fals
             if start == 0 or len(lines) > 1:
                 return lines[-1].rstrip(b"\r") if lines else b""
             if window > READ_LIMIT:
-                raise ArchiveIOError(
-                    f"The last line of an archive log is too large to load: {path}"
-                )
+                raise ArchiveIOError("archive.too_large")
             window *= 2
 
 
@@ -270,7 +270,7 @@ def sha256_file(path: Path, *, limit: int = 256 * 1024 * 1024) -> str:
         for block in iter(lambda: stream.read(1 << 20), b""):
             total += len(block)
             if total > limit:
-                raise ArchiveIOError(f"Archive file is too large to verify: {path}")
+                raise ArchiveIOError("archive.too_large")
             digest.update(block)
     return digest.hexdigest()
 
@@ -297,7 +297,7 @@ def gzip_read_lines(path: Path, *, limit: int = 256 * 1024 * 1024) -> list[bytes
                 line = raw_line.rstrip(b"\r\n")
                 total += len(line)
                 if total > limit:
-                    raise ArchiveIOError(f"Archive dump is too large to read: {path}")
+                    raise ArchiveIOError("archive.too_large")
                 lines.append(line)
     return lines
 
@@ -371,7 +371,7 @@ class Index:
             delay = min(0.02, deadline - time.monotonic())
             if delay > 0:
                 time.sleep(delay)
-        raise ArchiveIOError(f"Could not initialize the archive index: {self.path}") from last_lock
+        raise ArchiveIOError("archive.storage") from last_lock
 
     @contextmanager
     def _connect(self, *, timeout: float = SQLITE_TIMEOUT) -> Iterator[sqlite3.Connection]:

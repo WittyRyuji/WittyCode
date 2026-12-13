@@ -451,8 +451,6 @@ class SubmittedTurn:
                 ):
                     acp["promptAttempted"] = False
                 self.receipt.refuse()
-        elif isinstance(error, ExtensionError):
-            message = f"扩展连接未完成：{error}"
         elif isinstance(error, ValueError):
             message = (
                 "响应无法解析，消息可能已送达；未自动重发。"

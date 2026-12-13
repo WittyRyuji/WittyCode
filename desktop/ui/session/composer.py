@@ -14,11 +14,11 @@ import itertools
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 
+from core.error.base import WittyError
 from core.prompt.attachment import (
     Attachment,
     Rejection,
     admit,
-    describe_rejections,
     load_bytes,
     load_path,
     overage,
@@ -32,6 +32,23 @@ from desktop.ui.service.errors import error_text
 from desktop.setting.profile import FOLLOW_UPS
 from desktop.ui.session.browse import BrowseSession, history_page
 from desktop.ui.service.platform import AppError
+
+
+def describe_rejections(rejections, *, limit=6):
+    lines = []
+    for item in rejections[:limit]:
+        payload = item.error.to_payload(translate)
+        lines.append(
+            translate(
+                "attachment.rejection",
+                name=item.name,
+                code=payload["ErrorCode"],
+                message=payload["ErrorMsg"],
+            )
+        )
+    if len(rejections) > limit:
+        lines.append(translate("attachment.more", count=len(rejections) - limit))
+    return "\n".join(lines)
 
 
 def steer_notice(key, outcome):
@@ -201,7 +218,7 @@ class ComposerPanel:
             try:
                 data = base64.b64decode(item.get("data", ""), validate=False)
             except ValueError:
-                loaded.append(Rejection(str(item.get("name", "?")), "数据已损坏。"))
+                loaded.append(Rejection(str(item.get("name", "?")), WittyError("attachment.data")))
                 continue
             loaded.append(
                 await asyncio.to_thread(load_bytes, str(item.get("name") or "粘贴的文件"), data)

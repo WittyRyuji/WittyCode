@@ -57,7 +57,8 @@ def _decode(data: bytes, encoding: str | None = None) -> _Decoded:
             return _Decoded(data.decode(encoding), encoding, b"", False)
         except (UnicodeDecodeError, LookupError) as error:
             raise ToolError(
-                f"The file is not valid {encoding}; choose the correct read_file encoding before editing."
+                "tool.format",
+                f"The file is not valid {encoding}; choose the correct read_file encoding before editing.",
             ) from error
     try:
         return _Decoded(data.decode(codec), codec, bom, False)

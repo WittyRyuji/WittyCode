@@ -23,7 +23,7 @@ from desktop.ui.service.platform import AppError
 from core.memory.curator import Exchange
 from core.memory.launch import MemoryLaunch
 from core.memory.proposals import ProposalStore, make
-from core.memory.store import APP, MemoryStore
+from core.memory.store import APP, MemoryRejected, MemoryStore
 from tests.app_support import ready_core
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine
 from tests.fake_responses import FakeResponses, say
@@ -250,9 +250,9 @@ def test_a_review_that_is_not_in_shape_is_refused_and_changes_nothing(tmp_path):
                 {"keep": [entry.id], "drop": [], "edits": [1]},
                 {"keep": [entry.id], "drop": [], "edits": {entry.id: {"colour": "red"}}},
             ):
-                with pytest.raises(AppError):
+                with pytest.raises(MemoryRejected):
                     await core.call("memory.reviewApply", params)
-            with pytest.raises(AppError):
+            with pytest.raises(MemoryRejected):
                 await core.call("memory.review", {"size": 0})
             assert (
                 core.memory_panel.view.review.count_pending() == 1

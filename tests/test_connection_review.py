@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from desktop.ui.service.errors import error_payload
+
 from core.extension.local_sources import ConnectionError
 from core.session.state import SessionState
 from tests.fakes import until
@@ -61,8 +63,9 @@ def test_an_invalid_skill_edit_is_rejected_without_corrupting_the_registry(rig):
     trust(store, skill, project)
     entry = store.active("skill", project)[0]
     before = store.file.read_bytes()
-    with pytest.raises(ConnectionError, match="SKILL.md"):
+    with pytest.raises(ConnectionError) as caught:
         store.update(entry["id"], enabled=True, config={}, project=str(project))
+    assert "SKILL.md" in error_payload(caught.value)["ErrorMsg"]
     assert store.file.read_bytes() == before and store.skill_sources(project)
 
 

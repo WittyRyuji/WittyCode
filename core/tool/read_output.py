@@ -14,7 +14,9 @@ from core.tool.registry import ToolContext, ToolError, ToolRegistry, ToolResult,
 def read_output(args: dict, ctx: ToolContext) -> ToolResult:
     store = ctx.outputs
     if store is None:
-        raise ToolError("This conversation has no retained output store.")
+        raise ToolError(
+            "tool.output.unavailable", "This conversation has no retained output store."
+        )
     offset, limit = args.get("offset", 1), args.get("limit", 2000)
     reference = args.get("reference", "")
     if not reference:
@@ -27,7 +29,7 @@ def read_output(args: dict, ctx: ToolContext) -> ToolResult:
     text = store.read(reference)
     start = offset - 1
     if start > len(text):
-        raise ToolError(f"Offset is past the end ({len(text)} characters).")
+        raise ToolError("tool.arguments", f"Offset is past the end ({len(text)} characters).")
     page = text[start : start + limit]
     next_page = (
         f"Next offset={start + len(page) + 1}."

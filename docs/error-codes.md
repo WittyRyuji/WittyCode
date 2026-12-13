@@ -57,9 +57,127 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `app.host.disconnected` | 503 | app | `error.app.host.disconnected` | — | Desktop service disconnected |
 | `app.host.start_failed` | 503 | app | `error.app.host.start_failed` | — | Desktop startup failed |
 | `app.internal` | 500 | app | `error.app.internal` | — | Application internal error |
+| `archive.ambiguous` | 422 | archive | `error.archive.ambiguous` | — | A session event position is ambiguous. |
+| `archive.binding` | 409 | archive | `error.archive.binding` | — | The archive belongs to another session or backend. |
+| `archive.boundary` | 409 | archive | `error.archive.boundary` | — | The summary or retained range does not match the session log. |
+| `archive.changed` | 409 | archive | `error.archive.changed` | — | The archive changed while it was being read. Reopen the session. |
+| `archive.event` | 422 | archive | `error.archive.event` | — | The session event log contains an invalid record. |
+| `archive.gap` | 422 | archive | `error.archive.gap` | — | The session event log has a gap. |
+| `archive.generation` | 422 | archive | `error.archive.generation` | — | A committed session snapshot is missing or damaged. |
+| `archive.handoff` | 422 | archive | `error.archive.handoff` | — | The native handoff record is missing or invalid. |
+| `archive.index` | 422 | archive | `error.archive.index` | — | The session archive index version is not supported. |
+| `archive.invalid` | 400 | archive | `error.archive.invalid` | — | Invalid session archive request. |
+| `archive.ledger` | 422 | archive | `error.archive.ledger` | — | The session budget ledger is invalid. |
+| `archive.manifest` | 422 | archive | `error.archive.manifest` | — | The session archive manifest is missing or invalid. |
+| `archive.path` | 400 | archive | `error.archive.path` | — | Invalid archive path. Check the folder name, length and links. |
+| `archive.recovery` | 409 | archive | `error.archive.recovery` | — | Reopen the session to recover its event log before writing again. |
+| `archive.repack` | 422 | archive | `error.archive.repack` | — | The reorganized session log could not be verified. |
+| `archive.rollback` | 507 | archive | `error.archive.rollback` | — | Could not save the checkpoint or restore the previous archive manifest. |
+| `archive.seal` | 422 | archive | `error.archive.seal` | — | A session event log seal is invalid. |
+| `archive.snapshot` | 422 | archive | `error.archive.snapshot` | — | The staged session snapshot failed verification. |
+| `archive.stale` | 409 | archive | `error.archive.stale` | — | The staged session snapshot is no longer current. |
+| `archive.storage` | 507 | archive | `error.archive.storage` | — | Could not access the session archive. Check disk space and permissions. |
+| `archive.too_large` | 413 | archive | `error.archive.too_large` | — | The archive file exceeds the size limit. |
+| `archive.volume_full` | 507 | archive | `error.archive.volume_full` | — | The session has no event log volumes left. |
+| `archive.volume_limit` | 413 | archive | `error.archive.volume_limit` | — | A session event is too large for a log volume. |
+| `archive.volume_missing` | 422 | archive | `error.archive.volume_missing` | — | A session event log volume is missing. |
+| `attachment.archive.compression` | 422 | attachment | `error.attachment.archive.compression` | — | This ZIP compression method is not supported. |
+| `attachment.archive.duplicate` | 422 | attachment | `error.attachment.archive.duplicate` | — | The archive contains duplicate names. No attachment was added. |
+| `attachment.archive.empty` | 422 | attachment | `error.attachment.archive.empty` | — | The archive contains no text files to attach. |
+| `attachment.archive.expanded` | 413 | attachment | `error.attachment.archive.expanded` | limit | The archive expands to more than {limit} MB. |
+| `attachment.archive.invalid` | 422 | attachment | `error.attachment.archive.invalid` | — | The archive is damaged or its format is unsupported. No attachment was added. |
+| `attachment.archive.length` | 422 | attachment | `error.attachment.archive.length` | — | A file in the archive has an invalid length. No attachment was added. |
+| `attachment.archive.limit` | 413 | attachment | `error.attachment.archive.limit` | count, limit | Archives may contain up to {count} entries and expand to at most {limit} MB. |
+| `attachment.archive.password` | 422 | attachment | `error.attachment.archive.password` | — | Password-protected archives are not supported. |
+| `attachment.archive.path` | 422 | attachment | `error.attachment.archive.path` | — | The archive contains unsafe file names. No attachment was added. |
+| `attachment.archive.source` | 413 | attachment | `error.attachment.archive.source` | limit | The archive exceeds {limit} MB. |
+| `attachment.archive.special` | 422 | attachment | `error.attachment.archive.special` | — | The archive contains links or special files. No attachment was added. |
+| `attachment.archive.text` | 413 | attachment | `error.attachment.archive.text` | limit | Extracted text exceeds {limit} MB. Split it into smaller archives. |
+| `attachment.binary` | 400 | attachment | `error.attachment.binary` | — | This binary file is not an image, PDF or text. The model cannot read it. |
+| `attachment.count` | 413 | attachment | `error.attachment.count` | limit | Attach up to {limit} files at a time. |
+| `attachment.data` | 422 | attachment | `error.attachment.data` | — | The data is damaged. |
+| `attachment.empty` | 400 | attachment | `error.attachment.empty` | — | The file is empty. |
+| `attachment.folder` | 400 | attachment | `error.attachment.folder` | — | This is a folder. Only files can be attached. |
+| `attachment.image` | 422 | attachment | `error.attachment.image` | — | The image is damaged or its format was not recognized. |
+| `attachment.image_size` | 413 | attachment | `error.attachment.image_size` | limit | The image still exceeds {limit} MB after compression. |
+| `attachment.missing` | 404 | attachment | `error.attachment.missing` | — | File not found or access denied. |
+| `attachment.pdf_size` | 413 | attachment | `error.attachment.pdf_size` | limit, size | This PDF is {size}, over the {limit} MB limit. |
+| `attachment.read` | 507 | attachment | `error.attachment.read` | — | Cannot read the file. Check permissions and whether it is in use. |
+| `attachment.size` | 413 | attachment | `error.attachment.size` | limit, size | File too large ({size}, limit {limit} MB). |
+| `attachment.special` | 400 | attachment | `error.attachment.special` | — | This is not a regular file. |
+| `attachment.text_size` | 413 | attachment | `error.attachment.text_size` | limit, size | This text file is {size}, over the {limit} MB limit. |
+| `attachment.total` | 413 | attachment | `error.attachment.total` | limit, size | Attachments cannot exceed {limit} MB in total ({size} already attached). |
 | `budget.seconds` | 409 | fusion | `error.budget.seconds` | — | Expert round reached its time budget |
 | `budget.steps` | 409 | fusion | `error.budget.steps` | — | Expert round reached its step budget |
 | `budget.tokens` | 409 | fusion | `error.budget.tokens` | — | The user-specified token limit was reached |
+| `connection.args` | 400 | connection | `error.connection.args` | — | MCP args must be an array of strings. |
+| `connection.changed` | 409 | connection | `error.connection.changed` | — | The source changed after preview. Review and confirm it again. |
+| `connection.command` | 400 | connection | `error.connection.command` | — | MCP requires a command or HTTPS service URL. |
+| `connection.config_parse` | 400 | connection | `error.connection.config_parse` | — | MCP configuration must be valid JSON or TOML. |
+| `connection.config_read` | 507 | connection | `error.connection.config_read` | — | Cannot access this configuration. Check file permissions. |
+| `connection.config_size` | 400 | connection | `error.connection.config_size` | — | MCP configuration is invalid or too long. |
+| `connection.config_type` | 400 | connection | `error.connection.config_type` | — | MCP configuration must be an object. |
+| `connection.configuration` | 400 | connection | `error.connection.configuration` | — | Connection configuration must be a JSON object. |
+| `connection.confirm_command` | 403 | connection | `error.connection.confirm_command` | — | Confirm the command before enabling or changing executable configuration. |
+| `connection.confirm_import` | 403 | connection | `error.connection.confirm_import` | — | Confirm the executable commands in this import first. |
+| `connection.confirm_mcp` | 403 | connection | `error.connection.confirm_mcp` | — | Confirm this MCP command or URL first. |
+| `connection.connector_name` | 409 | connection | `error.connection.connector_name` | — | This MCP name is reserved for a built-in connector. Choose another name. |
+| `connection.directory_read` | 507 | connection | `error.connection.directory_read` | — | Cannot access the plugin directory. Check file permissions. |
+| `connection.duplicate` | 409 | connection | `error.connection.duplicate` | — | There is already an MCP server with this name in this scope. Edit it instead. |
+| `connection.empty` | 404 | connection | `error.connection.empty` | — | No skill, plugin, hook or MCP configuration was found to import. |
+| `connection.enabled` | 400 | connection | `error.connection.enabled` | — | Enabled must be a boolean. |
+| `connection.env` | 400 | connection | `error.connection.env` | — | MCP env must map names to environment variable references. |
+| `connection.env_vars` | 400 | connection | `error.connection.env_vars` | — | MCP env_vars must be an array of environment variable names. |
+| `connection.existing` | 409 | connection | `error.connection.existing` | — | An MCP configuration file with this name already exists. It was not overwritten. |
+| `connection.expired` | 409 | connection | `error.connection.expired` | — | Import preview expired. Preview it again. |
+| `connection.hook_command` | 400 | connection | `error.connection.hook_command` | — | Hook command must not be empty. |
+| `connection.hook_denied` | 403 | connection | `error.connection.hook_denied` | — | An enabled hook denied this operation. |
+| `connection.hook_event` | 400 | connection | `error.connection.hook_event` | — | Local hooks support command handlers for SessionStart, SessionEnd, UserPromptSubmit, PreToolUse, PostToolUse and Stop. |
+| `connection.hook_expired` | 408 | connection | `error.connection.hook_expired` | — | The hook timed out and was stopped. The tool did not run. |
+| `connection.hook_failed` | 500 | connection | `error.connection.hook_failed` | — | The hook failed. The tool did not run. |
+| `connection.hook_matcher` | 400 | connection | `error.connection.hook_matcher` | — | Hook matcher must be a regular expression of up to 500 characters. |
+| `connection.hook_regex` | 400 | connection | `error.connection.hook_regex` | — | Hook matcher is not a valid regular expression. |
+| `connection.hook_timeout` | 400 | connection | `error.connection.hook_timeout` | — | Hook timeout must be between 0 and 120 seconds. |
+| `connection.inactive` | 409 | connection | `error.connection.inactive` | — | Import and enable this MCP server before testing the connection. |
+| `connection.manifest.directory` | 400 | connection | `error.connection.manifest.directory` | — | A plugin directory needs .codex-plugin/plugin.json. A skill directory needs SKILL.md. |
+| `connection.manifest.events` | 400 | connection | `error.connection.manifest.events` | — | Plugin hooks must be an event configuration object. |
+| `connection.manifest.group` | 400 | connection | `error.connection.manifest.group` | — | Each plugin hook group must include a hooks array. |
+| `connection.manifest.handler` | 400 | connection | `error.connection.manifest.handler` | — | Each plugin hook handler must be an object. |
+| `connection.manifest.hooks` | 400 | connection | `error.connection.manifest.hooks` | — | Each hook group must include a hooks array. |
+| `connection.manifest.mcp` | 400 | connection | `error.connection.manifest.mcp` | — | MCP configuration must be an object keyed by server name. |
+| `connection.manifest.missing` | 404 | connection | `error.connection.manifest.missing` | — | Local configuration file or plugin directory not found. |
+| `connection.manifest.path` | 403 | connection | `error.connection.manifest.path` | — | The plugin manifest path points outside its directory. |
+| `connection.manifest.relative` | 400 | connection | `error.connection.manifest.relative` | — | Use paths relative to the plugin directory in the plugin manifest. |
+| `connection.manifest.skills` | 400 | connection | `error.connection.manifest.skills` | — | Plugin skills must be a relative directory or an array of directories. |
+| `connection.memory_name` | 409 | connection | `error.connection.memory_name` | — | This MCP name is reserved for shared memory. Choose another name. |
+| `connection.missing` | 404 | connection | `error.connection.missing` | — | Connection not found. |
+| `connection.multiple` | 400 | connection | `error.connection.multiple` | — | Add one MCP server at a time. |
+| `connection.name` | 400 | connection | `error.connection.name` | — | Use only letters, digits, dots, hyphens or underscores in the MCP name. |
+| `connection.options` | 400 | connection | `error.connection.options` | options | Unsupported MCP options: {options}. The server was not enabled. |
+| `connection.plugin_read` | 507 | connection | `error.connection.plugin_read` | — | Cannot access the plugin configuration. Check file permissions. |
+| `connection.preview` | 400 | connection | `error.connection.preview` | — | Invalid import preview ID. Preview the import again. |
+| `connection.preview_required` | 409 | connection | `error.connection.preview_required` | — | Update this plugin through the import preview to confirm all commands together. |
+| `connection.project` | 403 | connection | `error.connection.project` | — | This connection belongs to another project. |
+| `connection.reference` | 400 | connection | `error.connection.reference` | — | Use environment variable references in MCP env, not literal secrets. |
+| `connection.registry` | 422 | connection | `error.connection.registry` | — | The connections file is damaged. Back it up and repair it before saving. |
+| `connection.secret` | 403 | connection | `error.connection.secret` | — | The configuration may contain a secret. Reference an environment variable instead. |
+| `connection.server_name` | 400 | connection | `error.connection.server_name` | — | The name does not match the server name in the configuration. |
+| `connection.skill_config` | 400 | connection | `error.connection.skill_config` | — | Provide a valid path to SKILL.md. |
+| `connection.skill_path` | 404 | connection | `error.connection.skill_path` | — | The skill path must point to an existing SKILL.md file. |
+| `connection.skill_read` | 507 | connection | `error.connection.skill_read` | — | Cannot read the skill source. Check the path, directory links and permissions. |
+| `connection.skill_scope` | 403 | connection | `error.connection.skill_scope` | — | The skill path is outside its plugin directory. |
+| `connection.source.access` | 507 | connection | `error.connection.source.access` | — | Cannot access the connection source. Check the folder and permissions. |
+| `connection.source.directory_link` | 403 | connection | `error.connection.source.directory_link` | — | The plugin contains a directory link. Provide a local copy without links. |
+| `connection.source.file_link` | 403 | connection | `error.connection.source.file_link` | — | The plugin contains a symbolic link. Provide a local copy without links. |
+| `connection.source.limit` | 413 | connection | `error.connection.source.limit` | — | Plugin exceeds the local import limit (1,000 files or 12 MB). |
+| `connection.source.link` | 403 | connection | `error.connection.source.link` | — | The connection source contains a directory link. Provide a local copy without links. |
+| `connection.source.local` | 400 | connection | `error.connection.source.local` | — | Import connections from local files only. |
+| `connection.source.missing` | 404 | connection | `error.connection.source.missing` | — | The connection source no longer exists. Select it again. |
+| `connection.source.read` | 422 | connection | `error.connection.source.read` | — | Cannot read the connection file. Check JSON or TOML syntax and file permissions. |
+| `connection.source.size` | 413 | connection | `error.connection.source.size` | — | The connection file is too large. |
+| `connection.source_changed` | 409 | connection | `error.connection.source_changed` | — | The connection source changed. Preview and confirm the import again. |
+| `connection.stdio` | 400 | connection | `error.connection.stdio` | — | Unsupported stdio MCP option or transport. The server was not enabled. |
+| `connection.variable` | 400 | connection | `error.connection.variable` | variable | MCP environment variable {variable} is not set. |
 | `fusion.allocation.ambiguous` | 409 | fusion | `error.fusion.allocation.ambiguous` | — | Several experts match this workstream; use a unique workstream before resuming. |
 | `fusion.allocation.assigned` | 409 | fusion | `error.fusion.allocation.assigned` | model, role | This workstream is already assigned to {model} ({role}); reuse it or ask before transferring it. |
 | `fusion.allocation.bound` | 409 | fusion | `error.fusion.allocation.bound` | — | This scope already owns a different frozen work item. |
@@ -254,3 +372,141 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `harness.summary.not_ready` | 409 | harness | `error.harness.summary.not_ready` | — | The session is not ready. The model was not switched. |
 | `harness.thinking.effort` | 400 | harness | `error.harness.thinking.effort` | effort | The model does not support {effort} reasoning. Choose low, medium, high or max. |
 | `harness.thinking.required` | 400 | harness | `error.harness.thinking.required` | — | This model requires thinking. Choose low reasoning effort or another model. |
+| `mcp.cache` | 422 | mcp | `error.mcp.cache` | — | The cached MCP tool list is invalid. |
+| `mcp.closed` | 503 | mcp | `error.mcp.closed` | — | The MCP connection is closed. |
+| `mcp.contract` | 502 | mcp | `error.mcp.contract` | — | The MCP server returned an invalid tool list. |
+| `mcp.disconnected` | 503 | mcp | `error.mcp.disconnected` | — | The MCP server disconnected. |
+| `mcp.pagination` | 502 | mcp | `error.mcp.pagination` | — | The MCP tool list could not be fully loaded. |
+| `mcp.rpc` | 502 | mcp | `error.mcp.rpc` | — | The MCP server returned an error. |
+| `mcp.start` | 503 | mcp | `error.mcp.start` | — | Could not start the MCP server. Check the command and environment. |
+| `mcp.start_denied` | 403 | mcp | `error.mcp.start_denied` | — | MCP connection failed: permission denied to run the program or access its working folder. |
+| `mcp.start_exited` | 503 | mcp | `error.mcp.start_exited` | — | The MCP server exited during initialization or tool discovery. Check its dependencies and environment. |
+| `mcp.start_missing` | 404 | mcp | `error.mcp.start_missing` | — | MCP connection failed: program not found. Install its dependencies or enter the full executable path. |
+| `mcp.timeout` | 408 | mcp | `error.mcp.timeout` | — | Timed out waiting for the MCP server to start. |
+| `memory.bad_kind` | 400 | memory | `error.memory.bad_kind` | — | Invalid note type. |
+| `memory.bad_request` | 400 | memory | `error.memory.bad_request` | — | The review is invalid. No notes were changed. |
+| `memory.bad_scope` | 400 | memory | `error.memory.bad_scope` | — | Invalid scope. Project notes require a project. |
+| `memory.busy` | 423 | memory | `error.memory.busy` | — | Another program is writing to memory. Try again shortly. |
+| `memory.changed` | 409 | memory | `error.memory.changed` | — | The note has changed since it was imported. |
+| `memory.duplicate` | 409 | memory | `error.memory.duplicate` | — | A similar note already exists. |
+| `memory.empty` | 400 | memory | `error.memory.empty` | — | Both the title and the note text are required. |
+| `memory.limit` | 429 | memory | `error.memory.limit` | limit | This scope already has {limit} notes. Forget some before adding more. |
+| `memory.not_found` | 404 | memory | `error.memory.not_found` | — | The note or change could not be found. |
+| `memory.rate` | 429 | memory | `error.memory.rate` | — | Too many changes in this conversation. Try again later. |
+| `memory.secret` | 403 | memory | `error.memory.secret` | — | This looks like a key or password and cannot be saved in memory. |
+| `memory.text_long` | 413 | memory | `error.memory.text_long` | limit | The note is too long. Use up to {limit} characters. |
+| `memory.title_long` | 413 | memory | `error.memory.title_long` | limit | The title is too long. Use up to {limit} characters. |
+| `plugin.auth.account` | 422 | plugin | `error.plugin.auth.account` | — | The account configuration is damaged. It was not overwritten. |
+| `plugin.auth.bearer` | 502 | plugin | `error.plugin.auth.bearer` | — | The service did not return valid Bearer authorization. Check the OAuth client configuration. |
+| `plugin.auth.cancelled` | 499 | plugin | `error.plugin.auth.cancelled` | — | Authorization was cancelled. |
+| `plugin.auth.client` | 400 | plugin | `error.plugin.auth.client` | — | Invalid client ID. |
+| `plugin.auth.client_damaged` | 422 | plugin | `error.plugin.auth.client_damaged` | — | The connector client configuration is damaged. It was not overwritten. |
+| `plugin.auth.config` | 422 | plugin | `error.plugin.auth.config` | — | Could not read the plugin account configuration. The original file was not overwritten. |
+| `plugin.auth.config_damaged` | 422 | plugin | `error.plugin.auth.config_damaged` | — | The connector configuration is damaged. It was not overwritten. |
+| `plugin.auth.connector` | 400 | plugin | `error.plugin.auth.connector` | — | Invalid connector configuration. |
+| `plugin.auth.damaged` | 422 | plugin | `error.plugin.auth.damaged` | — | The credentials are damaged. Authorize the account again. |
+| `plugin.auth.denied` | 403 | plugin | `error.plugin.auth.denied` | — | Account authorization was denied. |
+| `plugin.auth.device_expired` | 401 | plugin | `error.plugin.auth.device_expired` | — | Device authorization expired. Try again. |
+| `plugin.auth.device_failed` | 502 | plugin | `error.plugin.auth.device_failed` | — | GitHub device authorization failed. Try again. |
+| `plugin.auth.device_invalid` | 502 | plugin | `error.plugin.auth.device_invalid` | — | GitHub returned invalid device authorization data. |
+| `plugin.auth.device_missing` | 502 | plugin | `error.plugin.auth.device_missing` | — | GitHub did not return valid device authorization data. |
+| `plugin.auth.editing` | 409 | plugin | `error.plugin.auth.editing` | — | Cancel the pending authorization before editing client settings. |
+| `plugin.auth.expired` | 401 | plugin | `error.plugin.auth.expired` | — | Account authorization expired. Reconnect the account. |
+| `plugin.auth.identity` | 401 | plugin | `error.plugin.auth.identity` | — | The app identity for this account is unavailable. Reconnect the account. |
+| `plugin.auth.incomplete` | 403 | plugin | `error.plugin.auth.incomplete` | — | Account authorization was not completed or was denied. |
+| `plugin.auth.invalid` | 502 | plugin | `error.plugin.auth.invalid` | — | The authorization credentials or expiry returned by the service are invalid. |
+| `plugin.auth.missing` | 404 | plugin | `error.plugin.auth.missing` | — | Built-in connector not found. |
+| `plugin.auth.pending` | 409 | plugin | `error.plugin.auth.pending` | — | This connector is waiting for browser authorization. |
+| `plugin.auth.port` | 400 | plugin | `error.plugin.auth.port` | — | Use a port between 1024 and 65535 and a boolean for the enabled state. |
+| `plugin.auth.port_busy` | 423 | plugin | `error.plugin.auth.port_busy` | — | The callback port is unavailable. Change it or close the program using it. |
+| `plugin.auth.protection` | 507 | plugin | `error.plugin.auth.protection` | — | Windows DPAPI could not read or protect the credentials. Reauthorize as the original Windows user. |
+| `plugin.auth.refresh_secret` | 400 | plugin | `error.plugin.auth.refresh_secret` | — | The client secret environment variable needed to refresh authorization is not set. |
+| `plugin.auth.registration` | 503 | plugin | `error.plugin.auth.registration` | — | This connector is unavailable until WittyCode has registered with the service. |
+| `plugin.auth.registration_secret` | 503 | plugin | `error.plugin.auth.registration_secret` | — | The original client secret variable is unset. Wait for WittyCode to finish registration. |
+| `plugin.auth.required` | 401 | plugin | `error.plugin.auth.required` | — | Authorize this connector in Settings → Plugins first. |
+| `plugin.auth.secret_missing` | 400 | plugin | `error.plugin.auth.secret_missing` | — | Set the client secret environment variable and try again. |
+| `plugin.auth.secret_name` | 400 | plugin | `error.plugin.auth.secret_name` | — | Enter the environment variable name, not the client secret itself. |
+| `plugin.auth.storage` | 422 | plugin | `error.plugin.auth.storage` | — | The credentials file is damaged. It was not overwritten. |
+| `plugin.auth.timeout` | 408 | plugin | `error.plugin.auth.timeout` | — | Account authorization timed out. Try again. |
+| `plugin.busy` | 423 | plugin | `error.plugin.busy` | — | Plugin configuration is in use. Try again shortly. |
+| `plugin.http.interrupted` | 502 | plugin | `error.plugin.http.interrupted` | — | The connection was interrupted. Try again. |
+| `plugin.http.json` | 502 | plugin | `error.plugin.http.json` | — | The service returned invalid JSON. |
+| `plugin.http.port` | 400 | plugin | `error.plugin.http.port` | — | Invalid service URL or port. |
+| `plugin.http.request` | 502 | plugin | `error.plugin.http.request` | status | Service request failed (HTTP {status}). Check authorization and service settings. |
+| `plugin.http.scheme` | 400 | plugin | `error.plugin.http.scheme` | — | Use HTTPS or loopback HTTP without credentials or URL fragments. |
+| `plugin.http.size` | 413 | plugin | `error.plugin.http.size` | — | The service response is too large. |
+| `plugin.http.stream` | 502 | plugin | `error.plugin.http.stream` | — | The MCP stream did not return valid JSON. |
+| `plugin.http.timeout` | 504 | plugin | `error.plugin.http.timeout` | — | The MCP response stream timed out. |
+| `plugin.http.unavailable` | 503 | plugin | `error.plugin.http.unavailable` | — | Could not connect to the service. Check your network or proxy. |
+| `plugin.http.url` | 400 | plugin | `error.plugin.http.url` | — | Invalid service URL. |
+| `plugin.mcp.authorization` | 403 | plugin | `error.plugin.mcp.authorization` | — | Set authorization headers via env_http_headers or bearer_token_env_var. |
+| `plugin.mcp.bearer` | 400 | plugin | `error.plugin.mcp.bearer` | — | For Bearer credentials, enter only the environment variable name. |
+| `plugin.mcp.bearer_variable` | 400 | plugin | `error.plugin.mcp.bearer_variable` | — | The MCP Bearer variable is missing or invalid. |
+| `plugin.mcp.credentials` | 403 | plugin | `error.plugin.mcp.credentials` | — | Do not include credentials in URLs. Use environment variables. |
+| `plugin.mcp.header` | 400 | plugin | `error.plugin.mcp.header` | — | Invalid HTTP header configuration. |
+| `plugin.mcp.header_variable` | 400 | plugin | `error.plugin.mcp.header_variable` | — | Values in env_http_headers must be environment variable names. |
+| `plugin.mcp.headers` | 400 | plugin | `error.plugin.mcp.headers` | — | HTTP headers must be an object. |
+| `plugin.mcp.options` | 400 | plugin | `error.plugin.mcp.options` | — | The HTTP MCP configuration contains unsupported options. |
+| `plugin.mcp.request` | 502 | plugin | `error.plugin.mcp.request` | status | HTTP MCP request failed (HTTP {status}). Check the URL and authorization. |
+| `plugin.mcp.reserved` | 403 | plugin | `error.plugin.mcp.reserved` | — | This HTTP header cannot be overridden in MCP configuration. |
+| `plugin.mcp.response` | 502 | plugin | `error.plugin.mcp.response` | — | HTTP MCP did not return a matching JSON-RPC response. |
+| `plugin.mcp.session` | 502 | plugin | `error.plugin.mcp.session` | — | The MCP service returned an invalid session ID. |
+| `plugin.mcp.transport` | 400 | plugin | `error.plugin.mcp.transport` | — | Use Streamable HTTP rather than the legacy SSE transport. |
+| `plugin.mcp.url` | 400 | plugin | `error.plugin.mcp.url` | — | HTTP MCP requires an HTTPS service URL. |
+| `plugin.mcp.variable` | 400 | plugin | `error.plugin.mcp.variable` | — | The MCP authorization variable is missing or invalid. |
+| `plugin.server.arguments` | 400 | plugin | `error.plugin.server.arguments` | — | Tool arguments must be an object. |
+| `plugin.server.disabled` | 409 | plugin | `error.plugin.server.disabled` | — | The connector is disabled. |
+| `plugin.skill.catalog` | 502 | plugin | `error.plugin.skill.catalog` | — | The official repository listing is incomplete. Try again later. |
+| `plugin.skill.changed` | 409 | plugin | `error.plugin.skill.changed` | — | The skill changed during preview. Try again. |
+| `plugin.skill.closing` | 499 | plugin | `error.plugin.skill.closing` | — | The app is closing. Skill download cancelled. |
+| `plugin.skill.confirmation` | 403 | plugin | `error.plugin.skill.confirmation` | — | Preview and confirm the source, license and executable content first. |
+| `plugin.skill.conflict` | 409 | plugin | `error.plugin.skill.conflict` | — | The installation target exists or the preview changed. Nothing was overwritten. |
+| `plugin.skill.disabled` | 403 | plugin | `error.plugin.skill.disabled` | — | This skill is disabled or prevents invocation and cannot be enabled in WittyCode. |
+| `plugin.skill.download` | 503 | plugin | `error.plugin.skill.download` | — | Skill download failed. Check network and repository access. |
+| `plugin.skill.duplicate` | 422 | plugin | `error.plugin.skill.duplicate` | — | The skill archive contains duplicate files. The skill was not installed. |
+| `plugin.skill.exists` | 409 | plugin | `error.plugin.skill.exists` | — | The skill directory already exists. It was not overwritten. |
+| `plugin.skill.expired` | 409 | plugin | `error.plugin.skill.expired` | — | The installation preview expired. Preview and confirm again. |
+| `plugin.skill.installed` | 409 | plugin | `error.plugin.skill.installed` | — | This skill is already installed and enabled. |
+| `plugin.skill.invalid` | 422 | plugin | `error.plugin.skill.invalid` | — | The downloaded skill is invalid. It was not installed. |
+| `plugin.skill.manifest` | 422 | plugin | `error.plugin.skill.manifest` | — | The skill directory has no SKILL.md file. |
+| `plugin.skill.metadata` | 422 | plugin | `error.plugin.skill.metadata` | — | The skill is missing its name or description. |
+| `plugin.skill.missing` | 404 | plugin | `error.plugin.skill.missing` | — | This skill was not found in the official catalog. |
+| `plugin.skill.name` | 400 | plugin | `error.plugin.skill.name` | — | Invalid skill source or name. |
+| `plugin.skill.read` | 503 | plugin | `error.plugin.skill.read` | — | Could not load the official skill catalog. Check your connection and GitHub access limits. |
+| `plugin.skill.size` | 413 | plugin | `error.plugin.skill.size` | — | The skill exceeds the installation limit (1,000 files or 12 MB). |
+| `plugin.skill.source` | 400 | plugin | `error.plugin.skill.source` | — | The skill store uses official public repositories from OpenAI and Anthropic only. |
+| `plugin.skill.unreadable` | 422 | plugin | `error.plugin.skill.unreadable` | — | The existing skill is unreadable or unsafe. It was not enabled. |
+| `plugin.skill.unsafe` | 422 | plugin | `error.plugin.skill.unsafe` | — | The archive contains an unsafe path, link or encrypted file. The skill was not installed. |
+| `plugin.skill.version` | 502 | plugin | `error.plugin.skill.version` | — | The official repository returned an invalid revision. |
+| `plugin.tool.arguments` | 400 | plugin | `error.plugin.tool.arguments` | — | Invalid tool arguments. |
+| `plugin.tool.disabled` | 409 | plugin | `error.plugin.tool.disabled` | — | The connector is disabled. Enable it in Settings → Plugins. |
+| `plugin.tool.document` | 400 | plugin | `error.plugin.tool.document` | — | This file is not a supported text file or Google document. |
+| `plugin.tool.encoding` | 422 | plugin | `error.plugin.tool.encoding` | — | The file is not valid UTF-8 text. |
+| `plugin.tool.file` | 400 | plugin | `error.plugin.tool.file` | — | This location does not contain a small readable text file. |
+| `plugin.tool.missing` | 400 | plugin | `error.plugin.tool.missing` | — | Required tool arguments are missing or have the wrong type. |
+| `plugin.tool.page` | 400 | plugin | `error.plugin.tool.page` | — | GitHub search page must be between 1 and 50. |
+| `plugin.tool.path` | 400 | plugin | `error.plugin.tool.path` | — | Use a path relative to the repository root. |
+| `plugin.tool.request` | 502 | plugin | `error.plugin.tool.request` | status | Connector request failed (HTTP {status}). Check account permissions, API access and arguments. |
+| `plugin.tool.unknown` | 400 | plugin | `error.plugin.tool.unknown` | — | Unknown connector tool or invalid arguments. |
+| `rules.changed` | 409 | rules | `error.rules.changed` | — | Another program changed the file. Reload it before saving. |
+| `rules.content` | 413 | rules | `error.rules.content` | — | Rules must not exceed 32 KiB. |
+| `rules.encoding` | 422 | rules | `error.rules.encoding` | — | The rules file must be UTF-8 or UTF-16 with a BOM. The original was not converted. |
+| `rules.link` | 403 | rules | `error.rules.link` | — | The rules file path contains a link. No changes were made. |
+| `rules.local` | 400 | rules | `error.rules.local` | — | Rules files must be local. |
+| `rules.read` | 507 | rules | `error.rules.read` | — | Could not read the rules file. Check permissions. |
+| `rules.save_size` | 413 | rules | `error.rules.save_size` | — | The saved rules file must not exceed 32 KiB. |
+| `rules.size` | 413 | rules | `error.rules.size` | — | The rules file exceeds 32 KiB or is not a regular file. |
+| `rules.write` | 507 | rules | `error.rules.write` | — | Could not save the rules file. Check permissions. |
+| `tool.arguments` | 400 | tool | `error.tool.arguments` | — | Check the tool arguments and try again. |
+| `tool.cancelled` | 499 | tool | `error.tool.cancelled` | — | Tool execution was stopped. |
+| `tool.conflict` | 409 | tool | `error.tool.conflict` | — | The file or selection has changed. Read it again before editing. |
+| `tool.denied` | 403 | tool | `error.tool.denied` | — | The tool does not have permission for this operation. |
+| `tool.failed` | 500 | tool | `error.tool.failed` | — | The tool failed to complete. |
+| `tool.format` | 400 | tool | `error.tool.format` | — | The file type or encoding does not match the operation. |
+| `tool.io` | 507 | tool | `error.tool.io` | — | The tool could not access local storage. |
+| `tool.not_found` | 404 | tool | `error.tool.not_found` | — | The requested file or folder was not found. |
+| `tool.output.integrity` | 422 | tool | `error.tool.output.integrity` | — | The retained output failed verification. |
+| `tool.output.unavailable` | 404 | tool | `error.tool.output.unavailable` | — | The retained output is unavailable. |
+| `tool.timeout` | 408 | tool | `error.tool.timeout` | — | The tool did not finish in time. |
+| `tool.too_large` | 413 | tool | `error.tool.too_large` | — | The input exceeds the size this tool can process. |
+| `tool.unavailable` | 503 | tool | `error.tool.unavailable` | — | The tool could not start. |

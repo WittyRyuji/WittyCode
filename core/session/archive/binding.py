@@ -91,18 +91,18 @@ class ArchiveBinding:
             if any(not isinstance(index, int) or index < 0 for index in indices) or len(
                 set(indices)
             ) != len(indices):
-                raise ArchiveError("Ambiguous controller event position in the session archive.")
+                raise ArchiveError("archive.ambiguous")
             if indices != list(range(len(indices))):
-                raise ArchiveError("The session archive has a gap in its event log.")
+                raise ArchiveError("archive.gap")
             self._ids = [record_id for _, record_id in rows]
         return self._ids
 
     def sync(self, items: Sequence[dict], turns: Sequence[Any]) -> None:
         if self.instance is None:
-            raise ArchiveError("Cannot archive a controller without an authorised instance.")
+            raise ArchiveError("archive.binding")
         ids = self._log_ids()
         if len(ids) > len(items):
-            raise ArchiveError("The active log ends before its archived event boundary.")
+            raise ArchiveError("archive.gap")
         if len(ids) == len(items):
             return
         starts = [turn.start for turn in turns]
@@ -129,7 +129,7 @@ class ArchiveBinding:
             or not 0 <= synthetic <= len(history)
             or len(ids) - start != len(history) - synthetic - int(provisional)
         ):
-            raise ArchiveError("The compaction view does not match the persisted source log.")
+            raise ArchiveError("archive.boundary")
         candidates = tuple(ids[start:])
         records = [
             (
@@ -151,7 +151,7 @@ class ArchiveBinding:
     ) -> None:
         cut = int(entry["upto"]) - pending.start
         if not 0 <= cut <= len(pending.candidates):
-            raise ArchiveError("The summary ends outside the staged snapshot.")
+            raise ArchiveError("archive.boundary")
         self.archive.publish(
             pending.staged, entry, evicted=pending.candidates[:cut], checkpoint=checkpoint
         )
@@ -198,7 +198,7 @@ def adopt_archive(
             handoff.sid,
             handoff.native,
         ):
-            raise ArchiveError("Native handoff does not match the proposed session")
+            raise ArchiveError("archive.handoff")
         archive = SessionArchive.open(meter.root, sid, meter=meter)
         archive.enter("devin", "devin", new.session_id, handoff=handoff.receipt)
         new.archive, new.archive_sid = archive, sid

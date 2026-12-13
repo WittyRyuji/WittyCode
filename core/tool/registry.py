@@ -42,6 +42,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from core.error.base import WittyError
 from core.tool.diffs import FileDiff
 
 if TYPE_CHECKING:
@@ -53,8 +54,15 @@ log = logging.getLogger(__name__)
 THREAD_WAIT_SECONDS = 5.0
 
 
-class ToolError(Exception):
-    """A failure the model can act on: the message becomes the tool result."""
+class ToolError(WittyError):
+    """Tool results give the model repair instructions, never used as desktop diagnostics."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(reason)
+        self.message = message
+
+    def __str__(self) -> str:
+        return self.message
 
 
 STOPPED_NOTHING_WRITTEN = "Stopped by the user; nothing was written."
@@ -90,7 +98,7 @@ class CommitGuard:
         callback it yields records that the write went through, which no later ``stop`` may contradict."""
         with self._lock:
             if self.stopped or abort.is_set():
-                raise ToolError(STOPPED_NOTHING_WRITTEN)
+                raise ToolError("tool.cancelled", STOPPED_NOTHING_WRITTEN)
             self.writing = True
         try:
             yield self._record
@@ -208,7 +216,7 @@ def _coerce(value: Any, schema: Mapping[str, Any]) -> tuple[Any, str | None]:
 def validate_arguments(schema: Mapping[str, Any], args: Any) -> dict[str, Any]:
     """The arguments the handler gets, or a ``ToolError`` naming every problem."""
     if not isinstance(args, Mapping):
-        raise ToolError("The arguments must be a JSON object.")
+        raise ToolError("tool.arguments", "The arguments must be a JSON object.")
     properties = schema.get("properties", {})
     given = {key: value for key, value in args.items() if value is not None}
     problems = [f"'{key}' is required" for key in schema.get("required", ()) if key not in given]
@@ -224,7 +232,7 @@ def validate_arguments(schema: Mapping[str, Any], args: Any) -> dict[str, Any]:
         else:
             result[key] = value
     if problems:
-        raise ToolError("; ".join(problems) + ".")
+        raise ToolError("tool.arguments", "; ".join(problems) + ".")
     return result
 
 
@@ -306,7 +314,9 @@ class ToolRegistry:
         try:
             clean = validate_arguments(entry.spec.parameters, args)
         except ToolError as error:
-            return ToolResult(f"Invalid arguments for {name}: {error}", is_error=True, data=shown)
+            return ToolResult(
+                f"Invalid arguments for {name}: {error.message}", is_error=True, data=shown
+            )
         try:
             if entry.is_async:
                 result = await entry.handler(clean, ctx)
@@ -316,9 +326,10 @@ class ToolRegistry:
                 raise TypeError(f"the handler returned {type(result).__name__}, not a ToolResult")
             result.data = {**shown, **result.data}
         except ToolError as error:
-            return ToolResult(str(error), is_error=True, data=shown)
-        except Exception as error:
-            return ToolResult(
-                f"{name} failed: {type(error).__name__}: {error}", is_error=True, data=shown
-            )
+            return ToolResult(error.message, is_error=True, data=shown)
+        except WittyError as error:
+            return ToolResult(str(error.to_payload()["ErrorMsg"]), is_error=True, data=shown)
+        except Exception:
+            log.exception("Tool handler failed")
+            return ToolResult(f"{name} failed: internal tool error.", is_error=True, data=shown)
         return result

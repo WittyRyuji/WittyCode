@@ -32,7 +32,7 @@ class NativeHandoff:
             and isinstance(self.receipt, str)
             and re.fullmatch(r"[a-f0-9]{32}", self.receipt)
         ):
-            raise ArchiveError("Invalid native handoff evidence")
+            raise ArchiveError("archive.handoff")
 
     def evidence(self) -> dict[str, str]:
         return {"sid": self.sid, "native": self.native, "receipt": self.receipt}
@@ -40,10 +40,10 @@ class NativeHandoff:
     @classmethod
     def require_entry(cls, root: Path, row: str, evidence: object) -> None:
         if not isinstance(evidence, dict):
-            raise ArchiveError("Missing native handoff evidence")
+            raise ArchiveError("archive.handoff")
         saved = cls(*(evidence.get(k) for k in ("sid", "native", "receipt")))
         if row != row_id("devin", saved.native):
-            raise ArchiveError("Native handoff belongs to another saved session")
+            raise ArchiveError("archive.binding")
         manifest = read_manifest(root, saved.sid)
         entry = next(reversed(manifest["timeline"]), None)
         if isinstance(entry, dict) and entry.get("handoff") == saved.receipt:
@@ -59,4 +59,4 @@ class NativeHandoff:
                 and identity in manifest["identities"]
             ):
                 return
-        raise ArchiveError("No committed archive entry for this native handoff")
+        raise ArchiveError("archive.handoff")

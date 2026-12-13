@@ -175,7 +175,7 @@ def test_the_last_volume_number_is_never_passed(
     instance = archive.enter("gpt", CONNECTION, NATIVE)
     for _ in range(2):
         archive.append_event(instance, {"text": "z" * 300})
-    with pytest.raises(ArchiveError, match="no event-log volume left"):
+    with pytest.raises(ArchiveError, match="archive[.]volume_full"):
         archive.append_event(instance, {"text": "z" * 300})
 
 
@@ -399,7 +399,7 @@ def test_a_migration_that_cannot_finish_leaves_the_log_as_it_was(
     assert not (directory / archive_volumes.REPACK).exists()
     assert reopened._log_ids() == binding._log_ids()
     assert reopened.archive.events(binding.instance) == [json.loads(line) for line in original]
-    with pytest.raises(ArchiveError, match="no event-log volume left"):
+    with pytest.raises(ArchiveError, match="archive[.]volume_full"):
         reopened.archive.append_event(binding.instance, {"text": "must not land"})
     assert not (directory / "events.0000.jsonl").exists()
     assert not (directory / "events.0001.jsonl").exists()
@@ -422,11 +422,13 @@ def test_a_missing_volume_is_refused(root: Path) -> None:
     instance = archive.enter("gpt", CONNECTION, NATIVE)
     archive.append_event(instance, {"text": "first"})
     (archive.dir / "gpt" / instance.iid / "events.0003.jsonl").write_text("{}\n", encoding="utf-8")
-    with pytest.raises(ArchiveError, match="missing an event-log volume"):
+    with pytest.raises(ArchiveError, match="archive[.]volume_missing"):
         SessionArchive.open(root, archive.sid).append_event(instance, {"text": "second"})
 
 
-@pytest.mark.parametrize(("indices", "message"), [((0, 0), "Ambiguous"), ((0, 2), "gap")])
+@pytest.mark.parametrize(
+    ("indices", "message"), [((0, 0), "archive.ambiguous"), ((0, 2), "archive.gap")]
+)
 def test_a_controller_log_must_hold_each_item_once(
     root: Path, indices: tuple[int, int], message: str
 ) -> None:
@@ -434,8 +436,9 @@ def test_a_controller_log_must_hold_each_item_once(
     instance = archive.enter("gpt", CONNECTION, NATIVE)
     for index in indices:
         archive.append_event(instance, {"source": NATIVE, "index": index, "item": {}})
-    with pytest.raises(ArchiveError, match=message):
+    with pytest.raises(ArchiveError) as failure:
         _reopen(root, archive.sid)._log_ids()
+    assert failure.value.reason == message and failure.value.code == 422
 
 
 def test_rebuilding_the_index_covers_every_volume(root: Path, small: None) -> None:
@@ -525,7 +528,7 @@ def test_lines_stream_with_their_byte_offsets(tmp_path: Path) -> None:
     path = tmp_path / "log.jsonl"
     path.write_bytes(b"first\r\n\nsecond\nthird")
     assert list(io.iter_lines(path)) == [(0, b"first"), (8, b"second"), (15, b"third")]
-    with pytest.raises(io.ArchiveIOError, match="too large"):
+    with pytest.raises(io.ArchiveIOError, match="archive[.]too_large"):
         list(io.iter_lines(path, line_limit=4))
 
 
@@ -620,7 +623,7 @@ def test_seal_is_charged_at_the_hard_boundary(root: Path, monkeypatch: pytest.Mo
         path.stat().st_size <= archive_volumes.VOLUME_HARD for path in volumes
     )
     before = [path.read_bytes() for path in volumes]
-    with pytest.raises(ArchiveError, match="volume limit"):
+    with pytest.raises(ArchiveError, match="archive[.]volume_limit"):
         archive.append_event(instance, {"text": "大" * archive_volumes.VOLUME_HARD})
     assert [path.read_bytes() for path in archive_volumes.files(directory)] == before
 
@@ -669,7 +672,7 @@ def test_stale_checkpoint_binding_cannot_repeat_a_controller_position(root: Path
     stale = _reopen(root, archive.sid)
     stale.sync([], [])
     writer.sync(_items(1), [])
-    with pytest.raises(ArchiveError, match="Ambiguous"):
+    with pytest.raises(ArchiveError, match="archive[.]ambiguous"):
         stale.sync(_items(2), [])
     assert len(archive.events(writer.instance)) == 1
     _reopen(root, archive.sid).sync(_items(2), [])

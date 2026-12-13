@@ -72,17 +72,18 @@ class OutputStore:
             except FileNotFoundError:
                 continue
             if linked:
-                raise ToolError("Output store links are not allowed.")
+                raise ToolError("tool.denied", "Output store links are not allowed.")
 
     def _path(self, reference: str) -> Path:
         self._safe_root()
         if not isinstance(reference, str) or REFERENCE.fullmatch(reference) is None:
             raise ToolError(
-                "Invalid output reference; use read_output without a reference to list this session's outputs."
+                "tool.arguments",
+                "Invalid output reference; use read_output without a reference to list this session's outputs.",
             )
         path = self.root / (reference + ".txt")
         if path.is_symlink() or path.resolve().parent != self.root.resolve():
-            raise ToolError("Output links outside this session are not allowed.")
+            raise ToolError("tool.denied", "Output links outside this session are not allowed.")
         return path
 
     def put(self, text: str) -> str:
@@ -135,14 +136,20 @@ class OutputStore:
                 data = stream.read(MAX_OUTPUT_BYTES + 1)
         except OSError as error:
             raise ToolError(
-                "Retained output is unavailable; it was not recreated or silently replaced."
+                "tool.output.unavailable",
+                "Retained output is unavailable; it was not recreated or silently replaced.",
             ) from error
         if len(data) > MAX_OUTPUT_BYTES or "o-" + hashlib.sha256(data).hexdigest() != reference:
-            raise ToolError("Retained output failed its integrity check; do not rely on it.")
+            raise ToolError(
+                "tool.output.integrity",
+                "Retained output failed its integrity check; do not rely on it.",
+            )
         try:
             return data.decode("utf-8")
         except UnicodeError as error:
-            raise ToolError("Retained output is not valid text.") from error
+            raise ToolError(
+                "tool.output.integrity", "Retained output is not valid text."
+            ) from error
 
     def expand(self, items: list[dict], *, strict: bool = True) -> list[dict]:
         result = []
@@ -155,7 +162,9 @@ class OutputStore:
             if reference:
                 try:
                     if not isinstance(reference, str) or reference in unavailable:
-                        raise ToolError("Invalid or unavailable output reference.")
+                        raise ToolError(
+                            "tool.arguments", "Invalid or unavailable output reference."
+                        )
                     if reference not in expanded:
                         expanded[reference] = self.read(reference) + "\n" + hint(reference)
                     item = {**item, "output": expanded[reference]}

@@ -178,7 +178,7 @@ def test_a_failed_stage_blocks_the_summary_before_it_is_sent(tmp_path, monkeypat
             engine.plan_directory.windows["gpt-6.1-sol"] = await roomy(controller)
 
             def boom(self: ArchiveBinding, *args: Any, **kwargs: Any) -> Any:
-                raise ArchiveError("injected stage failure")
+                raise ArchiveError("archive.storage")
 
             monkeypatch.setattr(ArchiveBinding, "prepare", boom)
             controller.send_prompt("next question")
@@ -203,7 +203,7 @@ def test_a_failed_publish_aborts_and_keeps_the_old_state(tmp_path, monkeypatch):
             engine.plan_directory.windows["gpt-6.1-sol"] = await roomy(controller)
 
             def boom(self: ArchiveBinding, *args: Any, **kwargs: Any) -> Any:
-                raise ArchiveError("injected publish failure")
+                raise ArchiveError("archive.storage")
 
             monkeypatch.setattr(ArchiveBinding, "publish", boom)
             controller.send_prompt("next question")
@@ -236,7 +236,7 @@ def test_a_broken_archive_blocks_compaction_but_not_the_conversation(tmp_path, m
             engine.plan_directory.windows["gpt-6.1-sol"] = await roomy(controller)
 
             def boom(self: ArchiveBinding, *args: Any, **kwargs: Any) -> Any:
-                raise ArchiveError("injected sync failure")
+                raise ArchiveError("archive.storage")
 
             monkeypatch.setattr(ArchiveBinding, "sync", boom)
             controller.send_prompt("next question")
@@ -509,7 +509,7 @@ def test_a_reopened_session_whose_archive_cannot_be_restored_refuses_to_compact(
             await engine.close(controller)
 
             def boom(*args: Any, **kwargs: Any) -> Any:
-                raise ArchiveError("injected restore failure")
+                raise ArchiveError("archive.storage")
 
             monkeypatch.setattr(ArchiveBinding, "restore", boom)
             reopened = await engine.open_saved(folder, session_id)

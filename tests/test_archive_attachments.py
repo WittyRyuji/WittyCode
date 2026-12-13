@@ -16,6 +16,7 @@ import zipfile
 import pytest
 
 from core.prompt import archive_attachments as archives
+from desktop.ui.service.errors import error_payload
 from core.prompt.attachment import TEXT, Attachment, Rejection
 from core.prompt import attachment as loading
 
@@ -96,7 +97,7 @@ def test_unsafe_archive_paths_are_rejected(name):
     result = loading.load_bytes(
         "paths.zip", zip_bytes([("valid.txt", b"example"), (unsafe, b"information")])
     )
-    assert isinstance(result, Rejection) and "不安全" in result.reason
+    assert isinstance(result, Rejection) and "不安全" in error_payload(result.error)["ErrorMsg"]
 
 
 def test_archive_links_and_ambiguous_names_are_rejected():
@@ -108,26 +109,29 @@ def test_archive_links_and_ambiguous_names_are_rejected():
         ([("notes.txt", b"a"), ("NOTES.TXT", b"b")], "重名"),
     ]:
         result = loading.load_bytes("fixture.zip", zip_bytes(entries))
-        assert isinstance(result, Rejection) and message in result.reason
+        assert isinstance(result, Rejection) and message in error_payload(result.error)["ErrorMsg"]
 
 
 def test_archive_expansion_and_member_limits_are_checked(monkeypatch):
     monkeypatch.setattr(archives, "MAX_EXPANDED", 1024)
     oversized = loading.load_bytes("oversized.zip", zip_bytes([("large.log", b"x" * 1025)]))
-    assert isinstance(oversized, Rejection) and "解包限制" in oversized.reason
+    assert (
+        isinstance(oversized, Rejection)
+        and "解包限制" in error_payload(oversized.error)["ErrorMsg"]
+    )
     monkeypatch.setattr(archives, "MAX_MEMBERS", 1)
     many = loading.load_bytes("many.zip", zip_bytes([("a.log", b"A"), ("b.log", b"B")]))
-    assert isinstance(many, Rejection) and "解包限制" in many.reason
+    assert isinstance(many, Rejection) and "解包限制" in error_payload(many.error)["ErrorMsg"]
 
 
 def test_archive_source_and_text_limits_are_visible(monkeypatch):
     over_text = zip_bytes([("one.log", b"a" * 200), ("two.log", b"b" * 200)])
     monkeypatch.setattr(archives, "MAX_TEXT_BYTES", 300)
     full = loading.load_bytes("logs.zip", over_text)
-    assert isinstance(full, Rejection) and "拆成几个较小" in full.reason
+    assert isinstance(full, Rejection) and "拆成几个较小" in error_payload(full.error)["ErrorMsg"]
     monkeypatch.setattr(archives, "MAX_SOURCE", 50)
     huge = loading.load_bytes("logs.zip", over_text)
-    assert isinstance(huge, Rejection) and "压缩包超过" in huge.reason
+    assert isinstance(huge, Rejection) and "压缩包超过" in error_payload(huge.error)["ErrorMsg"]
 
 
 @pytest.mark.parametrize(
@@ -139,4 +143,4 @@ def test_archive_source_and_text_limits_are_visible(monkeypatch):
 )
 def test_an_unreadable_archive_is_not_an_empty_attachment(data, message):
     result = loading.load_bytes("broken.zip", data)
-    assert isinstance(result, Rejection) and message in result.reason
+    assert isinstance(result, Rejection) and message in error_payload(result.error)["ErrorMsg"]

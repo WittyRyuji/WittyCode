@@ -310,7 +310,7 @@ def test_the_index_is_rebuildable_and_holds_no_bodies(archive: SessionArchive, r
     originals = {path: path.read_bytes() for path in archive.dir.rglob("*") if path.is_file()}
     db.unlink()
     contender = SessionArchive.create(root)
-    with pytest.raises(ArchiveError, match="another session"):
+    with pytest.raises(ArchiveError, match="archive[.]binding"):
         contender.enter("gpt", "conn-a", "n-1")
     assert contender.timeline() == []
     reopened = SessionArchive.open(root, archive.sid)

@@ -30,6 +30,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.error.base import WittyError
 from core.winproc import CREATE_NO_WINDOW
 
 log = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ TREE_CLOSE_SECONDS = (
 LINE_LIMIT = 1 << 24
 
 
-class McpError(Exception):
+class McpError(WittyError):
     """The server could not be started, died, or answered a request with an error."""
 
 
@@ -107,7 +108,7 @@ class McpTool:
 def parse_tools(server: str, raw: Any, *, schema_key: str = "inputSchema") -> list[McpTool]:
     """Validate the untrusted handshake/cache as a unit; never leave a half-updated tool contract."""
     if not isinstance(raw, list):
-        raise McpError("tools/list did not return a tool list")
+        raise McpError("mcp.contract")
     tools: list[McpTool] = []
     seen: set[str] = set()
     for tool in raw:
@@ -117,7 +118,7 @@ def parse_tools(server: str, raw: Any, *, schema_key: str = "inputSchema") -> li
             or not tool["name"]
             or tool["name"] in seen
         ):
-            raise McpError("tools/list contains an invalid or duplicate tool name")
+            raise McpError("mcp.contract")
         schema = tool.get(schema_key, {"type": "object", "properties": {}})
         annotations = tool.get("annotations") or {}
         description = tool.get("description") or ""
@@ -126,7 +127,7 @@ def parse_tools(server: str, raw: Any, *, schema_key: str = "inputSchema") -> li
             or not isinstance(annotations, Mapping)
             or not isinstance(description, str)
         ):
-            raise McpError("tools/list contains an invalid tool contract")
+            raise McpError("mcp.contract")
         seen.add(tool["name"])
         tools.append(McpTool(server, tool["name"], description, dict(schema), dict(annotations)))
     return tools
@@ -198,7 +199,12 @@ class McpClient:
                 **kwargs,
             )
         except OSError as error:
-            raise McpError(f"{self.name}: cannot start {self.command}: {error}") from error
+            reason = "mcp.start"
+            if isinstance(error, FileNotFoundError):
+                reason = "mcp.start_missing"
+            elif isinstance(error, PermissionError):
+                reason = "mcp.start_denied"
+            raise McpError(reason, detail={"errno": error.errno}, sent="no") from error
         self.stderr_tail = ""
         self._reader = asyncio.ensure_future(self._read())
         self._stderr_reader = asyncio.create_task(self._read_stderr())
@@ -222,7 +228,7 @@ class McpClient:
                 while True:
                     listed = await self._request("tools/list", {"cursor": cursor} if cursor else {})
                     if not isinstance(listed, Mapping) or not isinstance(listed.get("tools"), list):
-                        raise McpError("tools/list did not return a tool list")
+                        raise McpError("mcp.contract")
                     listed_tools.extend(listed["tools"])
                     cursor = listed.get("nextCursor")
                     if not cursor:
@@ -233,14 +239,16 @@ class McpClient:
                         or len(seen) >= 100
                         or len(listed_tools) > 10000
                     ):
-                        raise McpError("tools/list pagination did not terminate within the limit")
+                        raise McpError("mcp.pagination")
                     seen.add(cursor)
                 parsed = parse_tools(self.name, listed_tools)
         except BaseException as error:
             await self.close()
-            if isinstance(error, asyncio.CancelledError):
-                raise
-            raise McpError(f"{self.name}: {error or 'timed out starting'}") from error
+            if isinstance(error, TimeoutError):
+                raise McpError("mcp.timeout") from error
+            if isinstance(error, McpError) and error.reason == "mcp.disconnected":
+                raise McpError("mcp.start_exited", detail=error.detail, sent=error.sent) from error
+            raise
         self.tools = parsed
         self.instructions = instructions
 
@@ -255,7 +263,7 @@ class McpClient:
         except TimeoutError:
             return McpResult(f"The tool {tool} did not answer within {timeout:.0f} seconds.", True)
         except McpError as error:
-            return McpResult(f"The tool {tool} failed: {error}", True)
+            return McpResult(f"The tool {tool} failed: {error.to_payload()['ErrorMsg']}", True)
         content = answer.get("content") if isinstance(answer, Mapping) else None
         parts: list[str] = []
         for part in content or ():
@@ -325,7 +333,7 @@ class McpClient:
             stderr_reader.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await stderr_reader
-        self._fail_pending("closed")
+        self._fail_pending("mcp.closed")
 
     async def _read_stderr(self) -> None:
         process = self._process
@@ -338,7 +346,7 @@ class McpClient:
     async def _send(self, message: Mapping[str, Any]) -> None:
         process = self._process
         if process is None or process.stdin is None or self._dead:
-            raise McpError(self._dead or "not running")
+            raise McpError(self._dead or "mcp.closed", sent="no")
         try:
             process.stdin.write(
                 (json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode(
@@ -347,7 +355,7 @@ class McpClient:
             )
             await process.stdin.drain()
         except (OSError, ConnectionError) as error:
-            raise McpError(f"the server is gone: {error}") from error
+            raise McpError("mcp.disconnected", detail={"errno": error.errno}) from error
 
     async def _request(self, method: str, params: Mapping[str, Any]) -> Any:
         self._next += 1
@@ -389,7 +397,7 @@ class McpClient:
                 try:
                     message = json.loads(line.decode("utf-8", "replace"))
                 except ValueError:
-                    log.warning("%s sent something that is not JSON: %.200r", self.name, line)
+                    log.warning("MCP server sent invalid JSON")
                     continue
                 if isinstance(message, Mapping):
                     await self._dispatch(message)
@@ -397,7 +405,7 @@ class McpClient:
             raise
         except Exception:
             log.exception("reading from %s failed", self.name)
-        self._fail_pending("the server exited")
+        self._fail_pending("mcp.disconnected")
 
     async def _dispatch(self, message: Mapping[str, Any]) -> None:
         method, identifier = message.get("method"), message.get("id")
@@ -421,7 +429,9 @@ class McpClient:
             return
         error = message.get("error")
         if isinstance(error, Mapping):
-            future.set_exception(McpError(str(error.get("message") or error)))
+            future.set_exception(
+                McpError("mcp.rpc", sent="yes", detail={"status": error.get("code")})
+            )
         else:
             future.set_result(message.get("result"))
 

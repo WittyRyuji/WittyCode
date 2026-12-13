@@ -124,7 +124,7 @@ def test_broken_mcp_launch_definition_does_not_block_the_model(tmp_path):
         from core.extension.local_sources import ConnectionError
 
         def broken(ctl):
-            raise ConnectionError("missing demo environment variable")
+            raise ConnectionError("connection.variable", params={"variable": "DEMO"})
 
         with FakeResponses() as fake:
             fake.script(say("ok"))
@@ -242,7 +242,7 @@ def test_goal_does_not_declare_success_when_stop_hook_rejects_it(tmp_path):
         class Hooks(ConnectionStore):
             async def hooks(self, event, *args):
                 if event == "Stop":
-                    raise ConnectionError("blocked")
+                    raise ConnectionError("connection.hook_denied")
                 return ""
 
         core, plan, events, _, engine = await ready_core(tmp_path)

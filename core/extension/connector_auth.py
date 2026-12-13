@@ -67,7 +67,7 @@ def _token_response(value, *, previous=None, default_expires=3600):
         or not _credential(value.get("access_token"))
         or str(value.get("token_type", "bearer")).lower() != "bearer"
     ):
-        raise PluginError("服务没有返回有效的 Bearer 授权，请检查 OAuth 客户端配置。")
+        raise PluginError("plugin.auth.bearer")
     refresh = value.get("refresh_token") or (previous or {}).get("refresh_token", "")
     expires = value.get("expires_in", default_expires)
     if (
@@ -76,7 +76,7 @@ def _token_response(value, *, previous=None, default_expires=3600):
         or not math.isfinite(expires)
         or not 0 <= expires <= 366 * 86400
     ):
-        raise PluginError("服务返回的授权凭据或有效期不合法。")
+        raise PluginError("plugin.auth.invalid")
     return {
         "access_token": value["access_token"],
         "refresh_token": refresh,
@@ -90,7 +90,7 @@ def _read(file: Path, default):
     except FileNotFoundError:
         return default
     except (OSError, ValueError) as error:
-        raise PluginError("插件账号配置不可读，未覆盖原文件。") from error
+        raise PluginError("plugin.auth.config") from error
 
 
 def _write(file: Path, data):
@@ -108,9 +108,7 @@ def _crypt(data: bytes, *, decrypt=False) -> bytes:
     try:
         return secret_protection.crypt(data, decrypt=decrypt)
     except secret_protection.ProtectionError:
-        raise PluginError(
-            "无法使用 Windows DPAPI 读取或保护账号凭据，请使用原 Windows 用户重新授权。"
-        ) from None
+        raise PluginError("plugin.auth.protection") from None
 
 
 class TokenStore:
@@ -120,10 +118,10 @@ class TokenStore:
     def load(self, provider):
         raw = _read(self.file, {})
         if not isinstance(raw, dict):
-            raise PluginError("账号凭据文件损坏，未覆盖。")
+            raise PluginError("plugin.auth.storage")
         record = raw.get(provider, {})
         if not isinstance(record, dict):
-            raise PluginError("账号配置损坏，未覆盖。")
+            raise PluginError("plugin.auth.account")
         value = record.get("credentials")
         if value is None:
             return None
@@ -148,7 +146,7 @@ class TokenStore:
                 raise ValueError()
             return token
         except (ValueError, TypeError, UnicodeError) as error:
-            raise PluginError("账号凭据损坏，请重新授权。") from error
+            raise PluginError("plugin.auth.damaged") from error
 
     def save(self, provider, token, *, valid=None, activate=False):
         with _credential_lock(self.file):
@@ -157,7 +155,7 @@ class TokenStore:
     def _save(self, provider, token, *, valid=None, activate=False):
         raw = _read(self.file, {})
         if not isinstance(raw, dict) or not isinstance(raw.get(provider, {}), dict):
-            raise PluginError("账号凭据文件损坏，未覆盖。")
+            raise PluginError("plugin.auth.storage")
         record = raw.setdefault(provider, {})
         before = {"credentials": record.get("credentials"), "enabled": record.get("enabled", False)}
         if token is None:
@@ -169,7 +167,7 @@ class TokenStore:
         if activate:
             record["enabled"] = True
         if valid is not None and not valid():
-            raise PluginError("授权已取消。")
+            raise PluginError("plugin.auth.cancelled")
         _write(self.file, raw)
         return before, record.get("credentials")
 
@@ -209,7 +207,7 @@ class OAuthFlow:
 
             def stop():
                 if not self.callback.done():
-                    self.callback.set_exception(PluginError("授权已取消。"))
+                    self.callback.set_exception(PluginError("plugin.auth.cancelled"))
                 if self._pending is not None:
                     self._pending.cancel()
 
@@ -235,7 +233,7 @@ class OAuthFlow:
                 and not self.callback.done()
             ):
                 if query.get("error"):
-                    self.callback.set_exception(PluginError("账号授权未完成或已被拒绝。"))
+                    self.callback.set_exception(PluginError("plugin.auth.incomplete"))
                 elif query.get("code") and len(query["code"][0]) <= 4096:
                     self.callback.set_result(query["code"][0])
                     status, message = (
@@ -263,7 +261,7 @@ class OAuthFlow:
 
     async def run(self):
         if self.cancelled:
-            raise PluginError("授权已取消。")
+            raise PluginError("plugin.auth.cancelled")
         definition = PROVIDERS[self.provider]
         self.callback = asyncio.get_running_loop().create_future()
         try:
@@ -276,8 +274,8 @@ class OAuthFlow:
             else:
                 self.callback.cancel()
             if self.cancelled:
-                raise PluginError("授权已取消。") from None
-            raise PluginError("授权回调端口不可用，请更改端口或关闭占用该端口的程序。") from error
+                raise PluginError("plugin.auth.cancelled") from None
+            raise PluginError("plugin.auth.port_busy") from error
         port = server.sockets[0].getsockname()[1]
         redirect = f"http://127.0.0.1:{port}{definition['callbackPath']}"
         challenge = (
@@ -298,12 +296,12 @@ class OAuthFlow:
             params.update(access_type="offline", prompt="consent")
         try:
             if self.cancelled:
-                raise PluginError("授权已取消。")
+                raise PluginError("plugin.auth.cancelled")
             self.open_browser(definition["authorize"] + "?" + urllib.parse.urlencode(params))
             try:
                 code = await asyncio.wait_for(self.callback, 300)
             except TimeoutError as error:
-                raise PluginError("账号授权超时，请重试。") from error
+                raise PluginError("plugin.auth.timeout") from error
             form = {
                 "grant_type": "authorization_code",
                 "code": code,
@@ -315,23 +313,23 @@ class OAuthFlow:
             if variable:
                 secret = os.environ.get(variable)
                 if not secret:
-                    raise PluginError("客户端密钥环境变量尚未设置，请设置后重试。")
+                    raise PluginError("plugin.auth.secret_missing")
                 form["client_secret"] = secret
             if self.cancelled:
-                raise PluginError("授权已取消。")
+                raise PluginError("plugin.auth.cancelled")
             task = asyncio.create_task(self.http.request("POST", definition["token"], form=form))
             self._pending = task
             try:
                 token = checked_json(await task)
             except asyncio.CancelledError:
                 if self.cancelled:
-                    raise PluginError("授权已取消。") from None
+                    raise PluginError("plugin.auth.cancelled") from None
                 raise
             finally:
                 if self._pending is task:
                     self._pending = None
             if self.cancelled:
-                raise PluginError("授权已取消。")
+                raise PluginError("plugin.auth.cancelled")
             return _token_response(token, default_expires=0 if self.provider == "github" else 3600)
         finally:
             server.close()
@@ -370,32 +368,32 @@ class GitHubDeviceFlow:
 
     async def _request(self, url, form):
         if self.cancelled:
-            raise PluginError("授权已取消。")
+            raise PluginError("plugin.auth.cancelled")
         task = asyncio.create_task(self.http.request("POST", url, form=form))
         self._pending = task
         try:
             return checked_json(await task)
         except asyncio.CancelledError:
             if self.cancelled:
-                raise PluginError("授权已取消。") from None
+                raise PluginError("plugin.auth.cancelled") from None
             raise
         finally:
             self._pending = None
 
     async def _pause(self, seconds):
         if self.cancelled:
-            raise PluginError("授权已取消。")
+            raise PluginError("plugin.auth.cancelled")
         try:
             await asyncio.wait_for(self._cancel.wait(), seconds)
         except TimeoutError:
             return
-        raise PluginError("授权已取消。")
+        raise PluginError("plugin.auth.cancelled")
 
     async def run(self):
         self._loop = asyncio.get_running_loop()
         self._cancel = asyncio.Event()
         if self.cancelled:
-            raise PluginError("授权已取消。")
+            raise PluginError("plugin.auth.cancelled")
         definition = PROVIDERS["github"]
         device = await self._request(
             "https://github.com/login/device/code",
@@ -405,9 +403,9 @@ class GitHubDeviceFlow:
             },
         )
         if self.cancelled:
-            raise PluginError("授权已取消。")
+            raise PluginError("plugin.auth.cancelled")
         if not isinstance(device, dict):
-            raise PluginError("GitHub 未返回有效的设备授权信息。")
+            raise PluginError("plugin.auth.device_missing")
         code, user = device.get("device_code"), device.get("user_code")
         expires, interval = device.get("expires_in"), device.get("interval", 5)
         if (
@@ -420,21 +418,21 @@ class GitHubDeviceFlow:
             or type(interval) is not int
             or not 1 <= interval <= 60
         ):
-            raise PluginError("GitHub 返回的设备授权信息不合法。")
+            raise PluginError("plugin.auth.device_invalid")
         deadline = time.monotonic() + expires
         self.user_code = user
         self.open_browser("https://github.com/login/device")
         while True:
             if self.cancelled:
-                raise PluginError("授权已取消。")
+                raise PluginError("plugin.auth.cancelled")
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise PluginError("设备授权已过期，请重试。")
+                raise PluginError("plugin.auth.device_expired")
             await self._pause(min(interval, remaining))
             if self.cancelled:
-                raise PluginError("授权已取消。")
+                raise PluginError("plugin.auth.cancelled")
             if time.monotonic() >= deadline:
-                raise PluginError("设备授权已过期，请重试。")
+                raise PluginError("plugin.auth.device_expired")
             response = await self._request(
                 definition["token"],
                 {
@@ -444,7 +442,7 @@ class GitHubDeviceFlow:
                 },
             )
             if self.cancelled:
-                raise PluginError("授权已取消。")
+                raise PluginError("plugin.auth.cancelled")
             error = response.get("error") if isinstance(response, dict) else None
             if error == "authorization_pending":
                 continue
@@ -452,11 +450,11 @@ class GitHubDeviceFlow:
                 interval += 5
                 continue
             if error == "access_denied":
-                raise PluginError("账号授权已被拒绝。")
+                raise PluginError("plugin.auth.denied")
             if error == "expired_token":
-                raise PluginError("设备授权已过期，请重试。")
+                raise PluginError("plugin.auth.device_expired")
             if error:
-                raise PluginError("GitHub 设备授权失败，请重试。")
+                raise PluginError("plugin.auth.device_failed")
             return _token_response(response, default_expires=0)
 
 
@@ -472,13 +470,13 @@ class ConnectorStore:
 
     def config(self, provider):
         if not isinstance(provider, str) or provider not in PROVIDERS:
-            raise PluginError("没有这种内置连接器。")
+            raise PluginError("plugin.auth.missing")
         raw = _read(self.file, {})
         if not isinstance(raw, dict):
-            raise PluginError("连接器配置损坏，未覆盖。")
+            raise PluginError("plugin.auth.config_damaged")
         stored = raw.get(provider, {})
         if not isinstance(stored, dict):
-            raise PluginError("连接器客户端配置损坏，未覆盖。")
+            raise PluginError("plugin.auth.client_damaged")
         defaults = {
             "clientId": "",
             "clientSecretEnv": "",
@@ -520,26 +518,26 @@ class ConnectorStore:
             "port",
             "enabled",
         }:
-            raise PluginError("连接器配置不合法。")
+            raise PluginError("plugin.auth.connector")
         value = {**before, **config}
         if (
             not isinstance(value["clientId"], str)
             or len(value["clientId"]) > 256
             or any(ord(c) < 33 or ord(c) > 126 for c in value["clientId"])
         ):
-            raise PluginError("Client ID 不合法。")
+            raise PluginError("plugin.auth.client")
         variable = value["clientSecretEnv"]
         if not isinstance(variable, str) or variable and not VARIABLE.fullmatch(variable):
-            raise PluginError("客户端密钥只填写环境变量名称，不填写密钥正文。")
+            raise PluginError("plugin.auth.secret_name")
         if (
             type(value["port"]) is not int
             or not 1024 <= value["port"] <= 65535
             or type(value["enabled"]) is not bool
         ):
-            raise PluginError("授权端口必须为 1024–65535，启用状态必须为布尔值。")
+            raise PluginError("plugin.auth.port")
         changed = any(before[k] != value[k] for k in ("clientId", "clientSecretEnv", "port"))
         if provider in self.flows and changed:
-            raise PluginError("请先取消正在进行的授权，再修改客户端配置。")
+            raise PluginError("plugin.auth.editing")
         if config.get("enabled") is False:
             self.cancel(provider)
         raw = _read(self.file, {})
@@ -552,7 +550,7 @@ class ConnectorStore:
     async def login(self, provider, open_browser):
         config = self.config(provider)
         if provider in self.flows:
-            raise PluginError("这个连接器正在等待浏览器授权。")
+            raise PluginError("plugin.auth.pending")
         published = connector_clients.client_id(provider)
         if published:
             # New installations use the publisher's public identity, not an old user-supplied client or its secret.
@@ -563,9 +561,9 @@ class ConnectorStore:
                 "port": 0 if provider == "google-workspace" else config["port"],
             }
         if not config["clientId"]:
-            raise PluginError("此连接器暂不可用：WittyCode 尚未完成服务方应用注册。")
+            raise PluginError("plugin.auth.registration")
         if config["clientSecretEnv"] and not os.environ.get(config["clientSecretEnv"]):
-            raise PluginError("原有客户端密钥环境变量尚未设置，请等待 WittyCode 完成应用注册。")
+            raise PluginError("plugin.auth.registration_secret")
         flow = (
             GitHubDeviceFlow(config, self.http, open_browser)
             if provider == "github" and not config["clientSecretEnv"]
@@ -575,14 +573,14 @@ class ConnectorStore:
         try:
             token = await flow.run()
             if flow.cancelled:
-                raise PluginError("授权已取消。")
+                raise PluginError("plugin.auth.cancelled")
             token.update(client_id=config["clientId"], client_secret_env=config["clientSecretEnv"])
             before, expected = await asyncio.to_thread(
                 self.tokens.save, provider, token, valid=lambda: not flow.cancelled, activate=True
             )
             if flow.cancelled:
                 await asyncio.to_thread(self.tokens.restore, provider, before, expected)
-                raise PluginError("授权已取消。")
+                raise PluginError("plugin.auth.cancelled")
         except BaseException:
             flow.cancel()
             raise
@@ -639,19 +637,19 @@ class ConnectorStore:
         with _credential_lock(self.tokens.file):
             token = self.tokens.load(provider)
             if token is None:
-                raise PluginError("请先在设置 → 插件中授权这个连接器。")
+                raise PluginError("plugin.auth.required")
             if not token.get("expires_at") or token["expires_at"] > time.time() + 60:
                 return token["access_token"]
             config = self.config(provider)
             if not token.get("refresh_token"):
-                raise PluginError("账号授权已过期，请重新连接。")
+                raise PluginError("plugin.auth.expired")
             client_id = (
                 token.get("client_id")
                 or config["clientId"]
                 or connector_clients.client_id(provider)
             )
             if not client_id:
-                raise PluginError("账号对应的应用身份不可用，请重新连接。")
+                raise PluginError("plugin.auth.identity")
             form = {
                 "grant_type": "refresh_token",
                 "refresh_token": token["refresh_token"],
@@ -661,7 +659,7 @@ class ConnectorStore:
             if variable:
                 secret = os.environ.get(variable)
                 if not secret:
-                    raise PluginError("刷新授权需要的客户端密钥环境变量尚未设置。")
+                    raise PluginError("plugin.auth.refresh_secret")
                 form["client_secret"] = secret
             refreshed = checked_json(
                 asyncio.run(self.http.request("POST", PROVIDERS[provider]["token"], form=form))

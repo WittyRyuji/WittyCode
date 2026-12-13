@@ -137,7 +137,7 @@ M = [
     # ---- from the suggestions of before
     ("review: moved suggestions are taken for refused", REVIEW, "        proposals.discard(proposal.id)\n        moved += 1\n", "        proposals.dismiss(proposal.id)\n        moved += 1\n"),
     ("review: what the user refused before is forgotten", REVIEW, "    review.remember(proposals.dismissed())\n", ""),
-    ("review: a full memory loses the suggestion", REVIEW, "            if rejected.code in (\"limit\", \"busy\"):\n                continue  # (it can move another time)\n", ""),
+    ("review: a full memory loses the suggestion", REVIEW, "            if rejected.reason in (\"memory.limit\", \"memory.busy\"):\n                continue  # (it can move another time)\n", ""),
     ("review: a move that stopped half way is not finished", REVIEW, "            entry = found  # (written by a move that stopped half way)\n", "            proposals.discard(proposal.id)\n            continue\n"),
     ("review: a moved suggestion is sure", REVIEW, "score=combined(0.5, learned, ready), llm=0.5, learned=learned,", "score=0.9, llm=0.9, learned=learned,"),
     # ---- the curator writes
@@ -181,12 +181,12 @@ M = [
     ("bridge: the application is unknown", BRIDGE, "        if by == APP:\n            return {\"kind\": \"app\"}\n", ""),
     ("bridge: the badge counts a review that is not due", BRIDGE, "            state[\"pending\"] = status.pending if status.due else 0\n", "            state[\"pending\"] = status.pending\n"),
     ("bridge: review mode is ignored", BRIDGE, "        if self.review_mode:\n", "        if False:\n"),
-    ("bridge: a note may be kept and dropped at once", BRIDGE, "        if set(keep) & set(drop):\n            raise MemoryRejected(\"bad_request\", \"A note cannot be kept and dropped at once.\")\n", ""),
+    ("bridge: a note may be kept and dropped at once", BRIDGE, "        if set(keep) & set(drop):\n            raise MemoryRejected(\"memory.bad_request\", \"A note cannot be kept and dropped at once.\")\n", ""),
     ("bridge: any field can be changed", BRIDGE, "            if key not in _EDITABLE:\n", "            if False:\n"),
     ("bridge: tags may be anything", BRIDGE, "            if key == \"tags\" and not (isinstance(field, list) and all(isinstance(tag, str) for tag in field)):\n", "            if False:\n"),
     ("bridge: a title may be a number", BRIDGE, "            if key != \"tags\" and not isinstance(field, str):\n", "            if False:\n"),
     ("bridge: ids may be anything in a list", BRIDGE, "    if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):\n", "    if not isinstance(value, list):\n"),
-    ("bridge: the edits may be anything", BRIDGE, "    if not isinstance(value, Mapping):\n        raise MemoryRejected(\"bad_request\", \"edits must map note ids to changes.\")\n", ""),
+    ("bridge: the edits may be anything", BRIDGE, "    if not isinstance(value, Mapping):\n        raise MemoryRejected(\"memory.bad_request\", \"edits must map note ids to changes.\")\n", ""),
     ("bridge: the size of a batch is not checked", BRIDGE, "        if isinstance(size, bool) or not isinstance(size, int) or not 1 <= size <= REVIEW_SIZE:\n", "        if False:\n"),
     ("bridge: the score is not rounded", BRIDGE, "        score = round(item.score, 2)\n", "        score = item.score\n"),
     ("bridge: the suggestion goes the other way", BRIDGE, "            \"suggestKeep\": score >= 0.5,\n", "            \"suggestKeep\": score < 0.5,\n"),

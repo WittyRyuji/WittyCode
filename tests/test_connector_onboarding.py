@@ -18,6 +18,8 @@ import urllib.parse
 
 import pytest
 
+from desktop.ui.service.errors import error_payload
+
 from core.http_response import HttpResponse
 from core.extension import connector_auth, connector_clients
 from core.extension.connector_auth import ConnectorStore
@@ -59,8 +61,12 @@ def test_missing_publisher_identity_is_explained_without_opening_or_network(tmp_
         store = ConnectorStore(tmp_path, http=http)
         assert all(not row["available"] for row in store.views())
         for provider in ("github", "google-workspace"):
-            with pytest.raises(PluginError, match="注册|暂不可用"):
+            with pytest.raises(PluginError) as caught:
                 await store.login(provider, lambda url: pytest.fail("no browser should open"))
+            assert (
+                "注册" in error_payload(caught.value)["ErrorMsg"]
+                or "暂不可用" in error_payload(caught.value)["ErrorMsg"]
+            )
         assert not http.calls and not store.file.exists()
 
     asyncio.run(scenario())
@@ -130,8 +136,9 @@ def test_github_obeys_slow_down_without_exposing_provider_error_details(tmp_path
             waits.append(seconds)
 
         monkeypatch.setattr(connector_auth.GitHubDeviceFlow, "_pause", pause)
-        with pytest.raises(PluginError, match="拒绝"):
+        with pytest.raises(PluginError) as caught:
             await store.login("github", lambda url: None)
+        assert "拒绝" in error_payload(caught.value)["ErrorMsg"]
         assert waits == [5, 10]
 
     asyncio.run(scenario())
@@ -160,8 +167,9 @@ def test_cancelling_github_during_a_network_request_does_not_save_or_wait(
         work = asyncio.create_task(store.login("github", lambda url: None))
         await asyncio.wait_for(entered.wait(), 1)
         store.cancel("github")
-        with pytest.raises(PluginError, match="取消"):
+        with pytest.raises(PluginError) as caught:
             await asyncio.wait_for(work, 1)
+        assert "取消" in error_payload(caught.value)["ErrorMsg"]
         assert not store.flows and not store.file.exists()
 
     asyncio.run(scenario())
@@ -170,9 +178,12 @@ def test_cancelling_github_during_a_network_request_does_not_save_or_wait(
 @pytest.mark.parametrize(
     "answers,expected",
     [
-        ([{"error": "access_denied"}], "拒绝"),
-        ([{"error": "expired_token"}], "过期"),
-        ([{"error": "unexpected", "error_description": "private demo detail"}], "失败"),
+        ([{"error": "access_denied"}], "plugin.auth.denied"),
+        ([{"error": "expired_token"}], "plugin.auth.device_expired"),
+        (
+            [{"error": "unexpected", "error_description": "private demo detail"}],
+            "plugin.auth.device_failed",
+        ),
     ],
 )
 def test_device_denial_or_expiry_never_stores_credentials(tmp_path, monkeypatch, answers, expected):
@@ -185,9 +196,10 @@ def test_device_denial_or_expiry_never_stores_credentials(tmp_path, monkeypatch,
             pass
 
         monkeypatch.setattr(connector_auth.GitHubDeviceFlow, "_pause", pause)
-        with pytest.raises(PluginError, match=expected) as error:
+        with pytest.raises(PluginError) as error:
             await store.login("github", lambda url: None)
-        assert "private demo detail" not in str(error.value)
+        assert error.value.reason == expected
+        assert "private demo detail" not in str(error.value.to_payload())
         assert not store.file.exists() and not store.flows
 
     asyncio.run(scenario())
@@ -208,8 +220,9 @@ def test_device_authorization_rejects_untrusted_verification_url_and_cancels_pro
         def browser(url):
             store.cancel("github")
 
-        with pytest.raises(PluginError, match="取消"):
+        with pytest.raises(PluginError) as caught:
             await asyncio.wait_for(store.login("github", browser), timeout=1)
+        assert "取消" in error_payload(caught.value)["ErrorMsg"]
         assert not store.flows and not store.file.exists()
 
     asyncio.run(scenario())
@@ -236,8 +249,9 @@ def test_google_cancel_before_callback_server_is_ready_does_not_open_browser(tmp
             await asyncio.wait_for(started.wait(), 2)
             store.cancel("google-workspace")
             release.set()
-            with pytest.raises(PluginError, match="取消"):
+            with pytest.raises(PluginError) as caught:
                 await asyncio.wait_for(work, 2)
+            assert "取消" in error_payload(caught.value)["ErrorMsg"]
             assert not opened and not store.flows and not store.file.exists()
         finally:
             release.set()
@@ -268,8 +282,9 @@ def test_google_cancel_during_token_exchange_returns_promptly_without_saving(tmp
         try:
             await asyncio.wait_for(entered.wait(), 2)
             store.cancel("google-workspace")
-            with pytest.raises(PluginError, match="取消"):
+            with pytest.raises(PluginError) as caught:
                 await asyncio.wait_for(work, 1)
+            assert "取消" in error_payload(caught.value)["ErrorMsg"]
             assert not store.flows and not store.file.exists()
         finally:
             release.set()

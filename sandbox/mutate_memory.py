@@ -62,7 +62,7 @@ M = [
     ("store: an index out of step is trusted", STORE, "if version is None or version[0] != INDEX_VERSION or files != rows:", "if version is None or version[0] != INDEX_VERSION:"),
     ("store: any number of tags", STORE, "    return tuple(out[:MAX_TAGS])", "    return tuple(out)"),
     ("store: any kind", STORE, "        if kind not in KINDS:", "        if False:"),
-    ("store: a project note without a project", STORE, '        if scope == "project" and not project:\n            raise MemoryRejected("bad_scope", "A project memory needs a project.")\n        secret', '        if False:\n            raise MemoryRejected("bad_scope", "A project memory needs a project.")\n        secret'),
+    ("store: a project note without a project", STORE, '        if scope == "project" and not project:\n            raise MemoryRejected("memory.bad_scope", "A project memory needs a project.")\n        secret', '        if False:\n            raise MemoryRejected("memory.bad_scope", "A project memory needs a project.")\n        secret'),
     ("store: a note outside the asker's project can be read", STORE, "        if not self._visible(entry, project):", "        if False:"),
     # ------------------------------------------------------------------ secrets
     ("safety: sk- keys pass", SAFE, '    ("an API key (sk-…)", re.compile(r"\\bsk-[A-Za-z0-9_\\-]{16,}")),\n', ""),

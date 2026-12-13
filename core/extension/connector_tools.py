@@ -106,7 +106,7 @@ def _part(value):
         or len(value) > 2000
         or any(c in value for c in ("\x00", "\r", "\n"))
     ):
-        raise PluginError("工具参数不合法。")
+        raise PluginError("plugin.tool.arguments")
     return urllib.parse.quote(value, safe="")
 
 
@@ -148,7 +148,7 @@ class ConnectorTools:
 
     async def request(self, host, path, params=None, *, text=False):
         if not self.store.config(self.provider)["enabled"]:
-            raise PluginError("连接器已停用，请在设置 → 插件中启用。")
+            raise PluginError("plugin.tool.disabled")
         token = await self.store.access_token(self.provider)
         headers = {"Authorization": "Bearer " + token}
         if self.provider == "github":
@@ -163,7 +163,10 @@ class ConnectorTools:
         )
         if not 200 <= response.status < 300:
             raise PluginError(
-                f"连接器请求失败（HTTP {response.status}），请检查账号权限、API 是否启用及请求参数。"
+                "plugin.tool.request",
+                params={"status": response.status},
+                detail={"status": response.status},
+                sent="yes",
             )
         return response.text() if text else checked_json(response)
 
@@ -174,17 +177,17 @@ class ConnectorTools:
             or not isinstance(arguments, dict)
             or set(arguments) - set(definition["inputSchema"]["properties"])
         ):
-            raise PluginError("没有这个连接器工具，或参数不合法。")
+            raise PluginError("plugin.tool.unknown")
         if any(not isinstance(v, str) or len(v) > 8000 for v in arguments.values()) or any(
             not arguments.get(k) for k in definition["inputSchema"]["required"]
         ):
-            raise PluginError("缺少工具参数或参数类型不合法。")
+            raise PluginError("plugin.tool.missing")
         a = arguments
         gh, drive = "https://api.github.com", "https://www.googleapis.com"
         if name in ("github_search_code", "github_search_issues"):
             page = a.get("page", "1")
             if not page.isdigit() or not 1 <= int(page) <= 50:
-                raise PluginError("GitHub 搜索页码必须在 1–50 之间。")
+                raise PluginError("plugin.tool.page")
             data = await self.request(
                 gh,
                 "/search/" + ("code" if name.endswith("code") else "issues"),
@@ -193,7 +196,7 @@ class ConnectorTools:
         elif name == "github_read_file":
             path = a["path"].split("/")
             if any(p in ("", ".", "..") for p in path):
-                raise PluginError("文件路径必须是仓库内的相对路径。")
+                raise PluginError("plugin.tool.path")
             data = await self.request(
                 gh,
                 f"/repos/{_part(a['owner'])}/{_part(a['repo'])}/contents/"
@@ -205,11 +208,11 @@ class ConnectorTools:
                 or data.get("type") != "file"
                 or data.get("encoding") != "base64"
             ):
-                raise PluginError("这个位置不是可读取的小型文本文件。")
+                raise PluginError("plugin.tool.file")
             try:
                 return _bounded(base64.b64decode(data["content"]).decode("utf-8"))
             except (ValueError, UnicodeError, KeyError) as error:
-                raise PluginError("文件不是有效的 UTF-8 文本。") from error
+                raise PluginError("plugin.tool.encoding") from error
         elif name == "google_drive_search":
             data = await self.request(
                 drive,
@@ -231,7 +234,7 @@ class ConnectorTools:
                     await self.request(drive, path + "/export", {"mimeType": export}, text=True)
                 )
             if not mime.startswith("text/") and mime not in ("application/json", "application/xml"):
-                raise PluginError("这个文件不是支持的文本或 Google 文档。")
+                raise PluginError("plugin.tool.document")
             return _bounded(await self.request(drive, path, {"alt": "media"}, text=True))
         elif name == "google_gmail_search":
             data = await self.request(

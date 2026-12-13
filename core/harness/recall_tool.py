@@ -242,23 +242,28 @@ class HistoryRecall:
         provenance = self.output_provenance()
         if provenance is None:
             raise ToolError(
-                "read_output cannot prove which turn this output belongs to; it is refused rather than guessed."
+                "tool.denied",
+                "read_output cannot prove which turn this output belongs to; it is refused rather than guessed.",
             )
         this_turn, older, _ = provenance
         if reference in this_turn:
             return "free"
         text = self._user_text()
         if text and declines_verbatim(text):
-            raise ToolError("[recall] denied: the user declined verbatim recall of this session.")
+            raise ToolError(
+                "tool.denied", "[recall] denied: the user declined verbatim recall of this session."
+            )
         if reference not in older:
             raise ToolError(
+                "tool.denied",
                 "[recall] denied: this reference is not a tool result the runtime recorded for this "
-                "session; a listed or pasted hash is not authorization to read it."
+                "session; a listed or pasted hash is not authorization to read it.",
             )
         if not asks_verbatim(text) and not content_terms(reason):
             raise ToolError(
+                "tool.arguments",
                 "[recall] denied: give a concrete reason for reading an earlier turn's retained output; "
-                "without the user's explicit verbatim ask, a vague or missing reason opens nothing."
+                "without the user's explicit verbatim ask, a vague or missing reason opens nothing.",
             )
         return "gated"
 

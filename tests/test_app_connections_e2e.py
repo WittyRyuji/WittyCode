@@ -114,6 +114,7 @@ def test_qt_import_requires_consent_and_really_tests_the_stdio_server(
             peer.write_text("raise SystemExit(2)\n", encoding="utf-8")
             await rig.click_text(".connection-row .btn", "测试连接")
             await rig.wait_text(".connection-error[role=alert]", "提前退出")
+            assert "[503]" in await rig.text(".connection-error[role=alert]")
             assert not await rig.exists(".connection-result"), (
                 "a failed test must clear the previous success"
             )

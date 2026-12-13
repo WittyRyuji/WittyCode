@@ -83,7 +83,7 @@ def _ready_index(root: Path) -> io.Index | None:
                 _rebuild_rows(db, root, None)
                 version = _INDEX_COMPLETE
     if version != _INDEX_COMPLETE:
-        raise ArchiveError("Unsupported session archive index version.")
+        raise ArchiveError("archive.index")
     return index
 
 

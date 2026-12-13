@@ -760,6 +760,26 @@ def test_files_dropped_from_explorer_are_attached(tmp_path):
     run(scenario())
 
 
+def test_a_damaged_zip_shows_the_localized_error_without_its_contents(tmp_path):
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        try:
+            await new_conversation(rig)
+            bundle = tmp_path / "invalid.zip"
+            bundle.write_bytes(b"PK\x03\x04 private archive contents")
+            assert await rig.drop_files([bundle]) == "copy"
+            await rig.wait_text(".notice-text", "[422] 压缩包损坏")
+            notice = await rig.text(".notice-text")
+            assert "invalid.zip" in notice and "private archive contents" not in notice
+            assert await rig.count(".att-row .att") == 0
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".notice-text", Path(evidence) / "attachment-archive-error.png")
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
 def test_a_dropped_zip_sends_unpacked_text_without_writing_files(tmp_path):
     import zipfile
 

@@ -213,7 +213,7 @@ def test_stop_hook_failure_does_not_fail_completed_turn(tmp_path):
         class Hooks(ConnectionStore):
             async def hooks(self, event, *args):
                 if event == "Stop":
-                    raise ConnectionError("blocked")
+                    raise ConnectionError("connection.hook_denied")
                 return ""
 
         with FakeResponses() as fake:

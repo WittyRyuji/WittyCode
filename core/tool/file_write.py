@@ -66,7 +66,7 @@ def _one_writer(path: Path) -> Iterator[None]:
 
 def _refuse_if_stopped(ctx: ToolContext) -> None:
     if ctx.abort.is_set():
-        raise ToolError(STOPPED_NOTHING_WRITTEN)
+        raise ToolError("tool.cancelled", STOPPED_NOTHING_WRITTEN)
 
 
 def _write(path: Path, data: bytes, ctx: ToolContext) -> None:
@@ -148,12 +148,13 @@ def create_file(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     path = _target(ctx, args["file_path"])
     content: str = args["content"]
     if path.is_dir():
-        raise ToolError(f"{path} is a folder, not a file.")
+        raise ToolError("tool.arguments", f"{path} is a folder, not a file.")
     try:
         data = content.encode("utf-8")
     except UnicodeEncodeError:
         raise ToolError(
-            "content has characters that cannot be written as UTF-8 (a lone surrogate)."
+            "tool.format",
+            "content has characters that cannot be written as UTF-8 (a lone surrogate).",
         ) from None
     with _one_writer(path):
         existed = path.exists()
@@ -162,17 +163,20 @@ def create_file(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
             if existed:
                 if path.stat().st_size > MAX_READ_BYTES:
                     raise ToolError(
-                        "The existing file is too large to replace safely; read and edit a smaller part instead."
+                        "tool.too_large",
+                        "The existing file is too large to replace safely; read and edit a smaller part instead.",
                     )
                 original = path.read_bytes()
                 if ctx.read_files.get(_fold(str(path))) != hashlib.sha256(original).hexdigest():
                     raise ToolError(
-                        "The existing file has not been read in this conversation or has changed since it was read. Use read_file first, then retry with the current content."
+                        "tool.conflict",
+                        "The existing file has not been read in this conversation or has changed since it was read. Use read_file first, then retry with the current content.",
                     )
                 decoded = _decode(original, ctx.read_encodings.get(_fold(str(path))))
                 if _is_binary(original) or decoded.lossy or decoded.ambiguous:
                     raise ToolError(
-                        "The existing file cannot be decoded safely; re-read with an explicit encoding before replacing it."
+                        "tool.format",
+                        "The existing file cannot be decoded safely; re-read with an explicit encoding before replacing it.",
                     )
                 before = decoded.text
                 normal = content.replace("\r\n", "\n")
@@ -275,24 +279,28 @@ def _plan_edit(ctx: ToolContext, args: dict[str, Any]) -> _EditPlan:
     new_str: str = args["new_str"].replace("\r\n", "\n")
     change_all = bool(args.get("change_all", False))
     if old_str == new_str:
-        raise ToolError("old_str and new_str are identical; there is nothing to change.")
+        raise ToolError(
+            "tool.arguments", "old_str and new_str are identical; there is nothing to change."
+        )
     if not old_str:
         raise ToolError(
-            "old_str is empty. To add text, include the surrounding lines in old_str; to create a file, use create_file."
+            "tool.arguments",
+            "old_str is empty. To add text, include the surrounding lines in old_str; to create a file, use create_file.",
         )
     try:
         info = path.stat()
     except FileNotFoundError:
         raise ToolError(
-            _not_found("File", path) + " To create a new file use create_file."
+            "tool.not_found", _not_found("File", path) + " To create a new file use create_file."
         ) from None
     except OSError as error:
         raise _io_error("access", path, error) from None
     if stat.S_ISDIR(info.st_mode):
-        raise ToolError(f"{path} is a folder, not a file.")
+        raise ToolError("tool.arguments", f"{path} is a folder, not a file.")
     if info.st_size > MAX_READ_BYTES:
         raise ToolError(
-            f"{path} is {_human_size(info.st_size)}; files over {_human_size(MAX_READ_BYTES)} cannot be edited."
+            "tool.too_large",
+            f"{path} is {_human_size(info.st_size)}; files over {_human_size(MAX_READ_BYTES)} cannot be edited.",
         )
     try:
         data = path.read_bytes()
@@ -300,23 +308,28 @@ def _plan_edit(ctx: ToolContext, args: dict[str, Any]) -> _EditPlan:
         raise _io_error("read", path, error) from None
     if _is_binary(data):
         raise ToolError(
-            f"{path} looks like a binary file (it contains NUL bytes) and cannot be edited as text."
+            "tool.format",
+            f"{path} looks like a binary file (it contains NUL bytes) and cannot be edited as text.",
         )
     decoded = _decode(data, ctx.read_encodings.get(_fold(str(path))))
     if decoded.lossy:
         raise ToolError(
-            f"{path} is not valid UTF-8. Re-read it with the correct explicit encoding before editing; nothing was written."
+            "tool.format",
+            f"{path} is not valid UTF-8. Re-read it with the correct explicit encoding before editing; nothing was written.",
         )
     if decoded.ambiguous:
         raise ToolError(
-            f"{path} has an ambiguous text encoding. Re-read it with the correct explicit encoding before editing; nothing was written."
+            "tool.format",
+            f"{path} has an ambiguous text encoding. Re-read it with the correct explicit encoding before editing; nothing was written.",
         )
     crlf_count = decoded.text.count("\r\n")
     lf_count = decoded.text.count("\n") - crlf_count
     text = decoded.text.replace("\r\n", "\n")
     count = text.count(old_str)
     if count == 0:
-        raise ToolError(f"old_str was not found in {path}. {_mismatch_hint(text, old_str)}")
+        raise ToolError(
+            "tool.conflict", f"old_str was not found in {path}. {_mismatch_hint(text, old_str)}"
+        )
     if count > 1 and not change_all:
         positions, cursor = [], 0
         for _ in range(min(count, 5)):
@@ -325,8 +338,9 @@ def _plan_edit(ctx: ToolContext, args: dict[str, Any]) -> _EditPlan:
             cursor += len(old_str)
         more = ", ..." if count > 5 else ""
         raise ToolError(
+            "tool.conflict",
             f"old_str appears {count} times in {path} (lines {', '.join(positions)}{more}). "
-            "Include more surrounding lines to make it unique, or set change_all to true to replace every occurrence."
+            "Include more surrounding lines to make it unique, or set change_all to true to replace every occurrence.",
         )
     after = text.replace(old_str, new_str) if change_all else text.replace(old_str, new_str, 1)
     return _EditPlan(
@@ -350,7 +364,8 @@ def edit_file(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
             data = plan.bom + out.encode(plan.codec)
         except UnicodeEncodeError:
             raise ToolError(
-                "new_str has characters that cannot be written back in the file's encoding."
+                "tool.format",
+                "new_str has characters that cannot be written back in the file's encoding.",
             ) from None
         try:
             _write(plan.path, data, ctx)

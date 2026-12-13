@@ -533,7 +533,8 @@ def test_the_page_lists_edits_forgets_restores_and_undoes_notes(tmp_path):
 def test_what_the_store_refuses_is_said_in_the_users_words(tmp_path):
     async def scenario():
         core, *_ = await ready_core(tmp_path, memory=launch(tmp_path))
-        from desktop.ui.service.platform import AppError
+        from core.memory.store import MemoryRejected
+        from desktop.ui.service.errors import error_payload
 
         for params, words in (
             (
@@ -548,13 +549,16 @@ def test_what_the_store_refuses_is_said_in_the_users_words(tmp_path):
             ({"title": "x" * 90, "text": "x", "scope": "global"}, "标题太长"),
             ({"title": "x", "text": "y", "scope": "project"}, "项目"),
         ):
-            with pytest.raises(AppError) as refused:
+            with pytest.raises(MemoryRejected) as refused:
                 await core.call("memory.create", params)
-            assert words in str(refused.value)
-        with pytest.raises(AppError) as missing:
+            payload = error_payload(refused.value)
+            assert words in payload["ErrorMsg"] and payload["ErrorDetail"] == ""
+            assert payload["ErrorCode"] == refused.value.code
+            assert refused.value.message not in str(payload)
+        with pytest.raises(MemoryRejected) as missing:
             await core.call("memory.forget", {"id": "m-0-none"})
-        assert "找不到" in str(missing.value)
-        with pytest.raises(AppError):
+        assert "找不到" in error_payload(missing.value)["ErrorMsg"] and missing.value.code == 404
+        with pytest.raises(MemoryRejected):
             await core.call("memory.undo", {"seq": "one"})
         await core.shutdown()
 

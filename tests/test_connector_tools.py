@@ -15,6 +15,8 @@ import sys
 
 import pytest
 
+from desktop.ui.service.errors import error_payload
+
 from core.http_response import HttpResponse
 from core.extension.connector_auth import ConnectorStore
 from core.extension.connector_tools import ConnectorTools, TOOLS
@@ -107,8 +109,9 @@ def test_service_tools_use_fixed_read_only_routes(tmp_path, provider, name, args
         assert all(t["annotations"]["readOnlyHint"] for t in TOOLS[provider])
         store.configure(provider, {"enabled": False})
         before = len(api.calls)
-        with pytest.raises(PluginError, match="停用"):
+        with pytest.raises(PluginError) as caught:
             await tool.call(name, args)
+        assert "停用" in error_payload(caught.value)["ErrorMsg"]
         assert len(api.calls) == before
 
     asyncio.run(scenario())

@@ -16,8 +16,7 @@ from functools import partial
 from typing import Any
 
 from core.memory.review import migrate_proposals
-from core.memory.store import MemoryRejected
-from desktop.ui.panel.memory_view import MemoryBridge, explain
+from desktop.ui.panel.memory_view import MemoryBridge
 from desktop.ui.service.platform import AppError
 
 log = logging.getLogger(__name__)
@@ -56,10 +55,7 @@ class MemoryPanel:
         return self.view
 
     async def _call(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        try:
-            return await asyncio.to_thread(getattr(self.require_view(), method), params)
-        except MemoryRejected as rejected:
-            raise AppError(explain(rejected)) from None
+        return await asyncio.to_thread(getattr(self.require_view(), method), params)
 
     async def review_apply(self, params: dict[str, Any]) -> dict[str, Any]:
         done = await self._call("review_apply", params)

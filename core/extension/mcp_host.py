@@ -76,7 +76,7 @@ class McpHost:
                     if not isinstance(cached, dict) or not isinstance(
                         cached.get("instructions", ""), str
                     ):
-                        raise McpError("invalid cached contract")
+                        raise McpError("mcp.cache")
                     client.tools = parse_tools(
                         client.name, cached.get("tools", []), schema_key="schema"
                     )

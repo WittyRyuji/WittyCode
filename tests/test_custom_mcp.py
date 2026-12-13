@@ -15,6 +15,8 @@ import threading
 
 import pytest
 
+from desktop.ui.service.errors import error_payload
+
 from core.extension.local_sources import ConnectionError
 from core.extension.connections import ConnectionStore
 from core.extension.mcp import McpClient
@@ -28,8 +30,9 @@ def test_direct_codex_toml_and_json_addition_survives_restart_without_external_c
     project.mkdir()
     store = ConnectionStore(profile / "connections.json", home=tmp_path / "home")
     text = '[mcp_servers.local]\ncommand = "python"\nargs = ["-m", "demo_tools"]\nenv_vars = ["DEMO_SERVICE_VALUE"]\n'
-    with pytest.raises(ConnectionError, match="确认"):
+    with pytest.raises(ConnectionError) as caught:
         store.add_mcp("", text, str(project))
+    assert "确认" in error_payload(caught.value)["ErrorMsg"]
     assert not store.file.exists()
     added = store.add_mcp("", text, str(project), confirmed=True)
     restarted = ConnectionStore(store.file, home=store.home)
@@ -37,8 +40,9 @@ def test_direct_codex_toml_and_json_addition_survives_restart_without_external_c
     assert restarted.active("mcp", "") == []
     source = restarted.active("mcp", project)[0]["source"]
     assert source.startswith(str(profile))
-    with pytest.raises(ConnectionError, match="同名"):
+    with pytest.raises(ConnectionError) as caught:
         restarted.add_mcp("", text, str(project), confirmed=True)
+    assert "同名" in error_payload(caught.value)["ErrorMsg"]
     restarted.add_mcp(
         "global-tools",
         json.dumps({"command": "python", "args": ["-m", "demo_global"]}),
@@ -78,7 +82,7 @@ def test_complete_addition_really_starts_a_local_stdio_peer(tmp_path):
     result = store.create_mcp(
         "local", {"command": sys.executable, "args": [str(peer)]}, confirmed=True
     )
-    assert asyncio.run(store.test(result["id"], ""))["tools"] == ["echo"]
+    assert asyncio.run(store.test(result["id"], "")) == ["echo"]
 
 
 @pytest.mark.parametrize("route", ["stdio", "native-http", "native-stdio"])
@@ -319,10 +323,12 @@ def test_concurrent_custom_mcp_additions_preserve_both_registry_transactions(tmp
 def test_http_credentials_stay_in_environment_and_cannot_inject_headers(monkeypatch):
     config = {"url": "https://example.com/mcp", "bearer_token_env_var": "DEMO_HTTP_AUTH"}
     validate_http_config(config)
-    with pytest.raises(PluginError, match="未设置"):
+    with pytest.raises(PluginError) as caught:
         HttpMcp(config).headers()
+    assert "未设置" in error_payload(caught.value)["ErrorMsg"]
     monkeypatch.setenv("DEMO_HTTP_AUTH", "demo\r\nX-Value: bad")
-    with pytest.raises(PluginError, match="不合法"):
+    with pytest.raises(PluginError) as caught:
         HttpMcp(config).headers()
+    assert "不合法" in error_payload(caught.value)["ErrorMsg"]
     with pytest.raises(PluginError):
         asyncio.run(PluginHttp().request("GET", "http://example.com"))

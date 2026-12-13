@@ -36,7 +36,6 @@ from core.prompt.attachment import (
     Rejection,
     admit,
     decode_text,
-    describe_rejections,
     format_size,
     image_attachment,
     image_size,
@@ -49,7 +48,10 @@ from core.prompt.attachment import (
     unique_name,
 )
 from samples import make_pdf, sample_picture
+from core.error.base import WittyError
 from desktop.ui.media import pictures
+from desktop.ui.session.composer import describe_rejections
+from desktop.ui.service.errors import error_payload
 from tests.support import tiny_png
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -231,7 +233,10 @@ def test_other_binary_files_are_refused_with_a_reason_and_their_path(tmp_path, n
     path.write_bytes(content)
     rejection = refused(path)
     assert rejection.name == name and rejection.path == str(path.absolute())
-    assert rejection.reason == core.BINARY and "二进制" in rejection.reason
+    assert (
+        rejection.error.reason == "attachment.binary"
+        and "二进制" in error_payload(rejection.error)["ErrorMsg"]
+    )
 
 
 def test_folders_missing_and_empty_files_are_refused(tmp_path):
@@ -239,16 +244,20 @@ def test_folders_missing_and_empty_files_are_refused(tmp_path):
     folder.mkdir()
     empty = tmp_path / "empty.txt"
     empty.write_bytes(b"")
-    assert "文件夹" in refused(folder).reason and refused(folder).path == str(folder.absolute())
-    assert "空" in refused(empty).reason
-    assert "找不到" in refused(tmp_path / "gone.txt").reason
+    assert "文件夹" in error_payload(refused(folder).error)["ErrorMsg"] and refused(
+        folder
+    ).path == str(folder.absolute())
+    assert "空" in error_payload(refused(empty).error)["ErrorMsg"]
+    assert "找不到" in error_payload(refused(tmp_path / "gone.txt").error)["ErrorMsg"]
 
 
 def test_oversize_text_is_refused_but_its_path_is_kept(tmp_path):
     path = tmp_path / "big.log"
     path.write_text("x" * (core.MAX_TEXT_BYTES + 10), encoding="utf-8")
     rejection = refused(path)
-    assert "超过 1 MB" in rejection.reason and rejection.path == str(path.absolute())
+    assert "超过 1 MB" in error_payload(rejection.error)["ErrorMsg"] and rejection.path == str(
+        path.absolute()
+    )
     assert insertable_path(rejection.path) == rejection.path  # no spaces: typed as it is
 
 
@@ -257,8 +266,8 @@ def test_an_oversize_pdf_is_refused_but_its_path_is_kept(tmp_path):
     path.write_bytes(make_pdf(["x"]) + b"\x00" * (core.MAX_PDF_BYTES + 1))
     rejection = refused(path)
     assert (
-        "PDF" in rejection.reason
-        and "超过 3 MB" in rejection.reason
+        "PDF" in error_payload(rejection.error)["ErrorMsg"]
+        and "超过 3 MB" in error_payload(rejection.error)["ErrorMsg"]
         and rejection.path == str(path.absolute())
     )
 
@@ -266,7 +275,7 @@ def test_an_oversize_pdf_is_refused_but_its_path_is_kept(tmp_path):
 def test_a_corrupt_picture_is_refused(tmp_path):
     path = tmp_path / "broken.png"
     path.write_bytes(PNG_MAGIC + b"this is not a png body")
-    assert refused(path).reason == core.BROKEN_IMAGE
+    assert refused(path).error.reason == "attachment.image"
 
 
 # --------------------------------------------------------------------------- shrinking pictures
@@ -310,7 +319,9 @@ def test_a_picture_that_cannot_be_made_small_enough_is_refused(tmp_path, monkeyp
     path = tmp_path / "grainy.png"
     noise(200, 200).save(path)
     rejection = refused(path)
-    assert "图片太大" in rejection.reason and rejection.path == str(path.absolute())
+    assert "图片太大" in error_payload(rejection.error)["ErrorMsg"] and rejection.path == str(
+        path.absolute()
+    )
 
 
 def test_fit_image_prefers_lossless_and_only_then_jpeg(monkeypatch):
@@ -383,7 +394,7 @@ def test_only_the_safety_ceiling_refuses_files():
     assert [item.name for item in accepted] == ["last.txt"]
     assert [item.name for item in rejected] == [
         "over.txt"
-    ] and f"最多附加 {HARD_ATTACHMENTS}" in rejected[0].reason
+    ] and f"最多附加 {HARD_ATTACHMENTS}" in error_payload(rejected[0].error)["ErrorMsg"]
     assert HARD_ATTACHMENTS == 5 * SOFT_ATTACHMENTS and HARD_TOTAL_BYTES == 10 * SOFT_TOTAL_BYTES
 
 
@@ -391,7 +402,7 @@ def test_the_total_size_has_a_safety_ceiling_too():
     existing = [make("a.txt", HARD_TOTAL_BYTES - 100)]
     accepted, rejected = admit(existing, [make("small.txt", 50), make("big.txt", 200)])
     assert [item.name for item in accepted] == ["small.txt"]
-    assert "总大小不能超过 200 MB" in rejected[0].reason
+    assert "总大小不能超过 200 MB" in error_payload(rejected[0].error)["ErrorMsg"]
 
 
 def test_overage_says_by_how_much_a_message_is_over_what_it_usually_holds():
@@ -442,7 +453,10 @@ def test_load_paths_does_not_even_open_files_beyond_the_room(tmp_path):
     result = core.load_paths(paths, room=3)
     assert [item.name for item in result.attachments] == ["f0.txt", "f1.txt", "f2.txt"]
     assert [item.name for item in result.rejections] == ["f3.txt", "f4.txt"]
-    assert all("最多附加" in item.reason and item.path for item in result.rejections)
+    assert all(
+        "最多附加" in error_payload(item.error)["ErrorMsg"] and item.path
+        for item in result.rejections
+    )
 
 
 def test_names_that_clash_get_a_number():
@@ -465,9 +479,9 @@ def test_sizes_read_like_a_file_manager():
 
 
 def test_rejections_are_listed_one_per_line_and_truncated():
-    items = [Rejection(f"f{number}.zip", "不行") for number in range(9)]
+    items = [Rejection(f"f{number}.zip", WittyError("attachment.empty")) for number in range(9)]
     text = describe_rejections(items, limit=3)
-    assert text.splitlines()[:3] == ["• f0.zip：不行", "• f1.zip：不行", "• f2.zip：不行"]
+    assert text.splitlines()[:3] == [f"• f{i}.zip：[400] 文件是空的。" for i in range(3)]
     assert text.splitlines()[-1] == "• 还有 6 个文件……"
 
 

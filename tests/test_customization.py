@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from desktop.ui.service.errors import error_payload
+
 from core.extension import customization
 from core.prompt import language
 from desktop.ui.service.platform import AppError
@@ -30,12 +32,14 @@ def test_rules_are_scoped_and_conflicts_never_overwrite_the_file(tmp_path, monke
     assert not original["exists"] and original["text"] == ""
     saved = customization.save_rules(file, "# Rules\nUse short answers.\n", original["revision"])
     assert saved["exists"] and saved["text"].startswith("# Rules")
-    with pytest.raises(customization.RulesError, match="其他程序修改"):
+    with pytest.raises(customization.RulesError) as caught:
         customization.save_rules(file, "wrong", original["revision"])
+    assert "其他程序修改" in error_payload(caught.value)["ErrorMsg"]
     assert file.read_text(encoding="utf-8") == saved["text"]
     file.unlink()
-    with pytest.raises(customization.RulesError, match="其他程序修改"):
+    with pytest.raises(customization.RulesError) as caught:
         customization.save_rules(file, "wrong", saved["revision"])
+    assert "其他程序修改" in error_payload(caught.value)["ErrorMsg"]
     assert not file.exists()
 
 
@@ -66,12 +70,14 @@ def test_editor_preserves_utf16_byte_order(tmp_path, encoding, bom):
 def test_rules_have_an_explicit_size_limit_and_unknown_encodings_are_untouched(tmp_path):
     file = tmp_path / "AGENTS.md"
     before = customization.read_rules(file)
-    with pytest.raises(customization.RulesError, match="32 KiB"):
+    with pytest.raises(customization.RulesError) as caught:
         customization.save_rules(file, "x" * (32 * 1024 + 1), before["revision"])
+    assert "32 KiB" in error_payload(caught.value)["ErrorMsg"]
     assert not file.exists()
     file.write_bytes(b"\xffinvalid")
-    with pytest.raises(customization.RulesError, match="不是 UTF"):
+    with pytest.raises(customization.RulesError) as caught:
         customization.read_rules(file)
+    assert "不是 UTF" in error_payload(caught.value)["ErrorMsg"]
     assert file.read_bytes() == b"\xffinvalid"
 
 

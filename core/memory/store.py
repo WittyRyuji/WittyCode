@@ -44,6 +44,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from core.error.base import WittyError
 from core.provider.sources import LEGACY_OWN_ENGINE, OWN_ENGINE, runtime_engine
 from core.memory.note_policy import (
     MAX_TITLE,
@@ -86,12 +87,16 @@ SNIPPET = 160
 INDEX_VERSION = "1"
 
 
-class MemoryRejected(Exception):
-    """A request the memory cannot do. ``code`` is for the application to put in the user's words; ``message`` is for a model."""
+class MemoryRejected(WittyError):
+    """Keep the model's instructions and duplicate entry outside the desktop payload."""
 
-    def __init__(self, code: str, message: str, entry: Entry | None = None) -> None:
-        super().__init__(message)
-        self.code = code
+    def __init__(self, reason: str, message: str, entry: Entry | None = None) -> None:
+        limit = {
+            "memory.title_long": MAX_TITLE,
+            "memory.text_long": MAX_TEXT,
+            "memory.limit": MAX_ACTIVE,
+        }.get(reason)
+        super().__init__(reason, params={"limit": limit} if limit is not None else None)
         self.message = message
         self.entry = entry
 
@@ -341,7 +346,7 @@ class MemoryStore:
                 except OSError:
                     if time.monotonic() > deadline:
                         raise MemoryRejected(
-                            "busy",
+                            "memory.busy",
                             "The memory is being written by something else; try again in a moment.",
                         ) from None
                     time.sleep(0.02)
@@ -506,14 +511,14 @@ class MemoryStore:
         finally:
             db.close()
         if row is None:
-            raise MemoryRejected("not_found", f"There is no memory {entry_id!r}.")
+            raise MemoryRejected("memory.not_found", f"There is no memory {entry_id!r}.")
         probe = Entry(entry_id, "", "", row[0], row[1], "fact", (), 0, 0, ACTIVE, 1, None, None)
         try:
             entry = _parse(self._path(probe).read_text(encoding="utf-8"))
         except (OSError, ValueError, KeyError):
-            raise MemoryRejected("not_found", f"There is no memory {entry_id!r}.") from None
+            raise MemoryRejected("memory.not_found", f"There is no memory {entry_id!r}.") from None
         if not self._visible(entry, project):
-            raise MemoryRejected("not_found", f"There is no memory {entry_id!r}.")
+            raise MemoryRejected("memory.not_found", f"There is no memory {entry_id!r}.")
         return entry
 
     def search(
@@ -666,28 +671,29 @@ class MemoryStore:
 
     def _check(self, title: str, text: str, scope: str, kind: str, project: str) -> None:
         if not title.strip():
-            raise MemoryRejected("empty", "A memory needs a title.")
+            raise MemoryRejected("memory.empty", "A memory needs a title.")
         if not text.strip():
-            raise MemoryRejected("empty", "A memory needs some text.")
+            raise MemoryRejected("memory.empty", "A memory needs some text.")
         if len(title) > MAX_TITLE:
             raise MemoryRejected(
-                "title_long", f"The title is {len(title)} characters; keep it under {MAX_TITLE}."
+                "memory.title_long",
+                f"The title is {len(title)} characters; keep it under {MAX_TITLE}.",
             )
         if len(text) > MAX_TEXT:
             raise MemoryRejected(
-                "text_long",
+                "memory.text_long",
                 f"The text is {len(text)} characters; keep it under {MAX_TEXT} (split it, or keep only what matters).",
             )
         if scope not in SCOPES:
-            raise MemoryRejected("bad_scope", f"scope must be one of {', '.join(SCOPES)}.")
+            raise MemoryRejected("memory.bad_scope", f"scope must be one of {', '.join(SCOPES)}.")
         if kind not in KINDS:
-            raise MemoryRejected("bad_kind", f"kind must be one of {', '.join(KINDS)}.")
+            raise MemoryRejected("memory.bad_kind", f"kind must be one of {', '.join(KINDS)}.")
         if scope == "project" and not project:
-            raise MemoryRejected("bad_scope", "A project memory needs a project.")
+            raise MemoryRejected("memory.bad_scope", "A project memory needs a project.")
         secret = find_secret(title, text)
         if secret:
             raise MemoryRejected(
-                "secret",
+                "memory.secret",
                 f"This looks like it contains {secret}. Secrets are never stored in the memory; describe where it is kept instead.",
             )
 
@@ -745,13 +751,13 @@ class MemoryStore:
                 similar = self._find_similar(db, title, text, scope, project)
                 if similar is not None:
                     raise MemoryRejected(
-                        "duplicate",
+                        "memory.duplicate",
                         f"There is already a similar memory, {similar.id} ({similar.title!r}). Update that one instead (memory_update).",
                         similar,
                     )
                 if self._active_count(db, scope, project) >= MAX_ACTIVE:
                     raise MemoryRejected(
-                        "limit",
+                        "memory.limit",
                         f"The {scope} memory is full ({MAX_ACTIVE} notes). Forget or merge some before adding more.",
                     )
                 stamp = now if now is not None else time.time()
@@ -805,7 +811,7 @@ class MemoryStore:
                 else ""
             )
             if new_scope == "project" and not new_project:
-                raise MemoryRejected("bad_scope", "A project memory needs a project.")
+                raise MemoryRejected("memory.bad_scope", "A project memory needs a project.")
             after = replace(
                 before,
                 title=before.title if title is None else title.strip(),
@@ -828,7 +834,7 @@ class MemoryStore:
                     and self._active_count(db, after.scope, after.project) >= MAX_ACTIVE
                 ):
                     raise MemoryRejected(
-                        "limit", f"The {after.scope} memory is full ({MAX_ACTIVE} notes)."
+                        "memory.limit", f"The {after.scope} memory is full ({MAX_ACTIVE} notes)."
                     )
                 if after.active and normalize_title(after.title) != normalize_title(before.title):
                     similar = self._find_similar(
@@ -836,7 +842,7 @@ class MemoryStore:
                     )
                     if similar is not None:
                         raise MemoryRejected(
-                            "duplicate",
+                            "memory.duplicate",
                             f"There is already a similar memory, {similar.id} ({similar.title!r}).",
                             similar,
                         )
@@ -863,7 +869,9 @@ class MemoryStore:
         with self._locked():
             before = self.read(entry_id, project=project)
             if expected_revision is not None and before.rev != expected_revision:
-                raise MemoryRejected("changed", "This note has changed since it was imported.")
+                raise MemoryRejected(
+                    "memory.changed", "This note has changed since it was imported."
+                )
             if not before.active:
                 return before
             return self._set_status(before, FORGOTTEN, by, "forget")
@@ -877,7 +885,7 @@ class MemoryStore:
             try:
                 if self._active_count(db, before.scope, before.project) >= MAX_ACTIVE:
                     raise MemoryRejected(
-                        "limit", f"The {before.scope} memory is full ({MAX_ACTIVE} notes)."
+                        "memory.limit", f"The {before.scope} memory is full ({MAX_ACTIVE} notes)."
                     )
             finally:
                 db.close()
@@ -899,7 +907,7 @@ class MemoryStore:
         """Take back the change with this sequence number: a new change that puts the note as it was."""
         change = next((c for c in self.journal(since=seq - 1, limit=None) if c.seq == seq), None)
         if change is None:
-            raise MemoryRejected("not_found", f"There is no change {seq}.")
+            raise MemoryRejected("memory.not_found", f"There is no change {seq}.")
         if change.op == "create":
             return self.forget(change.id, by=by)
         if change.op == "forget":

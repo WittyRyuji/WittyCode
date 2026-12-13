@@ -141,9 +141,9 @@ class MemoryLaunch:
                 by="user",
             )
         except MemoryRejected as rejected:
-            if rejected.code == "secret":
+            if rejected.reason == "memory.secret":
                 return "这条里有像密钥的内容，没有记进共享记忆。", ""
-            if rejected.code == "limit":
+            if rejected.reason == "memory.limit":
                 return "共享记忆已满，这条没有记下；在设置 › 共享记忆 里忘掉一些再试。", ""
             return "", ""  # (already there, or nothing to keep)
         if self.learn():

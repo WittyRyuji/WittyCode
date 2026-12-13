@@ -80,15 +80,17 @@ def _segment_matcher(segment: str):
 def _normalise_pattern(pattern: str) -> list[str]:
     text = pattern.strip().replace("\\", "/")
     if not text:
-        raise ToolError("A glob pattern is empty.")
+        raise ToolError("tool.arguments", "A glob pattern is empty.")
     if text.startswith("/") or re.match(r"^[A-Za-z]:", text):
         raise ToolError(
-            f"Glob pattern {pattern!r} is absolute. Patterns are relative to `folder`; pass the folder separately."
+            "tool.arguments",
+            f"Glob pattern {pattern!r} is absolute. Patterns are relative to `folder`; pass the folder separately.",
         )
     segments = [part for part in text.split("/") if part and part != "."]
     if not segments:
         raise ToolError(
-            f"Glob pattern {pattern!r} selects nothing; name what to match, e.g. '*' or '**/*.py'."
+            "tool.arguments",
+            f"Glob pattern {pattern!r} selects nothing; name what to match, e.g. '*' or '**/*.py'.",
         )
     return segments
 

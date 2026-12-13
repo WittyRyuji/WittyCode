@@ -38,9 +38,6 @@ from core.memory.review import REVIEW_SIZE, ReviewItem, ReviewStore
 from core.memory.store import (
     APP,
     KINDS,
-    MAX_ACTIVE,
-    MAX_TEXT,
-    MAX_TITLE,
     SCOPES,
     Change,
     Entry,
@@ -52,24 +49,6 @@ from core.memory.store import (
 
 RECENT_CHANGES = 50
 LIST_LIMIT = 500
-MESSAGES = {
-    "empty": "标题和内容都不能为空。",
-    "title_long": f"标题太长了，最多 {MAX_TITLE} 个字。",
-    "text_long": f"内容太长了，最多 {MAX_TEXT} 个字。",
-    "secret": "这看起来像密钥或密码，不能存进记忆。",
-    "duplicate": "已经有一条相似的记忆了。",
-    "limit": f"这个范围的记忆满了（最多 {MAX_ACTIVE} 条），先忘掉一些再加。",
-    "not_found": "找不到这条记忆。",
-    "busy": "记忆正被别的程序写入，请稍后再试。",
-    "bad_scope": "范围不对：项目记忆需要一个项目。",
-    "bad_kind": "种类不对。",
-    "bad_request": "这次整理的内容不对，记忆没有改动。",
-}
-
-
-def explain(rejected: MemoryRejected) -> str:
-    """A refusal of the store in the user's words."""
-    return MESSAGES.get(rejected.code, rejected.message)
 
 
 def _ms(seconds: float) -> int:
@@ -295,7 +274,7 @@ class MemoryBridge:
     def undo(self, params: Mapping[str, Any]) -> dict[str, Any]:
         seq = params.get("seq")
         if not isinstance(seq, int) or isinstance(seq, bool):
-            raise MemoryRejected("not_found", "There is no such change.")
+            raise MemoryRejected("memory.not_found", "There is no such change.")
         return {"entry": self.entry_json(self.store.undo(seq, by="user")), **self.state()}
 
     # ------------------------------------------------------------------ suggestions
@@ -340,7 +319,7 @@ class MemoryBridge:
         if edited is not None and edited.scope == "global":
             edited = replace(edited, project="")
         if edited is None:
-            raise MemoryRejected("not_found", "That suggestion is gone.")
+            raise MemoryRejected("memory.not_found", "That suggestion is gone.")
         try:
             entry = self.store.create(
                 title=edited.title,
@@ -352,7 +331,7 @@ class MemoryBridge:
                 by=agent(edited.engine),
             )
         except MemoryRejected as rejected:
-            if rejected.code == "duplicate":
+            if rejected.reason == "memory.duplicate":
                 self.proposals.settle(
                     proposal_id
                 )  # (it is there already: the suggestion has nothing left to do)
@@ -414,7 +393,7 @@ class MemoryBridge:
         size = params.get("size", REVIEW_SIZE)
         if isinstance(size, bool) or not isinstance(size, int) or not 1 <= size <= REVIEW_SIZE:
             raise MemoryRejected(
-                "bad_request", f"size must be a whole number from 1 to {REVIEW_SIZE}."
+                "memory.bad_request", f"size must be a whole number from 1 to {REVIEW_SIZE}."
             )
         items = self.review.batch(self._clock(), size, store=self.store, learner=self.learner)
         state = self.review_state()
@@ -430,7 +409,7 @@ class MemoryBridge:
         notes still waiting, ``next``: ms) with the memory's state."""
         keep, drop, edits = _ids(params, "keep"), _ids(params, "drop"), _edits(params.get("edits"))
         if set(keep) & set(drop):
-            raise MemoryRejected("bad_request", "A note cannot be kept and dropped at once.")
+            raise MemoryRejected("memory.bad_request", "A note cannot be kept and dropped at once.")
         done = self.review.apply(
             keep, drop, edits, store=self.store, learner=self.learner, by="user", now=self._clock()
         )
@@ -460,7 +439,7 @@ def _ids(params: Mapping[str, Any], key: str) -> list[str]:
     if value is None:
         return []
     if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
-        raise MemoryRejected("bad_request", f"{key} must be a list of note ids.")
+        raise MemoryRejected("memory.bad_request", f"{key} must be a list of note ids.")
     return value
 
 
@@ -472,23 +451,25 @@ def _edits(value: Any) -> dict[str, dict[str, Any]]:
     if value is None:
         return {}
     if not isinstance(value, Mapping):
-        raise MemoryRejected("bad_request", "edits must map note ids to changes.")
+        raise MemoryRejected("memory.bad_request", "edits must map note ids to changes.")
     out: dict[str, dict[str, Any]] = {}
     for note_id, change in value.items():
         if not isinstance(note_id, str) or not note_id or not isinstance(change, Mapping):
-            raise MemoryRejected("bad_request", "edits must map note ids to changes.")
+            raise MemoryRejected("memory.bad_request", "edits must map note ids to changes.")
         for key, field in change.items():
             if key not in _EDITABLE:
-                raise MemoryRejected("bad_request", f"{key!r} cannot be changed in a review.")
+                raise MemoryRejected(
+                    "memory.bad_request", f"{key!r} cannot be changed in a review."
+                )
             if key == "tags" and not (
                 isinstance(field, list) and all(isinstance(tag, str) for tag in field)
             ):
-                raise MemoryRejected("bad_request", "tags must be a list of words.")
+                raise MemoryRejected("memory.bad_request", "tags must be a list of words.")
             if key != "tags" and not isinstance(field, str):
-                raise MemoryRejected("bad_request", f"{key} must be text.")
+                raise MemoryRejected("memory.bad_request", f"{key} must be text.")
         if "kind" in change and change["kind"] not in KINDS:
-            raise MemoryRejected("bad_kind", f"kind must be one of {', '.join(KINDS)}.")
+            raise MemoryRejected("memory.bad_kind", f"kind must be one of {', '.join(KINDS)}.")
         if "scope" in change and change["scope"] not in SCOPES:
-            raise MemoryRejected("bad_scope", f"scope must be one of {', '.join(SCOPES)}.")
+            raise MemoryRejected("memory.bad_scope", f"scope must be one of {', '.join(SCOPES)}.")
         out[note_id] = dict(change)
     return out

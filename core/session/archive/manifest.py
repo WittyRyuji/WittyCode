@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from core.error.base import WittyError
 from core.session.archive import io
 
 SID_LEN = 16
@@ -27,7 +28,7 @@ MANIFEST_FORMAT = "wittycode-session-manifest/1"
 DUMP_FORMAT = "wittycode-session-dump/1"
 
 
-class ArchiveError(RuntimeError):
+class ArchiveError(WittyError, RuntimeError):
     """The archive refused an operation, or stored data failed validation."""
 
 
@@ -49,9 +50,9 @@ def _validate_manifest(data: Any, sid: str) -> dict:
         or data.get("format") != MANIFEST_FORMAT
         or data.get("sid") != sid
     ):
-        raise ArchiveError(f"Not a session manifest for {sid}.")
+        raise ArchiveError("archive.manifest")
     if not isinstance(data.get("identities"), list) or not isinstance(data.get("timeline"), list):
-        raise ArchiveError(f"Session manifest {sid} is missing its identity records.")
+        raise ArchiveError("archive.manifest")
     for entry in data["identities"]:
         if (
             not isinstance(entry, dict)
@@ -60,16 +61,16 @@ def _validate_manifest(data: Any, sid: str) -> dict:
             or not isinstance(entry.get("connection"), str)
             or not isinstance(entry.get("native"), str)
         ):
-            raise ArchiveError(f"Session manifest {sid} has a malformed identity record.")
+            raise ArchiveError("archive.manifest")
     pairs = {(item["backend"], item["iid"]) for item in data["identities"]}
     if len(pairs) != len(data["identities"]) or len(
         {item["iid"] for item in data["identities"]}
     ) != len(pairs):
-        raise ArchiveError(f"Session manifest {sid} repeats an instance id.")
+        raise ArchiveError("archive.manifest")
     generations = data.get("generations")
     latest = data.get("latest")
     if not isinstance(generations, list) or (latest is not None and not isinstance(latest, int)):
-        raise ArchiveError(f"Session manifest {sid} is missing its generation records.")
+        raise ArchiveError("archive.manifest")
     for entry in generations:
         if (
             not isinstance(entry, dict)
@@ -78,11 +79,9 @@ def _validate_manifest(data: Any, sid: str) -> dict:
             or not isinstance(entry.get("evicted"), list)
             or GENERATION.fullmatch(entry.get("file") or "") is None
         ):
-            raise ArchiveError(f"Session manifest {sid} has a malformed generation record.")
+            raise ArchiveError("archive.manifest")
     if generations and latest != max(item["gen"] for item in generations):
-        raise ArchiveError(
-            f"Session manifest {sid} does not point at its newest committed generation."
-        )
+        raise ArchiveError("archive.manifest")
     return data
 
 
@@ -90,16 +89,16 @@ def read_manifest(root: Path, sid: str) -> dict:
     """The manifest of a known, runtime-authorized sid. For integration callers; never scans other sessions."""
     root = Path(root)
     if SID.fullmatch(sid or "") is None:
-        raise ArchiveError(f"Illegal session id: {sid!r}")
+        raise ArchiveError("archive.invalid")
     try:
         directory = io.descend(root, sid, must_exist=True)
         return _validate_manifest(io.read_json(directory / "manifest.json"), sid)
     except ArchiveError:
         raise
     except ValueError as error:
-        raise ArchiveCorruption(f"Session manifest {sid} cannot be read.") from error
+        raise ArchiveCorruption("archive.manifest") from error
     except OSError as error:
-        raise ArchiveUnavailable(f"Session manifest {sid} cannot be read.") from error
+        raise ArchiveUnavailable("archive.storage") from error
 
 
 def generation_chain(root: Path, sid: str) -> list[dict]:
@@ -130,25 +129,25 @@ def read_generation(root: Path, sid: str, generation: int) -> dict:
     manifest = read_manifest(root, sid)
     entry = next((item for item in manifest["generations"] if item["gen"] == generation), None)
     if entry is None:
-        raise GapError(f"Session {sid} has no committed generation {generation}.")
+        raise GapError("archive.generation")
     path = generation_path(root, sid, entry)
     if not path.is_file() or io.is_link(path):
-        raise GapError(f"Generation {generation} of session {sid} is missing from the archive.")
+        raise GapError("archive.generation")
     if io.sha256_file(path) != entry["sha256"]:
-        raise GapError(f"Generation {generation} of session {sid} failed its integrity check.")
+        raise GapError("archive.generation")
     try:
         lines = io.gzip_read_lines(path)
     except (OSError, EOFError) as error:
-        raise GapError(f"Generation {generation} of session {sid} is unreadable.") from error
+        raise GapError("archive.generation") from error
     if not lines:
-        raise GapError(f"Generation {generation} of session {sid} is empty.")
+        raise GapError("archive.generation")
     header = json.loads(lines[0])
     if (
         header.get("format") != DUMP_FORMAT
         or header.get("sid") != sid
         or header.get("generation") != generation
     ):
-        raise GapError(f"Generation {generation} of session {sid} is not the manifest's dump.")
+        raise GapError("archive.generation")
     return {
         "header": header,
         "records": [json.loads(line) for line in lines[1:]],

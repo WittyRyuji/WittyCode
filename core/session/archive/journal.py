@@ -45,10 +45,10 @@ class EventJournal:
     def require_writable(self, backend: str, iid: str) -> Path:
         failure = self._blocked.get((backend, iid))
         if failure is not None:
-            raise type(failure)(str(failure))
+            raise type(failure)(failure.reason)
         directory = self._instance_dir(backend, iid)
         if (directory / volumes.REPACK).exists() or (directory / volumes.LEGACY_LOG).exists():
-            raise ArchiveUnavailable(f"Instance {iid} needs event-log recovery before writing.")
+            raise ArchiveUnavailable("archive.recovery")
         return directory
 
     def _volume(self, backend: str, iid: str) -> volumes.Tail:
@@ -69,12 +69,12 @@ class EventJournal:
                     or record["last"] <= 0
                     or record.get("next") != volumes.filename(volumes.number_of(path) + 1)
                 ):
-                    raise ArchiveCorruption(f"Instance {iid} has an invalid seal.")
+                    raise ArchiveCorruption("archive.seal")
                 volume.last, volume.sealed = record["last"], bool(size)
             elif size:
                 volume.last, volume.turn = record["seq"], record.get("turn")
             else:
-                raise ArchiveCorruption("An empty volume follows an unsealed event log.")
+                raise ArchiveCorruption("archive.seal")
         self._volumes[(backend, iid)] = volume
         return volume
 
@@ -91,7 +91,7 @@ class EventJournal:
         event = dict(record)
         position = event.get("index")
         if isinstance(position, int) and not 0 <= position <= volumes.SQLITE_MAX:
-            raise ArchiveError("Invalid controller position.")
+            raise ArchiveError("archive.invalid")
         with self._lock, self._guard_io(instance.backend, instance.iid):
             window = self._meter.txn() if self._meter else locator.index_at(self._root).write()
             with window as writer:
@@ -100,9 +100,7 @@ class EventJournal:
                 volume = self._volume(instance.backend, instance.iid)
                 top = self._indexed_tail(db, instance.backend, instance.iid)
                 if top != volume.last:
-                    raise ArchiveUnavailable(
-                        "The event log and index differ; reopen before writing."
-                    )
+                    raise ArchiveUnavailable("archive.recovery")
                 if check_position:
                     # A binding caches its controller positions. Another handle may have advanced
                     # them since sync() read the index; never append the same controller item twice.
@@ -112,31 +110,27 @@ class EventJournal:
                     ).fetchone()[0]
                     expected = 0 if previous is None else previous + 1
                     if type(event.get("index")) is not int or event["index"] != expected:
-                        raise ArchiveError("Ambiguous controller position or gap in the event log.")
+                        raise ArchiveError("archive.ambiguous")
                 seq = volume.last + 1
                 event.update(id=f"e-{instance.iid}-{seq:06d}", seq=seq)
                 event.setdefault("turn", 0)
                 try:
                     data = json.dumps(event, ensure_ascii=False).encode("utf-8") + b"\n"
                 except (TypeError, ValueError) as error:
-                    raise ArchiveError(
-                        "The supplied event cannot be encoded as UTF-8 JSON."
-                    ) from error
+                    raise ArchiveError("archive.invalid") from error
                 roll = (
                     volumes.needs_roll(volume.size, len(data), event["turn"], volume.turn, seq)
                     or volume.sealed
                 )
                 if roll and volume.number >= volumes.VOLUME_LAST:
-                    raise ArchiveError(f"Instance {instance.iid} has no event-log volume left.")
+                    raise ArchiveError("archive.volume_full")
                 seal = (
                     volumes.seal_line(volume.number, volume.last)
                     if roll and not volume.sealed
                     else b""
                 )
                 if seal and volume.size + len(seal) > volumes.VOLUME_HARD:
-                    raise ArchiveUnavailable(
-                        "The old volume has no room for its seal; reopen to migrate."
-                    )
+                    raise ArchiveUnavailable("archive.recovery")
                 if tx:
                     tx.check("history", len(seal) + len(data))
                 self._write_event(instance, volume, roll, seal, event, data, db, tx)
@@ -188,7 +182,7 @@ class EventJournal:
         with self._lock, self._guard_io(instance.backend, instance.iid):
             directory = self._instance_dir(instance.backend, instance.iid)
             if (directory / volumes.REPACK / volumes.REPACK_DONE).exists():
-                raise ArchiveUnavailable("Verified event-log volumes are still being installed.")
+                raise ArchiveUnavailable("archive.recovery")
             return [
                 record
                 for _, _, _, record in volumes.records(volumes.files(directory), instance.iid)
@@ -269,7 +263,7 @@ class EventJournal:
             locator.record_event(db, self.sid, backend, iid, row, keep=True)
             last = row.seq
         if last < top:
-            raise ArchiveCorruption("The event log ends before its committed index boundary.")
+            raise ArchiveCorruption("archive.gap")
 
     @contextmanager
     def _guard_io(self, backend: str, iid: str):
@@ -277,16 +271,20 @@ class EventJournal:
         try:
             yield
         except (ArchiveError, ValueError, OSError, sqlite3.Error) as error:
-            if isinstance(error, (ValueError, ArchiveCorruption)):
-                failure = ArchiveCorruption(str(error))
+            if isinstance(error, (ArchiveCorruption, ArchiveUnavailable)):
+                failure = type(error)(error.reason)
+            elif isinstance(error, ValueError):
+                failure = ArchiveCorruption(
+                    error.reason if isinstance(error, io.ArchiveIOError) else "archive.event"
+                )
             elif isinstance(error, (OSError, sqlite3.Error)):
-                failure = ArchiveUnavailable(str(error))
+                failure = ArchiveUnavailable(
+                    error.reason if isinstance(error, io.ArchiveIOError) else "archive.storage"
+                )
             else:
                 raise
             self._volumes.pop((backend, iid), None)
-            self._blocked[backend, iid] = type(failure)(
-                str(failure)
-            )  # do not retain frames and event bodies
+            self._blocked[backend, iid] = type(failure)(failure.reason)
             raise failure from error
 
     def recover(self, identities: Iterable[dict]) -> None:
@@ -316,7 +314,7 @@ class EventJournal:
                                 marker.parent.rmdir()
                         # A marker from an older build may itself have installed oversized volumes.
             except ArchiveError as error:
-                self._blocked[backend, iid] = type(error)(str(error))
+                self._blocked[backend, iid] = type(error)(error.reason)
                 log.warning(
                     "Event-log recovery failed for %s; writes require a successful reopen.",
                     iid,

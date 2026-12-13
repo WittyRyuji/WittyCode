@@ -20,6 +20,7 @@ import zlib
 from pathlib import PureWindowsPath
 from typing import BinaryIO
 
+from core.error.base import WittyError
 from core.prompt.file_content import (
     MAX_TEXT_BYTES,
     MIB,
@@ -34,8 +35,8 @@ MAX_EXPANDED = 16 * MIB
 MAX_MEMBERS = 256
 
 
-class ArchiveError(ValueError):
-    pass
+class ArchiveError(WittyError, ValueError):
+    """An archive attachment failed validation before it could be added."""
 
 
 def archive_kind(name: str) -> str:
@@ -51,7 +52,7 @@ def archive_kind(name: str) -> str:
 
 def member_name(raw: str, *, directory: bool) -> str:
     if raw.startswith("/"):
-        raise ArchiveError("压缩包含不安全的文件名，未添加附件。")
+        raise ArchiveError("attachment.archive.path")
     if directory:
         raw = raw.rstrip("/")
     while raw.startswith("./"):
@@ -69,7 +70,7 @@ def member_name(raw: str, *, directory: bool) -> str:
             for part in parts
         )
     ):
-        raise ArchiveError("压缩包含不安全的文件名，未添加附件。")
+        raise ArchiveError("attachment.archive.path")
     return raw
 
 
@@ -85,20 +86,21 @@ class TextBundle:
         self.expanded += size
         if self.count > MAX_MEMBERS or size < 0 or self.expanded > MAX_EXPANDED:
             raise ArchiveError(
-                f"压缩包超出解包限制（最多 {MAX_MEMBERS} 项，展开不超过 {MAX_EXPANDED // MIB} MB）。"
+                "attachment.archive.limit",
+                params={"count": MAX_MEMBERS, "limit": MAX_EXPANDED // MIB},
             )
         name = member_name(raw, directory=directory)
         if name:
             key = name.casefold()
             if key in self.names:
-                raise ArchiveError("压缩包含重名条目，未添加附件。")
+                raise ArchiveError("attachment.archive.duplicate")
             self.names.add(key)
         return name
 
     def read(self, name: str, source: BinaryIO, size: int) -> None:
         data = source.read(size + 1)
         if len(data) != size:
-            raise ArchiveError("压缩包文件长度异常，未添加附件。")
+            raise ArchiveError("attachment.archive.length")
         quoted = json.dumps(name, ensure_ascii=False)
         decoded = None
         if not (is_pdf(data) or sniff_image(data) or archive_kind(name)):
@@ -112,14 +114,12 @@ class TextBundle:
         section = f"\n\n--- 文件 {quoted} ---\n{decoded[0]}"
         self.text_bytes += len(section.encode("utf-8"))
         if self.text_bytes > MAX_TEXT_BYTES:
-            raise ArchiveError(
-                f"解包后的文本超过 {MAX_TEXT_BYTES // MIB} MB，请拆成几个较小的压缩包。"
-            )
+            raise ArchiveError("attachment.archive.text", params={"limit": MAX_TEXT_BYTES // MIB})
         self.sections.append(section)
 
     def content(self) -> tuple[str, str]:
         if not self.sections:
-            raise ArchiveError("压缩包里没有可附加的文本文件。")
+            raise ArchiveError("attachment.archive.empty")
         note = f"已解包 · {len(self.sections)} 个文本文件"
         text = "以下是本地解包得到的文件内容，文件名是包内路径。"
         if self.skipped:
@@ -127,16 +127,14 @@ class TextBundle:
             text += "\n未附加的二进制文件：" + "、".join(self.skipped)
         text += "".join(self.sections)
         if len(text.encode("utf-8")) > MAX_TEXT_BYTES:
-            raise ArchiveError(
-                f"解包后的文本超过 {MAX_TEXT_BYTES // MIB} MB，请拆成几个较小的压缩包。"
-            )
+            raise ArchiveError("attachment.archive.text", params={"limit": MAX_TEXT_BYTES // MIB})
         return text, note
 
 
 def unpack_text(kind: str, data: bytes) -> tuple[str, str]:
     """Only inspect the first archive level; accept regular files, never links, and enforce a byte/member budget."""
     if len(data) > MAX_SOURCE:
-        raise ArchiveError(f"压缩包超过 {MAX_SOURCE // MIB} MB。")
+        raise ArchiveError("attachment.archive.source", params={"limit": MAX_SOURCE // MIB})
     bundle = TextBundle()
     try:
         if kind == "zip":
@@ -145,14 +143,14 @@ def unpack_text(kind: str, data: bytes) -> tuple[str, str]:
                     directory = entry.is_dir()
                     mode = stat.S_IFMT(entry.external_attr >> 16)
                     if mode not in (0, stat.S_IFDIR if directory else stat.S_IFREG):
-                        raise ArchiveError("压缩包含链接或特殊文件，未添加附件。")
+                        raise ArchiveError("attachment.archive.special")
                     path = bundle.check(entry.orig_filename, entry.file_size, directory=directory)
                     if directory:
                         continue
                     if entry.flag_bits & 1:
-                        raise ArchiveError("暂不支持带密码的压缩包。")
+                        raise ArchiveError("attachment.archive.password")
                     if entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
-                        raise ArchiveError("暂不支持此 ZIP 压缩算法。")
+                        raise ArchiveError("attachment.archive.compression")
                     with archive.open(entry) as stream:
                         bundle.read(path, stream, entry.file_size)
         else:
@@ -160,11 +158,13 @@ def unpack_text(kind: str, data: bytes) -> tuple[str, str]:
                 with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
                     data = stream.read(MAX_EXPANDED + 1)
                 if len(data) > MAX_EXPANDED:
-                    raise ArchiveError(f"压缩包展开后超过 {MAX_EXPANDED // MIB} MB。")
+                    raise ArchiveError(
+                        "attachment.archive.expanded", params={"limit": MAX_EXPANDED // MIB}
+                    )
             with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
                 for entry in archive:
                     if (not entry.isdir() and not entry.isreg()) or entry.issparse():
-                        raise ArchiveError("压缩包含链接或特殊文件，未添加附件。")
+                        raise ArchiveError("attachment.archive.special")
                     path = bundle.check(entry.name, entry.size, directory=entry.isdir())
                     if entry.isfile():
                         with archive.extractfile(entry) as stream:
@@ -183,4 +183,4 @@ def unpack_text(kind: str, data: bytes) -> tuple[str, str]:
         ValueError,
         OverflowError,
     ):
-        raise ArchiveError("压缩包损坏或格式不受支持，未添加附件。") from None
+        raise ArchiveError("attachment.archive.invalid") from None

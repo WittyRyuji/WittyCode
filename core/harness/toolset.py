@@ -425,7 +425,7 @@ class HarnessTools:
                     {"tool_name": call.name, "tool_input": call.args},
                 )
             except ConnectionError as error:
-                outcome = Outcome(str(error), True, cancelled=True)
+                outcome = Outcome(str(error.to_payload()["ErrorMsg"]), True, cancelled=True)
                 if self.tool_recorded is not None:
                     await self.tool_recorded(call, outcome, kind)
                 return outcome
@@ -458,7 +458,7 @@ class HarnessTools:
                     },
                 )
             except ConnectionError as error:
-                outcome.output += "\n" + str(error)
+                outcome.output += "\n" + str(error.to_payload()["ErrorMsg"])
         if self.tool_finished is not None:
             await self.tool_finished(call, outcome, kind)
         return outcome

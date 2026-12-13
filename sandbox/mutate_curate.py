@@ -41,8 +41,8 @@ M = [
     ("capture: the title is the whole note", CAPTURE, "    first = _CLAUSE_END.split(body, maxsplit=1)[0].strip()\n", "    first = body\n"),
     ("capture: a long title is cut without a mark", CAPTURE, 'return cut.rstrip("，,、 ") + "…"', 'return cut.rstrip("，,、 ")'),
     # ---- the hook
-    ("hook: a secret is written", LAUNCH, '            if rejected.code == "secret":\n                return "这条里有像密钥的内容，没有记进共享记忆。", ""\n', ""),
-    ("hook: a full memory is not said", LAUNCH, '            if rejected.code == "limit":\n                return "共享记忆已满，这条没有记下；在设置 › 共享记忆 里忘掉一些再试。", ""\n', ""),
+    ("hook: a secret is written", LAUNCH, '            if rejected.reason == "memory.secret":\n                return "这条里有像密钥的内容，没有记进共享记忆。", ""\n', ""),
+    ("hook: a full memory is not said", LAUNCH, '            if rejected.reason == "memory.limit":\n                return "共享记忆已满，这条没有记下；在设置 › 共享记忆 里忘掉一些再试。", ""\n', ""),
     ("hook: the note is written as an agent", LAUNCH, 'kind=found.kind, tags=found.tags, by="user",', 'kind=found.kind, tags=found.tags, by={"engine": event.engine, "run": ""},'),
     ("hook: the switch is not looked at", LAUNCH, 'said, made = self._remember(event) if self.capture() else ("", "")', 'said, made = self._remember(event)'),
     ("hook: the note just written is offered back", LAUNCH, " if n.id != made]", "]"),
@@ -78,7 +78,7 @@ M = [
     ("proposals: a damaged entry is kept", PROPOSALS, "if not title.strip() or not text.strip() or scope not in SCOPES or kind not in KINDS:\n                return None", "if False:\n                return None"),
     # ---- accept
     ("accept: the suggestion stays after it became a note", BRIDGE, "        self.proposals.settle(proposal_id)\n        if news_before == 0:", "        if news_before == 0:"),
-    ("accept: a duplicate leaves the suggestion waiting", BRIDGE, "            if rejected.code == \"duplicate\":\n                self.proposals.settle(proposal_id)", "            if rejected.code == \"duplicate\":\n                pass"),
+    ("accept: a duplicate leaves the suggestion waiting", BRIDGE, "            if rejected.reason == \"memory.duplicate\":\n                self.proposals.settle(\n                    proposal_id\n                )", "            if rejected.reason == \"memory.duplicate\":\n                pass"),
     ("accept: the note is written as the user", BRIDGE, "by=agent(edited.engine),\n            )", 'by="user",\n            )'),
     ("accept: the news already waiting is marked as looked at", BRIDGE, "        if news_before == 0:\n            self.mark_seen()", "        if True:\n            self.mark_seen()"),
     ("accept: the new note is news", BRIDGE, "        if news_before == 0:\n            self.mark_seen()", "        if False:\n            self.mark_seen()"),
