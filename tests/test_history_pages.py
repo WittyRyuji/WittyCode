@@ -21,7 +21,7 @@ from desktop.ui.page.cache import Cache
 from desktop.ui.session.browse import BrowseSession
 from desktop.ui.page.display_cache import DisplayCache
 from desktop.ui.history.pages import HistoryPages
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 def pages_for(root):

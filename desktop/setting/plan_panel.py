@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Callable
 from core.harness.errors import WittyHarnessError
 from core.provider.chatgpt.account import ChatGPTAccount
 from desktop.setting.profile import AppSettings
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 class PlanPanel:
@@ -81,7 +81,7 @@ class PlanPanel:
 
     def _require(self) -> ChatGPTAccount:
         if self.plan is None:
-            raise AppError("ChatGPT Plan 在这个版本里不可用。")
+            raise AppError("app.plan.unavailable")
         return self.plan
 
     async def _change(self, request: Awaitable[dict]) -> dict:

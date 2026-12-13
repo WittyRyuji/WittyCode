@@ -702,7 +702,7 @@ def test_the_page_is_told_when_an_agent_writes_and_how_many_notes_it_has_not_see
 def test_the_memory_settings_are_checked(tmp_path):
     async def scenario():
         core, *_ = await ready_core(tmp_path, memory=launch(tmp_path))
-        from desktop.ui.service.platform import AppError
+        from desktop.ui.service.errors import AppError
 
         view = await core.call(
             "settings.set", {"key": "memoryEngines", "value": ["chatgpt", "nothing", "devin"]}
@@ -736,7 +736,7 @@ def test_the_memory_settings_are_checked(tmp_path):
 def test_without_a_memory_the_calls_say_so(tmp_path):
     async def scenario():
         core, *_ = await ready_core(tmp_path)
-        from desktop.ui.service.platform import AppError
+        from desktop.ui.service.errors import AppError
 
         with pytest.raises(AppError):
             await core.call("memory.list", {})

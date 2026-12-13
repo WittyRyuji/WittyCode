@@ -504,8 +504,9 @@ def test_request_metadata_beyond_awss_limits_fails_the_model_and_names_the_key(t
         ({"k": "x" * 257}, "「k」"),
     ):
         store = store_for(write_settings(tmp_path, entry(requestMetadata=tags)))
-        with pytest.raises(ProviderError, match=needle):
+        with pytest.raises(ProviderError) as rejected:
             store.bedrock_plan(store.api_models()[0])
+        assert needle in rejected.value.to_payload(localized)["ErrorMsg"]
         with pytest.raises(WittyHarnessError, match="api.setup.metadata") as bad_metadata:
             run(ask(ApiTransport(store), request_for(store)))
         assert bad_metadata.value.sent == "no" and not bad_metadata.value.params

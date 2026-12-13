@@ -6,25 +6,38 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
+from __future__ import annotations
+
 from core.error.base import WittyError
 from desktop.localization.messages import message
-from core.provider.api.models import ProviderError
-from core.session.state import SessionLimitError
-from desktop.ui.service.platform import AppError
 
 
-def error_payload(error: BaseException) -> dict[str, object] | str:
-    if isinstance(error, WittyError):
-        return error.to_payload(message)
-    return error_text(error)
+class AppError(WittyError):
+    """A desktop command failure, translated only when presented."""
+
+    @classmethod
+    def from_error(cls, error: WittyError) -> AppError:
+        return cls(
+            error.reason,
+            params=error.params,
+            detail=error.detail,
+            sent=error.sent,
+            backend=error.backend,
+        )
+
+    def __str__(self) -> str:
+        return str(self.to_payload(message)["ErrorMsg"])
+
+
+def error_payload(error: BaseException) -> dict[str, object]:
+    if not isinstance(error, WittyError):
+        error = WittyError(
+            "app.command.failed",
+            detail={"errno": error.errno} if isinstance(error, OSError) else None,
+        )
+    return error.to_payload(message)
 
 
 def error_text(error: BaseException) -> str:
-    if isinstance(error, WittyError):
-        payload = error.to_payload(message)
-        return f"[{payload['ErrorCode']}] {payload['ErrorMsg']} ({error.reason})"
-    if isinstance(error, (AppError, SessionLimitError)) and error.args:
-        return str(error.args[0])
-    if isinstance(error, ProviderError):
-        return str(error)
-    return f"{type(error).__name__}: {error}"
+    payload = error_payload(error)
+    return f"[{payload['ErrorCode']}] {payload['ErrorMsg']}"

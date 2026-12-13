@@ -33,6 +33,8 @@ from typing import Any, BinaryIO
 
 from threading import RLock
 
+from desktop.ui.service.errors import AppError
+
 from core.provider.sources import runtime_engine, stored_engine
 from core.session.archive import page_ranges
 from core.session.archive.page_ranges import PAGE_SIZE, TurnCursor
@@ -61,7 +63,7 @@ def _write_atomic(path: Path, text: str | bytes) -> None:
         raise
 
 
-class CacheProjectMismatch(RuntimeError):
+class CacheProjectMismatch(AppError, RuntimeError):
     """An explicit import cannot replace an existing snapshot belonging to another project."""
 
 
@@ -215,7 +217,7 @@ class Cache:
                     or not owner
                     or not same_folder(owner, project)
                 ):
-                    raise CacheProjectMismatch("历史快照不属于当前项目，未改动记录。")
+                    raise CacheProjectMismatch("session.history.project")
                 snapshot.pop("stamp", None)
                 return self.save_session(key, snapshot)
             except (OSError, ValueError, AttributeError):

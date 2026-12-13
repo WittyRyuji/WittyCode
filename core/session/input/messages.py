@@ -17,6 +17,8 @@ from typing import Literal
 from dataclasses import dataclass, replace
 from weakref import WeakSet
 
+from core.error.base import WittyError
+
 from core.prompt.attachment import Attachment
 from core.prompt.input import SubmittedInput
 from core.session.state import SessionState, SteerOutcome
@@ -33,15 +35,15 @@ class QueuedMessage:
     raw_text: str | None = None
 
 
-class EmptyMessage(ValueError):
+class EmptyMessage(WittyError, ValueError):
     """An edit would turn a text-only message into an empty submission."""
 
 
-class DeliveryRejected(ValueError):
+class DeliveryRejected(WittyError, ValueError):
     """The draft stays with the caller; do not automatically retry it."""
 
 
-class DeliveryUncertain(RuntimeError):
+class DeliveryUncertain(WittyError, RuntimeError):
     """A send raised before returning its receipt; inspect the transcript rather than replaying it."""
 
 
@@ -196,17 +198,17 @@ class MessageQueue:
     ) -> Submission:
         """Order pending turns here. A definitely unaccepted steer can fall back; a lost receipt cannot."""
         if not message.text and not message.attachments:
-            raise DeliveryRejected("现在不能发送：没有内容。")
+            raise DeliveryRejected("input.delivery.empty", sent="no")
         notice = None
         if state() is SessionState.RUNNING and prefer_steer:
             try:
                 outcome = await _steer(steer, message.text, message.attachments)
             except Exception as error:
-                raise DeliveryRejected("引导投递状态不明，请先核对记录，未自动重发。") from error
+                raise DeliveryUncertain("input.steer.unknown") from error
             if outcome.ok:
                 return Submission("steered")
             if not current():
-                raise DeliveryRejected("会话绑定已改变，引导未被采纳，未自动重发。")
+                raise DeliveryRejected("input.steer.changed", sent="no")
             if not outcome.over:
                 notice = outcome
         now = state()
@@ -284,11 +286,9 @@ class MessageQueue:
                 raise  # The caller can return the unchanged queue, including the rejected head.
             except (Exception, asyncio.CancelledError) as error:
                 self.take(head)
-                raise DeliveryUncertain(
-                    "排队消息投递状态不明，请先核对记录；未自动重发。"
-                ) from error
+                raise DeliveryUncertain("input.queue.unknown") from error
             if not accepted:
-                raise DeliveryRejected("会话没有就绪。")
+                raise DeliveryRejected("input.queue.not_ready", sent="no")
             self.take(head)
             return True
         finally:
@@ -302,7 +302,7 @@ class MessageQueue:
             return False
         text = raw_text.strip()
         if not text and not message.attachments:
-            raise EmptyMessage
+            raise EmptyMessage("input.queue.empty", sent="no")
         position = self._waiting.index(message)
         self._waiting[position] = replace(message, text=text, raw_text=raw_text)
         return True

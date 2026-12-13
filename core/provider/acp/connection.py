@@ -25,7 +25,7 @@ from core.provider.acp.values import CANCELLED
 from core.provider.acp.ordered import OrderedRpcClient
 import contextlib
 import logging
-from core.provider.acp.errors import ACPError, ACPProcessError, ACPRpcError
+from core.provider.acp.errors import ACPError, ACPProcessError, ACPRpcError, classify
 from core.provider.acp.history import Replay
 from core.provider.acp.values import _text
 from core.session.lifecycle import HandleLifecycle
@@ -283,7 +283,8 @@ class NativeLifecycle:
                     await close_native(client, session_id)
                 return
             host.state = SessionState.CLOSED
-            host.last_error = host.describe_error(error)
+            host.startup_error = classify(error, backend=host.profile.source.id)
+            host.last_error = host.describe_error(host.startup_error)
             host.transcript.add_error(host.last_error)
             host.notify("state")
             return

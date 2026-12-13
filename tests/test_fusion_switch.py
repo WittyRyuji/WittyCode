@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from core.session.archive.binding import archive_sid_of
 from core.harness.errors import WittyHarnessError
 from core.fusion.errors import WittyFusionError

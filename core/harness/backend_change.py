@@ -40,7 +40,7 @@ class BackendChange:
 
         def require_source():
             if self.sessions.for_handle(source) is not session:
-                raise SwitchError("会话已关闭或更换，未切换模型。")
+                raise SwitchError("session.switch.changed")
 
         require_source()
         sid = await archive_sid_of(self._meter.root, source)

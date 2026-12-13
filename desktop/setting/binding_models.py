@@ -17,7 +17,7 @@ from core.session.state import SessionState
 from desktop.setting.catalog import OWN_ENGINE, settings_for_model
 from desktop.setting.fusion_preferences import selected_team
 from desktop.setting.model_menu import ModelMenu
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 class BindingModels:
@@ -37,7 +37,7 @@ class BindingModels:
 
     def _require_source(self, session, source):
         if self.sessions.for_handle(source) is not session:
-            raise AppError("会话已关闭或更换，未应用先前的设置。")
+            raise AppError("app.settings.stale")
 
     def require_idle(self, session):
         source = session.controller
@@ -50,10 +50,10 @@ class BindingModels:
             or getattr(source, "current_turn", None) is not None
             or self._prompts(session)
         ):
-            raise AppError("本轮还在运行或仍有排队消息、目标任务；请先结束，再切换模型或 Fusion。")
+            raise AppError("app.switch.active")
         plan = getattr(getattr(source, "saved", None), "plan", {})
         if isinstance(plan, dict) and plan.get("status") == "pending":
-            raise AppError("计划仍待确认；请先处理计划，再切换 Fusion。")
+            raise AppError("app.switch.plan")
 
     @contextmanager
     def _editing(self, session):
@@ -92,7 +92,7 @@ class BindingModels:
         self.require_idle(session)
         chosen = catalog.find(page_model)
         if not chosen or chosen.get("disabled"):
-            raise AppError("所选模型当前不可用，原模型保持不变。")
+            raise AppError("app.model.unavailable")
         settings, changed = settings_for_model(catalog, current, page_model)
         if team is not None and target.engine == OWN_ENGINE:
             with self._editing(session):
@@ -171,7 +171,7 @@ class BindingModels:
         model = native_model(policy.main)
         info = self.menu.model_info(model)
         if info is None:
-            raise AppError("Fusion 主模型当前不可用；不会自动替换模型。")
+            raise AppError("app.fusion.unavailable")
         settings = self.menu.open_settings(
             policy.main, self.menu.catalog.binding_settings(session), fusion=True
         )

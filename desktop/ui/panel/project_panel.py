@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from workspace.project import same_folder
 
 
@@ -50,7 +50,7 @@ class ProjectPanel:
                 return {"added": False}
         added = self._workspace.register(folder, require_directory=True)
         if added is None:
-            raise AppError("这个文件夹已经在项目列表里了。")
+            raise AppError("project.folder.duplicate")
         self._save()
         self._spawn(self._listings.reload(added))
         self._publish()

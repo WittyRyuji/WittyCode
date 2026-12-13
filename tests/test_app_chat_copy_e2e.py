@@ -44,12 +44,11 @@ async def _select_by_drag(rig: Rig, selector: str, text: str) -> tuple[float, fl
         const r = document.createRange();
         r.setStart(n, at); r.setEnd(n, at + needle.length);
         const b = r.getBoundingClientRect();
-        return JSON.stringify([b.left, b.right, b.top + b.height / 2]);
+        // Use whole pixels just inside the range. A fixed inset can cross a narrow glyph's midpoint.
+        return JSON.stringify([Math.ceil(b.left), Math.ceil(b.right) - 1, b.top + b.height / 2]);
     }})()""")
     left, right, y = json.loads(raw)
-    # Stay inside the glyphs rather than hitting the neighboring element at a fractional boundary.
-    inset = min(2.0, (right - left) / 10)
-    start, middle, end = ((x, y) for x in (right - inset, (left + right) / 2, left + inset))
+    start, middle, end = ((x, y) for x in (right, (left + right) / 2, left))
     await rig.mouse("mouseMoved", start)
     await rig.mouse("mousePressed", start, button="left", buttons=1, clicks=1)
     await rig.mouse("mouseMoved", middle, button="left", buttons=1)

@@ -16,8 +16,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Protocol
 
+from core.error.base import WittyError
 
-class ProjectError(ValueError):
+
+class ProjectError(WittyError, ValueError):
     """A project operation could not be resolved or validated."""
 
 
@@ -91,7 +93,7 @@ class Workspace:
 
         def check() -> None:
             if key in self._removing or self._revision.get(key, 0) != revision:
-                raise ProjectError("项目正在移除或已改变，未打开会话。")
+                raise ProjectError("project.open.changed")
 
         check()
         return check
@@ -100,7 +102,7 @@ class Workspace:
     def removing(self, folder: str | Path) -> Iterator[None]:
         key = folder_key(folder)
         if key in self._removing:
-            raise ProjectError("项目正在移除。")
+            raise ProjectError("project.removing")
         self._revision[key] = self._revision.get(key, 0) + 1
         self._removing.add(key)
         try:
@@ -139,10 +141,10 @@ class Workspace:
         """Register a root at the front without reordering an existing entry."""
 
         if require_directory and not Path(folder).is_dir():
-            raise ProjectError(f"不是有效的文件夹：{folder}")
+            raise ProjectError("project.folder.invalid", params={"folder": folder})
         root = normalize_folder(folder)
         if folder_key(root) in self._removing:
-            raise ProjectError("项目正在移除。")
+            raise ProjectError("project.removing")
         if self.contains(root):
             return None
         self._preferences.projects.insert(0, root)
@@ -167,12 +169,12 @@ class Workspace:
         """Move a project beside another registered project without changing any pins."""
 
         if not isinstance(source, str) or not isinstance(target, str) or type(after) is not bool:
-            raise ProjectError("项目顺序不合法。")
+            raise ProjectError("project.order.invalid")
         if _key_or_none(source) is None or _key_or_none(target) is None:
-            raise ProjectError("项目顺序不合法。")
+            raise ProjectError("project.order.invalid")
         origin, anchor = self.find(source), self.find(target)
         if origin is None or anchor is None:
-            raise ProjectError("只能拖动列表中的项目。")
+            raise ProjectError("project.order.missing")
         if origin == anchor:
             return False
         projects = self._preferences.projects
@@ -187,7 +189,7 @@ class Workspace:
         if not selected and self._preferences.projects:
             selected = self._preferences.projects[0]
         if not selected:
-            raise ProjectError("请先添加一个项目文件夹。")
+            raise ProjectError("project.folder.required")
         return Path(normalize_folder(selected))
 
     def remember(self, folder: str | Path) -> bool:

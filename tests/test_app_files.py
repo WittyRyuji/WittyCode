@@ -16,7 +16,7 @@ import base64
 import pytest
 
 from desktop.ui.media import files as filetools
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from tests.app_support import ready_core
 from tests.fake_responses import call, say
 from tests.fakes import until

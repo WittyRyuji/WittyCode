@@ -15,7 +15,7 @@ import json
 
 import pytest
 
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from core.fusion.errors import WittyFusionError
 from core.fusion.team.policy import Policy
 from desktop.setting.profile import load_settings, settings_from_dict, settings_to_dict

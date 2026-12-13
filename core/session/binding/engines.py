@@ -14,6 +14,8 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from core.error.base import WittyError
+
 from core.provider.sources import runtime_engine
 from core.session.binding.registry import ResumeError
 from core.session.state import SessionState
@@ -34,7 +36,7 @@ class SessionLaunch:
         object.__setattr__(self, "engine", runtime_engine(self.engine))
 
 
-class EngineUnavailable(ValueError):
+class EngineUnavailable(WittyError, ValueError):
     pass
 
 
@@ -54,7 +56,9 @@ class SessionEngines:
     def require(self, name: str) -> Any:
         engine = self.get(name)
         if engine is None or self._stopped:
-            raise EngineUnavailable(runtime_engine(name))
+            raise EngineUnavailable(
+                "session.engine.unavailable", backend=runtime_engine(name), sent="no"
+            )
         return engine
 
     def listen(self, listener: Callable[[Any, str], None]) -> None:
@@ -76,7 +80,9 @@ class SessionEngines:
             if self._stopped:
                 if controller.state is not SessionState.CLOSED:
                     await controller.close()
-                raise EngineUnavailable(runtime_engine(name))
+                raise EngineUnavailable(
+                    "session.engine.unavailable", backend=runtime_engine(name), sent="no"
+                )
             return controller
         finally:
             self._opening.remove(done)
@@ -108,7 +114,7 @@ class SessionEngines:
         """A temporary reader must not borrow a controller already in use by the native engine."""
         engine = self.require(name)
         if any(controller.session_id == native for controller in engine.controllers):
-            raise ResumeError("原会话正在使用，未导入记录。")
+            raise ResumeError("session.import.in_use")
         return await self.open_saved(name, project, native, title=title, modified=modified)
 
     def stop(self) -> None:

@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from core.provider.sources import GROK_PREFIX, speed_model_id
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from core.provider.discovery import ModelSources
 from core.provider.model import ModelInfo
 from desktop.setting.model_menu import ModelMenu

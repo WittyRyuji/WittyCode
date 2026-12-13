@@ -21,6 +21,8 @@ _EXPIRED = {
 
 
 def setup_failure(error: ProviderError) -> WittyHarnessError:
+    if error.reason in ("api.bedrock.metadata_count", "api.bedrock.metadata_field"):
+        return WittyHarnessError("api.setup.metadata", backend="api", sent="no")
     return WittyHarnessError(error.reason, backend="api", sent="no", params=error.params)
 
 

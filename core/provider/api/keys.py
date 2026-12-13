@@ -16,6 +16,8 @@ import re
 
 from core import protection as secret_protection
 
+from core.error.base import WittyError
+
 PROTECTED_KEY_FIELD = "wittycodeProtectedApiKey"
 PROTECTED_KEYS_FIELD = "wittycodeProtectedKeys"
 _MAX_KEY_LENGTH = 16_384
@@ -23,13 +25,14 @@ _MAX_KEY_LENGTH = 16_384
 _KEY = re.compile(r"[\x21-\x7e]+")
 
 
-class ProviderSecretError(Exception):
-    pass
+class ProviderSecretError(WittyError):
+    def __init__(self, reason: str):
+        super().__init__(reason, backend="api", sent="no")
 
 
 def validate_key(key: str) -> None:
     if len(key) > _MAX_KEY_LENGTH or not _KEY.fullmatch(key):
-        raise ProviderSecretError("API Key 只能包含可见的 ASCII 字符，不能有空白或换行。")
+        raise ProviderSecretError("api.key.characters")
 
 
 def endpoint(kind: str, base_url: str) -> tuple[str, str]:
@@ -48,9 +51,7 @@ def seal(key: str, kind: str, base_url: str) -> str:
     try:
         protected = secret_protection.crypt(key.encode("ascii"), entropy=_entropy(kind, base_url))
     except (secret_protection.ProtectionError, UnicodeError):
-        raise ProviderSecretError(
-            "当前 Windows 用户无法加密 API Key。未保存更改，请重试或改用环境变量。"
-        ) from None
+        raise ProviderSecretError("api.key.encrypt") from None
     return base64.b64encode(protected).decode("ascii")
 
 
@@ -64,9 +65,7 @@ def unseal(value: str | None, kind: str, base_url: str) -> str:
         ).decode("ascii")
         validate_key(key)
     except (ValueError, secret_protection.ProtectionError, ProviderSecretError):
-        raise ProviderSecretError(
-            "无法读取已保存的 API Key。请在原 Windows 用户和接口地址下使用，或重新输入密钥。"
-        ) from None
+        raise ProviderSecretError("api.setup.decrypt") from None
     return key
 
 

@@ -97,7 +97,6 @@ def test_antigravity_panel_reports_cli_facts_when_the_native_server_fails(tmp_pa
             save=None,
             catalog=None,
             reload_projects=None,
-            error=None,
         )
         try:
             result = await panel.account({"refresh": True})

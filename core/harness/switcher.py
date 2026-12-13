@@ -15,19 +15,21 @@ from dataclasses import dataclass
 from typing import Any
 from weakref import WeakSet
 
+from core.error.base import WittyError
+
 from core.prompt.attachment import Attachment
 from core.prompt.handoff import Handoff, build_handoff
 from core.session.archive.binding import adopt_archive
 from core.session.binding.native_handoff import NativeHandoff
 from core.session.binding.replacement import Replacement
-from core.session.state import SessionState
+from core.session.state import startup_failure, SessionState
 from core.session.storage.meter import ArchiveMeter
 from core.session.view.transcript import Transcript
 from core.session.turn.record import Turn
 from core.session.meter.token_count import UsageLedger
 
 
-class SwitchError(RuntimeError):
+class SwitchError(WittyError, RuntimeError):
     """The source still owns the conversation; the candidate must not receive a user turn."""
 
 
@@ -75,7 +77,7 @@ class _Opening:
         if candidate is self.source or (
             self.candidate is not None and candidate is not self.candidate
         ):
-            raise SwitchError("Replacement did not return the expected candidate")
+            raise SwitchError("session.switch.candidate")
         self.candidate = candidate
 
 
@@ -120,20 +122,20 @@ class BackendSwitcher:
     ) -> tuple[Any, Handoff | None, Any]:
         def require_source() -> None:
             if replacement.current() is not source:
-                raise SwitchError("会话已关闭或更换，未切换模型。")
+                raise SwitchError("session.switch.changed")
 
         def require_ready(candidate: Any) -> None:
             if self._bound(candidate):
-                raise SwitchError("目标控制器已属于另一个会话。")
+                raise SwitchError("session.switch.owned")
             if candidate.transcript is not draft:
-                raise SwitchError("新绑定没有使用本次切换的会话记录。")
+                raise SwitchError("session.switch.record")
             if candidate.state is not SessionState.READY:
-                raise SwitchError(candidate.last_error or "没有切换成功：新的会话没有启动。")
+                raise startup_failure(candidate, SwitchError, "session.switch.start")
             replacement.validate(candidate)
 
         require_source()
         if any(opening.source is source for opening in self._opening.values()):
-            raise SwitchError("模型正在切换，稍后再试。")
+            raise SwitchError("session.switch.busy")
         draft = source.transcript.binding_draft()
         next_ledger = UsageLedger.from_json(ledger.to_json())
         next_ledger.restart()

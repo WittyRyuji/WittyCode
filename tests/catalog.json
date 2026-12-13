@@ -2052,6 +2052,7 @@
       "test_direct_codex_toml_and_json_addition_survives_restart_without_external_config",
       "test_http_credentials_stay_in_environment_and_cannot_inject_headers",
       "test_http_sse_result_finishes_before_the_peer_closes_its_connection",
+      "test_plugin_errors_distinguish_preflight_from_a_response_and_unknown_delivery",
       "test_real_http_mcp_handshake_session_headers_tool_call_and_close",
       "test_unsupported_or_unsafe_settings_are_not_silently_enabled"
     ],
@@ -2115,8 +2116,10 @@
       "test_window_commands_never_cross_into_the_python_service"
     ],
     "tests/test_desktop_command_bridge.py": [
+      "test_command_failures_translate_at_the_boundary_without_replaying_private_text",
       "test_every_service_command_has_one_named_renderer_entry",
       "test_invalid_tab_controls_preserve_a_read_only_history_handle",
+      "test_steer_without_a_receipt_is_neither_rejected_nor_queued",
       "test_the_bridge_does_not_normalize_names_replace_owners_or_replay_uncertain_calls"
     ],
     "tests/test_desktop_lifetime.py": [

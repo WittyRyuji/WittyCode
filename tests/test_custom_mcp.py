@@ -21,7 +21,8 @@ from core.extension.local_sources import ConnectionError
 from core.extension.connections import ConnectionStore
 from core.extension.mcp import McpClient
 from core.extension.http_mcp import HttpMcp, validate_http_config
-from core.extension.plugin_http import PluginError, PluginHttp
+from core.extension.plugin_http import PluginError, PluginHttp, checked_json
+from core.http_response import HttpResponse
 from tests.test_connections import mcp_script
 
 
@@ -332,3 +333,38 @@ def test_http_credentials_stay_in_environment_and_cannot_inject_headers(monkeypa
     assert "不合法" in error_payload(caught.value)["ErrorMsg"]
     with pytest.raises(PluginError):
         asyncio.run(PluginHttp().request("GET", "http://example.com"))
+
+
+def test_plugin_errors_distinguish_preflight_from_a_response_and_unknown_delivery(monkeypatch):
+    import urllib.error
+    import urllib.request
+    from io import BytesIO
+
+    with pytest.raises(PluginError) as invalid:
+        asyncio.run(PluginHttp().request("GET", "http://example.invalid"))
+    assert (invalid.value.reason, invalid.value.sent) == ("plugin.http.scheme", "no")
+
+    class Opener:
+        def open(self, request, timeout):
+            raise urllib.error.URLError(TimeoutError("private error"))
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *args: Opener())
+    with pytest.raises(PluginError) as timed_out:
+        asyncio.run(PluginHttp().request("POST", "https://example.invalid"))
+    assert (timed_out.value.code, timed_out.value.sent) == (504, "unknown")
+
+    class Response(BytesIO):
+        headers = {}
+
+        def read(self, n):
+            raise TimeoutError("private error")
+
+    monkeypatch.setattr(Opener, "open", lambda *args, **kwargs: Response())
+    with pytest.raises(PluginError) as interrupted:
+        asyncio.run(PluginHttp().request("POST", "https://example.invalid"))
+    assert (interrupted.value.code, interrupted.value.sent) == (504, "yes")
+    with pytest.raises(PluginError) as malformed:
+        checked_json(HttpResponse(200, {}, b"private error"))
+    assert (malformed.value.reason, malformed.value.sent) == ("plugin.http.json", "yes")
+    for error in (timed_out, interrupted, malformed):
+        assert "private error" not in str(error.value.to_payload())

@@ -18,8 +18,7 @@ from dataclasses import replace
 import pytest
 
 from core.fusion.errors import WittyFusionError
-from desktop.ui.service.errors import error_payload
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError, error_payload
 from desktop.setting.profile import (
     default_settings_path,
     load_settings,

@@ -34,10 +34,11 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
+
 from core.provider.model import ModelInfo
 from core.provider.inference import Usage
 from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, sniff_image
-from core.prompt.input import attachment_block, split_handoff, user_message_parts
+from core.prompt.input import InvalidInput, attachment_block, split_handoff, user_message_parts
 from core.prompt.output import APPLY_PATCH, CREATE, EDIT, EXECUTE
 from core.tool.diffs import FileDiff, diff_for_new_file, diff_from_contents
 from core.session.turn.record import ToolStatus
@@ -352,7 +353,7 @@ def attachment_problem(
     model: ModelInfo | None,
     *,
     extensions: AcpExtensions = AcpExtensions(),
-) -> str | None:
+) -> InvalidInput | None:
     """Validate images and the profile's native PDF encoding."""
 
     if (
@@ -360,14 +361,16 @@ def attachment_problem(
         and not model.supports_images
         and any(item.kind == IMAGE for item in attachments)
     ):
-        return f"当前模型「{model.display_name}」不支持图片输入：请先移除图片，或换一个支持图片的模型。"
+        return InvalidInput(
+            "input.attachments.images", params={"model": model.display_name}, sent="no"
+        )
     for item in attachments:
         if (
             item.kind == PDF
             and not (extensions.pdf_resources and item.data)
             and not (item.parsed_text or "").strip()
         ):
-            return f"Devin 只能读 PDF 里的文字，「{item.name}」里没有提取到文字：请换成图片或文本文件再发送。"
+            return InvalidInput("input.attachments.pdf", params={"name": item.name}, sent="no")
     return None
 
 

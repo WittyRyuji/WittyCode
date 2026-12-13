@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 class HistoryPanel:
@@ -23,7 +23,7 @@ class HistoryPanel:
     def _session(self, params):
         session = self._sessions.get(params["id"])
         if session is None:
-            raise AppError("这个会话已经关闭。")
+            raise AppError("session.closed")
         return session
 
     @staticmethod
@@ -65,7 +65,7 @@ class HistoryPanel:
                 return result
         elif not roster.contains(agent):
             inspector.select(None)
-            raise AppError("这个子任务已经不在了。")
+            raise AppError("app.history.task")
         self.flush(session)
         return {"ok": True}
 
@@ -88,7 +88,7 @@ class HistoryPanel:
         ):
             return
         if not ready:
-            raise AppError("无法建立专家记录的本地索引，原记录未改动。")
+            raise AppError("app.history.expert")
         await self.watch({"id": session.cid, "agentId": agent})
 
     async def older(self, params):

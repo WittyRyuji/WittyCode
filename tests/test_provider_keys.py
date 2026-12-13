@@ -18,6 +18,8 @@ from urllib.error import HTTPError
 import pytest
 
 from core import protection as secret_protection
+
+from desktop.setting.provider_panel import probe_view
 from core.harness.errors import WittyHarnessError
 from core.provider.inference import Finished, TextDelta, TextDone
 from core.provider.api.transport import ApiTransport
@@ -134,14 +136,14 @@ def test_named_keys_are_write_only_and_can_be_kept_renamed_or_removed(tmp_path, 
         assert store.list() == [saved]
         specs = store.api_models()
     assert store.api_key(specs[0]) == KEY
-    with pytest.raises(ProviderError, match="无法读取"):
+    with pytest.raises(ProviderError, match="api.setup.decrypt"):
         store.api_key(specs[1])
     changed = {
         **saved,
         "newApiKeys": [{"name": "Renamed", "storedIndex": 1}],
         "models": [model("a"), model("b")],
     }
-    with pytest.raises(ProviderError, match="已更改"):
+    with pytest.raises(ProviderError, match="api.key.changed"):
         store.save({**changed, "baseUrl": "https://different.test/v1"})
     updated = store.save(changed)
     assert updated["availableKeys"] == [{"name": "Renamed"}]
@@ -169,7 +171,7 @@ def test_switch_source_removes_old_protected_key_and_switching_back_needs_input(
     changed = store.save({**saved, "keyMode": mode, "keyHint": hint})
     assert PROTECTED_KEY_FIELD not in entries_of(store)[0]
     assert store.api_key(store.api_models()[0]) == expected
-    with pytest.raises(ProviderError, match="输入 API Key"):
+    with pytest.raises(ProviderError, match="api.key.required"):
         store.save({**changed, "keyMode": "protected"})
 
 
@@ -222,9 +224,9 @@ def test_endpoint_edit_requires_explicit_key_for_save_test_and_fetch(tmp_path):
         {"kind": "openai"},
     ):
         moved = {**saved, **edit}
-        with pytest.raises(ProviderError, match="已更改"):
+        with pytest.raises(ProviderError, match="api.key.changed"):
             store.save(moved)
-        assert "已更改" in run(store.test(moved))["text"]
+        assert "已更改" in probe_view(run(store.test(moved)))["text"]
         assert run(store.model_details(moved)) == []
     assert not opener.requests
     moved = {**saved, "baseUrl": "https://different.test/v1", "newApiKey": NEXT_KEY}
@@ -236,13 +238,13 @@ def test_protected_key_cannot_use_a_custom_host_header(tmp_path):
     opener = Opener({"data": []})
     store = make_store(tmp_path, opener=opener)
     pending = direct(headers=[{"k": "hOsT", "v": "other.example.test"}])
-    with pytest.raises(ProviderError, match="Host"):
+    with pytest.raises(ProviderError, match="api.header.host"):
         store.save(pending)
     assert not run(store.test(pending))["ok"] and not opener.requests
     store.save(direct())
     (row,) = entries_of(store)
     put_settings(store, {"customModels": [{**row, "extraHeaders": {"HOST": "other.example.test"}}]})
-    with pytest.raises(ProviderError, match="Host"):
+    with pytest.raises(ProviderError, match="api.setup.header"):
         store.api_key(store.api_models()[0])
 
 
@@ -263,11 +265,11 @@ def test_direct_entry_rejects_auth_headers_for_save_probe_fetch_and_runtime(
         store = make_store(tmp_path, opener=opener, environ={"ALTERNATE_KEY": "demo-other"})
         config = direct(kind=kind, baseUrl=api.base_url, bearer=bearer)
         conflict = {**config, "headers": [{"k": header, "v": "${ALTERNATE_KEY}"}]}
-        assert "Authorization" in run(store.test(conflict))["text"]
+        assert "Authorization" in probe_view(run(store.test(conflict)))["text"]
         for call in (store.list_models, store.model_details):
-            with pytest.raises(ProviderError, match="Authorization"):
+            with pytest.raises(ProviderError, match="api.header.auth"):
                 run(call(conflict))
-        with pytest.raises(ProviderError, match="Authorization"):
+        with pytest.raises(ProviderError, match="api.header.auth"):
             store.save(conflict)
         assert not store.models_file.exists() and not opener.requests
 
@@ -318,10 +320,10 @@ def test_dpapi_failure_never_persists_plaintext_or_falls_back_to_other_sources(
 
     monkeypatch.setattr(secret_protection, "crypt", unavailable)
     unsaved = make_store(tmp_path / "new")
-    with pytest.raises(ProviderError, match="无法加密"):
+    with pytest.raises(ProviderError, match="api.key.encrypt"):
         unsaved.save(direct())
     assert not unsaved.models_file.exists() and not unsaved.sidecar.exists()
-    with pytest.raises(ProviderError, match="无法加密") as err:
+    with pytest.raises(ProviderError, match="api.key.encrypt") as err:
         store.save({**saved, "newApiKey": NEXT_KEY})
     assert NEXT_KEY not in str(err.value) and NEXT_KEY not in caplog.text
     assert (
@@ -386,7 +388,7 @@ def test_http_and_stream_echoes_do_not_reach_errors_or_logs(tmp_path, monkeypatc
     monkeypatch.setenv("NO_PROXY", "*")
     opener = Opener(error=HTTPError("https://example.test", 400, KEY, {}, None))
     store = make_store(tmp_path, opener=opener)
-    assert KEY not in json.dumps(run(store.test(direct())))
+    assert KEY not in json.dumps(probe_view(run(store.test(direct()))))
     with FakeApi() as api:
         api.script(
             http_error(400, {"error": {"code": KEY, "message": "The key was " + KEY}}),

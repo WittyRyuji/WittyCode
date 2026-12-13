@@ -17,9 +17,8 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.ui.service.platform import AppError
 from core.provider.chatgpt.errors import GPTPlanError
-from desktop.ui.service.errors import error_payload
+from desktop.ui.service.errors import AppError, error_payload
 from desktop.ui.page.cache import Cache
 from desktop.setting.catalog import Catalog
 from core.provider.chatgpt.models import MODELS_FRESH_SECONDS

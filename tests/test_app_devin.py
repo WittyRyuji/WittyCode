@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from desktop.ui.page.cache import Cache
 from core.provider.acp.options import SessionOptions
 from core.provider.acp.errors import ACPError

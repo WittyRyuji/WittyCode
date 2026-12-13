@@ -72,14 +72,14 @@ class Replacement:
             or not getattr(candidate, "project", None)
             or not same_folder(candidate.project, self._session.project)
         ):
-            raise HistoryUnavailable("会话已关闭、更换或目标身份不匹配，未切换模型。")
+            raise HistoryUnavailable("session.switch.identity")
         row = row_id(self._engine, candidate.session_id)
         if (
             row == self._old_row
             or self._candidate is not None
             and (candidate is not self._candidate or row != self._row)
         ):
-            raise HistoryUnavailable("候选会话身份改变，未切换模型。")
+            raise HistoryUnavailable("session.switch.rebound")
         self._candidate, self._row = candidate, row
 
     async def checkpoint(self, candidate, ledger, handoff, native):
@@ -112,7 +112,7 @@ class Replacement:
     def publish(self, candidate, ledger, enter_native):
         self.validate(candidate)
         if self._staged_ledger is None or self._staged_ledger is not ledger:
-            raise HistoryUnavailable("交接记录尚未就绪，未切换模型。")
+            raise HistoryUnavailable("session.switch.pending")
         session, source = self._session, self._source
         transcript = source.transcript
 
@@ -123,7 +123,7 @@ class Replacement:
                 )
 
         if not self._sessions.bind(session, source, candidate, prepare=adopt):
-            raise HistoryUnavailable("会话绑定已改变，不能接管另一个会话。")
+            raise HistoryUnavailable("session.binding.foreign")
         candidate.transcript, candidate.active_at = transcript, source.active_at
         session.queue.retire(source)
         session.ledger = ledger

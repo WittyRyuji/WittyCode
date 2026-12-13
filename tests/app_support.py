@@ -101,7 +101,7 @@ class FakePlatform:
         data = Path(path).read_bytes()
         found = re.search(rb"pages=(\d+)", data)
         if not data.startswith(b"%PDF") or found is None:
-            raise FileProblem("这个文件不是有效的 PDF，或者已经损坏。")
+            raise FileProblem("media.pdf.invalid")
         return [(595.0, 842.0 if n % 2 == 0 else 595.0) for n in range(int(found.group(1)))]
 
     def pdf_page(self, path: str, page: int, width: int) -> str:
@@ -111,7 +111,7 @@ class FakePlatform:
     async def video_open(self, path: str, width: int, publish) -> dict[str, Any]:
         self.video_requests.append((Path(path).name, width))
         if Path(path).name.startswith("broken"):
-            raise FileProblem("这个视频无法解码：用默认程序打开。")
+            raise FileProblem("media.video.decode")
         self.video_publish = publish
         return {
             "duration": 21000,

@@ -22,7 +22,7 @@ import pytest
 from core.session.archive import manifest as archive_manifest
 from core.session.archive import index as archive_index
 from core.session.archive import io as archive_io
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from desktop.setting import preferences
 from desktop.setting.profile import load_settings
 from core.session.archive.store import SessionArchive
@@ -254,8 +254,11 @@ def test_binding_and_row_preferences_commit_together(tmp_path, monkeypatch, fail
                 monkeypatch.setattr(SessionArchive, "enter", refuse_entry)
             switch = core.handoff.change(conv, "devin:swe-2-high")
             if failure:
-                with pytest.raises(AppError, match="refused"):
+                with pytest.raises(AppError, match="没有切换成功") as caught:
                     await switch
+                assert "refused" in str(caught.value.__cause__) and "refused" not in str(
+                    caught.value
+                )
                 assert conv.controller is source and conv.sidebar_key == old
                 assert manifest_of(tmp_path, sid)["timeline"] == timeline
             else:
@@ -308,8 +311,11 @@ def test_cold_resume_requires_the_native_entry_not_just_the_settings_alias(
 
                     patch.setattr(preferences, "save_settings", save_only_candidate)
                     patch.setattr(SessionArchive, "enter", refuse_entry)
-                    with pytest.raises(AppError, match="rollback refused"):
+                    with pytest.raises(AppError, match="没有切换成功") as caught:
                         await core.handoff.change(conv, "devin:swe-2-high")
+                    assert "rollback refused" in str(
+                        caught.value.__cause__
+                    ) and "rollback refused" not in str(caught.value)
                     assert conv.sidebar_key == old and old not in core.settings.session_links
             # A graceful shutdown must not repair the crash image used by the new app.
             core.preferences.persist = False

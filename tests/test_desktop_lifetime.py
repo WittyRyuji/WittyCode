@@ -10,7 +10,7 @@ import asyncio
 
 import pytest
 
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from desktop.ui.service.lifetime import ServiceLifetime
 from tests.app_support import make_core
 

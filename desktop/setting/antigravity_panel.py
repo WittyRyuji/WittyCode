@@ -9,12 +9,12 @@
 from __future__ import annotations
 
 from core.provider.acp.errors import ACPError
+from desktop.ui.service.errors import AppError
 
 
 class AntigravityPanel:
-    def __init__(self, engine, settings, *, save, catalog, reload_projects, error):
+    def __init__(self, engine, settings, *, save, catalog, reload_projects):
         self.engine, self.settings = engine, settings
-        self._error = error
         self._save, self._catalog, self._reload_projects = save, catalog, reload_projects
         self.commands = {
             "antigravity.account": self.account,
@@ -55,7 +55,7 @@ class AntigravityPanel:
             or not isinstance(path, str)
             or not isinstance(enabled, bool)
         ):
-            raise self._error("Antigravity 路径或启用状态不合法。")
+            raise AppError("app.antigravity.settings")
         changed = path.strip() != self.settings.antigravity_path
         self.settings.antigravity_path, self.settings.antigravity_enabled = path.strip(), enabled
         self._save()

@@ -32,10 +32,10 @@ async def summarize_binding(source, window: int, *, current) -> str:
     from core.prompt.continuation import recall_for_switch
 
     if not current():
-        raise SwitchError("会话已关闭或更换，未准备交接摘要。")
+        raise SwitchError("session.summary.prepare")
     summary = await source.compact_for_switch(window)
     if not current():
-        raise SwitchError("会话已关闭或更换，未提交交接摘要。")
+        raise SwitchError("session.summary.commit")
     previous, prompt = source.saved.compaction, source.saved.prompt
     if not summary or not previous:
         return summary
@@ -51,7 +51,7 @@ async def summarize_binding(source, window: int, *, current) -> str:
     source.saved.compaction, source.saved.prompt = record, {}
     try:
         if not source.checkpoints.now(required=True):
-            raise SwitchError("交接摘要未保存，未切换模型。")
+            raise SwitchError("session.summary.save")
     except BaseException:
         source.saved.compaction, source.saved.prompt = previous, prompt
         raise

@@ -205,7 +205,7 @@ def test_storage_rpc_and_capacity_gate(tmp_path):
 
     import pytest
 
-    from desktop.ui.service.platform import AppError
+    from desktop.ui.service.errors import AppError
     from desktop.ui.page.cache import Cache
     from tests.app_support import make_core
 

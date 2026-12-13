@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from core.prompt.attachment import text_attachment
 from desktop.setting.profile import settings_from_dict, settings_to_dict
 from tests.app_support import MODEL, make_core
@@ -202,9 +202,10 @@ def test_history_write_failure_rolls_back_without_hiding_the_source(tmp_path, mo
                 raise OSError("history disk unavailable")
 
             monkeypatch.setattr(core.history, "save", denied)
-            with pytest.raises(AppError, match="没有切换成功"):
+            with pytest.raises(AppError, match="无法保存模型选择") as failed:
                 await core.call("session.send", {"id": cid, "text": "Continue after the switch"})
             assert conv.controller is old and old.transcript.turns == before
+            assert failed.value.code == 507 and failed.value.sent == "no"
             assert old.saved.compaction and conv.selection.target is not None
             assert all(
                 t.user_block is None or t.user_block.text != "/compact"
@@ -260,8 +261,11 @@ def test_failed_candidate_never_owns_the_old_tab_while_another_session_opens(tmp
             other = await new_session(core, events, project)
             assert other != cid and core.sessions[other].controller is not candidate
             release.set()
-            with pytest.raises(AppError, match="replacement preparation failed"):
+            with pytest.raises(AppError, match="没有切换成功") as caught:
                 await task
+            assert "replacement preparation failed" in str(
+                caught.value.__cause__
+            ) and "replacement preparation failed" not in str(caught.value)
             assert conv.controller is old and old.transcript.turns == before
             assert conv.composer.attachments == [attachment] and conv.selection.target is not None
             assert core.sessions.for_handle(candidate) is None

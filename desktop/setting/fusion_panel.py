@@ -17,7 +17,7 @@ from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState
 from desktop.setting.catalog import SPEED_PREFIX, settings_for_model
 from desktop.setting.model_menu import ModelMenu
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 @dataclass(frozen=True)
@@ -67,7 +67,7 @@ class FusionPanel:
     async def _team(self, params: dict, *, valid: bool) -> _Team | None:
         session = self._sessions.get(params["id"])
         if session is None:
-            raise AppError("这个会话已经关闭。")
+            raise AppError("session.closed")
         if not valid:
             return None
         await self._activate(session)
@@ -86,7 +86,7 @@ class FusionPanel:
             and role in ("worker", "light"),
         )
         if team is None:
-            raise AppError("会话未就绪，暂时不能转交专家。")
+            raise AppError("app.fusion.transfer")
         edits = team.runtime.settings.edits(team.ready)
         await self._menu.check_saved_speed(model)
         return {"ok": True, "agentId": await edits.transfer(expert, model, role)}
@@ -95,7 +95,7 @@ class FusionPanel:
         model = params.get("model")
         team = await self._team(params, valid=isinstance(model, str) and bool(model))
         if team is None:
-            raise AppError("会话未就绪，暂时不能更换 Fusion 主模型。")
+            raise AppError("app.fusion.change")
         if split_speed_model(model):
             await self._menu.verified_target(model)
         catalog = self._menu.catalog
@@ -107,7 +107,7 @@ class FusionPanel:
             or model.startswith(SPEED_PREFIX)
             or backend_for(model) is None
         ):
-            raise AppError("主模型当前不可用；未自动更换其他模型。")
+            raise AppError("app.fusion.missing")
         session = team.session
         settings, changed = settings_for_model(catalog, catalog.binding_settings(session), model)
         reasoning = settings.get("reasoning", "") if "reasoning" in changed else None
@@ -117,7 +117,7 @@ class FusionPanel:
             if team.handle.model != native_model(model):
                 await self._compact(session, model)
             if not team.owns():
-                raise AppError("会话已关闭或更换，主模型未改变。")
+                raise AppError("app.fusion.stale")
             changed_main = change_main(team.runtime, model, reasoning)
             if changed_main:
                 await team.handle.team.release_inactive_acp()
@@ -131,7 +131,7 @@ class FusionPanel:
         model = params.get("model")
         team = await self._team(params, valid=isinstance(model, str) and bool(model))
         if team is None:
-            raise AppError("会话未就绪，暂时不能授权模型。")
+            raise AppError("app.fusion.grant")
         edits = team.runtime.settings.edits(team.ready)
         await self._menu.check_saved_speed(model)
         return {"ok": edits.authorize_worker(model)}

@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import PureWindowsPath
 from typing import Any
 
+from core.error.base import WittyError
+
 from core.prompt.attachment import (
     IMAGE,
     PDF,
@@ -26,7 +28,6 @@ from core.prompt.attachment import (
     image_attachment,
     overage,
     sniff_image,
-    too_many,
 )
 from core.prompt.context_envelope import strip as strip_context
 
@@ -36,7 +37,7 @@ HANDOFF_JSON = "Earlier conversation (JSON):\n"
 HANDOFF_END = "\n\nCurrent request:\n"
 
 
-class InvalidInput(ValueError):
+class InvalidInput(WittyError, ValueError):
     pass
 
 
@@ -58,13 +59,13 @@ class SubmittedInput:
         wanted = set(ids)
         selected = tuple(a for a in drafts if a.id in wanted)
         if {a.id for a in selected} != wanted:
-            raise InvalidInput("所选附件已改变，请重新确认后发送。")
+            raise InvalidInput("input.attachments.changed", sent="no")
         return cls(raw, selected)
 
     def confirm_size(self, carried: Sequence[Attachment], *, confirmed: bool) -> Overage | None:
         held = overage((*carried, *self.attachments))
         if held.beyond_ceiling:
-            raise InvalidInput(too_many(held))
+            raise InvalidInput("input.attachments.limit", params=held.limit_params(), sent="no")
         return held if held.over and not confirmed else None
 
     def remaining(self, drafts: Sequence[Attachment]) -> list[Attachment]:

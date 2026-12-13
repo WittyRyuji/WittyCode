@@ -49,8 +49,9 @@ def test_stale_queue_item_cannot_take_or_replace_its_edit() -> None:
         "  new text  ",
         (attachment,),
     )
-    with pytest.raises(EmptyMessage):
+    with pytest.raises(EmptyMessage) as refused:
         queue.edit("second", " ")
+    assert (refused.value.reason, refused.value.sent) == ("input.queue.empty", "no")
     assert queue.edit("first", " "), "an attachment-only submission is still valid"
 
 

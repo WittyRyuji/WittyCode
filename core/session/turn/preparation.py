@@ -12,8 +12,10 @@ import asyncio
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
+from core.error.base import WittyError
 
-class PreparationBusy(ValueError):
+
+class PreparationBusy(WittyError, ValueError):
     """Another command already owns the session's preparation."""
 
 
@@ -45,7 +47,7 @@ class Preparation:
         finished: Callable[[asyncio.Future], None] | None = None,
     ) -> None:
         if self._task is not None:
-            raise PreparationBusy("会话正在准备另一条消息，请稍后再试。")
+            raise PreparationBusy("input.preparation.busy", sent="no")
         task = self._task = spawn()
 
         def done(task: asyncio.Future) -> None:
@@ -56,7 +58,7 @@ class Preparation:
 
     def claim(self, task: asyncio.Future) -> None:
         if self._task is not None:
-            raise PreparationBusy("会话正在准备另一条消息，请稍后再试。")
+            raise PreparationBusy("input.preparation.busy", sent="no")
         self._task = task
 
     def release(self, task: asyncio.Future) -> bool:

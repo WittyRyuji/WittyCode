@@ -19,6 +19,8 @@ import re
 from xml.etree.ElementTree import TreeBuilder, tostring
 from xml.parsers import expat
 
+from desktop.ui.service.errors import AppError
+
 _NS = "http://www.w3.org/2000/svg"
 _XML = "http://www.w3.org/XML/1998/namespace"
 _SPACE = " \t\r\n"
@@ -87,16 +89,16 @@ _TRANSFORM_ARITY = {
 _PRESENTATION.add("font-family")
 
 
-class SvgProblem(ValueError):
+class SvgProblem(AppError, ValueError):
     """An SVG could not be accepted for automatic preview."""
 
 
 def _deny(*_args: object) -> None:
-    raise SvgProblem("SVG 格式不符、已损坏或含有不支持的内容，不能在正文中预览。")
+    raise SvgProblem("media.svg.invalid")
 
 
 def _limit() -> None:
-    raise SvgProblem("SVG 超出正文预览的资源上限。")
+    raise SvgProblem("media.svg.limit")
 
 
 def _number(value: str, *, length: bool = False) -> float:
@@ -119,7 +121,7 @@ def _numbers(value: str, maximum: int, *, length: bool = False) -> list[float]:
 def _dimensions(attrs: dict[str, str], max_pixels: int) -> None:
     def check(w: float, h: float) -> None:
         if not (0 < w <= _MAX_SIDE and 0 < h <= _MAX_SIDE and w * h <= max_pixels):
-            raise SvgProblem("SVG 尺寸无效或像素太多，不能在正文中预览。")
+            raise SvgProblem("media.svg.pixels")
 
     width = _number(attrs["width"], length=True) if "width" in attrs else None
     height = _number(attrs["height"], length=True) if "height" in attrs else None
@@ -359,5 +361,5 @@ def static_svg(data: bytes, *, max_pixels: int) -> bytes:
     try:
         parser.Parse(data.decode("utf-8-sig"), True)
     except (UnicodeError, expat.ExpatError) as error:
-        raise SvgProblem("SVG 不是有效的 UTF-8 XML，不能在正文中预览。") from error
+        raise SvgProblem("media.svg.encoding") from error
     return tostring(target.tree.close(), encoding="utf-8")

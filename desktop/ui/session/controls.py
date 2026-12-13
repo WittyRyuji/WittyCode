@@ -14,7 +14,8 @@ from core.session.goal.goal import STOP_WORDS
 from core.session.input.messages import DeliveryRejected
 from desktop.setting.model_handoff import engine_label
 from desktop.ui.session.browse import BrowseSession
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError, error_text
+from desktop.localization.messages import message as translate
 
 
 class SessionControls:
@@ -55,7 +56,7 @@ class SessionControls:
         tab = self._find(params["id"])
         await self._tabs.activate(tab)
         problem = self._control.compact(
-            tab, unsupported=f"{engine_label(tab.engine)} 没有提供手动压缩：它自己管上下文。"
+            tab, unsupported=translate("session.compact.managed", engine=engine_label(tab.engine))
         )
         if problem:
             return {"ok": False, "text": problem}
@@ -65,21 +66,24 @@ class SessionControls:
     async def goal(self, params):
         tab, text = self._find(params["id"]), params.get("text")
         if not isinstance(text, str) or not (text := text.strip()):
-            return {"ok": False, "text": "用法：/goal 目标，例如 /goal 让所有测试通过。"}
+            return {"ok": False, "text": translate("error.goal.usage")}
         if text.lower() not in STOP_WORDS:
             tab.selection.require_readable()
         await self._tabs.activate(tab)
         try:
             if text.lower() in STOP_WORDS:
                 changed = self._goals.clear(tab)
-                return {"ok": True, "text": "目标已取消。" if changed else "现在没有进行中的目标。"}
+                return {
+                    "ok": True,
+                    "text": translate("goal.cancelled") if changed else translate("goal.inactive"),
+                }
             await self._goals.start(tab, text)
         except (DeliveryRejected, AppError) as error:
-            return {"ok": False, "text": str(error)}
+            return {"ok": False, "text": error_text(error)}
         except asyncio.CancelledError:
             if self._closing():
                 raise
-            return {"ok": False, "text": "准备已停止，目标没有启动。"}
+            return {"ok": False, "text": translate("goal.stopped")}
         return {"ok": True, "text": ""}
 
     async def approve(self, params):

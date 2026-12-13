@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from core.harness.errors import WittyHarnessError
 from core.session.state import SessionState
 from tests.app_support import ready_core

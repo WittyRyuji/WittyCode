@@ -15,10 +15,6 @@ from core.prompt.attachment import Attachment, Thumbnail
 from desktop.ui.media.files import InlineVideoSource
 
 
-class AppError(Exception):
-    """A failure the user should read: the message is one Chinese sentence."""
-
-
 async def open_external(open_url: Callable[[str], None], params: dict[str, Any]) -> None:
     url = params.get("url")
     if isinstance(url, str) and url.startswith(("http://", "https://", "mailto:")):

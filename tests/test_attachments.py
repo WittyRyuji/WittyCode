@@ -21,6 +21,7 @@ import pytest
 from PIL import Image
 
 from core.prompt import attachment as core
+from desktop.ui.session.composer import describe_overage
 from core.prompt.attachment import (
     DEFAULT_PROMPT,
     HARD_ATTACHMENTS,
@@ -42,7 +43,6 @@ from core.prompt.attachment import (
     insertable_path,
     overage,
     pdf_attachment,
-    too_many,
     sniff_image,
     text_attachment,
     unique_name,
@@ -407,7 +407,9 @@ def test_the_total_size_has_a_safety_ceiling_too():
 
 def test_overage_says_by_how_much_a_message_is_over_what_it_usually_holds():
     usual = overage([make(f"f{n}.txt", MIB) for n in range(SOFT_ATTACHMENTS)])
-    assert not usual.over and usual.files == 0 and usual.bytes == 0 and usual.describe() == ""
+    assert (
+        not usual.over and usual.files == 0 and usual.bytes == 0 and describe_overage(usual) == ""
+    )
     held = overage([make(f"f{n}.txt", 2 * MIB) for n in range(12)])
     assert (
         (held.count, held.total, held.files, held.bytes) == (12, 24 * MIB, 2, 4 * MIB)
@@ -415,17 +417,17 @@ def test_overage_says_by_how_much_a_message_is_over_what_it_usually_holds():
         and not held.beyond_ceiling
     )
     assert (
-        held.describe()
+        describe_overage(held)
         == "比一条消息通常带的量多 2 个文件、多 4.0 MB（这条消息有 12 个附件、24.0 MB；通常最多 10 个、20 MB）"
     )
     only_files = overage([make(f"f{n}.txt", 10) for n in range(11)])
     assert (
-        only_files.describe()
+        describe_overage(only_files)
         == "比一条消息通常带的量多 1 个文件（这条消息有 11 个附件、110 B；通常最多 10 个、20 MB）"
     )
     only_size = overage([make("big.txt", 21 * MIB)])
     assert (
-        only_size.describe()
+        describe_overage(only_size)
         == "比一条消息通常带的量多 1.0 MB（这条消息有 1 个附件、21.0 MB；通常最多 10 个、20 MB）"
     )
 
@@ -439,9 +441,13 @@ def test_a_picture_without_a_recorded_size_counts_by_its_bytes_and_past_the_ceil
         and Overage(1, HARD_TOTAL_BYTES + 1).beyond_ceiling
         and not Overage(HARD_ATTACHMENTS, HARD_TOTAL_BYTES).beyond_ceiling
     )
-    assert f"最多 {HARD_ATTACHMENTS} 个、{HARD_TOTAL_BYTES // MIB} MB" in too_many(
-        many
-    ) and f"现在有 {HARD_ATTACHMENTS + 1} 个" in too_many(many)
+    text = error_payload(WittyError("input.attachments.limit", params=many.limit_params()))[
+        "ErrorMsg"
+    ]
+    assert (
+        f"最多 {HARD_ATTACHMENTS} 个、{HARD_TOTAL_BYTES // MIB} MB" in text
+        and f"现在有 {HARD_ATTACHMENTS + 1} 个" in text
+    )
 
 
 def test_load_paths_does_not_even_open_files_beyond_the_room(tmp_path):

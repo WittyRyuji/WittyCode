@@ -38,18 +38,19 @@ def test_goal_dispatch_uses_a_write_ahead_receipt_and_refuses_ambiguous_resume(f
     def backend():
         assert store.raw == {**goal.to_json(), "deliveryUncertain": True}
         if failure == "refused":
-            raise DeliveryRejected("declined")
+            raise DeliveryRejected("input.delivery.not_ready", sent="no")
         if failure == "lost":
             raise ConnectionError("no receipt")
         return True
 
     send = Mock(side_effect=backend)
     uncertain = failure in ("receipt", "lost")
-    with pytest.raises(DeliveryUncertain if uncertain else DeliveryRejected):
+    with pytest.raises(DeliveryUncertain if uncertain else DeliveryRejected) as caught:
         run.dispatch(goal, store, send)
     assert run.active is None and send.call_count == (0 if failure == "write" else 1)
     if uncertain:
-        with pytest.raises(GoalRefused, match="核对记录"):
+        assert caught.value.sent == ("yes" if failure == "receipt" else "unknown")
+        with pytest.raises(GoalRefused, match="goal.receipt"):
             GoalRun().requested("resume", store)
     else:
         assert store.raw == previous
@@ -116,6 +117,7 @@ def test_goal_continuation_checks_the_committed_turn_and_the_current_delivery_pe
             unconfirmed=Mock(),
             titled=Mock(),
             released=Mock(),
+            error_text=lambda e: str(e.to_payload()["ErrorMsg"]),
         )
         driver.advance(session)
         task = session.preparation.task

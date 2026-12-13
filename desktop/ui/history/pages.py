@@ -14,12 +14,11 @@ from functools import partial
 
 from core.provider.sources import OWN_ENGINE
 from core.session.record.history import ConversationHistory, prepend
-from desktop.ui.page.cache import CacheProjectMismatch
 from desktop.ui.page.turn_window import DiskView
 from desktop.ui.session.browse import BrowseSession
 from desktop.ui.history.projection import read_projected
 from desktop.ui.page.display_cache import DisplayCache
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 class HistoryPages:
@@ -86,20 +85,16 @@ class HistoryPages:
         """An explicit rebuild may import; a revoked page cannot request an import or publish it."""
         local = view.engine == OWN_ENGINE and not self._linked(row)
         if not local or not await self.prepare_own(view.session_id, view.project):
-            try:
-                await asyncio.to_thread(
-                    self._display.store(row).prepare_session, row, project=view.project
-                )
-            except CacheProjectMismatch as error:
-                raise AppError(str(error)) from error
+            await asyncio.to_thread(
+                self._display.store(row).prepare_session, row, project=view.project
+            )
         page = await self.read(row, view.project)
         if not current():
             return None
         if page is not None:
             return page
-        unavailable = "无法建立分页索引。未改动原存档，也没有发送消息。"
         if local:
-            raise AppError(unavailable)
+            raise AppError("app.history.index")
         prefix = None
         if self._linked(row):
             prefix = await asyncio.to_thread(self._history.require_linked, row, view.project)
@@ -110,12 +105,12 @@ class HistoryPages:
             if not current():
                 return None
             if segment is None:
-                raise AppError(unavailable)
+                raise AppError("app.history.index")
             turns = [encode(turn) for turn in prefix["turns"]] if prefix else []
             turns.extend(segment)
         else:
             if inspect is None:
-                raise AppError("原会话离线，未导入记录。")
+                raise AppError("app.history.offline")
             async with inspect() as transcript:
                 if not current():
                     return None
@@ -140,5 +135,5 @@ class HistoryPages:
         if not current():
             return None
         if page is None:
-            raise AppError(unavailable)
+            raise AppError("app.history.index")
         return page

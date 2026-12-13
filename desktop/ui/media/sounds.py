@@ -13,6 +13,8 @@ from __future__ import annotations
 import wave
 from pathlib import Path
 
+from desktop.ui.service.errors import AppError
+
 KINDS = ("question", "complete", "error")
 _CODE_ROOT = Path(__file__).resolve().parents[3]
 # Releases keep Python modules in app/ but install user-facing sounds beside the executable.
@@ -35,13 +37,13 @@ _LOW_RATE_LAYER1 = (32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 2
 _LOW_RATE_LAYER23 = (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)
 
 
-class SoundProblem(ValueError):
+class SoundProblem(AppError, ValueError):
     pass
 
 
 def sound_path(kind: str, custom: str = "") -> str:
     if kind not in KINDS:
-        raise SoundProblem("没有这种提示音。")
+        raise SoundProblem("media.sound.kind")
     default = SOUND_DIR / f"{kind}.wav"
     if custom:
         path = Path(custom)
@@ -106,21 +108,21 @@ def validate_path(value: str) -> str:
     """Accept only existing local PCM WAV or MP3 files; no URLs or network paths (including linked targets)."""
     path = Path(value.strip()).expanduser()
     if not path.is_absolute() or str(path).startswith(("\\\\", "//")):
-        raise SoundProblem("请选择本机上的 WAV 或 MP3 文件，不能使用网络路径。")
+        raise SoundProblem("media.sound.local")
     try:
         path = path.resolve()
         if str(path).startswith(("\\\\", "//")):
-            raise SoundProblem("请选择本机上的 WAV 或 MP3 文件，不能使用网络路径。")
+            raise SoundProblem("media.sound.local")
         suffix = path.suffix.lower()
         if (
             suffix not in (".wav", ".mp3")
             or not path.is_file()
             or not (44 if suffix == ".wav" else 0) < path.stat().st_size <= MAX_BYTES
         ):
-            raise SoundProblem("请选择有效的 WAV 或 MP3 文件（不超过 10 MB）。")
+            raise SoundProblem("media.sound.size")
         if suffix == ".mp3":
             if not _has_mp3_frames(path):
-                raise SoundProblem("这个提示音文件无效，请重新选择 WAV 或 MP3 文件。")
+                raise SoundProblem("media.sound.invalid")
         else:
             with wave.open(str(path), "rb") as audio:
                 if (
@@ -129,12 +131,10 @@ def validate_path(value: str) -> str:
                     or audio.getsampwidth() not in (1, 2)
                     or audio.getnframes() == 0
                 ):
-                    raise SoundProblem(
-                        "请选择 WAV 或 MP3 文件，其中 WAV 须为单声道或双声道的 8/16 位 PCM。"
-                    )
+                    raise SoundProblem("media.sound.encoding")
                 expected = audio.getnframes() * audio.getnchannels() * audio.getsampwidth()
                 if expected > MAX_BYTES or len(audio.readframes(audio.getnframes())) != expected:
-                    raise SoundProblem("这个提示音文件不完整，请重新选择 WAV 或 MP3 文件。")
+                    raise SoundProblem("media.sound.incomplete")
     except (OSError, EOFError, wave.Error) as error:
-        raise SoundProblem("无法读取这个提示音文件，请重新选择 WAV 或 MP3 文件。") from error
+        raise SoundProblem("media.sound.read") from error
     return str(path)

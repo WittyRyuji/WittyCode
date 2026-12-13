@@ -794,9 +794,18 @@ def test_a_picture_is_refused_for_a_model_that_cannot_read_it_and_a_pdf_without_
             scan = pdf_attachment("scan.pdf", b"%PDF-1.4", parsed_text="")
             controller = await engine.open_new(project(tmp_path), model="text-only")
             problem = controller.attachment_problem([picture])
-            assert problem is not None and "Text only" in problem and "图片" in problem
+            assert (
+                problem is not None
+                and problem.params == {"model": "Text only"}
+                and problem.reason == "input.attachments.images"
+            )
             problem = controller.attachment_problem([scan])
-            assert problem is not None and "scan.pdf" in problem and "提取文字" in problem
+            assert (
+                problem is not None
+                and problem.params == {"name": "scan.pdf"}
+                and problem.reason == "input.attachments.harness_pdf"
+            )
+            problem = problem.to_payload()["ErrorMsg"]
             assert "WittyHarness" in problem and "ChatGPT" not in problem and "登录" not in problem
             assert controller.attachment_problem([text_attachment("n.txt", "hi")]) is None
             await controller.update_settings(model="gpt-6.1-sol")

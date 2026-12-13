@@ -1257,9 +1257,9 @@ def test_attachments_go_as_blocks_and_pictures_are_checked_against_the_model(tmp
         assert text_of(turn) == "echo: look (+2 more)"
         # a model without pictures refuses them before anything is sent; a PDF without words cannot go at all
         await controller.update_settings(model="glm-5-2")
-        assert "不支持图片" in controller.attachment_problem([picture])
+        assert controller.attachment_problem([picture]).reason == "input.attachments.images"
         scan = pdf_attachment("scan.pdf", b"%PDF-1.4", parsed_text="")
-        assert "没有提取到文字" in controller.attachment_problem([scan])
+        assert controller.attachment_problem([scan]).reason == "input.attachments.pdf"
         assert controller.attachment_problem([note]) is None
 
     run(scenario())

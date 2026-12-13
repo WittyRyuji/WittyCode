@@ -15,14 +15,16 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
 
+from core.error.base import WittyError
+
 
 from core.provider.sources import runtime_engine
-from core.session.state import SessionLimitError, SessionState
+from core.session.state import startup_failure, SessionLimitError, SessionState
 from core.session.view.transcript import Transcript
 from workspace.project import same_folder
 
 
-class ResumeError(RuntimeError):
+class ResumeError(WittyError, RuntimeError):
     """The read-only binding was not promoted to an execution handle."""
 
 
@@ -111,11 +113,13 @@ class SessionRegistry(Mapping[str, S]):
                 )
                 victim = min(idle, key=lambda s: s.controller.used_at, default=None)
                 if victim is None:
-                    raise SessionLimitError(f"最多同时打开 {limit} 个会话；请先停止或关闭一个。")
+                    raise SessionLimitError(
+                        "session.limit.open", params={"limit": limit}, sent="no"
+                    )
                 await evict(victim)
                 check()
                 if self.owns(victim):
-                    raise SessionLimitError("空闲会话没有关闭，未占用新的会话名额。")
+                    raise SessionLimitError("session.limit.eviction", sent="no")
             self._opening[transcript] = _Admission(dict(requested), check)
         try:
             yield transcript
@@ -259,10 +263,10 @@ class SessionRegistry(Mapping[str, S]):
     ) -> Any:
         """Promote only a ready handle for this saved identity, never adopt a foreign session."""
         if self.for_handle(source) is not session or not current():
-            raise ResumeError("这个会话已经关闭或更换。")
+            raise ResumeError("session.resume.changed")
         with self.restore(source.engine, source.session_id) as reserved:
             if not reserved:
-                raise ResumeError("会话正在恢复，请稍后再试。")
+                raise ResumeError("session.resume.busy")
             target = await open_saved(
                 source.project, source.session_id, title=source.title, modified=source.active_at
             )
@@ -273,9 +277,7 @@ class SessionRegistry(Mapping[str, S]):
                     and self.bind(session, source, target)
                 ):
                     return target
-                raise ResumeError(
-                    getattr(target, "last_error", None) or "会话未恢复，消息没有发出。"
-                )
+                raise startup_failure(target, ResumeError, "session.resume.failed")
             finally:
                 if self.available(target) and target is not source:
                     retire(target)
@@ -291,20 +293,18 @@ class SessionRegistry(Mapping[str, S]):
     ) -> AsyncIterator[Transcript]:
         """Explicit native import borrows a transcript; it never promotes the browsing session."""
         if self.for_handle(source) is not session:
-            raise ResumeError("这个会话已经关闭或更换。")
+            raise ResumeError("session.resume.changed")
         with self.restore(source.engine, source.session_id) as reserved:
             if not reserved:
-                raise ResumeError("会话正在恢复，请稍后再试。")
+                raise ResumeError("session.resume.busy")
             target = await open_saved(
                 source.project, source.session_id, title=source.title, modified=source.active_at
             )
             if not self.available(target):
-                raise ResumeError("原会话正在使用，未导入记录。")
+                raise ResumeError("session.import.in_use")
             try:
                 if self.for_handle(source) is not session or not _same_saved_handle(source, target):
-                    raise ResumeError(
-                        getattr(target, "last_error", None) or "原引擎未能提供此会话的记录。"
-                    )
+                    raise startup_failure(target, ResumeError, "session.import.failed")
                 yield target.transcript
             finally:
                 if self.available(target):

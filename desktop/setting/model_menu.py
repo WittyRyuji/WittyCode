@@ -32,7 +32,7 @@ from desktop.setting.catalog import (
     settings_for_model,
 )
 from desktop.setting.profile import AppSettings, CHATGPT_PERMISSIONS, DEVIN_PERMISSIONS
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 class ModelMenu:
@@ -228,23 +228,23 @@ class ModelMenu:
             or set(overrides) - {"model", "reasoning", "autonomy", "mode"}
             or any(not isinstance(v, str) for v in overrides.values())
         ):
-            raise AppError("新会话的临时设置不合法。")
+            raise AppError("app.open.settings")
         base = {**self.defaults(), **overrides} if overrides is not None else None
         fusion = params.get("fusion", False)
         if not isinstance(fusion, bool):
-            raise AppError("Fusion 模式设置不合法。")
+            raise AppError("app.fusion.mode")
         policy = None
         page_model = params.get("modelId") or (base or self.defaults())["model"]
         if fusion:
             policy = session_policy(self.settings)
             page_model = policy.main
         if not isinstance(page_model, str):
-            raise AppError("新会话的模型不合法。")
+            raise AppError("app.open.model")
         if page_model.startswith(SPEED_PREFIX) or split_speed_model(page_model):
             await self.verified_target(page_model)
         if policy is not None:
             if self.model_info(native_model(page_model)) is None:
-                raise AppError("Fusion 主模型当前不可用；不会自动替换成其他模型。")
+                raise AppError("app.open.fusion")
         settings = self.open_settings(page_model, base, fusion=policy is not None)
         if policy is not None:
             chosen = self.catalog.find(page_model) or {}
@@ -252,12 +252,12 @@ class ModelMenu:
             if effort is not None:
                 settings["reasoning"] = effort
         if settings.get("mode") not in ("auto", "spec"):
-            raise AppError("新会话的模式不合法。")
+            raise AppError("app.open.mode")
         launch = self.launch(page_model, settings, fusion=policy is not None)
 
         def check():
             if self.launch(page_model, settings, fusion=policy is not None) != launch:
-                raise AppError("所选模型已改变，未打开会话。")
+                raise AppError("app.open.stale")
 
         return StartRequest(
             launch,
@@ -271,7 +271,7 @@ class ModelMenu:
         if (
             page_model.startswith(SPEED_PREFIX) or split_speed_model(page_model)
         ) and target.speed is None:
-            raise AppError("所选 ChatGPT 速度档已不可用，请重新选择模型。")
+            raise AppError("app.model.speed")
         return target
 
     @staticmethod
@@ -283,9 +283,7 @@ class ModelMenu:
     ) -> SessionLaunch:
         target = self.session_target(page_model)
         if not target.model:
-            raise AppError(
-                "还没有可用的模型：先在「设置 → 账号与模型」里登录 ChatGPT、添加一个 API Provider，或登录 Devin。"
-            )
+            raise AppError("app.model.empty")
         # A guarded Fusion Main uses the common tool policy, never the standalone native agent.
         guarded = fusion and page_model.startswith(GUARDED)
         return SessionLaunch(
@@ -302,7 +300,7 @@ class ModelMenu:
             await self.check_saved_speed(page_model)
             if self.catalog.target(page_model).speed is None:
                 if not await self.refresh():
-                    raise AppError("模型目录正在更新，请重新选择模型。")
+                    raise AppError("app.model.refreshing")
         target = self.session_target(page_model)
         if target.speed and (
             self.sources.plan is None
@@ -310,7 +308,7 @@ class ModelMenu:
             or not self.settings.chatgpt_enabled
             or self.catalog.target(page_model) != target
         ):
-            raise AppError("所选 ChatGPT 速度档已不可用，请重新选择模型。")
+            raise AppError("app.model.speed")
         return target
 
     async def check_saved_speed(self, page_model: str) -> None:
@@ -342,12 +340,12 @@ class ModelMenu:
         if field_name == "model":
             request = self._default_choice = object()
             if value == "fusion":
-                raise AppError("Fusion 是会话模式，不能保存为默认模型。")
+                raise AppError("app.default.fusion")
             if value.startswith(SPEED_PREFIX):
-                raise AppError("ChatGPT 速度档仅可在会话中选择，不能保存为默认模型。")
+                raise AppError("app.default.speed")
             await self.check_saved_speed(value)
             if self._default_choice is not request:
-                raise AppError("默认模型选择已经改变，未应用先前的选择。")
+                raise AppError("app.default.stale")
             settings.default_model = value
             # The level and permission that go with the new model's engine.
             fixed, _ = settings_for_model(self.catalog, self._engine_defaults(value), value)

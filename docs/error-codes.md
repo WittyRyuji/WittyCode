@@ -35,15 +35,86 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `acp.summary.incomplete` | 502 | acp | `error.acp.summary.incomplete` | — | The native summary did not finish. The original model and history were retained. |
 | `acp.summary.tool_requested` | 502 | acp | `error.acp.summary.tool_requested` | — | The summary attempted to use a tool. The original model and history were retained. |
 | `api.bedrock.access` | 403 | harness | `error.api.bedrock.access` | model, provider | Check Bedrock Model access and the region for {model} on {provider}. |
+| `api.bedrock.command` | 400 | api | `error.api.bedrock.command` | — | Configure awsCredentialExport before using exported credentials for Bedrock. |
+| `api.bedrock.empty` | 422 | api | `error.api.bedrock.empty` | command | {command} returned no output. |
+| `api.bedrock.exit` | 500 | api | `error.api.bedrock.exit` | command, exit_code | {command} exited with code {exit_code}. |
+| `api.bedrock.expected` | 400 | api | `error.api.bedrock.expected` | — | This is not a Bedrock model. |
 | `api.bedrock.expired` | 401 | harness | `error.api.bedrock.expired` | model, provider | {provider} rejected AWS credentials for {model}. Renew them or check credentials and region. |
 | `api.bedrock.key` | 401 | harness | `error.api.bedrock.key` | model, provider | {provider} rejected the Bedrock API key for {model}. Check AWS_BEARER_TOKEN_BEDROCK and the region. |
+| `api.bedrock.metadata_count` | 400 | api | `error.api.bedrock.metadata_count` | count, limit | requestMetadata allows up to {limit} entries; found {count}. |
+| `api.bedrock.metadata_field` | 400 | api | `error.api.bedrock.metadata_field` | field | Invalid requestMetadata field “{field}”. AWS requires keys of 1–256 characters and values of up to 256 characters using only letters, digits, spaces and : _ @ $ # = / + , . - . |
 | `api.bedrock.model` | 404 | harness | `error.api.bedrock.model` | model, provider | {provider} could not find {model}. Check the Bedrock model ID and region. |
 | `api.bedrock.profile` | 400 | harness | `error.api.bedrock.profile` | model, provider | Use an inference profile ID or ARN for {model} on {provider}. |
+| `api.bedrock.source` | 400 | api | `error.api.bedrock.source` | — | Invalid Bedrock credential source. |
+| `api.bedrock.start` | 503 | api | `error.api.bedrock.start` | command | Failed to start {command}. |
+| `api.bedrock.timeout` | 408 | api | `error.api.bedrock.timeout` | command, seconds | {command} did not return within {seconds} seconds. |
+| `api.draft.invalid` | 400 | api | `error.api.draft.invalid` | — | Invalid provider data. |
+| `api.draft.name` | 400 | api | `error.api.draft.name` | — | Enter a provider name first. |
+| `api.draft.protocol` | 400 | api | `error.api.draft.protocol` | — | Unsupported protocol. |
+| `api.extra.json` | 400 | api | `error.api.extra.json` | — | Invalid JSON for extra arguments. |
+| `api.extra.object` | 400 | api | `error.api.extra.object` | — | Extra arguments must be a JSON object. |
+| `api.header.auth` | 400 | api | `error.api.header.auth` | — | A directly entered key conflicts with an Authorization or API key header. Remove the header or change the key source. |
+| `api.header.duplicate` | 400 | api | `error.api.header.duplicate` | header | Duplicate request header: {header}. |
+| `api.header.empty` | 400 | api | `error.api.header.empty` | — | The header name cannot be empty. |
+| `api.header.host` | 400 | api | `error.api.header.host` | — | Directly entered keys are bound to the base URL. Do not override the Host header. |
+| `api.header.name` | 400 | api | `error.api.header.name` | — | Invalid request header name. |
+| `api.header.newline` | 400 | api | `error.api.header.newline` | header | Header {header} cannot contain line breaks. |
+| `api.header.secret` | 400 | api | `error.api.header.secret` | header | Do not put a key directly in header {header}. Use an environment variable. |
+| `api.header.variable` | 400 | api | `error.api.header.variable` | header, name | The variable {name} required by header {header} is not set. |
+| `api.key.blank` | 400 | api | `error.api.key.blank` | — | Enter the new API key or remove the blank row. |
+| `api.key.changed` | 409 | api | `error.api.key.changed` | — | The protocol or base URL has changed. Enter the API key for the new endpoint or choose another key source. |
+| `api.key.characters` | 400 | api | `error.api.key.characters` | — | API keys must contain visible ASCII characters only, without spaces or line breaks. |
+| `api.key.duplicate` | 409 | api | `error.api.key.duplicate` | name | “{name}” already uses this protocol and address. Edit that provider instead. |
+| `api.key.encrypt` | 507 | api | `error.api.key.encrypt` | — | Cannot encrypt the API key for this Windows user. No changes were saved. Retry or use an environment variable. |
+| `api.key.inline` | 400 | api | `error.api.key.inline` | — | Do not put keys in the configuration. Use an environment variable or enter the key directly. |
+| `api.key.inline_missing` | 400 | api | `error.api.key.inline_missing` | — | This provider has no saved plaintext key. Choose another key source. |
+| `api.key.list` | 400 | api | `error.api.key.list` | — | Invalid API key list. |
+| `api.key.minimum` | 400 | api | `error.api.key.minimum` | — | Enter at least one API key. |
+| `api.key.mode` | 400 | api | `error.api.key.mode` | — | Only direct entry accepts an API key. |
+| `api.key.required` | 400 | api | `error.api.key.required` | — | Enter an API key first. |
+| `api.key.restart` | 400 | api | `error.api.key.restart` | name | The variable {name} was set after WittyCode started. Restart WittyCode to try again. |
+| `api.key.source` | 400 | api | `error.api.key.source` | — | Invalid key source. |
+| `api.key.type` | 400 | api | `error.api.key.type` | — | The API key must be text. |
+| `api.key.unset` | 400 | api | `error.api.key.unset` | name | The variable {name} is not set. No key was supplied. |
+| `api.key.variables` | 400 | api | `error.api.key.variables` | example | Use the dollar sign followed by the variable name in braces, for example {example}. Separate variables with commas. |
+| `api.model.context` | 400 | api | `error.api.model.context` | — | The context window must be a positive integer. |
+| `api.model.duplicate` | 400 | api | `error.api.model.duplicate` | model | Duplicate model ID: {model}. |
+| `api.model.effort` | 400 | api | `error.api.model.effort` | — | Invalid reasoning effort. |
+| `api.model.output` | 400 | api | `error.api.model.output` | — | The maximum output must be a positive integer. |
+| `api.model.required` | 400 | api | `error.api.model.required` | — | Enter at least one model ID. |
+| `api.probe.bedrock` | 400 | api | `error.api.probe.bedrock` | — | Test Bedrock in a session after saving. This connection test is not available for Bedrock. |
+| `api.probe.certificate` | 502 | api | `error.api.probe.certificate` | host | HTTPS certificate verification failed for {host}. |
+| `api.probe.denied` | 403 | api | `error.api.probe.denied` | — | Invalid key or access to this endpoint was not granted. |
+| `api.probe.dns` | 503 | api | `error.api.probe.dns` | host | Cannot resolve the domain for {host}. |
+| `api.probe.http` | 502 | api | `error.api.probe.http` | status | The model directory returned HTTP {status}. |
+| `api.probe.key` | 401 | api | `error.api.probe.key` | — | Invalid API key. |
+| `api.probe.missing` | 404 | api | `error.api.probe.missing` | — | No /models endpoint found. Check the base URL. |
+| `api.probe.network` | 503 | api | `error.api.probe.network` | host | Network error connecting to {host}. |
+| `api.probe.quota` | 429 | api | `error.api.probe.quota` | — | Too many requests or quota exhausted. |
+| `api.probe.refused` | 503 | api | `error.api.probe.refused` | host | Connection to {host} refused. Is the service running? |
+| `api.probe.timeout` | 504 | api | `error.api.probe.timeout` | host, seconds | No response from {host} within {seconds} seconds. |
+| `api.probe.unexpected` | 500 | api | `error.api.probe.unexpected` | — | The connection test failed unexpectedly. |
+| `api.probe.upstream` | 502 | api | `error.api.probe.upstream` | status | The model directory returned a server error (HTTP {status}). |
+| `api.reasoning.bedrock` | 400 | api | `error.api.reasoning.bedrock` | — | Reasoning arguments apply to Chat, Responses and Anthropic HTTP, not Bedrock. |
+| `api.reasoning.finite` | 400 | api | `error.api.reasoning.finite` | — | Reasoning arguments must be valid JSON without NaN or Infinity. |
+| `api.reasoning.json` | 400 | api | `error.api.reasoning.json` | — | Invalid JSON for reasoning arguments. |
+| `api.reasoning.keys` | 400 | api | `error.api.reasoning.keys` | — | Reasoning arguments require object values with keys off/minimal/low/medium/high/xhigh/max. A null value removes the corresponding top-level field. |
+| `api.reasoning.object` | 400 | api | `error.api.reasoning.object` | — | Reasoning arguments must be a JSON object. |
+| `api.reasoning.text` | 400 | api | `error.api.reasoning.text` | — | Reasoning arguments must be JSON text. |
 | `api.request.key` | 403 | harness | `error.api.request.key` | model, provider | {provider} rejected the API key. Check access to {model}. |
 | `api.request.limit` | 429 | harness | `error.api.request.limit` | model, provider | {provider} rate or quota limit reached for {model}. |
 | `api.request.model` | 404 | harness | `error.api.request.model` | model, provider | {provider} could not find the endpoint or {model}. Check the base URL and model ID. |
 | `api.request.network` | 503 | harness | `error.api.request.network` | model, provider | Could not reach {provider} for {model}. Check the connection. |
 | `api.request.unavailable` | 503 | harness | `error.api.request.unavailable` | model, provider | {provider} is temporarily unavailable for {model}. Try again later. |
+| `api.settings.backup` | 507 | api | `error.api.settings.backup` | — | Cannot back up the settings file. It is unchanged. |
+| `api.settings.encoding` | 422 | api | `error.api.settings.encoding` | — | The settings file is not UTF-8 text. It is unchanged. |
+| `api.settings.json` | 422 | api | `error.api.settings.json` | — | Invalid JSON. Repair the settings file first. It is unchanged. |
+| `api.settings.missing` | 404 | api | `error.api.settings.missing` | — | No provider model was found after saving. Check the model ID and address. |
+| `api.settings.models` | 422 | api | `error.api.settings.models` | — | customModels is not an array. The settings file is unchanged. |
+| `api.settings.object` | 422 | api | `error.api.settings.object` | — | The root of the settings file is not an object. It is unchanged. |
+| `api.settings.read` | 507 | api | `error.api.settings.read` | — | Cannot read the settings file. It is unchanged. |
+| `api.settings.sidecar` | 507 | api | `error.api.settings.sidecar` | — | Cannot save provider names. |
+| `api.settings.write` | 507 | api | `error.api.settings.write` | — | Cannot write the model configuration. Another program may be using it. |
 | `api.setup.config` | 400 | harness | `error.api.setup.config` | — | Could not prepare the API credentials or headers. Check the provider settings. |
 | `api.setup.credentials` | 401 | harness | `error.api.setup.credentials` | — | No AWS credentials are available. Check the Bedrock configuration. |
 | `api.setup.decrypt` | 400 | harness | `error.api.setup.decrypt` | — | Could not decrypt the saved API key. Use the original Windows account and endpoint or enter the key again. |
@@ -54,9 +125,95 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `api.setup.selection` | 400 | harness | `error.api.setup.selection` | — | The selected API key no longer exists. Select a key in the model settings. |
 | `api.setup.variable` | 400 | harness | `error.api.setup.variable` | name | Set the environment variable {name} before sending. No restart is needed. |
 | `api.setup.window` | 400 | harness | `error.api.setup.window` | — | Set the model context window under Accounts and models before sending. |
+| `api.url.credentials` | 400 | api | `error.api.url.credentials` | — | Do not put a username or password in the base URL. Configure the key source separately. |
+| `api.url.empty` | 400 | api | `error.api.url.empty` | — | The base URL cannot be empty. |
+| `api.url.scheme` | 400 | api | `error.api.url.scheme` | — | The base URL must start with http:// or https://. |
+| `app.antigravity.settings` | 400 | app | `error.app.antigravity.settings` | — | Invalid Antigravity path or activation setting. |
+| `app.api.unavailable` | 503 | app | `error.app.api.unavailable` | — | API providers are unavailable. |
+| `app.archive.empty` | 409 | app | `error.app.archive.empty` | — | This session has no content yet. Close it instead. |
+| `app.archive.running` | 409 | app | `error.app.archive.running` | — | Stop the running session before archiving it. |
+| `app.closing` | 409 | app | `error.app.closing` | — | The app is closing. |
+| `app.command.arguments` | 400 | app | `error.app.command.arguments` | — | Command parameters must be an object. |
+| `app.command.busy` | 429 | app | `error.app.command.busy` | — | Too many pending requests. |
+| `app.command.failed` | 500 | app | `error.app.command.failed` | — | The operation failed unexpectedly. |
+| `app.command.missing` | 404 | app | `error.app.command.missing` | name | Unknown command: {name} |
+| `app.default.fusion` | 400 | app | `error.app.default.fusion` | — | Fusion is a session mode, not a default model. |
+| `app.default.speed` | 400 | app | `error.app.default.speed` | — | ChatGPT speed can only be chosen in a session, not saved as a default model. |
+| `app.default.stale` | 409 | app | `error.app.default.stale` | — | The default model changed. The earlier selection was not applied. |
+| `app.engine.devin` | 503 | app | `error.app.engine.devin` | — | Devin CLI not found. Install it and sign in under Settings → Accounts and models. |
+| `app.engine.factory` | 503 | app | `error.app.engine.factory` | — | This build does not include Factory CLI support. |
+| `app.engine.harness` | 503 | app | `error.app.engine.harness` | — | WittyCode's own agent loop is unavailable in this build. |
+| `app.expert.conflict` | 409 | app | `error.app.expert.conflict` | — | A newer expert version exists. Refresh before editing. Changes were not saved. |
+| `app.expert.enabled` | 400 | app | `error.app.expert.enabled` | — | Invalid expert activation setting. |
+| `app.expert.id` | 400 | app | `error.app.expert.id` | — | Invalid expert ID. |
+| `app.expert.missing` | 404 | app | `error.app.expert.missing` | — | Expert not found. It may have been deleted elsewhere. |
+| `app.expert.protected` | 403 | app | `error.app.expert.protected` | — | Built-in expert IDs are protected. You can edit the display name, description, role prompt and tools. |
+| `app.expert.settings` | 400 | app | `error.app.expert.settings` | — | Invalid expert settings. |
+| `app.expert.storage` | 507 | app | `error.app.expert.storage` | — | Cannot safely access the expert catalog. Changes were not saved. |
+| `app.expert.tags` | 400 | app | `error.app.expert.tags` | — | Invalid expert tags. |
+| `app.expert.version` | 400 | app | `error.app.expert.version` | — | Invalid expert version. |
+| `app.factory.settings` | 400 | app | `error.app.factory.settings` | — | Invalid Factory path or activation setting. |
+| `app.fusion.change` | 409 | app | `error.app.fusion.change` | — | The session is not ready to change the Fusion main model. |
+| `app.fusion.grant` | 409 | app | `error.app.fusion.grant` | — | The session is not ready for model authorization. |
+| `app.fusion.missing` | 503 | app | `error.app.fusion.missing` | — | The main model is unavailable. No other model was selected automatically. |
+| `app.fusion.mode` | 400 | app | `error.app.fusion.mode` | — | Invalid Fusion mode setting. |
+| `app.fusion.not_ready` | 409 | app | `error.app.fusion.not_ready` | — | Wait until the session is ready before switching Fusion. |
+| `app.fusion.reasoning` | 400 | app | `error.app.fusion.reasoning` | — | Invalid Fusion reasoning level. |
+| `app.fusion.stale` | 409 | app | `error.app.fusion.stale` | — | The session closed or changed. The main model is unchanged. |
+| `app.fusion.transfer` | 409 | app | `error.app.fusion.transfer` | — | The session is not ready to transfer to an expert. |
+| `app.fusion.unavailable` | 503 | app | `error.app.fusion.unavailable` | — | The Fusion main model is unavailable. No other model will be selected automatically. |
+| `app.grok.unavailable` | 503 | app | `error.app.grok.unavailable` | — | Grok subscription sign-in is unavailable in this build. |
+| `app.handoff.cancelled` | 499 | app | `error.app.handoff.cancelled` | — | The switch stopped. The message and pending selection were retained without an automatic retry. |
+| `app.handoff.declined` | 409 | app | `error.app.handoff.declined` | — | The selected model could not receive the handoff. The message and pending selection were retained. Please retry. |
+| `app.handoff.reasoning` | 409 | app | `error.app.handoff.reasoning` | — | The target reasoning setting did not take effect. The message was not sent. |
+| `app.history.expert` | 507 | app | `error.app.history.expert` | — | Cannot index the expert history locally. The original records are unchanged. |
+| `app.history.index` | 507 | app | `error.app.history.index` | — | Cannot create a page index. The original archive was not changed and no message was sent. |
+| `app.history.offline` | 503 | app | `error.app.history.offline` | — | The original session is offline. History was not imported. |
+| `app.history.task` | 404 | app | `error.app.history.task` | — | This subtask no longer exists. |
 | `app.host.disconnected` | 503 | app | `error.app.host.disconnected` | — | Desktop service disconnected |
 | `app.host.start_failed` | 503 | app | `error.app.host.start_failed` | — | Desktop startup failed |
+| `app.import.unavailable` | 503 | app | `error.app.import.unavailable` | — | Importing from other apps is unavailable in this build. |
 | `app.internal` | 500 | app | `error.app.internal` | — | Application internal error |
+| `app.memory.unavailable` | 503 | app | `error.app.memory.unavailable` | — | Shared memory is unavailable in this build. |
+| `app.model.cancelled` | 499 | app | `error.app.model.cancelled` | — | Model selection stopped. The message was not sent. |
+| `app.model.effort` | 400 | app | `error.app.model.effort` | — | This model does not support the selected reasoning effort. |
+| `app.model.empty` | 503 | app | `error.app.model.empty` | — | No models are available. Sign in or add an API provider in Settings → Accounts and models. |
+| `app.model.pending` | 503 | app | `error.app.model.pending` | — | The selected model is unavailable. The original model and pending selection are unchanged. |
+| `app.model.reasoning` | 400 | app | `error.app.model.reasoning` | — | This model does not support the selected reasoning level. |
+| `app.model.refreshing` | 409 | app | `error.app.model.refreshing` | — | The model catalog is updating. Select the model again. |
+| `app.model.speed` | 409 | app | `error.app.model.speed` | — | The selected ChatGPT speed is unavailable. Select the model again. |
+| `app.model.stale` | 409 | app | `error.app.model.stale` | — | The session or model changed. The earlier selection was not applied. |
+| `app.model.unavailable` | 503 | app | `error.app.model.unavailable` | — | The selected model is unavailable. The original model is unchanged. |
+| `app.open.fusion` | 503 | app | `error.app.open.fusion` | — | The Fusion main model is unavailable. No substitute model will be chosen. |
+| `app.open.mode` | 400 | app | `error.app.open.mode` | — | Invalid mode for the new session. |
+| `app.open.model` | 400 | app | `error.app.open.model` | — | Invalid model for the new session. |
+| `app.open.settings` | 400 | app | `error.app.open.settings` | — | Invalid temporary settings for the new session. |
+| `app.open.stale` | 409 | app | `error.app.open.stale` | — | The selected model changed. The session was not opened. |
+| `app.order.invalid` | 400 | app | `error.app.order.invalid` | — | Invalid session order. |
+| `app.order.missing` | 409 | app | `error.app.order.missing` | — | Only sessions still in the list can be moved. |
+| `app.order.pinned` | 409 | app | `error.app.order.pinned` | — | Move sessions within the same pinned or unpinned section. |
+| `app.order.project` | 409 | app | `error.app.order.project` | — | Move only listed sessions within the same project. |
+| `app.pin.invalid` | 400 | app | `error.app.pin.invalid` | — | Invalid pin parameters. |
+| `app.pin.limit` | 409 | app | `error.app.pin.limit` | — | The maximum number of pinned sessions has been reached. |
+| `app.pin.unsaved` | 409 | app | `error.app.pin.unsaved` | — | Only saved sessions from this project's list can be pinned. |
+| `app.plan.unavailable` | 503 | app | `error.app.plan.unavailable` | — | ChatGPT Plan is unavailable in this build. |
+| `app.rename.empty` | 409 | app | `error.app.rename.empty` | — | Send the first message before renaming this session. |
+| `app.rename.invalid` | 400 | app | `error.app.rename.invalid` | — | Invalid name. |
+| `app.send.restored` | 499 | app | `error.app.send.restored` | — | Preparation stopped. The message was returned to the composer without an automatic retry. |
+| `app.send.stopped` | 499 | app | `error.app.send.stopped` | — | Preparation stopped. Check the transcript. There was no automatic retry. |
+| `app.settings.busy` | 409 | app | `error.app.settings.busy` | — | A model handoff is being summarized. Change settings later. |
+| `app.settings.percent` | 400 | app | `error.app.settings.percent` | — | The percentages must add up to 100%. |
+| `app.settings.sidebar` | 507 | app | `error.app.settings.sidebar` | — | Cannot save session list settings. The original records are unchanged. |
+| `app.settings.stale` | 409 | app | `error.app.settings.stale` | — | The session closed or changed. The previous settings were not applied. |
+| `app.settings.unknown` | 404 | app | `error.app.settings.unknown` | — | Unknown setting. |
+| `app.switch.active` | 409 | app | `error.app.switch.active` | — | Finish the active turn, queued messages and goal before switching models or Fusion. |
+| `app.switch.cancelled` | 499 | app | `error.app.switch.cancelled` | — | The model switch stopped. The original model and history were retained. |
+| `app.switch.failed` | 500 | app | `error.app.switch.failed` | — | The model switch failed. |
+| `app.switch.not_ready` | 409 | app | `error.app.switch.not_ready` | — | The session is not ready. Switch engines later. |
+| `app.switch.plan` | 409 | app | `error.app.switch.plan` | — | Resolve the pending plan before switching Fusion. |
+| `app.switch.running` | 409 | app | `error.app.switch.running` | — | Wait for the turn to finish before switching engines. |
+| `app.switch.stale` | 409 | app | `error.app.switch.stale` | — | The selected model changed or became unavailable during handoff. The original session is unchanged. |
+| `app.switch.summary` | 500 | app | `error.app.switch.summary` | — | Summarization did not finish. The original model is still selected. |
 | `archive.ambiguous` | 422 | archive | `error.archive.ambiguous` | — | A session event position is ambiguous. |
 | `archive.binding` | 409 | archive | `error.archive.binding` | — | The archive belongs to another session or backend. |
 | `archive.boundary` | 409 | archive | `error.archive.boundary` | — | The summary or retained range does not match the session log. |
@@ -277,6 +434,18 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `fusion.transfer.model` | 422 | fusion | `error.fusion.transfer.model` | — | Choose a different model or role from the authorised pool. |
 | `fusion.transfer.role` | 409 | fusion | `error.fusion.transfer.role` | — | An identified expert must keep its model role. |
 | `fusion.transfer.unavailable` | 409 | fusion | `error.fusion.transfer.unavailable` | — | The original expert is unavailable or already transferred. |
+| `goal.busy` | 409 | goal | `error.goal.busy` | — | Wait until the session is ready and the current turn has finished before setting a goal. |
+| `goal.changed` | 409 | goal | `error.goal.changed` | — | The session, pending plan or mode changed. The goal was not sent. |
+| `goal.closed` | 409 | goal | `error.goal.closed` | — | The session closed. The goal was not started. |
+| `goal.exhausted` | 409 | goal | `error.goal.exhausted` | — | The saved goal has no rounds left. Check the results and explicitly start a new batch with /goal. |
+| `goal.missing` | 404 | goal | `error.goal.missing` | — | No saved goal to resume. Set one with /goal followed by a goal. |
+| `goal.offline` | 408 | goal | `error.goal.offline` | — | The session did not connect in time. The goal was not sent. |
+| `goal.plan` | 409 | goal | `error.goal.plan` | — | Plan mode only makes plans. Use /plan to switch back to Auto before starting a goal. |
+| `goal.preparing` | 409 | goal | `error.goal.preparing` | — | The goal is being prepared and was not started twice. |
+| `goal.queued` | 409 | goal | `error.goal.queued` | — | Wait for queued messages to be sent before setting a goal. |
+| `goal.receipt` | 409 | goal | `error.goal.receipt` | — | The previous delivery is uncertain. Check the transcript before explicitly setting a new goal. |
+| `goal.storage` | 507 | goal | `error.goal.storage` | — | Failed to save the session. Check storage and permissions. |
+| `goal.usage` | 400 | goal | `error.goal.usage` | — | Use /goal followed by a goal, for example /goal Make all tests pass. |
 | `gpt.auth.access_denied` | 403 | harness | `error.gpt.auth.access_denied` | — | You declined authorization in the browser. |
 | `gpt.auth.account_changed` | 409 | harness | `error.gpt.auth.account_changed` | — | The sign-in changed during renewal. Check the selected account. |
 | `gpt.auth.account_mismatch` | 409 | harness | `error.gpt.auth.account_mismatch` | — | This is a different ChatGPT account. Use Add another account instead. |
@@ -372,6 +541,54 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `harness.summary.not_ready` | 409 | harness | `error.harness.summary.not_ready` | — | The session is not ready. The model was not switched. |
 | `harness.thinking.effort` | 400 | harness | `error.harness.thinking.effort` | effort | The model does not support {effort} reasoning. Choose low, medium, high or max. |
 | `harness.thinking.required` | 400 | harness | `error.harness.thinking.required` | — | This model requires thinking. Choose low reasoning effort or another model. |
+| `input.attachments.changed` | 409 | input | `error.input.attachments.changed` | — | The selected attachments changed. Confirm them again before sending. |
+| `input.attachments.closed` | 409 | input | `error.input.attachments.closed` | — | The session closed or changed. No attachments were added. |
+| `input.attachments.harness_pdf` | 422 | input | `error.input.attachments.harness_pdf` | name | WittyHarness could not extract text from “{name}”. Send images or a text file instead. |
+| `input.attachments.images` | 400 | input | `error.input.attachments.images` | model | The model “{model}” does not accept images. Remove them or choose a model with image support. |
+| `input.attachments.invalid` | 400 | input | `error.input.attachments.invalid` | — | Invalid attachment list. |
+| `input.attachments.limit` | 413 | input | `error.input.attachments.limit` | count, limit, mb, size | A message can have at most {limit} attachments and {mb} MB. This one has {count} attachments and {size}. Split it into several messages. |
+| `input.attachments.pdf` | 422 | input | `error.input.attachments.pdf` | name | No text was extracted from “{name}”. Send images or a text file instead. |
+| `input.attachments.stale` | 409 | input | `error.input.attachments.stale` | — | The session or selected attachments changed. Confirm again before sending. |
+| `input.carry.ambiguous` | 409 | input | `error.input.carry.ambiguous` | — | The selected attachment ID is ambiguous. Select the file again. |
+| `input.carry.blank` | 422 | input | `error.input.carry.blank` | — | This file contains only whitespace. There is no text to transfer. |
+| `input.carry.confirm_both` | 409 | input | `error.input.carry.confirm_both` | count, extra, files, limit, mb, size | This message has {files} more files and {extra} more data than usual ({count} attachments, {size}; usually at most {limit} and {mb} MB). Confirm the transfer in the list. |
+| `input.carry.confirm_files` | 409 | input | `error.input.carry.confirm_files` | count, files, limit, mb, size | This message has {files} more files than usual ({count} attachments, {size}; usually at most {limit} and {mb} MB). Confirm the transfer in the list. |
+| `input.carry.confirm_size` | 409 | input | `error.input.carry.confirm_size` | count, extra, limit, mb, size | This message has {extra} more data than usual ({count} attachments, {size}; usually at most {limit} and {mb} MB). Confirm the transfer in the list. |
+| `input.carry.image` | 400 | input | `error.input.carry.image` | model | “{model}” does not support image input. |
+| `input.carry.image_missing` | 422 | input | `error.input.carry.image_missing` | — | The saved session did not retain this image. |
+| `input.carry.missing` | 404 | input | `error.input.carry.missing` | — | The selected attachment was not found. The conversation may have changed. Select it again. |
+| `input.carry.no_mode` | 409 | input | `error.input.carry.no_mode` | name | No transfer method is available for “{name}”. |
+| `input.carry.pdf_missing` | 422 | input | `error.input.carry.pdf_missing` | — | Neither the PDF nor extracted text was retained. |
+| `input.carry.scan` | 422 | input | `error.input.carry.scan` | — | Only extracted PDF text can be transferred. No text was extracted from this PDF. |
+| `input.carry.text_missing` | 422 | input | `error.input.carry.text_missing` | — | The text of this attachment was not retained. |
+| `input.carry.unavailable` | 409 | input | `error.input.carry.unavailable` | failure, name | Cannot transfer “{name}”: {failure} |
+| `input.confirmation` | 400 | input | `error.input.confirmation` | — | Invalid confirmation flag. |
+| `input.delivery.changed` | 409 | input | `error.input.delivery.changed` | — | The session or pending message changed. The message was not sent. |
+| `input.delivery.empty` | 400 | input | `error.input.delivery.empty` | — | There is nothing to send. |
+| `input.delivery.not_ready` | 409 | input | `error.input.delivery.not_ready` | — | Cannot send now. The session is not ready. |
+| `input.delivery.speed` | 409 | input | `error.input.delivery.speed` | — | The session or speed selection changed. The message was not sent. |
+| `input.delivery.switching` | 409 | input | `error.input.delivery.switching` | — | The model is changing. Send the message later. |
+| `input.delivery.unknown` | 502 | input | `error.input.delivery.unknown` | — | Message delivery is uncertain. Check the transcript. There was no automatic retry. |
+| `input.goal.receipt` | 507 | input | `error.input.goal.receipt` | — | The goal message was submitted but the receipt could not be saved. Check the transcript and do not resend. |
+| `input.goal.unknown` | 502 | input | `error.input.goal.unknown` | — | Goal message delivery is uncertain. Check the transcript. There was no automatic retry. |
+| `input.plan.pending` | 409 | input | `error.input.plan.pending` | — | A plan is awaiting confirmation. Return to Plan to approve or revise it. Changing modes or replying normally does not approve the plan. |
+| `input.preparation.busy` | 409 | input | `error.input.preparation.busy` | — | The session is preparing another message. Try again later. |
+| `input.queue.edit` | 400 | input | `error.input.queue.edit` | — | Invalid queued message or content. |
+| `input.queue.empty` | 400 | input | `error.input.queue.empty` | — | A message cannot be empty. Choose Cancel to discard it. |
+| `input.queue.id` | 400 | input | `error.input.queue.id` | — | Invalid queued message ID. |
+| `input.queue.not_ready` | 409 | input | `error.input.queue.not_ready` | — | The session is not ready. |
+| `input.queue.switch` | 409 | input | `error.input.queue.switch` | — | Complete the model switch first. The queued message was returned to the composer. |
+| `input.queue.unknown` | 502 | input | `error.input.queue.unknown` | — | Queued message delivery is uncertain. Check the transcript. There was no automatic retry. |
+| `input.route` | 400 | input | `error.input.route` | — | Invalid sending method. |
+| `input.steer.changed` | 409 | input | `error.input.steer.changed` | — | The session binding changed. The steering message was not accepted or retried. |
+| `input.steer.rebound` | 409 | input | `error.input.steer.rebound` | — | The binding changed. Check the original turn's steering record. There was no automatic retry. |
+| `input.steer.unknown` | 502 | input | `error.input.steer.unknown` | — | Steering delivery is uncertain. Check the transcript. There was no automatic retry. |
+| `input.text` | 400 | input | `error.input.text` | — | Invalid message text. |
+| `input.title.changed` | 409 | input | `error.input.title.changed` | — | The session changed. The first message was not sent. |
+| `input.title.failed` | 502 | input | `error.input.title.failed` | attempts | Automatic naming failed after {attempts} attempts. The first message was not sent. |
+| `input.title.provider` | 502 | input | `error.input.title.provider` | attempts, failure | Automatic naming failed after {attempts} attempts. The first message was not sent. {failure} |
+| `input.title.running` | 409 | input | `error.input.title.running` | — | The session title is being generated. The first message has not been sent. |
+| `input.withdraw.id` | 400 | input | `error.input.withdraw.id` | — | Invalid ID for the message to withdraw. |
 | `mcp.cache` | 422 | mcp | `error.mcp.cache` | — | The cached MCP tool list is invalid. |
 | `mcp.closed` | 503 | mcp | `error.mcp.closed` | — | The MCP connection is closed. |
 | `mcp.contract` | 502 | mcp | `error.mcp.contract` | — | The MCP server returned an invalid tool list. |
@@ -383,6 +600,72 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `mcp.start_exited` | 503 | mcp | `error.mcp.start_exited` | — | The MCP server exited during initialization or tool discovery. Check its dependencies and environment. |
 | `mcp.start_missing` | 404 | mcp | `error.mcp.start_missing` | — | MCP connection failed: program not found. Install its dependencies or enter the full executable path. |
 | `mcp.timeout` | 408 | mcp | `error.mcp.timeout` | — | Timed out waiting for the MCP server to start. |
+| `media.file.action` | 400 | media | `error.media.file.action` | — | Invalid file opening method. |
+| `media.file.binary` | 422 | media | `error.media.file.binary` | — | This is not a text file. Open it in the default app. |
+| `media.file.folder` | 400 | media | `error.media.file.folder` | — | This is a folder, not a file. Show it in its parent folder instead. |
+| `media.file.missing` | 404 | media | `error.media.file.missing` | path, project | Could not find “{path}” in project folder {project}. |
+| `media.file.network` | 403 | media | `error.media.file.network` | — | Network and device paths cannot be opened here. Use File Explorer instead. |
+| `media.file.read` | 422 | media | `error.media.file.read` | — | Cannot read this file. |
+| `media.file.render` | 422 | media | `error.media.file.render` | — | This file cannot be rendered in the side panel. |
+| `media.file.required` | 400 | media | `error.media.file.required` | — | No file specified. |
+| `media.file.size` | 413 | media | `error.media.file.size` | size | This {size} MB file is too large for the side panel. Open it in the default app. |
+| `media.image.expanded` | 413 | media | `error.media.image.expanded` | — | This image is too large after decompression. Open it in the default app. |
+| `media.image.pixels` | 413 | media | `error.media.image.pixels` | — | This image has too many pixels for the side panel. Open it in the default app. |
+| `media.image.read` | 422 | media | `error.media.image.read` | — | Cannot preview this image in the side panel. Open it in the default app. |
+| `media.image.unsupported` | 422 | media | `error.media.image.unsupported` | suffix | Cannot preview {suffix} images in the side panel. Open in the default app. |
+| `media.inline.container` | 422 | media | `error.media.inline.container` | — | This local video container is not supported for inline preview. |
+| `media.inline.corrupt` | 422 | media | `error.media.inline.corrupt` | — | The image format does not match or the file is damaged. Inline preview is unavailable. |
+| `media.inline.format` | 400 | media | `error.media.inline.format` | — | Unsupported inline media format. |
+| `media.inline.gif` | 422 | media | `error.media.inline.gif` | — | Cannot read the GIF's first frame for inline preview. |
+| `media.inline.image` | 422 | media | `error.media.inline.image` | — | Cannot read this image in the session's project. |
+| `media.inline.limit` | 413 | media | `error.media.inline.limit` | limit | Files over {limit} MiB cannot be previewed inline. |
+| `media.inline.missing` | 404 | media | `error.media.inline.missing` | — | This media file was not found in the session's project. |
+| `media.inline.path` | 400 | media | `error.media.inline.path` | — | Inline media must be a regular local file in the project, not an absolute path, link or network location. |
+| `media.inline.pixels` | 413 | media | `error.media.inline.pixels` | — | This image has too many pixels for inline preview. |
+| `media.inline.read` | 422 | media | `error.media.inline.read` | — | Cannot read this media file in the session's project. |
+| `media.inline.size` | 413 | media | `error.media.inline.size` | — | This image is too large for inline preview. |
+| `media.inline.video` | 422 | media | `error.media.inline.video` | — | Cannot read this video in the session's project. |
+| `media.office.excel` | 422 | media | `error.media.office.excel` | — | Invalid Excel workbook. Open it in the default app. |
+| `media.office.invalid` | 422 | media | `error.media.office.invalid` | — | This Office document is invalid, damaged or encrypted. Open it in the default app. |
+| `media.office.legacy` | 422 | media | `error.media.office.legacy` | suffix, target | Legacy Office files ({suffix}) cannot be previewed. Open in the default app or save as {target}. |
+| `media.office.size` | 413 | media | `error.media.office.size` | — | This Office document expands to too much data or too many files. Open it in the default app. |
+| `media.pdf.arguments` | 400 | media | `error.media.pdf.arguments` | — | Invalid page number or width. |
+| `media.pdf.dimensions` | 422 | media | `error.media.pdf.dimensions` | — | Cannot read PDF page dimensions. |
+| `media.pdf.invalid` | 422 | media | `error.media.pdf.invalid` | — | This file is not a valid PDF or cannot be opened in the side panel. |
+| `media.pdf.page` | 400 | media | `error.media.pdf.page` | — | Invalid page number. |
+| `media.pdf.page_size` | 422 | media | `error.media.pdf.page_size` | — | This page has invalid dimensions and cannot be rendered. |
+| `media.pdf.pages` | 422 | media | `error.media.pdf.pages` | — | The PDF has no previewable pages or too many pages. |
+| `media.pdf.password` | 403 | media | `error.media.pdf.password` | — | This PDF is password protected. Open it in the default app. |
+| `media.pdf.range` | 400 | media | `error.media.pdf.range` | count, page | The PDF has {count} pages. Page {page} does not exist. |
+| `media.pdf.read` | 422 | media | `error.media.pdf.read` | — | Cannot read this PDF. |
+| `media.pdf.render` | 422 | media | `error.media.pdf.render` | — | Cannot render this page. |
+| `media.pdf.size` | 413 | media | `error.media.pdf.size` | — | This PDF is too large for the side panel. Open it in the default app. |
+| `media.session.required` | 400 | media | `error.media.session.required` | — | Specify the session that owns this media. |
+| `media.sound.encoding` | 422 | media | `error.media.sound.encoding` | — | Select an MP3 or a mono or stereo 8/16-bit PCM WAV file. |
+| `media.sound.incomplete` | 422 | media | `error.media.sound.incomplete` | — | Incomplete sound file. Select another WAV or MP3 file. |
+| `media.sound.invalid` | 422 | media | `error.media.sound.invalid` | — | Invalid sound file. Select another WAV or MP3 file. |
+| `media.sound.kind` | 400 | media | `error.media.sound.kind` | — | Unknown notification sound. |
+| `media.sound.local` | 400 | media | `error.media.sound.local` | — | Choose a local WAV or MP3 file, not a network path. |
+| `media.sound.play` | 422 | media | `error.media.sound.play` | — | Cannot play this sound. Check the sound path. |
+| `media.sound.read` | 422 | media | `error.media.sound.read` | — | Cannot read this sound. Select another WAV or MP3 file. |
+| `media.sound.size` | 400 | media | `error.media.sound.size` | — | Choose a valid WAV or MP3 file up to 10 MB. |
+| `media.svg.encoding` | 422 | media | `error.media.svg.encoding` | — | This SVG is not valid UTF-8 XML. Inline preview is unavailable. |
+| `media.svg.invalid` | 422 | media | `error.media.svg.invalid` | — | This SVG is damaged, invalid or contains unsupported content. Inline preview is unavailable. |
+| `media.svg.limit` | 413 | media | `error.media.svg.limit` | — | This SVG exceeds the inline preview resource limit. |
+| `media.svg.pixels` | 422 | media | `error.media.svg.pixels` | — | Invalid SVG dimensions or too many pixels for inline preview. |
+| `media.video.action` | 400 | media | `error.media.video.action` | — | Invalid video action. |
+| `media.video.closed` | 409 | media | `error.media.video.closed` | — | The video preview has closed. |
+| `media.video.decode` | 422 | media | `error.media.video.decode` | — | Cannot decode this video. Open it in the default app. |
+| `media.video.format` | 422 | media | `error.media.video.format` | — | This video format cannot be previewed in the side panel. Open it in the default app. |
+| `media.video.local` | 422 | media | `error.media.video.local` | — | This file cannot be previewed as a local video. |
+| `media.video.player` | 409 | media | `error.media.video.player` | — | The desktop player handles video playback controls. |
+| `media.video.position` | 400 | media | `error.media.video.position` | — | Invalid video position. |
+| `media.video.preview` | 422 | media | `error.media.video.preview` | — | This video cannot be previewed in the side panel. |
+| `media.video.read` | 422 | media | `error.media.video.read` | — | Cannot read this video. |
+| `media.video.required` | 400 | media | `error.media.video.required` | — | No video preview specified. |
+| `media.video.type` | 400 | media | `error.media.video.type` | — | Invalid video preview type. |
+| `media.video.volume` | 400 | media | `error.media.video.volume` | — | Invalid video volume. |
+| `media.video.width` | 400 | media | `error.media.video.width` | — | Invalid video preview width. |
 | `memory.bad_kind` | 400 | memory | `error.memory.bad_kind` | — | Invalid note type. |
 | `memory.bad_request` | 400 | memory | `error.memory.bad_request` | — | The review is invalid. No notes were changed. |
 | `memory.bad_scope` | 400 | memory | `error.memory.bad_scope` | — | Invalid scope. Project notes require a project. |
@@ -429,6 +712,7 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `plugin.auth.storage` | 422 | plugin | `error.plugin.auth.storage` | — | The credentials file is damaged. It was not overwritten. |
 | `plugin.auth.timeout` | 408 | plugin | `error.plugin.auth.timeout` | — | Account authorization timed out. Try again. |
 | `plugin.busy` | 423 | plugin | `error.plugin.busy` | — | Plugin configuration is in use. Try again shortly. |
+| `plugin.http.deadline` | 504 | plugin | `error.plugin.http.deadline` | — | The service did not respond in time. |
 | `plugin.http.interrupted` | 502 | plugin | `error.plugin.http.interrupted` | — | The connection was interrupted. Try again. |
 | `plugin.http.json` | 502 | plugin | `error.plugin.http.json` | — | The service returned invalid JSON. |
 | `plugin.http.port` | 400 | plugin | `error.plugin.http.port` | — | Invalid service URL or port. |
@@ -488,6 +772,16 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `plugin.tool.path` | 400 | plugin | `error.plugin.tool.path` | — | Use a path relative to the repository root. |
 | `plugin.tool.request` | 502 | plugin | `error.plugin.tool.request` | status | Connector request failed (HTTP {status}). Check account permissions, API access and arguments. |
 | `plugin.tool.unknown` | 400 | plugin | `error.plugin.tool.unknown` | — | Unknown connector tool or invalid arguments. |
+| `project.folder.add` | 400 | project | `error.project.folder.add` | — | Add this folder as a project first. |
+| `project.folder.duplicate` | 409 | project | `error.project.folder.duplicate` | — | This folder is already in the project list. |
+| `project.folder.invalid` | 400 | project | `error.project.folder.invalid` | folder | Invalid folder: {folder} |
+| `project.folder.required` | 400 | project | `error.project.folder.required` | — | Add a project folder first. |
+| `project.missing` | 404 | project | `error.project.missing` | — | Project not found. |
+| `project.open.changed` | 409 | project | `error.project.open.changed` | — | The project changed or is being removed. No session was opened. |
+| `project.order.invalid` | 400 | project | `error.project.order.invalid` | — | Invalid project order. |
+| `project.order.missing` | 409 | project | `error.project.order.missing` | — | Only projects in the list can be moved. |
+| `project.path.invalid` | 400 | project | `error.project.path.invalid` | — | Invalid project path. |
+| `project.removing` | 409 | project | `error.project.removing` | — | The project is being removed. |
 | `rules.changed` | 409 | rules | `error.rules.changed` | — | Another program changed the file. Reload it before saving. |
 | `rules.content` | 413 | rules | `error.rules.content` | — | Rules must not exceed 32 KiB. |
 | `rules.encoding` | 422 | rules | `error.rules.encoding` | — | The rules file must be UTF-8 or UTF-16 with a BOM. The original was not converted. |
@@ -497,6 +791,60 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `rules.save_size` | 413 | rules | `error.rules.save_size` | — | The saved rules file must not exceed 32 KiB. |
 | `rules.size` | 413 | rules | `error.rules.size` | — | The rules file exceeds 32 KiB or is not a regular file. |
 | `rules.write` | 507 | rules | `error.rules.write` | — | Could not save the rules file. Check permissions. |
+| `session.binding.changed` | 409 | session | `error.session.binding.changed` | — | The binding changed. Execution was not resumed. |
+| `session.binding.engine` | 422 | session | `error.session.binding.engine` | — | Unrecognized session engine. |
+| `session.binding.foreign` | 409 | session | `error.session.binding.foreign` | — | The binding changed. Another session cannot be taken over. |
+| `session.binding.stale` | 409 | session | `error.session.binding.stale` | — | The binding changed. The original request was not executed. |
+| `session.binding.uncommitted` | 409 | session | `error.session.binding.uncommitted` | — | This record is not a committed binding. Open the current session from the project list. |
+| `session.binding.unreadable` | 404 | session | `error.session.binding.unreadable` | — | No readable session in the current project. |
+| `session.closed` | 409 | session | `error.session.closed` | — | This session has closed. |
+| `session.engine.unavailable` | 503 | session | `error.session.engine.unavailable` | — | The selected engine is unavailable. |
+| `session.history.project` | 409 | session | `error.session.history.project` | — | The history snapshot belongs to another project. No records changed. |
+| `session.history.receipt` | 422 | session | `error.session.history.receipt` | — | The cross-engine record or archive commit receipt is unreadable. Execution was not resumed. |
+| `session.import.failed` | 503 | session | `error.session.import.failed` | — | The original engine did not provide the session history. |
+| `session.import.in_use` | 423 | session | `error.session.import.in_use` | — | The source session is in use. No history was imported. |
+| `session.limit.eviction` | 409 | session | `error.session.limit.eviction` | — | The idle session did not close. No new session slot was taken. |
+| `session.limit.open` | 409 | session | `error.session.limit.open` | limit | Up to {limit} sessions can be open at once. Stop or close one first. |
+| `session.missing` | 404 | session | `error.session.missing` | — | Session not found. |
+| `session.open.closing` | 409 | session | `error.session.open.closing` | — | The app is closing. No session was opened. |
+| `session.open.foreign` | 409 | session | `error.session.open.foreign` | — | The engine returned a session that does not belong to this request. |
+| `session.open.model` | 409 | session | `error.session.open.model` | — | The engine did not open the selected model. No substitute was used. |
+| `session.open.registration` | 409 | session | `error.session.open.registration` | — | The session was not registered or the engine and project do not match. |
+| `session.open.start` | 503 | session | `error.session.open.start` | — | The session did not start. |
+| `session.resume.busy` | 409 | session | `error.session.resume.busy` | — | The session is being restored. Try again later. |
+| `session.resume.changed` | 409 | session | `error.session.resume.changed` | — | The session closed or changed. |
+| `session.resume.failed` | 503 | session | `error.session.resume.failed` | — | The session could not be restored. The message was not sent. |
+| `session.resume.offline` | 503 | session | `error.session.resume.offline` | — | This engine is unavailable. Local history is still readable. |
+| `session.scope.closed_during_start` | 409 | session | `error.session.scope.closed_during_start` | — | The main session closed while preparing the expert. |
+| `session.scope.duplicate` | 409 | session | `error.session.scope.duplicate` | — | This expert session ID is already in use. The original archive was not overwritten. |
+| `session.scope.held` | 423 | session | `error.session.scope.held` | — | Other owners still hold this session. |
+| `session.scope.parent_closed` | 409 | session | `error.session.scope.parent_closed` | — | The expert's main session has closed. |
+| `session.scope.project` | 403 | session | `error.session.scope.project` | — | This session belongs to another project or is an expert session that cannot be opened separately. |
+| `session.scope.rebound` | 409 | session | `error.session.scope.rebound` | — | The expert session was rebound. The task cannot continue. |
+| `session.selection.incomplete` | 400 | session | `error.session.selection.incomplete` | — | The pending model selection is incomplete. |
+| `session.selection.read` | 422 | session | `error.session.selection.read` | — | Cannot read the pending model. Select it again. The message was not sent. |
+| `session.selection.save` | 507 | session | `error.session.selection.save` | — | Cannot save the model selection. Check storage and retry. The message was not sent. |
+| `session.selection.verify` | 409 | session | `error.session.selection.verify` | — | Cannot verify the original model selection. The message was not sent. |
+| `session.setting.invalid` | 400 | session | `error.session.setting.invalid` | — | Invalid setting value. |
+| `session.summary.commit` | 409 | session | `error.session.summary.commit` | — | The session closed or changed. The handoff summary was not committed. |
+| `session.summary.declined` | 409 | session | `error.session.summary.declined` | — | The original model did not accept the summary request. |
+| `session.summary.failed` | 502 | session | `error.session.summary.failed` | — | The original model's summary request failed or stopped. |
+| `session.summary.not_ready` | 409 | session | `error.session.summary.not_ready` | — | The source session closed, changed or is not ready. The model was not switched. |
+| `session.summary.permissions` | 403 | session | `error.session.summary.permissions` | — | Could not restrict permissions. No summary request was sent. |
+| `session.summary.prepare` | 409 | session | `error.session.summary.prepare` | — | The session closed or changed. The handoff summary was not prepared. |
+| `session.summary.restore` | 500 | session | `error.session.summary.restore` | — | Could not restore permissions after summarizing. The session retains restricted permissions and the original model. |
+| `session.summary.save` | 507 | session | `error.session.summary.save` | — | The handoff summary was not saved. The model was not switched. |
+| `session.summary.tool` | 409 | session | `error.session.summary.tool` | — | The summary request attempted a tool call. The summary was not accepted and the model was not switched. |
+| `session.summary.window` | 422 | session | `error.session.summary.window` | — | The summary is empty or exceeds the target context window. The model was not switched. |
+| `session.switch.busy` | 409 | session | `error.session.switch.busy` | — | A model switch is in progress. Try again later. |
+| `session.switch.candidate` | 409 | session | `error.session.switch.candidate` | — | The replacement did not return the expected session. |
+| `session.switch.changed` | 409 | session | `error.session.switch.changed` | — | The session closed or changed. The model was not switched. |
+| `session.switch.identity` | 409 | session | `error.session.switch.identity` | — | The session closed, changed or no longer matches the target identity. The model was not switched. |
+| `session.switch.owned` | 409 | session | `error.session.switch.owned` | — | The target controller already belongs to another session. |
+| `session.switch.pending` | 409 | session | `error.session.switch.pending` | — | The handoff record is not ready. The model was not switched. |
+| `session.switch.rebound` | 409 | session | `error.session.switch.rebound` | — | The candidate identity changed. The model was not switched. |
+| `session.switch.record` | 409 | session | `error.session.switch.record` | — | The new binding did not use this switch's session record. |
+| `session.switch.start` | 503 | session | `error.session.switch.start` | — | The model switch failed. The new session did not start. |
 | `tool.arguments` | 400 | tool | `error.tool.arguments` | — | Check the tool arguments and try again. |
 | `tool.cancelled` | 499 | tool | `error.tool.cancelled` | — | Tool execution was stopped. |
 | `tool.conflict` | 409 | tool | `error.tool.conflict` | — | The file or selection has changed. Read it again before editing. |

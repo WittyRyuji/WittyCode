@@ -20,8 +20,7 @@ from core.extension.connections import ConnectionStore
 from core.extension.connector_auth import ConnectorStore
 from core.extension.skill_marketplace import SkillMarketplace
 from desktop.localization.messages import message
-from desktop.ui.service.errors import error_text
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError, error_text
 from workspace.project import Workspace, normalize_folder
 
 
@@ -84,12 +83,12 @@ class ExtensionPanel:
     def _connection_project(self, params: dict[str, Any]) -> str:
         project = params.get("projectId", "")
         if not isinstance(project, str):
-            raise AppError("项目路径不合法。")
+            raise AppError("project.path.invalid")
         if not project:
             return ""
         folder = normalize_folder(project)
         if not self.workspace.contains(folder):
-            raise AppError("请先把这个文件夹添加为项目。")
+            raise AppError("project.folder.add")
         return folder
 
     def _rules_path(self, params: dict[str, Any]) -> Path:

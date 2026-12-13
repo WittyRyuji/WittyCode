@@ -12,7 +12,7 @@ import asyncio
 from typing import Any
 
 from core.provider.sources import snapshot as backend_registry
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 class PageBootstrap:
@@ -46,7 +46,7 @@ class PageBootstrap:
 
     def ensure_open(self):
         if self.closing():
-            raise AppError("应用正在退出。")
+            raise AppError("app.closing")
 
     async def initialize(self, params: dict[str, Any]) -> dict[str, Any]:
         self.ensure_open()

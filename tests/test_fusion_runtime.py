@@ -15,7 +15,7 @@ import asyncio
 import pytest
 
 from core.harness.errors import WittyHarnessError
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from core.fusion.team.policy import Policy
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn, make_engine

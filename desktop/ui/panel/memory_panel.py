@@ -17,7 +17,7 @@ from typing import Any
 
 from core.memory.review import migrate_proposals
 from desktop.ui.panel.memory_view import MemoryBridge
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 
 log = logging.getLogger(__name__)
 MEMORY_POLL_SECONDS = 1.0
@@ -51,7 +51,7 @@ class MemoryPanel:
 
     def require_view(self) -> MemoryBridge:
         if self.view is None:
-            raise AppError("这个版本没有共享记忆。")
+            raise AppError("app.memory.unavailable")
         return self.view
 
     async def _call(self, method: str, params: dict[str, Any]) -> dict[str, Any]:

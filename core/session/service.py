@@ -120,6 +120,7 @@ class SessionService:
         apply_pending: Callable[..., Any],
         mode: Callable[[Any], Any],
         unconfirmed: Callable[[Any], Any],
+        error_text: Callable[[BaseException], str],
         queue_seconds: float = QUEUE_SECONDS,
     ) -> None:
         def quiet(work):
@@ -176,6 +177,7 @@ class SessionService:
             spawn=quiet,
             changed=changed,
             unconfirmed=unconfirmed,
+            error_text=error_text,
             titled=recorded,
             released=self.outbox.released,
         )

@@ -13,7 +13,7 @@ import time
 from core.session.title import is_default
 from desktop.setting.profile import MAX_SESSION_TITLE
 from desktop.sidebar import LiveRow
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from workspace.project import same_folder
 
 
@@ -99,7 +99,7 @@ class SessionRows:
 
     def _find(self, ident):
         if not isinstance(ident, str) or not ident:
-            raise AppError("找不到这个会话。")
+            raise AppError("session.missing")
         if (tab := self._sessions.get(ident)) is not None:
             return tab.row, tab
         row = self._sidebar.resolve(ident)
@@ -109,16 +109,16 @@ class SessionRows:
             and not self._sidebar.has_saved(row)
             and row not in self._settings.archived_sessions
         ):
-            raise AppError("找不到这个会话。")
+            raise AppError("session.missing")
         return row, tab
 
     async def archive(self, params):
         row, tab = self._find(params.get("id"))
         if tab is not None:
             if tab.controller.busy:
-                raise AppError("这个会话还在运行：先停止它，再归档。")
+                raise AppError("app.archive.running")
             if not tab.in_history or not row:
-                raise AppError("这个会话还没有内容，直接关闭就行。")
+                raise AppError("app.archive.empty")
             row = tab.sidebar_key or row
         self._preferences.archive_row(row, int(time.time() * 1000))
         if tab is not None:
@@ -137,9 +137,9 @@ class SessionRows:
         row, tab = self._find(params.get("id"))
         title = params.get("title")
         if not isinstance(title, str):
-            raise AppError("名字不合法。")
+            raise AppError("app.rename.invalid")
         if tab is not None and (not tab.in_history or not row):
-            raise AppError("这个会话还没有内容，发出第一条消息之后才能改名。")
+            raise AppError("app.rename.empty")
         name = " ".join(title.split())[:MAX_SESSION_TITLE]
         self._preferences.name_row(row, name)
         if tab is not None:

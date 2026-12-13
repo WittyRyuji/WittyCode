@@ -36,7 +36,7 @@ class DeliveryPermit:
 
     def dispatch(self, submit):
         if self._used or not self.current():
-            raise InputRefused("会话或待发消息已改变，消息没有发出。")
+            raise InputRefused("input.delivery.changed", sent="no")
         self._used = True
         return submit()
 
@@ -79,16 +79,16 @@ class SessionDelivery:
             )
 
         if not ready():
-            raise InputRefused("现在不能发送：会话没有就绪。")
+            raise InputRefused("input.delivery.not_ready", sent="no")
         await self.refresh(session)
         speed = speed_choice(source)
         if isinstance(speed, str) and ready():
             await self._check_speed(speed)
         if not ready():
-            raise InputRefused("会话或待发消息已改变，消息没有发出。")
+            raise InputRefused("input.delivery.changed", sent="no")
         problem = source.attachment_problem(carried_attachments(source) + message.attachments)
         if problem:
-            raise InputRefused(problem)
+            raise InputRefused(problem.reason, params=problem.params, sent="no")
         if self.needs_title(session):
             try:
                 await session.first_title.resolve(
@@ -98,7 +98,13 @@ class SessionDelivery:
                     started=lambda: self._started(session),
                 )
             except TitleRefused as error:
-                raise InputRefused(str(error)) from error
+                raise InputRefused(
+                    error.reason,
+                    params=error.params,
+                    sent=error.sent,
+                    detail=error.detail,
+                    backend=error.backend,
+                ) from error
             self._ready(session)
 
         def eligible():
@@ -106,7 +112,7 @@ class SessionDelivery:
 
         if not eligible():
             self.discard_title(session)
-            raise InputRefused("会话或所选速度档已改变，消息没有发出。")
+            raise InputRefused("input.delivery.speed", sent="no")
         return DeliveryPermit(eligible)
 
     @staticmethod
@@ -165,7 +171,7 @@ class SessionDelivery:
 
         async def prepare(eligible):
             if session.selection.target is not None:
-                raise InputRefused("请先完成模型切换；排队消息已放回输入框。")
+                raise InputRefused("input.queue.switch", sent="no")
             message = SubmittedInput(
                 head.raw_text if head.raw_text is not None else head.text, head.attachments
             )
@@ -192,7 +198,7 @@ class SessionDelivery:
                 )
             )
             if not accepted:
-                raise InputRefused("现在不能发送：会话没有就绪。")
+                raise InputRefused("input.delivery.not_ready", sent="no")
         except (SelectionError, DeliveryRejected, DeliveryUncertain):
             self.discard_title(session)
             raise

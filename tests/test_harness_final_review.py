@@ -99,7 +99,7 @@ def test_streaming_preserves_an_explicit_tls_context():
 def test_broken_provider_metadata_does_not_fail_an_existing_plan_conversation(tmp_path):
     async def go():
         def broken():
-            raise ProviderError("invalid demo model config")
+            raise ProviderError("api.setup.config")
 
         with FakeResponses() as fake:
             fake.script(say("still works"))

@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -46,6 +47,14 @@ def test_provider_editor_round_trips_the_write_only_key_over_qwebchannel(tmp_pat
             await rig.type(KEY)
             await rig.click_text(".pe-foot .btn", "测试连接")
             await rig.wait_text(".test-res.ok", "连接成功")
+            opener.error = urllib.error.HTTPError("u", 418, "private reply " + KEY, {}, None)
+            await rig.click_text(".pe-foot .btn", "测试连接")
+            await rig.wait_text(".test-res.bad", "[502] 模型目录返回 HTTP 418")
+            failure = await rig.text(".test-res.bad")
+            assert KEY not in failure and "private reply" not in failure
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".pe-foot", Path(evidence) / "provider-test-error.png")
+            opener.error = None
             await rig.click_text(".pe-btns .btn", "从服务端获取列表")
             await rig.wait_text(".id-chip", "remote-demo-model")
             assert (

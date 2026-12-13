@@ -311,33 +311,32 @@ class Overage:
         """Past the safety ceiling (``HARD_*``): not a question, it is refused."""
         return self.count > HARD_ATTACHMENTS or self.total > HARD_TOTAL_BYTES
 
-    def describe(self) -> str:
-        """By how much, in the words the page uses as well (``desktop/frontend/src/lib/carry.ts``): ``""`` when not over."""
-        if not self.over:
-            return ""
-        parts = []
+    def limit_params(self) -> dict[str, object]:
+        return {
+            "limit": HARD_ATTACHMENTS,
+            "mb": HARD_TOTAL_BYTES // MIB,
+            "count": self.count,
+            "size": format_size(self.total),
+        }
+
+    def excess(self) -> tuple[str, dict[str, object]]:
+        params: dict[str, object] = {
+            "count": self.count,
+            "size": format_size(self.total),
+            "limit": SOFT_ATTACHMENTS,
+            "mb": SOFT_TOTAL_BYTES // MIB,
+        }
         if self.files:
-            parts.append(f"多 {self.files} 个文件")
+            params["files"] = self.files
         if self.bytes:
-            parts.append(f"多 {format_size(self.bytes)}")
-        return (
-            f"比一条消息通常带的量{'、'.join(parts)}"
-            f"（这条消息有 {self.count} 个附件、{format_size(self.total)}；通常最多 {SOFT_ATTACHMENTS} 个、{SOFT_TOTAL_BYTES // MIB} MB）"
-        )
+            params["extra"] = format_size(self.bytes)
+        return ("both" if self.files and self.bytes else "files" if self.files else "size"), params
 
 
 def overage(attachments: Iterable[Attachment]) -> Overage:
     """What a message with these attachments holds against what one usually does."""
     items = list(attachments)
     return Overage(len(items), sum(item.size or len(item.data) for item in items))
-
-
-def too_many(o: Overage) -> str:
-    """The sentence for a message past the safety ceiling (``HARD_*``)."""
-    return (
-        f"附件太多了：一条消息最多 {HARD_ATTACHMENTS} 个、{HARD_TOTAL_BYTES // MIB} MB，"
-        f"现在有 {o.count} 个、{format_size(o.total)}：再多多半是误操作，请分几条消息发。"
-    )
 
 
 def insertable_path(path: str) -> str:

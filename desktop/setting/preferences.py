@@ -40,7 +40,7 @@ from desktop.setting.profile import (
 from desktop.setting.storage import StorageSettings
 from desktop.ui.media import sounds
 from desktop.ui.media.audio import DesktopAudio
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 
 log = logging.getLogger(__name__)
 CHOICES = {
@@ -113,7 +113,7 @@ class Preferences:
             try:
                 save_settings(replace(self.settings, **fields), self.path)
             except OSError as error:
-                raise AppError("无法保存会话列表设置；原记录未改动。") from error
+                raise AppError("app.settings.sidebar") from error
         for field, value in fields.items():
             setattr(self.settings, field, value)
 
@@ -192,7 +192,7 @@ class Preferences:
         key, value = params.get("key"), params.get("value")
         s = self.settings
         if not isinstance(key, str) or "value" not in params:
-            raise AppError("这个设置的值不合法。")
+            raise AppError("session.setting.invalid")
         if key in CHOICES and value in CHOICES[key][1]:
             setattr(s, CHOICES[key][0], value)
         elif key in SWITCHES and type(value) is bool:
@@ -226,10 +226,7 @@ class Preferences:
                 self.audio.stop()
         elif key in ("soundQuestion", "soundComplete", "soundError") and isinstance(value, str):
             kind = key[5:].lower()
-            try:
-                path = await asyncio.to_thread(sounds.validate_path, value) if value.strip() else ""
-            except sounds.SoundProblem as error:
-                raise AppError(str(error)) from error
+            path = await asyncio.to_thread(sounds.validate_path, value) if value.strip() else ""
             setattr(s, "sound_" + kind, path)
         elif key == "inspectorWidth" and valid_inspector_width(value):
             s.inspector_width = value
@@ -239,7 +236,7 @@ class Preferences:
             if changed and self._path_changed is not None:
                 self._path_changed()
         else:
-            raise AppError("这个设置的值不合法。")
+            raise AppError("session.setting.invalid")
         self.save()
         view = self.view()
         self._emit("settings", {"settings": view})
@@ -270,7 +267,7 @@ class Preferences:
             or not isinstance(ids, list)
             or not all(isinstance(i, str) and i for i in ids)
         ):
-            raise AppError("这个设置的值不合法。")
+            raise AppError("session.setting.invalid")
         hidden = list(self.settings.hidden_models)
         if visible:
             gone = set(ids)

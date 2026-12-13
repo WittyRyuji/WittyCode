@@ -139,7 +139,7 @@ def test_desktop_removal_keeps_a_reopenable_session_after_restart(
 def test_a_slow_open_cannot_attach_to_a_later_registration_of_the_same_folder(
     tmp_path, monkeypatch, saved
 ):
-    from desktop.ui.service.platform import AppError
+    from desktop.ui.service.errors import AppError
     from tests.app_support import ready_core, save_conversation
 
     async def scenario():

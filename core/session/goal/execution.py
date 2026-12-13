@@ -33,7 +33,9 @@ class GoalExecution:
         unconfirmed,
         titled,
         released,
+        error_text,
     ):
+        self._error_text = error_text
         self._released = released
         self._sessions, self._delivery, self._apply, self._mode = (
             sessions,
@@ -74,7 +76,7 @@ class GoalExecution:
             return current() and self._allowed(session, source)
 
         if not allowed():
-            raise GoalRefused("会话、待确认计划或模式已改变，目标没有发出。")
+            raise GoalRefused("goal.changed", sent="no")
         permit = await self._delivery.prepare(
             session, source, SubmittedInput(goal.text, ()), allowed
         )
@@ -93,27 +95,27 @@ class GoalExecution:
         deadline = loop.time() + OPEN_WAIT
         while source.state is SessionState.OPENING:
             if self._sessions.for_handle(source) is not session or loop.time() > deadline:
-                raise GoalRefused("会话没有连上，目标没有发出。")
+                raise GoalRefused("goal.offline", sent="no")
             await asyncio.sleep(0.05)
         if self._sessions.for_handle(source) is not session:
-            raise GoalRefused("会话已经关闭，未启动目标。")
+            raise GoalRefused("goal.closed", sent="no")
         return source
 
     async def start(self, session, text):
         if not isinstance(text, str) or not text.strip():
-            raise GoalRefused("用法：/goal 目标，例如 /goal 让所有测试通过。")
+            raise GoalRefused("goal.usage", sent="no")
         text = text.strip()
         source = session.controller
         if self._sessions.for_handle(source) is not session:
-            raise GoalRefused("会话已经关闭，未启动目标。")
+            raise GoalRefused("goal.closed", sent="no")
         if source.state is SessionState.OPENING and session.preparation.task is None:
             source = await self._opened(session, source)  # A goal can be the first message.
         if source.state is not SessionState.READY or session.preparation.task is not None:
-            raise GoalRefused("会话还没就绪，或这一轮还在运行：结束后再设目标。")
+            raise GoalRefused("goal.busy", sent="no")
         if session.queue:
-            raise GoalRefused("还有排队的消息没有发出：它们发完后再设目标。")
+            raise GoalRefused("goal.queued", sent="no")
         if self._mode(session) == "spec":
-            raise GoalRefused("Plan 模式只出方案、不动手，做不了目标：先用 /plan 回到 Auto。")
+            raise GoalRefused("goal.plan", sent="no")
         resuming, accepted = text.lower() == "resume", False
         try:
             goal = GoalRun.requested(text, self.checkpoint(session))
@@ -129,7 +131,7 @@ class GoalExecution:
                     current,
                 )
                 if not accepted:
-                    raise GoalRefused("现在不能发送：会话没有就绪。")
+                    raise GoalRefused("input.delivery.not_ready", sent="no")
         finally:
             if not accepted:
                 self._delivery.discard_title(session)
@@ -146,7 +148,7 @@ class GoalExecution:
             session.goals.pause(self.checkpoint(session), finished=finished)
         except GoalRefused as error:
             self._unconfirmed(session)
-            notice = f"目标已暂停，未确认完成：{error}"
+            notice = f"目标已暂停，未确认完成：{self._error_text(error)}"
         session.controller.transcript.add_notice(notice)
         self._changed(session)
 
@@ -187,11 +189,12 @@ class GoalExecution:
             except DeliveryUncertain as error:
                 # GoalRun retains an uncertain checkpoint. Pausing would replace it with a retryable one.
                 if self._sessions.for_handle(source) is session:
-                    source.transcript.add_notice(str(error))
+                    source.transcript.add_notice(self._error_text(error))
             except Exception as error:
                 if owns():
                     self.pause(
-                        session, f"目标先停下了：下一轮没有发出；检查设置后可恢复目标。{error}"
+                        session,
+                        f"目标先停下了：下一轮没有发出；检查设置后可恢复目标。{self._error_text(error)}",
                     )
             finally:
                 if self._sessions.for_handle(source) is session:

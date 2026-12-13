@@ -14,7 +14,8 @@ from unittest.mock import Mock
 import pytest
 
 from desktop.ui.media.file_panel import FilePanel, PreviewScope
-from desktop.ui.service.platform import AppError, Platform
+from desktop.ui.service.errors import AppError
+from desktop.ui.service.platform import Platform
 
 
 def test_preview_reads_the_scoped_project_not_a_root_supplied_by_the_page(tmp_path):

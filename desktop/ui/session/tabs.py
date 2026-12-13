@@ -21,7 +21,7 @@ from desktop.sidebar import SavedRow
 from desktop.ui.session.browse import BrowseSession
 from desktop.ui.session.composer import ComposerDraft
 from desktop.ui.history.expert_history import ExpertHistory
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from desktop.ui.session.presentation import PageFrame
 from desktop.ui.sidebar.listings import aware
 from workspace.project import normalize_folder, same_folder
@@ -104,7 +104,7 @@ class SessionTabs:
         def check():
             admitted()
             if not address.current(settings.session_links):
-                raise AppError("此记录不是已提交的会话绑定，请从项目列表打开当前会话。")
+                raise AppError("session.binding.uncommitted")
 
         async with self._opening:
             check()
@@ -113,19 +113,19 @@ class SessionTabs:
                     return {"id": tab.cid}
             engine = next((k for k, prefix in ROW_PREFIXES.items() if row.startswith(prefix)), None)
             if engine is None:
-                raise AppError("无法识别此会话的引擎。")
+                raise AppError("session.binding.engine")
             selection = SwitchIntent(folder, self._history)
             source = await asyncio.to_thread(selection.restore, row, aliases=address.predecessors)
             check()
             if source and source not in address.predecessors:
-                raise AppError("此记录不是已提交的会话绑定，请从项目列表打开当前会话。")
+                raise AppError("session.binding.uncommitted")
             saved = next(
                 (entry for entry in self._sidebar.saved_for(folder) if entry.id == row), None
             )
             disk = await self._pages.read(row, folder)
             check()
             if disk is None and saved is None:
-                raise AppError("当前项目中没有可读取的会话。")
+                raise AppError("session.binding.unreadable")
             async with self._reserve({}, check=check) as transcript:
                 active = (
                     saved.modified.timestamp()
@@ -169,12 +169,12 @@ class SessionTabs:
             return
         async with view.lock:
             if not self._sessions.owns(tab):
-                raise AppError("这个会话已经关闭。")
+                raise AppError("session.closed")
             if tab.controller is not view:
                 if tab.controller is not view.promoted or not view.address.current(
                     self._sidebar.settings.session_links
                 ):
-                    raise AppError("会话绑定已改变，没有执行原请求。")
+                    raise AppError("session.binding.stale")
                 return
             target = await self._activate(
                 tab, view, view.address, keep_ledger=view.disk is not None

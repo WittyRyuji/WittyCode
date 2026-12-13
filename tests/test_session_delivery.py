@@ -182,7 +182,7 @@ def test_unknown_prompt_receipt_cannot_reuse_even_a_current_permit():
         permit = await delivery.prepare(
             session, session.controller, SubmittedInput("hello", ()), lambda: True
         )
-        send = Mock(side_effect=DeliveryUncertain("no receipt"))
+        send = Mock(side_effect=DeliveryUncertain("input.delivery.unknown"))
         with pytest.raises(DeliveryUncertain):
             permit.dispatch(send)
         with pytest.raises(DeliveryRejected):

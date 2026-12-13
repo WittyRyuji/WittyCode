@@ -647,8 +647,9 @@ def test_a_key_set_after_the_application_started_works_at_once_and_a_missing_one
         store_for(path, environ={}, registry={"TEST_API_KEY": "from-registry"}).api_key(spec)
         == "from-registry"
     )
-    with pytest.raises(ProviderError, match="TEST_API_KEY"):
+    with pytest.raises(ProviderError, match="api.setup.variable") as unset:
         store_for(path, environ={}).api_key(spec)
+    assert unset.value.params == {"name": "TEST_API_KEY"} and unset.value.sent == "no"
 
 
 def test_a_provider_that_needs_no_key_sends_none(tmp_path):

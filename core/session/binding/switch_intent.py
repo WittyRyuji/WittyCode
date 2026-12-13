@@ -14,12 +14,14 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from core.error.base import WittyError
+
 from core.session.record.history import ConversationHistory
 from core.session.input.messages import DeliveryRejected, DeliveryUncertain
 from workspace.project import same_folder
 
 
-class SelectionError(ValueError):
+class SelectionError(WittyError, ValueError):
     """A model selection could not safely be used or changed."""
 
 
@@ -96,7 +98,7 @@ class SwitchIntent:
 
     def require_readable(self) -> None:
         if self._read_error:
-            raise SelectionError("无法读取待切换的模型；请重新选择模型。消息没有发出。")
+            raise SelectionError("session.selection.read", sent="no")
 
     @staticmethod
     def _valid(target: Any) -> bool:
@@ -165,7 +167,7 @@ class SwitchIntent:
                 data["previousRow"] = previous
             self._history.save("pending-switch:" + row, data)
         except (OSError, ValueError) as error:
-            raise SelectionError("无法保存模型选择，消息没有发出；请检查存储后重试。") from error
+            raise SelectionError("session.selection.save", sent="no") from error
 
     def stage(self, old: str, new: str) -> None:
         """The destination must already be restorable before its binding can replace the source."""
@@ -177,7 +179,7 @@ class SwitchIntent:
             try:
                 data = self._history.load("pending-switch:" + self._previous)
             except (OSError, ValueError, KeyError, TypeError) as error:
-                raise SelectionError("无法核对原模型选择，消息没有发出。") from error
+                raise SelectionError("session.selection.verify", sent="no") from error
             if (
                 data
                 and self._receipt
@@ -198,7 +200,7 @@ class SwitchIntent:
 
     def select(self, row: str, target: dict | None) -> None:
         if target is not None and not self._valid(target):
-            raise SelectionError("待切换模型的选择不完整。")
+            raise SelectionError("session.selection.incomplete", sent="no")
         self._finish_move(row)
         receipt = uuid4().hex if target is not None else ""
         self._write(row, target, receipt=receipt)
@@ -212,7 +214,7 @@ class SwitchIntent:
         if not self.current_choice(revision):
             return False
         if field not in ("reasoning", "autonomy", "mode") or not _text(value, 256, empty=True):
-            raise SelectionError("这个设置的值不合法。")
+            raise SelectionError("session.setting.invalid", sent="no")
         if self._target is not None:
             target = {**self._target, "settings": {**self._target["settings"], field: value}}
             self._finish_move(row)
@@ -237,7 +239,7 @@ class SwitchIntent:
         except DeliveryUncertain:
             raise  # The sender already knows which receipt was lost; never rearm this intent.
         except (Exception, asyncio.CancelledError) as error:
-            raise DeliveryUncertain("消息投递状态不明，请先核对记录；未自动重发。") from error
+            raise DeliveryUncertain("input.delivery.unknown") from error
         if not accepted and pending is not None:
             self.select(row, pending)
         return accepted

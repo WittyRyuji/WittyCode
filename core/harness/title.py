@@ -213,7 +213,13 @@ async def generate(
                 False  # A proven local preparation failure cannot have consumed model tokens.
             )
         if draft and isinstance(error, WittyError):
-            raise session_title.AttemptFailed(controller.manager.failure_message(error)) from error
+            raise session_title.AttemptFailed(
+                error.reason,
+                params=error.params,
+                detail=error.detail,
+                backend=error.backend,
+                sent=error.sent,
+            ) from error
         log.info("Fusion title request did not complete: %s", type(error).__name__)
     finally:
         if not draft:

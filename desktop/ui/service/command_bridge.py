@@ -15,10 +15,10 @@ from core.provider.sources import OWN_ENGINE
 from core.session.record.history import HistoryUnavailable
 from core.session.input.delivery import InputRefused
 from core.session.binding.engines import EngineUnavailable
-from core.session.input.messages import DeliveryUncertain
+from core.session.input.messages import DeliveryUncertain, EmptyMessage
 from core.session.binding.registry import ResumeError
 from core.session.binding.switch_intent import SelectionError
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from workspace.project import ProjectError
 
 Command = Callable[[dict[str, Any]], Awaitable[Any]]
@@ -41,27 +41,30 @@ class CommandBridge:
     async def call(self, name: str, params: Mapping[str, Any] | None = None) -> Any:
         handler = self._commands.get(name)
         if handler is None:
-            raise AppError(f"没有这个操作：{name}")
+            raise AppError("app.command.missing", params={"name": name}, sent="no")
         if params is not None and not isinstance(params, Mapping):
-            raise AppError("操作参数必须是对象。")
+            raise AppError("app.command.arguments")
         try:
             return await handler(dict(params or {}))
         except EngineUnavailable as error:
             raise AppError(
-                "应用正在退出，未打开会话。"
+                "session.open.closing"
                 if self._closing()
                 else {
-                    "devin": "没有找到 Devin 命令行：先在「设置 → 账号与模型」里安装并登录。",
-                    "factory": "这个版本未提供 Factory CLI 兼容。",
-                    OWN_ENGINE: "WittyCode 自己的代理循环在这个版本里不可用。",
-                }.get(str(error), "所选引擎不可用。")
+                    "devin": "app.engine.devin",
+                    "factory": "app.engine.factory",
+                    OWN_ENGINE: "app.engine.harness",
+                }.get(error.backend, error.reason),
+                backend=error.backend,
+                sent=error.sent,
             ) from error
         except (
             ProjectError,
             SelectionError,
             InputRefused,
             DeliveryUncertain,
+            EmptyMessage,
             ResumeError,
             HistoryUnavailable,
         ) as error:
-            raise AppError(str(error)) from error
+            raise AppError.from_error(error) from error

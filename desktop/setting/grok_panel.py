@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from core.provider.grok.account import GrokAccount
 from desktop.localization.messages import message
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 class GrokPanel:
@@ -26,7 +26,7 @@ class GrokPanel:
 
     def _require(self) -> GrokAccount:
         if self.provider is None:
-            raise AppError("Grok 订阅登录在这个版本里不可用。")
+            raise AppError("app.grok.unavailable")
         return self.provider
 
     @staticmethod

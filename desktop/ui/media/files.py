@@ -26,6 +26,8 @@ import struct
 import zipfile
 import zlib
 from collections.abc import Callable
+
+from desktop.ui.service.errors import AppError
 from core.tool.local_file import open_local
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
@@ -131,8 +133,8 @@ _LEGACY_OFFICE = {".doc": ".docx", ".ppt": ".pptx"}
 _SUFFIX = re.compile(r":(\d+)(?:-(\d+))?(?::\d+)?$")
 
 
-class FileProblem(Exception):
-    """Why a file cannot be shown: one Chinese sentence for the user."""
+class FileProblem(AppError):
+    """Why the requested file cannot be opened or previewed."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,24 +186,23 @@ def resolve(raw: str, project: str | Path) -> tuple[Path, Ref]:
     ref = parse_ref(raw)
     text = ref.path
     if not text:
-        raise FileProblem("没有指定文件。")
+        raise FileProblem("media.file.required")
     if text.lower().startswith("file:"):
         text = _from_uri(text)
     text = os.path.expandvars(os.path.expanduser(text)) if text.startswith("~") else text
     if text.startswith(("\\\\", "//")):
         # Looking for a file on another computer makes Windows sign in to it (and hand over the user's hash): the text is
         # the model's, and a click on it is not a decision to go there.
-        raise FileProblem("不打开网络位置或设备路径上的文件。需要的话，请在资源管理器里自己打开。")
+        raise FileProblem("media.file.network")
     path = Path(text)
     if not path.is_absolute():
         path = Path(project) / path
     path = Path(os.path.normpath(path))
     if not path.exists():
-        raise FileProblem(f"找不到文件「{ref.path}」（按项目文件夹 {project} 找过）。")
+        raise FileProblem("media.file.missing", params={"path": ref.path, "project": project})
     return path, ref
 
 
-_INLINE_PATH = "正文媒体必须是项目内的普通本地文件，不支持绝对路径、链接或网络位置。"
 _INLINE_NAME = re.compile(r'[^\x00-\x1f<>:"|?*#%]+\Z')
 
 
@@ -210,7 +211,7 @@ def _inline_parts(
 ) -> tuple[Path, tuple[str, ...]]:
     # Do not use parse_ref/resolve: they intentionally accept paths suitable only for an explicit file-panel click.
     if not isinstance(raw, str) or not 1 <= len(raw) <= 512 or raw != raw.strip():
-        raise FileProblem(_INLINE_PATH)
+        raise FileProblem("media.inline.path")
     text = raw.replace("\\", "/").removeprefix("./")
     parts = tuple(text.split("/"))
     if len(parts) > 32 or any(
@@ -221,12 +222,12 @@ def _inline_parts(
         or PureWindowsPath(part).is_reserved()
         for part in parts
     ):
-        raise FileProblem(_INLINE_PATH)
+        raise FileProblem("media.inline.path")
     if Path(parts[-1]).suffix.lower() not in suffixes:
-        raise FileProblem("不支持这种正文媒体格式。")
+        raise FileProblem("media.inline.format")
     root = Path(project)
     if not root.is_absolute() or ".." in root.parts or str(root).startswith(("\\\\", "//")):
-        raise FileProblem(_INLINE_PATH)
+        raise FileProblem("media.inline.path")
     return root, parts
 
 
@@ -240,19 +241,19 @@ def _open_inline(
         try:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                raise FileProblem(_INLINE_PATH)
+                raise FileProblem("media.inline.path")
             if info.st_size > limit:
-                raise FileProblem(f"文件超过 {limit // 1024**2} MiB，不能在正文中预览。")
+                raise FileProblem("media.inline.limit", params={"limit": limit // 1024**2})
             return path, os.fdopen(fd, "rb")
         except BaseException:
             os.close(fd)
             raise
     except PermissionError as error:
-        raise FileProblem(_INLINE_PATH) from error
+        raise FileProblem("media.inline.path") from error
     except FileNotFoundError as error:
-        raise FileProblem("在此会话的项目中找不到这个媒体文件。") from error
+        raise FileProblem("media.inline.missing") from error
     except OSError as error:
-        raise FileProblem("读不了此会话项目中的媒体文件。") from error
+        raise FileProblem("media.inline.read") from error
 
 
 def inline_image(
@@ -265,30 +266,30 @@ def inline_image(
         with source:
             data = source.read(INLINE_IMAGE_BYTES + 1)
     except OSError as error:
-        raise FileProblem("读不了此会话项目中的图片。") from error
+        raise FileProblem("media.inline.image") from error
     if len(data) > INLINE_IMAGE_BYTES:
-        raise FileProblem("图片太大，不能在正文中预览。")
+        raise FileProblem("media.inline.size")
     mime = PREVIEW_IMAGES[path.suffix.lower()]
     if mime == "image/svg+xml":
         try:
             clean = static_svg(data, max_pixels=INLINE_IMAGE_PIXELS)
         except SvgProblem as problem:
-            raise FileProblem(str(problem)) from problem
+            raise FileProblem(problem.reason) from problem
         return {"url": _image_url(clean, mime)}
     actual = sniff_image(data)
     dimensions = (
         image_size(data) if actual == ("image/png" if mime == "image/apng" else mime) else None
     )
     if dimensions is None or min(dimensions) <= 0:
-        raise FileProblem("图片格式不符或文件已损坏，不能在正文中预览。")
+        raise FileProblem("media.inline.corrupt")
     if dimensions[0] * dimensions[1] > INLINE_IMAGE_PIXELS:
-        raise FileProblem("图片像素太多，不能在正文中预览。")
+        raise FileProblem("media.inline.pixels")
     url = _image_url(data, mime)
     if mime != "image/gif":
         return {"url": url}
     poster = gif_poster(data) if gif_poster is not None else b""
     if not poster:
-        raise FileProblem("无法读取 GIF 的首帧，不能在正文中预览。")
+        raise FileProblem("media.inline.gif")
     # Both URLs are from the same checked read; only the static one is rendered before Play.
     return {"url": _image_url(poster, "image/png"), "animation": url}
 
@@ -320,12 +321,12 @@ def open_inline_video(raw: str, project: str | Path) -> InlineVideoSource:
                 len(header) == 12 and header[4:8] == b"ftyp"
             )  # require an ISO BMFF file-type box, not a playlist
         if not valid:
-            raise FileProblem("这不是支持的本地视频容器，不能在正文中预览。")
+            raise FileProblem("media.inline.container")
         os.lseek(fd, 0, os.SEEK_SET)
         return InlineVideoSource(path, source)
     except OSError as error:
         source.close()
-        raise FileProblem("读不了此会话项目中的视频。") from error
+        raise FileProblem("media.inline.video") from error
     except BaseException:
         source.close()
         raise
@@ -369,9 +370,7 @@ def preview_kind(path: Path) -> str | None:
 
 
 def _too_large(size: int) -> FileProblem:
-    return FileProblem(
-        f"文件有 {size / 1_000_000:.0f} MB，太大了，不在侧栏里预览：用默认程序打开。"
-    )
+    return FileProblem("media.file.size", params={"size": f"{size / 1_000_000:.0f}"})
 
 
 def preview_size(path: Path, kind: str) -> int:
@@ -379,7 +378,7 @@ def preview_size(path: Path, kind: str) -> int:
     try:
         size = path.stat().st_size
     except OSError as error:
-        raise FileProblem(f"读不了这个文件：{error.strerror or error}。") from error
+        raise FileProblem("media.file.read", detail={"errno": error.errno}) from error
     limit = {"pdf": PREVIEW_PDF_BYTES, "image": PREVIEW_IMAGE_BYTES}.get(kind, PREVIEW_OFFICE_BYTES)
     if kind not in ("video", "html") and size > limit:
         raise _too_large(size)
@@ -393,7 +392,7 @@ def image_bytes(path: Path) -> bytes:
         with path.open("rb") as handle:
             data = handle.read(PREVIEW_IMAGE_BYTES + 1)
     except OSError as error:
-        raise FileProblem(f"读不了这个文件：{error.strerror or error}。") from error
+        raise FileProblem("media.file.read", detail={"errno": error.errno}) from error
     if len(data) > PREVIEW_IMAGE_BYTES:
         raise _too_large(len(data))
     return data
@@ -442,7 +441,7 @@ def office_data_url(path: Path, kind: str) -> str:
         with path.open("rb") as handle:
             data = handle.read(PREVIEW_OFFICE_BYTES + 1)
     except OSError as error:
-        raise FileProblem(f"读不了这个文件：{error.strerror or error}。") from error
+        raise FileProblem("media.file.read", detail={"errno": error.errno}) from error
     if len(data) > PREVIEW_OFFICE_BYTES:
         raise _too_large(len(data))
     mime = _OFFICE_MIME[kind]
@@ -457,7 +456,7 @@ def office_data_url(path: Path, kind: str) -> str:
                 b"\x09\x08",
             )
         ):
-            raise FileProblem("这不是有效的 Excel 工作簿：用默认程序打开。")
+            raise FileProblem("media.office.excel")
         mime = "application/vnd.ms-excel"
     else:
         try:
@@ -467,9 +466,7 @@ def office_data_url(path: Path, kind: str) -> str:
                     len(entries) > OFFICE_ZIP_ENTRIES
                     or sum(e.file_size for e in entries) > OFFICE_ZIP_BYTES
                 ):
-                    raise FileProblem(
-                        "Office 文件解压后太大或文件过多，不能在侧栏里预览：用默认程序打开。"
-                    )
+                    raise FileProblem("media.office.size")
                 names = {e.filename for e in entries}
                 if (
                     len(names) != len(entries)
@@ -488,9 +485,7 @@ def office_data_url(path: Path, kind: str) -> str:
             UnicodeError,
             zlib.error,
         ) as error:
-            raise FileProblem(
-                "这不是有效的 Office 文件，或文件已损坏、加密：用默认程序打开。"
-            ) from error
+            raise FileProblem("media.office.invalid") from error
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
 
 
@@ -518,25 +513,25 @@ def _decode(data: bytes, cut: bool) -> tuple[str, str]:
 def read_for_panel(path: Path, *, limit: int = PANEL_BYTES) -> PanelFile:
     """The text of ``path``, for the side panel. Raises ``FileProblem`` for a folder, an unreadable file or a binary one."""
     if path.is_dir():
-        raise FileProblem("这是文件夹，不是文件：可以在文件夹中显示它。")
+        raise FileProblem("media.file.folder")
     suffix = path.suffix.lower()
     if suffix in _UNSUPPORTED_IMAGES:
-        raise FileProblem(f"{suffix.upper()} 图片不能在侧栏里预览：用默认程序打开。")
+        raise FileProblem("media.image.unsupported", params={"suffix": suffix.upper()})
     if suffix in _LEGACY_OFFICE:
         raise FileProblem(
-            f"旧版 Office 格式（{suffix}）不能在侧栏里预览：用默认程序打开，或另存为 {_LEGACY_OFFICE[suffix]}。"
+            "media.office.legacy", params={"suffix": suffix, "target": _LEGACY_OFFICE[suffix]}
         )
     try:
         size = path.stat().st_size
         with path.open("rb") as handle:
             data = handle.read(limit + 1)
     except OSError as error:
-        raise FileProblem(f"读不了这个文件：{error.strerror or error}。") from error
+        raise FileProblem("media.file.read", detail={"errno": error.errno}) from error
     truncated = len(data) > limit
     data = data[:limit]
     head = data[:8192]
     if b"\x00" in head and not head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        raise FileProblem("这不是文本文件，不能在侧栏里看：用默认程序打开。")
+        raise FileProblem("media.file.binary")
     text, encoding = _decode(data, truncated)
     lines = text.count("\n") + (0 if text.endswith("\n") or not text else 1)
     return PanelFile(path, text, encoding, size, truncated, lines, path.suffix.lower() in MARKDOWN)

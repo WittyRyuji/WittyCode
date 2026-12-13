@@ -23,6 +23,8 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
+from core.error.base import WittyError
+
 from core.session.turn import record as tr
 from core.session.view.transcript import Transcript
 from core.prompt.attachment import Attachment
@@ -123,7 +125,7 @@ def _unpack(value: Any) -> Any:
 _INTENT_LIMIT = 1 << 20
 
 
-class HistoryUnavailable(RuntimeError):
+class HistoryUnavailable(WittyError, RuntimeError):
     pass
 
 
@@ -144,7 +146,7 @@ class ConversationHistory:
                 NativeHandoff.require_entry(self._archive_root, row, history["nativeHandoff"])
             return history
         except (ValueError, TypeError, KeyError, OSError, RuntimeError) as error:
-            raise HistoryUnavailable("跨引擎记录或归档提交凭据不可读，未恢复执行。") from error
+            raise HistoryUnavailable("session.history.receipt") from error
 
     def _path(self, row: str) -> Path:
         return self.folder / (hashlib.sha256(row.encode("utf-8")).hexdigest() + ".json")

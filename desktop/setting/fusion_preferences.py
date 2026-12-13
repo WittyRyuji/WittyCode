@@ -27,7 +27,7 @@ from core.fusion import (
     session_policy,
 )
 from desktop.setting.profile import AppSettings, STEP_BUDGET_RANGE
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 def retained_snapshot(session) -> dict | None:
@@ -112,19 +112,19 @@ async def apply(
         try:
             s.fusion_affinities = affinity_map(value)
         except ValueError as error:
-            raise AppError("这个设置的值不合法。") from error
+            raise AppError("session.setting.invalid") from error
     elif key == "fusionReasoning":
         try:
             levels = reasoning_map(value)
         except ValueError as error:
-            raise AppError("Fusion 思考等级设置不合法。") from error
+            raise AppError("app.fusion.reasoning") from error
         for key, effort in levels.items():
             model = reasoning_model(key)
             if s.fusion_reasoning.get(key, s.fusion_reasoning.get(model)) == effort:
                 continue  # Keep older selections even if their model is temporarily unavailable.
             chosen = find_model(model)
             if chosen is None or effort not in chosen.get("efforts", ()):
-                raise AppError("所选模型不支持这个思考等级。")
+                raise AppError("app.model.reasoning")
         s.fusion_reasoning = levels
     elif key == "fusionPreference" and type(value) is int and 0 <= value <= 100:
         s.fusion_preference = value
@@ -137,7 +137,7 @@ async def apply(
             and type(pair["seconds"]) is int
             and 1 <= pair["seconds"] <= 86_400
         ):
-            raise AppError("这个设置的值不合法。")
+            raise AppError("session.setting.invalid")
         s.fusion_max_seconds, s.fusion_max_seconds_adaptive = pair["seconds"], pair["adaptive"]
     elif key == "fusionSteps":
         pair = value if isinstance(value, Mapping) else {}
@@ -155,8 +155,8 @@ async def apply(
             and (low_adaptive or high_adaptive or low <= high)
         )
         if not valid:
-            raise AppError("这个设置的值不合法。")
+            raise AppError("session.setting.invalid")
         s.fusion_steps_min, s.fusion_steps_min_adaptive = low, low_adaptive
         s.fusion_steps_max, s.fusion_steps_max_adaptive = high, high_adaptive
     else:
-        raise AppError("这个设置的值不合法。")
+        raise AppError("session.setting.invalid")

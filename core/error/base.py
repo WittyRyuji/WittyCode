@@ -63,10 +63,14 @@ class WittyError(Exception):
         """Translate only at the caller's UI boundary; default to catalog English elsewhere."""
 
         definition = load()[self.reason]
+        values = {
+            key: value.to_payload(translate)["ErrorMsg"] if isinstance(value, WittyError) else value
+            for key, value in self.params.items()
+        }
         message = (
-            translate(definition.key, **self.params)
+            translate(definition.key, **values)
             if translate
-            else definition.message.format(**self.params)
+            else definition.message.format(**values)
         )
         return {
             "ErrorCode": self.code,

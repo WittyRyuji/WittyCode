@@ -30,9 +30,9 @@ class SavedExecution:
             )
 
         if not current():
-            raise ResumeError("会话绑定已改变，未恢复执行。")
+            raise ResumeError("session.binding.changed")
         if self._engines.get(source.engine) is None:
-            raise ResumeError("此引擎当前不可用；本地历史仍可浏览。")
+            raise ResumeError("session.resume.offline")
         history = ledger = None
         if address.predecessors:
             history = await asyncio.to_thread(

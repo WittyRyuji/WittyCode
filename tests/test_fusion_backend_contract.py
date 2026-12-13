@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from tests.chatgpt_support import finish_turn, until
 from tests.fake_responses import say
 from tests.fusion_backend_support import PROFILES, RUNNERS, configure, factory_turns, peers

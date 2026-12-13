@@ -20,7 +20,7 @@ from core.session.state import SessionState
 from core.session.summary.commands import summarize_binding
 from desktop.setting.binding_models import BindingModels
 from desktop.setting.session_choices import SessionChoices
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 @pytest.mark.parametrize("reason", ["unbound", "busy"])

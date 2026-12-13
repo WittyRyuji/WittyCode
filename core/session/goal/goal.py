@@ -257,11 +257,11 @@ class GoalCheckpoint:
         previous, self._record.goal = self._record.goal, dict(data)
         try:
             if not self._save():
-                raise GoalRefused("会话保存失败，请先检查存储空间和权限。")
+                raise GoalRefused("goal.storage")
         except BaseException as error:
             self._record.goal = previous
             if isinstance(error, OSError):
-                raise GoalRefused("会话保存失败，请先检查存储空间和权限。") from error
+                raise GoalRefused("goal.storage") from error
             raise
 
 
@@ -278,7 +278,7 @@ class GoalRun:
     @contextmanager
     def preparing(self) -> Iterator[Callable[[], bool]]:
         if self._starting is not None:
-            raise GoalRefused("目标正在准备，未重复启动。")
+            raise GoalRefused("goal.preparing", sent="no")
         request = self._starting = object()
         try:
             yield lambda: self._starting is request
@@ -311,11 +311,11 @@ class GoalRun:
             return Goal(text)
         data = store.raw
         if data.get("deliveryUncertain"):
-            raise GoalRefused("上一轮投递状态不明；请核对记录，再明确设置新目标。")
+            raise GoalRefused("goal.receipt", sent="no")
         if (goal := Goal.from_json(data)) is None:
-            raise GoalRefused("没有已保存的目标可以恢复：用 /goal 目标 设置一个新目标。")
+            raise GoalRefused("goal.missing", sent="no")
         if goal.rounds >= ROUNDS:
-            raise GoalRefused("已保存目标已用完轮数：检查结果后，用 /goal 目标 明确开始新一批。")
+            raise GoalRefused("goal.exhausted", sent="no")
         # The user's explicit resume answers what the goal was waiting for; the round count stays.
         goal.status, goal.reason, goal.idle, goal.stale, goal.retries = CONTINUE, "", 0, 0, 0
         return goal
@@ -333,7 +333,7 @@ class GoalRun:
             raise
         except (Exception, asyncio.CancelledError) as error:
             self.active = None
-            raise DeliveryUncertain("目标消息投递状态不明，请先核对记录；未自动重发。") from error
+            raise DeliveryUncertain("input.goal.unknown") from error
         if not accepted:
             self.active = was_active
             store.write(previous)
@@ -342,9 +342,7 @@ class GoalRun:
                 store.write(goal.to_json())
             except Exception as error:
                 self.active = None
-                raise DeliveryUncertain(
-                    "目标消息已提交，但回执保存失败；请核对记录，不要重发。"
-                ) from error
+                raise DeliveryUncertain("input.goal.receipt", sent="yes") from error
         return accepted
 
     def after_turn(self, controller, *, require_receipt: bool) -> Step:

@@ -21,6 +21,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar, Protocol
 
+from core.prompt.input import InvalidInput
+
 from core.extension.mcp_host import McpHost
 from core.extension.session_hooks import SessionHooks
 from core.fusion import AgentTeam, FusionTeam, Identity, NativeSeat
@@ -670,14 +672,18 @@ class HarnessSession(SessionHandle):
     def approve_plan(self, plan_id: str) -> bool:
         return self.plan_mode.approve(plan_id)
 
-    def attachment_problem(self, attachments: Sequence[Attachment]) -> str | None:
+    def attachment_problem(self, attachments: Sequence[Attachment]) -> InvalidInput | None:
         if any(item.kind == IMAGE for item in attachments):
             info = self.manager.model_info(self.model)
             if info is not None and not info.supports_images:
-                return f"当前模型「{info.display_name}」不支持图片输入：请先移除图片，或换一个支持图片的模型。"
+                return InvalidInput(
+                    "input.attachments.images", params={"model": info.display_name}, sent="no"
+                )
         for item in attachments:
             if item.kind == PDF and not (item.parsed_text or "").strip():
-                return f"WittyHarness 未能从 PDF「{item.name}」中提取文字，请换成图片或文本文件再发送。"
+                return InvalidInput(
+                    "input.attachments.harness_pdf", params={"name": item.name}, sent="no"
+                )
         return None
 
     def live_turn(self) -> Turn | None:

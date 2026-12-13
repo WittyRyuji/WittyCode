@@ -17,7 +17,7 @@ import shutil
 import pytest
 
 from desktop.ui.media import sounds
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from desktop.setting.profile import settings_from_dict, settings_to_dict
 from tests.app_support import ready_core, save_conversation
 from tests.fake_responses import call, fail, say

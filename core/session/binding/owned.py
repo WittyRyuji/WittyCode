@@ -12,10 +12,12 @@ import asyncio
 from pathlib import Path
 from weakref import WeakValueDictionary
 
+from core.error.base import WittyError
+
 from workspace.project import normalize_folder, same_folder
 
 
-class SessionScopeError(ValueError):
+class SessionScopeError(WittyError, ValueError):
     pass
 
 
@@ -25,7 +27,7 @@ def require_public(project, saved_project, origin):
         or not same_folder(project, saved_project)
         or origin.get("app") == "fusion"
     ):
-        raise SessionScopeError("此会话不属于当前项目，或是不能单独打开的专家会话。")
+        raise SessionScopeError("session.scope.project", sent="no")
 
 
 class OwnedSessions:
@@ -43,7 +45,7 @@ class OwnedSessions:
 
     def register(self, ctl):
         if ctl.session_id in self._live:
-            raise SessionScopeError("会话仍有其他持有者。")
+            raise SessionScopeError("session.scope.held", sent="no")
         self._live[ctl.session_id] = ctl
 
     def release(self, ctl):
@@ -71,7 +73,7 @@ class OwnedSessions:
 
     async def worker(self, parent, *, session_id, expert, resume_check=None, **options):
         if self.find(parent.session_id) is not parent:
-            raise SessionScopeError("专家所属的主会话已关闭。")
+            raise SessionScopeError("session.scope.parent_closed", sent="no")
 
         def checkpoint(saved):
             return (
@@ -87,7 +89,7 @@ class OwnedSessions:
         if resume_check is not None and (live := self.find(session_id)) is not None:
             if live.fusion_parent is parent and not live.close_requested and checkpoint(live.saved):
                 return live
-            raise SessionScopeError("专家会话已换绑，不能继续工单。")
+            raise SessionScopeError("session.scope.rebound", sent="no")
         ctl = self._create(
             project=parent.project, session_id=session_id, fusion_parent=parent, **options
         )
@@ -99,9 +101,9 @@ class OwnedSessions:
             else:
                 await ctl.open_new()
                 if self.store.contains(session_id):
-                    raise SessionScopeError("专家会话标识已被使用，未覆盖原存档。")
+                    raise SessionScopeError("session.scope.duplicate", sent="no")
             if self.find(parent.session_id) is not parent:
-                raise SessionScopeError("专家准备期间主会话已关闭。")
+                raise SessionScopeError("session.scope.closed_during_start", sent="no")
         except BaseException as error:
             try:
                 await ctl.servers.close()

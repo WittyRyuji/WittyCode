@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from core.fusion.budget import step as step_budget
 from core.fusion.budget.step import Band, Side
 from tests.app_support import ready_core

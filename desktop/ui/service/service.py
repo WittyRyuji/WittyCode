@@ -16,6 +16,8 @@ import re
 from collections.abc import Awaitable, Callable
 from typing import Any, BinaryIO, Protocol
 
+from core.error.base import WittyError
+
 # A message can contain 200 MiB of admitted attachments encoded as base64.
 MAX_FRAME = 280 * 1024 * 1024
 MAX_CALLS = 128
@@ -194,7 +196,7 @@ class Service:
                                 "kind": "reply",
                                 "id": number,
                                 "ok": False,
-                                "payload": "后台请求过多。",
+                                "payload": error_text(WittyError("app.command.busy", sent="no")),
                             },
                         )
                         continue

@@ -188,7 +188,7 @@ def test_override_precedence_null_deletes_only_top_level_and_inputs_are_not_modi
 )
 def test_invalid_draft_mapping_is_rejected_before_any_file_is_written(tmp_path, bad):
     store = make_store(tmp_path)
-    with pytest.raises(ProviderError, match="思考档位参数"):
+    with pytest.raises(ProviderError, match=r"^api\.reasoning\."):
         store.save(draft(reasoningArgs=bad))
     assert not store.models_file.exists() and not store.sidecar.exists()
 
@@ -236,13 +236,13 @@ def test_invalid_update_preserves_existing_files_and_invalid_manual_mapping_fail
     store = make_store(tmp_path)
     saved = store.save(draft())
     before = [path.read_bytes() for path in (store.models_file, store.sidecar)]
-    with pytest.raises(ProviderError, match="思考档位参数"):
+    with pytest.raises(ProviderError, match=r"^api\.reasoning\."):
         store.save({**saved, "reasoningArgs": '{"off": []}'})
     assert [path.read_bytes() for path in (store.models_file, store.sidecar)] == before
     raw = json.loads(store.models_file.read_text(encoding="utf-8"))
     raw["customModels"][0]["reasoningArgs"] = {"typo": {}}
     store.models_file.write_text(json.dumps(raw), encoding="utf-8")
-    with pytest.raises(ProviderError, match="思考档位参数"):
+    with pytest.raises(ProviderError, match=r"^api\.reasoning\."):
         store.api_models()
 
 

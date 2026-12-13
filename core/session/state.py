@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from core.error.base import WittyError
+
 from core.run_state import PLAN, SessionState, SteerOutcome
 
 from core.session.view.transcript import Transcript
@@ -30,7 +32,20 @@ __all__ = [
 ]
 
 
-class SessionLimitError(RuntimeError):
+def startup_failure(handle: object, failure: type[WittyError], reason: str) -> WittyError:
+    error = getattr(handle, "startup_error", None)
+    if isinstance(error, WittyError):
+        return failure(
+            error.reason,
+            params=error.params,
+            detail=error.detail,
+            sent=error.sent,
+            backend=error.backend,
+        )
+    return failure(reason)
+
+
+class SessionLimitError(WittyError, RuntimeError):
     """Raised when the configured number of open sessions is already reached."""
 
 

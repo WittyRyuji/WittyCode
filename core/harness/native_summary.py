@@ -32,7 +32,7 @@ async def summarize(
 ) -> str:
     def require_source():
         if not current() or controller.state is not SessionState.READY:
-            raise SwitchError("原会话已关闭、更换或尚未就绪，未切换模型。")
+            raise SwitchError("session.summary.not_ready")
 
     require_source()
     if not controller.transcript.turns:
@@ -51,27 +51,27 @@ async def summarize(
     before, accepted = None, False
     try:
         if not await controller.update_settings(autonomy=restricted):
-            raise SwitchError("无法限制摘要请求的执行权限，未发送压缩请求。")
+            raise SwitchError("session.summary.permissions")
         require_source()
         before = controller.transcript.snapshot()
         controller.summarizing_switch = True
         accepted = controller.send_prompt(NATIVE_SUMMARY)
         if not accepted:
-            raise SwitchError("原模型未接受压缩请求。")
+            raise SwitchError("session.summary.declined")
         turn = controller.transcript.active_turn
         async with asyncio.timeout(180):
             while controller.state is SessionState.RUNNING and current():
                 await asyncio.sleep(0.05)
         require_source()
         if turn is None or turn.status is not TurnStatus.DONE:
-            raise SwitchError("原模型的压缩请求失败或已停止。")
+            raise SwitchError("session.summary.failed")
         if any(isinstance(block, ActivityBlock) and block.tools for block in turn.blocks):
-            raise SwitchError("压缩请求尝试调用工具，未接受摘要或切换模型。")
+            raise SwitchError("session.summary.tool")
         result = "\n\n".join(
             block.text for block in turn.blocks if isinstance(block, TextBlockView)
         ).strip()
         if not result or (window and compact.estimate_text(result) > compact.budget(window) // 2):
-            raise SwitchError("摘要为空或超过目标模型窗口，未切换模型。")
+            raise SwitchError("session.summary.window")
         return result
     except BaseException:
         if accepted and current() and controller.state is SessionState.RUNNING:
@@ -86,7 +86,7 @@ async def summarize(
             if controller.state is SessionState.READY and not await controller.update_settings(
                 autonomy=autonomy
             ):
-                raise SwitchError("压缩后未能恢复原权限；会话保留在受限权限下，未切换模型。")
+                raise SwitchError("session.summary.restore")
 
 
 def _summary(engine, root, project, request, *, advisory=False, before_prompt=None):

@@ -77,7 +77,9 @@ def carry_choices(options: Sequence[CarryOption], drafts: Overage) -> dict[str, 
                 "bytes": len(attachment_text(item).encode("utf-8"))
                 if option.mode == AS_TEXT
                 else (item.size or len(item.data)),
-                **({"reason": option.reason} if option.reason else {}),
+                **(
+                    {"reason": option.error.to_payload(message)["ErrorMsg"]} if option.error else {}
+                ),
             }
         )
     return {

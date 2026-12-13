@@ -68,14 +68,14 @@ class VideoFiles:
         inline = isinstance(path, InlineVideoSource)
         mime = _TYPES.get(Path(path).suffix.lower())
         if mime is None:
-            raise FileProblem("这个视频格式不能在侧栏里预览：用默认程序打开。")
+            raise FileProblem("media.video.format")
         try:
             if inline:
                 file = os.fdopen(os.dup(path.file.fileno()), "rb", buffering=0)
             else:
                 file = Path(path).open("rb", buffering=0)
         except OSError as error:
-            raise FileProblem("读不了此视频文件。") from error
+            raise FileProblem("media.video.read") from error
         try:
             info = os.fstat(file.fileno())
             if (
@@ -83,7 +83,7 @@ class VideoFiles:
                 or not 0 < info.st_size < 2**53
                 or (inline and info.st_size > INLINE_VIDEO_BYTES)
             ):
-                raise FileProblem("这个文件不能作为本地视频预览。")
+                raise FileProblem("media.video.local")
             key = token_hex(24)
             timer = (
                 asyncio.get_running_loop().call_later(_POSTER_SECONDS, self._retire, key)

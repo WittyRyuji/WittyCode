@@ -35,11 +35,11 @@ class SessionSubmission:
     async def send(self, session, message, *, steer, confirmed, preview):
         source = session.controller
         if self._sessions.for_handle(source) is not session:
-            raise InputRefused("这个会话已经关闭。")
+            raise InputRefused("session.closed", sent="no")
         if session.first_title.running:
-            raise InputRefused("正在生成会话名称，首条消息还没有发出。")
+            raise InputRefused("input.title.running", sent="no")
         if session.switching or session.preparation.task is not None:
-            raise InputRefused("模型正在切换，稍后再发送。")
+            raise InputRefused("input.delivery.switching", sent="no")
         session.selection.require_readable()
         fusion = getattr(source, "active_team", None)
         changing = session.selection.target is not None or (
@@ -49,13 +49,11 @@ class SessionSubmission:
         if not changing or (source.state is SessionState.RUNNING and steer):
             problem = source.attachment_problem(carried + message.attachments)
             if problem:
-                raise InputRefused(problem)
+                raise InputRefused(problem.reason, params=problem.params, sent="no")
         if held := message.confirm_size(carried, confirmed=confirmed):
             return SendResult("over", over=held)
         if self._delivery.awaiting_plan(source) and getattr(source, "mode", "") != "spec":
-            raise InputRefused(
-                "计划仍待确认；请切回 Plan 并明确执行或修改，切换模式和普通回复不会批准计划。"
-            )
+            raise InputRefused("input.plan.pending", sent="no")
         try:
             result = await session.queue.submit(
                 message,
@@ -65,10 +63,16 @@ class SessionSubmission:
                 current=lambda: self._sessions.for_handle(source) is session,
             )
         except DeliveryRejected as error:
-            raise InputRefused(str(error)) from error
+            raise InputRefused(
+                error.reason,
+                params=error.params,
+                sent=error.sent,
+                detail=error.detail,
+                backend=error.backend,
+            ) from error
         if result.route != "dispatch":
             if self._sessions.for_handle(source) is not session:
-                raise InputRefused("会话绑定已改变，请核对原回合的引导记录，未自动重发。")
+                raise InputRefused("input.steer.rebound")
             if result.route == "queued":
                 self._queued(session, source)
             return SendResult(result.route, consumed=True, notice=result.notice)

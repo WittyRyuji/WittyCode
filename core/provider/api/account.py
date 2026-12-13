@@ -86,13 +86,14 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from core.error.base import WittyError
+
 from core.provider.common.aws_sigv4 import BEARER_VARIABLE, AwsError, BedrockSettings, Resolver
 from core.provider.common.http import StreamGroup
 from core.provider.contracts import AccountEvents
 from core.provider.api import is_api_model
 from core.provider.sources import SOURCES
 from core.provider.api.discovery import (
-    BEDROCK_TEST_NOTE,
     _fail,
     _NoRedirect,
     discover_models,
@@ -211,9 +212,9 @@ class ApiAccount(AccountEvents):
     def _resolver(self) -> Resolver:
         return Resolver(
             self._variable_or_none,
-            lambda command: self._run_aws_command(command, AWS_COMMAND_TIMEOUT, "AWS 凭据命令"),
+            lambda command: self._run_aws_command(command, AWS_COMMAND_TIMEOUT, "AWS"),
             lambda command: self._run_aws_command(
-                command, AWS_LOGIN_TIMEOUT, "awsAuthRefresh 命令", need_output=False
+                command, AWS_LOGIN_TIMEOUT, "awsAuthRefresh", need_output=False
             ),
             home=self._aws_home,
         )
@@ -248,7 +249,7 @@ class ApiAccount(AccountEvents):
                 **options,
             )
         except OSError:
-            raise ProviderError(f"{what}没法运行。") from None
+            raise ProviderError("api.bedrock.start", command=what) from None
         try:
             stdout, _ = process.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -268,12 +269,12 @@ class ApiAccount(AccountEvents):
                 process.communicate(timeout=2)
             except subprocess.SubprocessError:
                 pass
-            raise ProviderError(f"{what} {int(timeout)} 秒内没有返回。") from None
+            raise ProviderError("api.bedrock.timeout", command=what, seconds=int(timeout)) from None
         if process.returncode != 0:
-            raise ProviderError(f"{what}失败了（退出码 {process.returncode}）。")
+            raise ProviderError("api.bedrock.exit", command=what, exit_code=process.returncode)
         key = (stdout or "").strip()
         if not key and need_output:
-            raise ProviderError(f"{what}没有输出内容。")
+            raise ProviderError("api.bedrock.empty", command=what)
         return key
 
     # ------------------------------------------------------------------------------------------------ public reads
@@ -453,8 +454,8 @@ class ApiAccount(AccountEvents):
         WittyCode started works at once, there being no process that needs a restart), or decrypted from the model entry for this endpoint. ``None``: no key is needed."""
         key = spec.key
         if key.mode == "protected":
-            if conflict := _protected_header_conflict(name for name, _ in spec.headers):
-                raise ProviderError(conflict, reason="api.setup.header")
+            if _protected_header_conflict(name for name, _ in spec.headers):
+                raise ProviderError("api.setup.header")
             blob = (
                 key.protected[_key_index(spec.selected_key_index, len(key.protected))][1]
                 if key.protected
@@ -472,17 +473,18 @@ class ApiAccount(AccountEvents):
     def bedrock_plan(self, spec: ApiModelSpec) -> BedrockPlan:
         """Where and how a request to a Bedrock model goes, with everything looked up now: the region, the endpoint, the credentials
         (read from the environment, files, a command or the SSO cache; kept until they near their end) and the request metadata.
-        Raises ``ProviderError`` with a sentence for the user."""
+        Raises ``ProviderError`` with a local setup reason."""
         raw = spec.bedrock
         if raw is None:
-            raise ProviderError("这不是 Bedrock 的模型。")
+            raise ProviderError("api.bedrock.expected")
 
         def expand(text: str) -> str:
             return _ENV_ANY.sub(lambda m: self._variable(m.group(1)), text)
 
         sends_tags = spec.kind in (BEDROCK, "anthropic")
         metadata = tuple((expand(k), expand(v)) for k, v in raw.metadata) if sends_tags else ()
-        _check_metadata(metadata)
+        if sends_tags:
+            _check_metadata(metadata, raw.metadata)
         settings = BedrockSettings(
             method=raw.method,
             region=expand(raw.region),
@@ -495,16 +497,14 @@ class ApiAccount(AccountEvents):
         resolver = self._aws
         try:
             region = resolver.region(settings)
-        except AwsError as error:
-            raise ProviderError(str(error), reason="api.setup.region") from None
+        except AwsError:
+            raise ProviderError("api.setup.region") from None
         try:
             access = resolver.access(settings)
-        except AwsError as error:
+        except AwsError:
             if settings.method == "environment-api-key":
-                raise ProviderError(
-                    str(error), reason="api.setup.variable", name=BEARER_VARIABLE
-                ) from None
-            raise ProviderError(str(error), reason="api.setup.credentials") from None
+                raise ProviderError("api.setup.variable", name=BEARER_VARIABLE) from None
+            raise ProviderError("api.setup.credentials") from None
         return BedrockPlan(region, settings.base_url, access, dict(metadata))
 
     def api_headers(self, spec: ApiModelSpec) -> dict[str, str]:
@@ -521,11 +521,7 @@ class ApiAccount(AccountEvents):
         value = _lookup(self._environ, name) or _lookup(self._registry(), name)
         if value:
             return value
-        raise ProviderError(
-            f"环境变量 {name} 没有设置：设置它之后再发送（不需要重启 WittyCode）。",
-            reason="api.setup.variable",
-            name=name,
-        )
+        raise ProviderError("api.setup.variable", name=name)
 
     # ----------------------------------------------------------------------------------------------- public writes
 
@@ -538,9 +534,7 @@ class ApiAccount(AccountEvents):
             target = next((g for g in state.groups if g.id == spec.id), None)
             for group in state.groups:
                 if group is not target and group.key == spec.key:
-                    raise ProviderError(
-                        f"已经有一个 Provider 用了同样的接口类型和地址：「{group.name}」，请直接编辑它。"
-                    )
+                    raise ProviderError("api.key.duplicate", name=group.name)
             members = [(i, state.entries[i]) for i in target.indices] if target else []
 
             existing_entries = [entry for _, entry in members]
@@ -608,9 +602,7 @@ class ApiAccount(AccountEvents):
                 self._write_sidecar(records)
             saved = next((g for g in _build_groups(entries, records) if g.id == spec.id), None)
             if saved is None:
-                raise ProviderError(
-                    "保存后在 settings.json 里找不到这个 Provider 的模型，请检查模型 ID 和地址。"
-                )
+                raise ProviderError("api.settings.missing")
             return _provider_view(saved, entries)
 
     def remove(self, provider_id: str) -> None:
@@ -669,17 +661,17 @@ class ApiAccount(AccountEvents):
             if not conflict:
                 return self._probe_unchecked(spec, opener)
         except ProviderError as error:
-            return _fail(str(error))
+            return _fail(error)
         except Exception as error:  # a test must never take the page down
             log.warning("provider test failed unexpectedly: %s", type(error).__name__)
-            return _fail(f"测试时出了意外：{type(error).__name__}")
+            return _fail(WittyError("api.probe.unexpected", backend="api"))
         if for_models:
             raise ProviderError(conflict)  # an invalid draft is not an empty model list
-        return _fail(conflict)
+        return _fail(ProviderError(conflict))
 
     def _probe_unchecked(self, spec: _Draft, opener: Callable) -> dict[str, Any]:
         if spec.kind == BEDROCK:
-            return {"ok": False, "text": BEDROCK_TEST_NOTE, "ms": None, "models": None}
+            return _fail(ProviderError("api.probe.bedrock"))
         members = []
         with self._lock:
             try:
@@ -718,17 +710,13 @@ class ApiAccount(AccountEvents):
         stored = _group_key_info(members)
         if spec.key_mode == "inline":
             if stored.mode != "inline":
-                raise ProviderError(
-                    "这个 Provider 的配置里没有保存的明文密钥，请选择其他密钥来源。"
-                )
+                raise ProviderError("api.key.inline_missing")
             if spec.key_hint not in ("", stored.hint):
-                raise ProviderError("密钥不能直接写进配置：请改用环境变量或选择「直接输入」。")
+                raise ProviderError("api.key.inline")
         elif stored.mode != "protected":
-            raise ProviderError("请先输入 API Key。")
+            raise ProviderError("api.key.required")
         if not self._same_endpoint(spec, members):
-            raise ProviderError(
-                "接口类型或 Base URL 已更改。请为新接口重新输入 API Key，或选择其他密钥来源。"
-            )
+            raise ProviderError("api.key.changed")
         return stored
 
     def _save_keys(self, spec: _Draft, members: Sequence[dict]) -> tuple[tuple[str, str], ...]:
@@ -747,7 +735,7 @@ class ApiAccount(AccountEvents):
                 try:
                     blob = seal(edit.key, spec.kind, spec.base_url)
                 except ProviderSecretError as error:
-                    raise ProviderError(str(error)) from None
+                    raise ProviderError(error.reason) from None
             else:
                 blob = stored[_key_index(edit.stored_index, len(stored))][1]
                 _open_key(blob, spec.kind, spec.base_url)
@@ -757,7 +745,7 @@ class ApiAccount(AccountEvents):
     def _credential(self, spec: _Draft, members: Sequence[dict]) -> str | None:
         # A connection probe is provider-wide and uses the first configured key.
         if spec.key_mode == "env":
-            return self._env_value(_env_names(spec.key_hint)[0], "请求没有带密钥")
+            return self._env_value(_env_names(spec.key_hint)[0])
         if spec.key_mode == "inline":
             return self._retained_key(spec, members).secret
         if spec.key_mode == "protected":
@@ -769,18 +757,18 @@ class ApiAccount(AccountEvents):
             return _open_key(stored[index][1] if stored else None, spec.kind, spec.base_url)
         return None
 
-    def _env_value(self, name: str, consequence: str) -> str:
+    def _env_value(self, name: str, header: str = "") -> str:
         value = _lookup(self._environ, name)
         if value:
             return value
         if _lookup(self._registry(), name):
-            raise ProviderError(
-                f"环境变量 {name} 是在 WittyCode 启动之后设置的：重启 WittyCode 再试"
-            )
-        raise ProviderError(f"环境变量 {name} 没有设置，{consequence}")
+            raise ProviderError("api.key.restart", name=name)
+        if header:
+            raise ProviderError("api.header.variable", name=name, header=header)
+        raise ProviderError("api.key.unset", name=name)
 
     def _expand(self, value: str, header: str) -> str:
-        return _ENV_ANY.sub(lambda m: self._env_value(m.group(1), f"请求头 {header} 要用它"), value)
+        return _ENV_ANY.sub(lambda m: self._env_value(m.group(1), header), value)
 
     def _registry(self) -> Mapping[str, str]:
         try:
@@ -795,9 +783,7 @@ class ApiAccount(AccountEvents):
         raw = doc.get("customModels")
         if raw is not None and not isinstance(raw, list):
             if writing:
-                raise ProviderError(
-                    "settings.json 里的 customModels 不是数组，WittyCode 没有改动它。"
-                )
+                raise ProviderError("api.settings.models")
             raw = []
         entries = raw if isinstance(raw, list) else []
         records = self._read_sidecar()
@@ -815,21 +801,19 @@ class ApiAccount(AccountEvents):
         except FileNotFoundError:
             return {}
         except OSError:
-            raise ProviderError("读不了 settings.json，WittyCode 没有改动它。") from None
+            raise ProviderError("api.settings.read") from None
         try:
             text = data.decode("utf-8-sig")
         except UnicodeDecodeError:
-            raise ProviderError("settings.json 不是 UTF-8 文本，WittyCode 没有改动它。") from None
+            raise ProviderError("api.settings.encoding") from None
         if not text.strip():
             return {}
         try:
             doc = json.loads(text)
         except ValueError:
-            raise ProviderError(
-                "settings.json 不是合法的 JSON，WittyCode 没有改动它：请先修好这个文件。"
-            ) from None
+            raise ProviderError("api.settings.json") from None
         if not isinstance(doc, dict):
-            raise ProviderError("settings.json 的最外层不是对象，WittyCode 没有改动它。")
+            raise ProviderError("api.settings.object")
         return doc
 
     def _read_sidecar(self) -> list[dict]:
@@ -860,16 +844,16 @@ class ApiAccount(AccountEvents):
                     self._atomic_write(
                         backup,
                         json.dumps(before, indent=2, ensure_ascii=False) + "\n",
-                        "没法备份 models.json，所以没有改动它。",
+                        "api.settings.backup",
                     )
                 else:
                     shutil.copy2(path, backup)
         except OSError:
-            raise ProviderError("没法备份 settings.json，所以没有改动它。") from None
+            raise ProviderError("api.settings.backup") from None
         self._atomic_write(
             path,
             json.dumps(doc, indent=2, ensure_ascii=False) + "\n",
-            "写不了 settings.json，可能被别的程序占用了。",
+            "api.settings.write",
         )
 
     def _write_sidecar(self, records: list[dict]) -> None:
@@ -877,7 +861,7 @@ class ApiAccount(AccountEvents):
             json.dumps({"version": 1, "providers": records}, indent=2, ensure_ascii=False) + "\n"
         )
         try:
-            self._atomic_write(self.sidecar, payload, "")
+            self._atomic_write(self.sidecar, payload, "api.settings.sidecar")
         except ProviderError:
             log.warning("could not save the provider names to %s", self.sidecar)
 
@@ -900,4 +884,4 @@ class ApiAccount(AccountEvents):
                 temporary.unlink(missing_ok=True)
             except OSError:
                 pass
-            raise ProviderError(failure or "写文件失败。") from None
+            raise ProviderError(failure) from None

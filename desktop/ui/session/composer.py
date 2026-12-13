@@ -26,12 +26,18 @@ from core.prompt.attachment import (
 from core.prompt.handoff import carried_attachments
 from core.prompt.input import InvalidInput, SubmittedInput
 from core.session.input.delivery import InputRefused
-from core.session.input.messages import EmptyMessage, restored_draft
+from core.session.input.messages import restored_draft
 from desktop.localization.messages import message as translate
-from desktop.ui.service.errors import error_text
+from desktop.ui.service.errors import AppError, error_text
 from desktop.setting.profile import FOLLOW_UPS
 from desktop.ui.session.browse import BrowseSession, history_page
-from desktop.ui.service.platform import AppError
+
+
+def describe_overage(held):
+    if not held.over:
+        return ""
+    kind, params = held.excess()
+    return translate("attachment.over." + kind, **params)
 
 
 def describe_rejections(rejections, *, limit=6):
@@ -92,28 +98,28 @@ class ComposerSend:
                 "total": held.total,
                 "files": held.files,
                 "bytes": held.bytes,
-                "text": held.describe(),
+                "text": describe_overage(held),
             },
         }
 
     async def __call__(self, params):
         session = self._sessions.get(params.get("id"))
         if session is None:
-            raise AppError("这个会话已经关闭。")
+            raise AppError("session.closed")
         ids, confirmed, how = (
             params.get("attachmentIds"),
             params.get("confirmOver"),
             params.get("how"),
         )
         if ids is not None and not (isinstance(ids, list) and all(isinstance(i, str) for i in ids)):
-            raise AppError("附件列表不合法。")
+            raise AppError("input.attachments.invalid")
         if confirmed is not None and not isinstance(confirmed, bool):
-            raise AppError("确认标记不合法。")
+            raise AppError("input.confirmation")
         if how is not None and how not in FOLLOW_UPS:
-            raise AppError("发送方式不合法。")
+            raise AppError("input.route")
         raw = params.get("text", "")
         if not isinstance(raw, str):
-            raise AppError("消息文本不合法。")
+            raise AppError("input.text")
         shown = False
 
         @contextmanager
@@ -133,27 +139,23 @@ class ComposerSend:
         try:
             message = session.composer.select(raw, ids)
             if not message.text and not message.attachments:
-                raise AppError("现在不能发送：没有内容。")
+                raise AppError("input.delivery.empty")
             if isinstance(session.controller, BrowseSession):
                 session.selection.require_readable()
                 if held := message.confirm_size((), confirmed=bool(confirmed)):
                     return self._over(held)
                 await self._activate(session)
                 if not self._sessions.owns(session) or message != session.composer.select(raw, ids):
-                    raise AppError("会话或所选附件已改变，请重新确认后发送。")
+                    raise AppError("input.attachments.stale")
             receipt = await self._submission.send(
                 session, message, steer=how == "steer", confirmed=bool(confirmed), preview=preview
             )
         except (InvalidInput, InputRefused) as error:
-            raise AppError(str(error)) from error
+            raise AppError.from_error(error) from error
         except asyncio.CancelledError:
             if self._closing():
                 raise
-            raise AppError(
-                "已停止发送准备；消息已放回输入框，未自动重试。"
-                if shown
-                else "已停止发送准备；请核对记录，未自动重试。"
-            ) from None
+            raise AppError("app.send.restored" if shown else "app.send.stopped") from None
         if receipt.over:
             return self._over(receipt.over)
         if receipt.consumed:
@@ -185,12 +187,12 @@ class ComposerPanel:
     def _session(self, params):
         session = self._sessions.get(params["id"])
         if session is None:
-            raise AppError("这个会话已经关闭。")
+            raise AppError("session.closed")
         return session
 
     def _require(self, session, source):
         if self._sessions.for_handle(source) is not session:
-            raise AppError("会话已关闭或更换，没有添加附件。")
+            raise AppError("input.attachments.closed")
 
     def _admit(self, session, source, loaded):
         self._require(session, source)
@@ -207,7 +209,9 @@ class ComposerPanel:
         return {
             "added": [self._describe(a) for a in added],
             "rejected": describe_rejections(rejected) if rejected else "",
-            "over": f"现在{held.describe()}，发送时会让你确认。" if held.over else "",
+            "over": translate("attachment.over.now", amount=describe_overage(held))
+            if held.over
+            else "",
         }
 
     async def add(self, params):
@@ -221,7 +225,9 @@ class ComposerPanel:
                 loaded.append(Rejection(str(item.get("name", "?")), WittyError("attachment.data")))
                 continue
             loaded.append(
-                await asyncio.to_thread(load_bytes, str(item.get("name") or "粘贴的文件"), data)
+                await asyncio.to_thread(
+                    load_bytes, str(item.get("name") or translate("attachment.pasted")), data
+                )
             )
         return self._admit(session, source, loaded)
 
@@ -265,7 +271,7 @@ class ComposerPanel:
     async def withdraw(self, params):
         session, wanted = self._session(params), params.get("queueId")
         if wanted is not None and not isinstance(wanted, str):
-            raise AppError("撤回的消息编号不合法。")
+            raise AppError("input.withdraw.id")
         if wanted is None and session.queue:
             self.withdraw_all(session)
         elif wanted is not None and (item := session.queue.withdraw(wanted)) is not None:
@@ -280,11 +286,8 @@ class ComposerPanel:
         session = self._session(params)
         wanted, text = params.get("queueId"), params.get("text")
         if not isinstance(wanted, str) or not isinstance(text, str):
-            raise AppError("排队的消息或它的内容不合法。")
-        try:
-            changed = session.queue.edit(wanted, text)
-        except EmptyMessage:
-            raise AppError("消息不能是空的：不想发这条，请点取消。") from None
+            raise AppError("input.queue.edit")
+        changed = session.queue.edit(wanted, text)
         if changed:
             session.dirty = True
             self._flush()
@@ -293,7 +296,7 @@ class ComposerPanel:
     async def send_queued(self, params):
         session, wanted = self._session(params), params.get("queueId")
         if not isinstance(wanted, str):
-            raise AppError("排队的消息编号不合法。")
+            raise AppError("input.queue.id")
         item = session.queue.find(wanted)
         if item is None:
             return {"ok": False}
@@ -301,7 +304,7 @@ class ComposerPanel:
         try:
             receipt = await self._expedite(session, item)
         except asyncio.CancelledError:
-            self.restore(session, draft, "引导已中断，投递状态不明；请先核对记录，未自动重发。")
+            self.restore(session, draft, translate("steer.interrupted"))
             raise
         if not self._sessions.owns(session) or receipt.status == "missing":
             return {"ok": False}
@@ -316,36 +319,36 @@ class ComposerPanel:
                 session,
                 draft,
                 {
-                    "unknown": "引导投递状态不明，请先核对记录；内容已放回输入框，未自动重发。",
-                    "detached": "会话绑定已改变，引导未被采纳；内容已放回输入框。",
+                    "unknown": translate("steer.unknown_delivery"),
+                    "detached": translate("steer.detached"),
                     "withdrawn": "",
                 }[receipt.status],
             )
         elif receipt.status == "busy":
-            self._notice("另一条引导正在投递，这条仍在排队。")
+            self._notice(translate("steer.pending"))
         elif receipt.status == "offline":
-            self._notice("会话还没连上：连上之后这条会自动发出。")
+            self._notice(translate("steer.offline"))
         else:
             self._notice(steer_notice("steer.waiting", receipt.notice))
         return {"ok": False}
 
     def undelivered(self, session, result):
         if result.reason == "rejected":
-            notice = f"消息没有发出，已放回输入框：{error_text(result.error)}"
+            notice = translate("queue.rejected", failure=error_text(result.error))
         elif result.reason == "unknown":
-            notice = str(result.error)
+            notice = error_text(result.error)
         else:
             notice = {
-                "offline": "没有连上：消息已放回输入框，可以重试。",
-                "cancelled": "发送准备已停止，排队消息已放回输入框。",
-                "plan": "计划等待确认：排队的消息没有发出，已放回输入框；请明确执行或修改计划。",
+                "offline": translate("queue.offline"),
+                "cancelled": translate("queue.cancelled"),
+                "plan": translate("queue.plan"),
             }[result.reason]
         self.restore(session, result.items, notice)
 
     def unadopted(self, session):
         take = getattr(session.controller, "take_unadopted", None)
         if take and (items := take()):
-            self.restore(session, items, "引导未被当前回合采纳，内容已放回输入框。")
+            self.restore(session, items, translate("steer.unadopted"))
 
     def returned(self, session, settlement):
         items = settlement.items
@@ -353,14 +356,14 @@ class ComposerPanel:
             return
         if settlement.disconnected and settlement.waiting:
             notice = (
-                "连接断开了：排队的消息没有发出，已放回输入框，重新连接后可以再发。"
+                translate("queue.disconnected")
                 if settlement.was_running
-                else "没有连上：消息已放回输入框，可以重试。"
+                else translate("queue.offline")
             )
         elif settlement.waiting:
-            notice = "上一轮没有成功：排队的消息没有发出，已放回输入框。"
+            notice = translate("queue.previous_failed")
         elif not settlement.pending[1]:
-            notice = "这条消息没有发出，已放回输入框，可以重试。"
+            notice = translate("queue.returned")
         else:
             notice = ""
         self.restore(session, items, notice)
@@ -369,11 +372,9 @@ class ComposerPanel:
                 [*carried_attachments(session.controller), *session.composer.attachments]
             )
             if held.over:
-                self._notice(
-                    f"这条消息没有发送成功：附件已放回输入框。加上输入框里原有的附件，{held.describe()}，重试时会让你确认。"
-                )
+                self._notice(translate("attachment.over.retry", amount=describe_overage(held)))
             elif settlement.pending and settlement.pending[1] and not settlement.waiting:
-                self._notice("这条消息没有发送成功：附件已放回输入框，可以直接重试。")
+                self._notice(translate("attachment.retry"))
 
     def restore(self, session, items, notice=""):
         if not self._sessions.owns(session):

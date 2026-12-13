@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
+from core.error.base import WittyError
+
 from core.provider.model import ModelInfo
 from typing import Any
 from urllib.parse import urlsplit
@@ -57,13 +59,11 @@ _JS_SPACE = "\t\n\v\f\r \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff" + "".j
 _JS_SPACE_RUN = re.compile("[" + re.escape(_JS_SPACE) + "]+")
 
 
-class ProviderError(Exception):
-    """Keep settings validation separate from facts safe to report on a model request."""
+class ProviderError(WittyError):
+    """Invalid settings or a local failure before any inference request."""
 
-    def __init__(self, message: str, *, reason: str = "api.setup.config", **params: object) -> None:
-        super().__init__(message)
-        self.reason = reason
-        self.params = params
+    def __init__(self, reason: str, **params: object) -> None:
+        super().__init__(reason, params=params, backend="api", sent="no")
 
 
 def _custom_name(display_name: str) -> str:
@@ -316,24 +316,18 @@ def _bedrock_settings(block: Any) -> BedrockSettings | None:
     )
 
 
-def _check_metadata(pairs: Sequence[tuple[str, str]]) -> None:
+def _check_metadata(pairs: Sequence[tuple[str, str]], raw: Sequence[tuple[str, str]]) -> None:
     """AWS's limits on request metadata; exceeding one fails every call of the model, so it is said here with the key."""
     if len(pairs) > MAX_METADATA:
-        raise ProviderError(
-            f"requestMetadata 最多 {MAX_METADATA} 项，现在有 {len(pairs)} 项。",
-            reason="api.setup.metadata",
-        )
-    for key, value in pairs:
+        raise ProviderError("api.bedrock.metadata_count", limit=MAX_METADATA, count=len(pairs))
+    for (key, value), (label, _) in zip(pairs, raw, strict=True):
         if (
             not 1 <= len(key) <= 256
             or len(value) > 256
             or not _METADATA_TEXT.match(key)
             or not _METADATA_TEXT.match(value)
         ):
-            raise ProviderError(
-                f"requestMetadata 里「{key}」不合 AWS 的限制（键 1–256 个字符、值最多 256 个，只能含字母数字、空白和 : _ @ $ # = / + , . -）。",
-                reason="api.setup.metadata",
-            )
+            raise ProviderError("api.bedrock.metadata_field", field=label)
 
 
 def _env_names(hint: str) -> tuple[str, ...]:
@@ -370,17 +364,15 @@ def _group_key_info(members: Sequence[dict]) -> _Key:
 def _protected_header_conflict(names: Iterable[str]) -> str:
     for name in names:
         if name.lower() == "host":
-            return "直接输入的 API Key 绑定到 Base URL，不允许覆盖 Host 请求头。"
+            return "api.header.host"
         if name.lower() == "authorization" or _API_KEY_HEADER.search(name):
-            return "直接输入的 API Key 不能与高级设置中的 Authorization 或 API Key 请求头并用；请移除冲突的请求头，或改用其他密钥来源。"
+            return "api.header.auth"
     return ""
 
 
 def _key_index(value: Any, count: int) -> int:
     if type(value) is not int or not 0 <= value < count:
-        raise ProviderError(
-            "模型所选的 API Key 不存在，请在模型设置中重新选择。", reason="api.setup.selection"
-        )
+        raise ProviderError("api.setup.selection")
     return value
 
 
@@ -388,7 +380,7 @@ def _open_key(blob: str | None, kind: str, base_url: str) -> str:
     try:
         return unseal(blob, kind, base_url)
     except ProviderSecretError as error:
-        raise ProviderError(str(error), reason="api.setup.decrypt") from None
+        raise ProviderError(error.reason) from None
 
 
 def _carries_secret(name: str, value: str) -> bool:
@@ -419,7 +411,7 @@ def _resolve_headers(
         if prior is not None and _carries_secret(*prior) and value == _mask(prior[1]):
             value = prior[1]
         elif _carries_secret(name, value):
-            raise ProviderError(f"请求头 {name} 里不能直接写密钥：写成 ${{变量名}}。")
+            raise ProviderError("api.header.secret", header=name)
         out[name] = value
     return out
 
@@ -429,16 +421,14 @@ def _resolve_headers(
 
 def _reasoning_args(value: Any) -> dict[str, dict[str, Any]]:
     if not isinstance(value, dict):
-        raise ProviderError("思考档位参数要是一个 JSON 对象。")
+        raise ProviderError("api.reasoning.object")
     for effort, fragment in value.items():
         if effort not in EFFORTS or not isinstance(fragment, dict):
-            raise ProviderError(
-                "思考档位参数的键只能是 off/minimal/low/medium/high/xhigh/max，值必须是 JSON 对象；片段内的 null 删除对应顶层字段。"
-            )
+            raise ProviderError("api.reasoning.keys")
     try:
         json.dumps(value, allow_nan=False)
     except (TypeError, ValueError):
-        raise ProviderError("思考档位参数必须是合法 JSON，不能包含 NaN 或 Infinity。") from None
+        raise ProviderError("api.reasoning.finite") from None
     return copy.deepcopy(value)
 
 

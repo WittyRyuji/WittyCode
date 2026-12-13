@@ -14,8 +14,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from desktop.localization.messages import message
 from desktop.ui.media import files as filetools
-from desktop.ui.service.platform import AppError, Platform
+from desktop.ui.service.errors import AppError
+from desktop.ui.service.platform import Platform
 
 
 @dataclass(frozen=True)
@@ -57,11 +59,8 @@ class FilePanel:
         scope = self._scope(params["id"])
         raw = params.get("path")
         if not isinstance(raw, str) or not raw.strip():
-            raise AppError("没有指定文件。")
-        try:
-            return await asyncio.to_thread(filetools.resolve, raw, scope.project)
-        except filetools.FileProblem as problem:
-            raise AppError(str(problem)) from problem
+            raise AppError("media.file.required")
+        return await asyncio.to_thread(filetools.resolve, raw, scope.project)
 
     async def resolve(self, params: dict[str, Any]) -> dict[str, Any]:
         """Where a path the way the model wrote it is, for the page's menu (copy the path)."""
@@ -73,15 +72,12 @@ class FilePanel:
         path, ref = await self._file_named(params)
         kind = await asyncio.to_thread(filetools.preview_kind, path)
         if kind is not None and not (kind == "html" and ref.line is not None):
-            try:
-                size = await asyncio.to_thread(filetools.preview_size, path, kind)
-                pages = (
-                    [{"w": w, "h": h} for w, h in self.platform.pdf_pages(str(path))]
-                    if kind == "pdf"
-                    else []
-                )
-            except filetools.FileProblem as problem:
-                raise AppError(str(problem)) from problem
+            size = await asyncio.to_thread(filetools.preview_size, path, kind)
+            pages = (
+                [{"w": w, "h": h} for w, h in self.platform.pdf_pages(str(path))]
+                if kind == "pdf"
+                else []
+            )
             return {
                 "kind": kind,
                 "path": str(path),
@@ -97,10 +93,7 @@ class FilePanel:
                 "lineEnd": None,
                 "pages": pages,
             }
-        try:
-            panel = await asyncio.to_thread(filetools.read_for_panel, path)
-        except filetools.FileProblem as problem:
-            raise AppError(str(problem)) from problem
+        panel = await asyncio.to_thread(filetools.read_for_panel, path)
         text, cut_lines = panel.text, False
         if panel.lines > filetools.PANEL_LINES:
             text, cut_lines = "\n".join(panel.text.split("\n")[: filetools.PANEL_LINES]), True
@@ -126,7 +119,7 @@ class FilePanel:
         kind = await asyncio.to_thread(filetools.preview_kind, path)
         page, width = params.get("page", 0), params.get("width", 900)
         if kind is None or kind in ("video", "html"):
-            raise AppError("这个文件不能在侧栏里画出来。")
+            raise AppError("media.file.render")
         if (
             not (
                 isinstance(page, int)
@@ -136,21 +129,18 @@ class FilePanel:
             )
             or page < 0
         ):
-            raise AppError("页码或宽度不合法。")
-        try:
-            if kind == "pdf":
-                url = self.platform.pdf_page(str(path), page, width)
-            elif kind == "image":
-                if path.suffix.lower() in filetools.CONVERTED_IMAGES:
-                    url = await asyncio.to_thread(self.platform.converted_picture, str(path))
-                else:
-                    url = await asyncio.to_thread(filetools.image_data_url, path)
-            elif page == 0:
-                url = await asyncio.to_thread(filetools.office_data_url, path, kind)
+            raise AppError("media.pdf.arguments")
+        if kind == "pdf":
+            url = self.platform.pdf_page(str(path), page, width)
+        elif kind == "image":
+            if path.suffix.lower() in filetools.CONVERTED_IMAGES:
+                url = await asyncio.to_thread(self.platform.converted_picture, str(path))
             else:
-                raise AppError("页码不合法。")
-        except filetools.FileProblem as problem:
-            raise AppError(str(problem)) from problem
+                url = await asyncio.to_thread(filetools.image_data_url, path)
+        elif page == 0:
+            url = await asyncio.to_thread(filetools.office_data_url, path, kind)
+        else:
+            raise AppError("media.pdf.page")
         return {"url": url}
 
     async def inline_image(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -160,48 +150,42 @@ class FilePanel:
 
         cid = params.get("id")
         if not isinstance(cid, str):
-            raise AppError("没有指定媒体所属的会话。")
+            raise AppError("media.session.required")
         scope = self._scope(cid)
         async with self._inline_images:
             if not scope.is_open():
-                raise AppError("这个会话已经关闭。")
-            try:
-                image = await asyncio.to_thread(
-                    filetools.inline_image,
-                    params.get("path"),
-                    scope.project,
-                    gif_poster=gif_poster_png,
-                )
-            except filetools.FileProblem as problem:
-                raise AppError(str(problem)) from problem
+                raise AppError("session.closed")
+            image = await asyncio.to_thread(
+                filetools.inline_image,
+                params.get("path"),
+                scope.project,
+                gif_poster=gif_poster_png,
+            )
         if not scope.is_open():
-            raise AppError("这个会话已经关闭。")
+            raise AppError("session.closed")
         return image
 
     async def inline_video_poster(self, params: dict[str, Any]) -> dict[str, Any]:
         """One short-lived, silent decode at a time, wholly separate from the playback lease."""
         cid, width = params.get("id"), params.get("width")
         if not isinstance(cid, str):
-            raise AppError("没有指定媒体所属的会话。")
+            raise AppError("media.session.required")
         if type(width) is not int or width <= 0:
-            raise AppError("视频预览宽度不合法。")
+            raise AppError("media.video.width")
         scope = self._scope(cid)
 
         def check_session() -> None:
             if not scope.is_open():
-                raise AppError("这个会话已经关闭。")
+                raise AppError("session.closed")
 
         async with self._inline_video_posters:
             check_session()
-            try:
-                source = await self._open_inline_video(params.get("path"), scope.project)
-                with source.file:
-                    check_session()
-                    info = await self.platform.video_poster(source, min(width, 1280))
-                    check_session()
-                    return info
-            except filetools.FileProblem as problem:
-                raise AppError(str(problem)) from problem
+            source = await self._open_inline_video(params.get("path"), scope.project)
+            with source.file:
+                check_session()
+                info = await self.platform.video_poster(source, min(width, 1280))
+                check_session()
+                return info
 
     def close(self, *, replaced: bool = False) -> None:
         lease, self.lease = self.lease, None
@@ -227,18 +211,18 @@ class FilePanel:
         """Only the owning session and mount token may change or close a live video."""
         cid, token, action = params.get("id"), params.get("token"), params.get("action")
         if not isinstance(cid, str) or not isinstance(token, str) or not 1 <= len(token) <= 64:
-            raise AppError("没有指定视频预览。")
+            raise AppError("media.video.required")
         lease = (cid, token)
         if action == "open":
             scope = self._scope(cid)
             width = params.get("width")
             if type(width) is not int or width <= 0:
-                raise AppError("视频预览宽度不合法。")
+                raise AppError("media.video.width")
             inline = params.get("inline", False)
             if type(inline) is not bool:
-                raise AppError("视频预览类型不合法。")
+                raise AppError("media.video.type")
             if not scope.is_open():
-                raise AppError("视频预览已关闭。")
+                raise AppError("media.video.closed")
             self.close(replaced=True)
             self.lease = lease
 
@@ -255,25 +239,23 @@ class FilePanel:
                 else:
                     path, _ = await self._file_named(params)
                     if await asyncio.to_thread(filetools.preview_kind, path) != "video":
-                        raise AppError("这不是可以在侧栏预览的视频文件。")
+                        raise AppError("media.video.preview")
                     name = str(path)
                 if self.lease is not lease:
-                    raise AppError("视频预览已关闭。")
+                    raise AppError("media.video.closed")
                 info = await self.platform.video_open(name, min(width, 1280), publish)
                 if self.lease is not lease:
-                    raise AppError("视频预览已关闭。")
+                    raise AppError("media.video.closed")
                 return info
-            except BaseException as problem:
+            except BaseException:
                 if self.lease is lease:
                     self.close()
-                if isinstance(problem, filetools.FileProblem):
-                    raise AppError(str(problem)) from problem
                 raise
             finally:
                 if source is not None:
                     source.file.close()
         if action not in ("play", "pause", "seek", "volume", "close"):
-            raise AppError("视频操作不合法。")
+            raise AppError("media.video.action")
         if self.lease != lease:
             return (
                 None  # An old panel's cleanup or delayed control must not affect its replacement.
@@ -284,7 +266,7 @@ class FilePanel:
         if action == "seek" and (
             type(params.get("position")) is not int or not 0 <= params["position"] < 2**53
         ):
-            raise AppError("视频播放位置不合法。")
+            raise AppError("media.video.position")
         if action == "volume":
             volume = params.get("volume")
             if (
@@ -292,7 +274,7 @@ class FilePanel:
                 or not 0 <= volume <= 1
                 or type(params.get("muted")) is not bool
             ):
-                raise AppError("视频音量不合法。")
+                raise AppError("media.video.volume")
         self.platform.video_control(action, params)
         return None
 
@@ -301,7 +283,7 @@ class FilePanel:
         folder. A program or a script is never run by a click: the default way shows it in its folder instead."""
         how = params.get("how")
         if how not in ("default", "choose", "reveal"):
-            raise AppError("打开方式不合法。")
+            raise AppError("media.file.action")
         path, _ = await self._file_named(params)
         target = str(path)
         if how == "reveal":
@@ -315,7 +297,7 @@ class FilePanel:
             return {
                 "ok": True,
                 "shown": True,
-                "message": f"「{path.name}」是程序或脚本，不会直接运行：已在文件夹中显示。想用别的程序打开，右键选「选择打开方式」。",
+                "message": message("media.file.revealed", name=path.name),
             }
         else:
             self.platform.open_path(target)

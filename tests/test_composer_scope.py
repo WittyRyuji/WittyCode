@@ -17,7 +17,7 @@ from core.session.binding.registry import SessionRegistry
 from core.session.view.transcript import Transcript
 from desktop.ui.session import composer
 from desktop.ui.session.browse import BrowseSession
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 @pytest.mark.parametrize("language", ["zh-CN", "en-US"])

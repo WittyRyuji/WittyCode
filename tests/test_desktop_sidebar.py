@@ -16,7 +16,7 @@ import pytest
 from desktop import sidebar
 from desktop.setting.profile import AppSettings
 from desktop.sidebar import LiveRow, SavedRow, Sidebar
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from workspace.project import Workspace
 
 

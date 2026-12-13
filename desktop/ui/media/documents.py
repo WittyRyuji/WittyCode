@@ -53,7 +53,7 @@ class PdfReader:
             try:
                 return [document.get_page_size(index) for index in range(len(document))]
             except pdfium.PdfiumError as error:
-                raise files.FileProblem("读不了 PDF 的页尺寸。") from error
+                raise files.FileProblem("media.pdf.dimensions") from error
 
     def page_image(self, path: str, page: int, width: int) -> str:
         """Render a single requested page on white paper with a hard pixel ceiling."""
@@ -62,7 +62,9 @@ class PdfReader:
             document = self._open(Path(path))
             count = len(document)
             if not 0 <= page < count:
-                raise files.FileProblem(f"这个 PDF 没有第 {page + 1} 页（共 {count} 页）。")
+                raise files.FileProblem(
+                    "media.pdf.range", params={"page": page + 1, "count": count}
+                )
             try:
                 with closing(document[page]) as source:
                     w, h = source.get_size()
@@ -72,7 +74,7 @@ class PdfReader:
                     ) as bitmap:
                         result = encode(bitmap.to_pil().convert("RGB"))
             except (pdfium.PdfiumError, OSError, ValueError) as error:
-                raise files.FileProblem("这一页画不出来。") from error
+                raise files.FileProblem("media.pdf.render") from error
         return f"data:image/png;base64,{base64.b64encode(result).decode('ascii')}"
 
     def _open(self, path: Path) -> pdfium.PdfDocument:
@@ -82,25 +84,25 @@ class PdfReader:
                 stat = os.fstat(handle.fileno())
                 key = (path, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
                 if stat.st_size > files.PREVIEW_PDF_BYTES:
-                    raise files.FileProblem("PDF 太大，不在侧栏里预览：用默认程序打开。")
+                    raise files.FileProblem("media.pdf.size")
                 if key == self._key and self._document is not None:
                     return self._document
                 data = handle.read(files.PREVIEW_PDF_BYTES + 1)
         except OSError as error:
-            raise files.FileProblem("读不了这个 PDF 文件。") from error
+            raise files.FileProblem("media.pdf.read") from error
         if len(data) > files.PREVIEW_PDF_BYTES:
-            raise files.FileProblem("PDF 太大，不在侧栏里预览：用默认程序打开。")
+            raise files.FileProblem("media.pdf.size")
         self.close()
         try:
             document = pdfium.PdfDocument(data)
         except pdfium.PdfiumError as error:
             if getattr(error, "err_code", None) == 4:  # FPDF_ERR_PASSWORD
-                raise files.FileProblem("这个 PDF 有密码，侧栏打不开：用默认程序打开。") from error
-            raise files.FileProblem("这个文件不是有效的 PDF，或侧栏无法打开。") from error
+                raise files.FileProblem("media.pdf.password") from error
+            raise files.FileProblem("media.pdf.invalid") from error
         count = len(document)
         if not 0 < count <= _MAX_PAGES:
             document.close()
-            raise files.FileProblem("这个 PDF 没有可预览的页面，或页数太多。")
+            raise files.FileProblem("media.pdf.pages")
         self._document, self._key = document, key
         return document
 
@@ -109,7 +111,7 @@ def _scale(width: float, height: float, wanted: int) -> float:
     """Bound both axes and account for PDFium rounding each bitmap axis up."""
 
     if not (math.isfinite(width) and math.isfinite(height) and width > 0 and height > 0):
-        raise files.FileProblem("这一页的大小不对，画不出来。")
+        raise files.FileProblem("media.pdf.page_size")
     scale = min(wanted / width, _MAX_AXIS / max(width, height))
     if (w := width * scale) * (h := height * scale) > MAX_PIXELS:
         scale *= math.sqrt(MAX_PIXELS / (w * h))

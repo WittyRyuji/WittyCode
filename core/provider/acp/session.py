@@ -46,6 +46,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from weakref import WeakSet
 
+from core.error.base import WittyError
+
+from core.prompt.input import InvalidInput
+
 from core.harness import rating
 from core.harness.attempt import RunHandle
 from core.memory.launch import new_run
@@ -96,6 +100,7 @@ class AcpSession(AcpEvents, SessionHandle):
     """When the conversation last had a message sent or answered (the sidebar's order and time); opening or resuming
     does not change it. Same meaning as the other controllers'."""
     last_error: str = ""
+    startup_error: WittyError | None = field(default=None, init=False)
     eviction_notice: str = ""
     context: ContextState = field(default_factory=ContextState)
     handoff: Handoff | None = None
@@ -360,7 +365,7 @@ class AcpSession(AcpEvents, SessionHandle):
 
         return await summarize(self, window, restricted=self.profile.side_level, current=current)
 
-    def attachment_problem(self, attachments: Sequence[Attachment]) -> str | None:
+    def attachment_problem(self, attachments: Sequence[Attachment]) -> InvalidInput | None:
         return items.attachment_problem(
             attachments, self.manager.model_info(self.model), extensions=self.profile.extensions
         )

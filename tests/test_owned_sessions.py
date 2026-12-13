@@ -80,7 +80,7 @@ def test_private_worker_never_becomes_a_public_reopen_and_cannot_replace_an_exis
             before = path.read_bytes()
             with pytest.raises(WittyHarnessError, match="harness.session.scope"):
                 await engine.open_saved(project, child.session_id)
-            with pytest.raises(SessionScopeError, match="已被使用"):
+            with pytest.raises(SessionScopeError, match="session.scope.duplicate"):
                 await engine.owned.worker(parent, session_id=child.session_id, expert="replacement")
             assert engine.controllers == [parent] and path.read_bytes() == before
         finally:

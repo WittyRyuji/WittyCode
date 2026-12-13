@@ -17,7 +17,7 @@ import re
 
 import pytest
 
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from core.harness.errors import WittyHarnessError
 from core.fusion.team.policy import Policy
 from core.memory.launch import MemoryLaunch

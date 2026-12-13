@@ -18,7 +18,7 @@ from desktop.setting.catalog import Catalog
 from core.provider.sources import native_model
 from desktop.setting.profile import AppSettings
 from core.session.binding.identity import CHATGPT_ROW_PREFIX
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from workspace.project import Workspace
 
 
@@ -62,7 +62,7 @@ class ImportPanel:
 
     async def _call(self, method: str, params: dict[str, Any]) -> dict:
         if self.workflow is None:
-            raise AppError("这个版本不能从别的应用导入。")
+            raise AppError("app.import.unavailable")
         return await asyncio.to_thread(getattr(self.workflow, method), params)
 
     async def commit(self, params: dict[str, Any]) -> dict:

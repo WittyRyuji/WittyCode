@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from core.provider.common.http import HttpClient
 from core.provider.api.transport import ApiTransport
 from core.provider.api.account import ApiAccount

@@ -15,7 +15,8 @@ from collections.abc import Callable
 from typing import Any
 
 from desktop.ui.media import sounds
-from desktop.ui.service.platform import AppError, Platform
+from desktop.ui.service.errors import AppError
+from desktop.ui.service.platform import Platform
 
 
 class DesktopAudio:
@@ -44,7 +45,7 @@ class DesktopAudio:
     @staticmethod
     def kind(value: Any) -> str:
         if not isinstance(value, str) or value not in sounds.KINDS:
-            raise AppError("没有这种提示音。")
+            raise AppError("media.sound.kind")
         return value
 
     def stop(self) -> None:
@@ -63,7 +64,7 @@ class DesktopAudio:
                 return {"ok": False}
             self._platform.play_sound(path)
         except (sounds.SoundProblem, OSError) as error:
-            raise AppError("提示音无法播放，请检查声音路径。") from error
+            raise AppError("media.sound.play") from error
         return {"ok": True}
 
     def notify(self, kind: str) -> None:

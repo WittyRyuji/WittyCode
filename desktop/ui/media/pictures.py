@@ -23,8 +23,6 @@ from core.prompt.attachment import MAX_SIDE, PIXEL_LIMIT, Thumbnail
 
 THUMB_SIDE = 320
 MAX_PIXELS = 16_000_000
-_LIMIT = "这张图片的像素太多，不能在侧栏里预览：用默认程序打开。"
-_UNREADABLE = "这张图片不能在侧栏里预览：用默认程序打开。"
 _ERRORS = (OSError, ValueError, SyntaxError, Image.DecompressionBombError)
 _FORMATS = {
     ".tif": "TIFF",
@@ -55,7 +53,7 @@ def encode(image: Image.Image, kind: str = "PNG", **options: int) -> bytes:
 def _decode(data: bytes, formats: tuple[str, ...], *, pixels: int, side: int = 0) -> Image.Image:
     with Image.open(io.BytesIO(data), formats=list(formats)) as raw:
         if not raw.width or not raw.height or raw.width * raw.height > pixels:
-            raise FileProblem(_LIMIT)
+            raise FileProblem("media.image.pixels")
         if side and raw.format == "JPEG":
             raw.draft("RGB", (side, side))
         image = ImageOps.exif_transpose(raw)
@@ -114,7 +112,7 @@ def _wbmp(data: bytes) -> Image.Image:
 
     width, height = integer(), integer()
     if width * height > MAX_PIXELS:
-        raise FileProblem(_LIMIT)
+        raise FileProblem("media.image.pixels")
     stride = (width + 7) // 8
     rows = src.read(stride * height + 1)
     if len(rows) != stride * height:
@@ -133,7 +131,7 @@ def converted_picture(path: str) -> str:
             with gzip.GzipFile(fileobj=io.BytesIO(data)) as source:
                 svg = source.read(PREVIEW_IMAGE_BYTES + 1)
             if len(svg) > PREVIEW_IMAGE_BYTES:
-                raise FileProblem("这张图片解压后太大，不能在侧栏里预览：用默认程序打开。")
+                raise FileProblem("media.image.expanded")
             # Match plain SVG previews: this URI is only assigned to an image, not a document.
             if not svg or b"<svg" not in svg[:4096].lower().replace(b"\0", b""):
                 raise ValueError("Not an SVG image")
@@ -148,6 +146,6 @@ def converted_picture(path: str) -> str:
         with image:
             return _uri("image/png", encode(image.convert("RGBA")))
     except Image.DecompressionBombError as error:
-        raise FileProblem(_LIMIT) from error
+        raise FileProblem("media.image.pixels") from error
     except (*_ERRORS, EOFError, zlib.error) as error:
-        raise FileProblem(_UNREADABLE) from error
+        raise FileProblem("media.image.read") from error

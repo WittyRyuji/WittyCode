@@ -16,7 +16,7 @@ from copy import deepcopy
 import pytest
 
 from core.harness.errors import WittyHarnessError
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from core.prompt.attachment import text_attachment
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn

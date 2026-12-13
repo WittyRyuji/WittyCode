@@ -18,7 +18,7 @@ import base64
 
 import pytest
 
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from desktop.ui.page.cache import Cache
 from core.session.state import SessionState, SteerOutcome
 from desktop.setting.profile import FOLLOW_UPS, AppSettings, settings_from_dict
@@ -218,7 +218,8 @@ def test_queued_send_with_a_lost_receipt_never_starts_a_second_turn(tmp_path, mo
             turns.end()
             await until(lambda: turns.prompts == ["first", "uncertain"] and events.of("restore"))
             assert events.last("restore")["text"] == "uncertain\n\nfollowing"
-            assert "投递状态不明" in events.last("notice")["text"]
+            assert "[502] 排队消息投递状态不明" in events.last("notice")["text"]
+            assert "unconfirmed receipt" not in events.last("notice")["text"]
             turns.end()
             await until(
                 lambda: controller.state is SessionState.READY and not core.sessions[cid].queue.ran

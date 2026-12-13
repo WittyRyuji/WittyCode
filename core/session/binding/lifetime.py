@@ -14,7 +14,7 @@ from typing import Any
 
 from core.session.binding.engines import SessionLaunch
 from core.session.binding.registry import ResumeError
-from core.session.state import SessionState, eviction_message
+from core.session.state import startup_failure, SessionState, eviction_message
 from workspace.project import same_folder
 
 
@@ -40,7 +40,7 @@ class SessionLifetime:
     def reserve(self, requested, *, check=lambda: None):
         def current():
             if self._closing():
-                raise ResumeError("应用正在退出，未打开会话。")
+                raise ResumeError("session.open.closing")
             check()
 
         return self._sessions.opening(
@@ -78,21 +78,21 @@ class SessionLifetime:
             try:
                 target = await self._engines.open_new(launch, project, transcript)
                 if target.state is SessionState.CLOSED:
-                    raise ResumeError(target.last_error or "会话没有启动。")
+                    raise startup_failure(target, ResumeError, "session.open.start")
                 if self._sessions.admitted(transcript) is not target:
-                    raise ResumeError("引擎返回了不属于本次打开请求的会话。")
+                    raise ResumeError("session.open.foreign")
                 session = self._sessions.for_handle(target)
                 if (
                     session is None
                     or not same_folder(session.project, project)
                     or session.engine != launch.engine
                 ):
-                    raise ResumeError("会话没有完成登记，或引擎与项目不匹配。")
+                    raise ResumeError("session.open.registration")
                 if (
                     target.state is SessionState.READY
                     and getattr(target, "model", None) != launch.model
                 ):
-                    raise ResumeError("引擎没有打开所选模型，未使用替代模型。")
+                    raise ResumeError("session.open.model")
                 current()
                 if request.configure is not None:
                     request.configure(target)

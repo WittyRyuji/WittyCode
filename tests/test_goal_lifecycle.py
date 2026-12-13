@@ -183,6 +183,7 @@ def test_a_goal_sent_first_waits_for_its_new_session_and_refuses_a_closed_one():
             unconfirmed=None,
             titled=None,
             released=None,
+            error_text=str,
         )
 
         async def connect():

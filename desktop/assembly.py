@@ -60,7 +60,7 @@ from desktop.ui.history.pages import HistoryPages
 from workspace.project import Workspace
 from collections.abc import Mapping
 from core.provider.grok.account import GrokAccount
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from desktop.ui.service.lifetime import ServiceLifetime
 from core.session import title as session_title
 from desktop.setting.grok_panel import GrokPanel
@@ -106,7 +106,7 @@ class Desktop:
     def conversation(self, cid: str) -> SessionTab:
         conv = self.sessions.get(cid)
         if conv is None:
-            raise AppError("这个会话已经关闭。")
+            raise AppError("session.closed")
         return conv
 
     def _models_changed(self, refresh_profiles: bool) -> None:
@@ -369,7 +369,6 @@ def assemble_desktop(
             save=preferences.save,
             catalog=menu.schedule,
             reload_projects=lambda: core.reload_projects(),
-            error=AppError,
         ),
         profiles=ProfileRefresh(root, menu.sources.api_native_names),
         grok=grok,

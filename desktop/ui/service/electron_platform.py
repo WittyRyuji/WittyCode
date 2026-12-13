@@ -14,7 +14,7 @@ import base64
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 from desktop.ui.media.files import InlineVideoSource
 from core.prompt.attachment import Attachment, Thumbnail
 from desktop.ui.media import pictures
@@ -152,7 +152,7 @@ class ElectronPlatform:
     def video_control(self, action: str, params: dict[str, Any]) -> None:
         """Leave native media controls with the owning Chromium element."""
 
-        raise AppError("视频播放控制由桌面播放器处理。")
+        raise AppError("media.video.player")
 
     def video_close(self) -> None:
         """Revoke the core's current interactive video lease."""

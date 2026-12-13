@@ -1,4 +1,4 @@
-"""Mutation checks for the files the conversation names (core/files.py and the files.* calls of AppCore).
+"""Mutation checks for the files the conversation names (desktop/ui/media/files.py and file_panel.py).
 
     python sandbox/mutate_files.py            run every mutant
     python sandbox/mutate_files.py --check    only check that every pattern is found exactly once
@@ -12,8 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
-FILES = ROOT / "desktop" / "core" / "files.py"
-APP = ROOT / "desktop" / "core" / "app_core.py"
+FILES = ROOT / "desktop/ui/media/files.py"
+PANEL = ROOT / "desktop/ui/media/file_panel.py"
 TESTS = ["tests/test_files.py", "tests/test_app_files.py"]
 E2E = ["tests/test_app_e2e.py", "-k", "names_opens_in_the_side_panel"]
 
@@ -27,11 +27,11 @@ M = [
     ("resolve: a relative path is not looked for in the project", FILES, "        path = Path(project) / path\n", "        path = Path(path)\n"),
     ("resolve: ~ is not expanded", FILES, "text = os.path.expandvars(os.path.expanduser(text)) if text.startswith(\"~\") else text", "text = text"),
     ("resolve: a path that is not there is returned", FILES, "    if not path.exists():\n        raise FileProblem(", "    if False:\n        raise FileProblem("),
-    ("resolve: an empty reference is accepted", FILES, "    if not text:\n        raise FileProblem(\"没有指定文件。\")\n", ""),
+    ("resolve: an empty reference is accepted", FILES, '    if not text:\n        raise FileProblem("media.file.required")\n', ''),
     ("resolve: the path is not normalised", FILES, "path = Path(os.path.normpath(path))", "path = Path(path)"),
     ("runnable: nothing is runnable", FILES, "    return path.suffix.lower() in RUNNABLE", "    return False"),
     ("runnable: the case of the extension matters", FILES, "    return path.suffix.lower() in RUNNABLE", "    return path.suffix in RUNNABLE"),
-    ("read: a folder is read", FILES, "    if path.is_dir():\n        raise FileProblem(\"这是文件夹", "    if False:\n        raise FileProblem(\"这是文件夹"),
+    ("read: a folder is read", FILES, '    if path.is_dir():\n        raise FileProblem("media.file.folder")', '    if False:\n        raise FileProblem("media.file.folder")'),
     ("read: a binary file is shown", FILES, "    if b\"\\x00\" in head and not head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):", "    if False:"),
     ("read: UTF-16 text is called binary", FILES, "    if b\"\\x00\" in head and not head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):", "    if b\"\\x00\" in head:"),
     ("read: the cut is not applied", FILES, "    data = data[:limit]\n", ""),
@@ -41,14 +41,14 @@ M = [
     ("decode: a cut inside a character spoils the file", FILES, "if cut and tail < 3 and error.start >= len(data) - 4:", "if False:"),
     ("lines: the last line without a newline is not counted", FILES, "text.count(\"\\n\") + (0 if text.endswith(\"\\n\") or not text else 1)", "text.count(\"\\n\")"),
     ("markdown: nothing is Markdown", FILES, "path.suffix.lower() in MARKDOWN)", "False)"),
-    ("app: a program is opened with its default program", APP, "        elif filetools.is_runnable(path):\n            self.platform.show_in_folder(target)", "        elif False:\n            self.platform.show_in_folder(target)"),
-    ("app: a program is shown but nothing is said", APP, "            return {\"ok\": True, \"shown\": True, \"message\":", "            return {\"ok\": True, \"shown\": True, \"x\":"),
-    ("app: 'choose' reveals the folder instead", APP, "            self.platform.open_with(target)", "            self.platform.show_in_folder(target)"),
-    ("app: an unknown way is accepted", APP, "        if how not in (\"default\", \"choose\", \"reveal\"):", "        if False:"),
-    ("app: a folder is not opened by default", APP, "        elif path.is_dir():\n            self.platform.open_path(target)\n", ""),
-    ("app: a long file is not cut", APP, "        if panel.lines > filetools.PANEL_LINES:", "        if False:"),
-    ("app: the lines of the reference are not sent", APP, "            \"line\": ref.line,\n            \"lineEnd\": ref.end,", "            \"line\": None,\n            \"lineEnd\": None,"),
-    ("app: a path is looked for outside the conversation's project", APP, "            return filetools.resolve(raw, conv.project)", "            return filetools.resolve(raw, Path.cwd())"),
+    ("app: a program is opened with its default program", PANEL, "        elif filetools.is_runnable(path):\n            self.platform.show_in_folder(target)", "        elif False:\n            self.platform.show_in_folder(target)"),
+    ("app: a program is shown but nothing is said", PANEL, '"message": message("media.file.revealed"', '"x": message("media.file.revealed"'),
+    ("app: 'choose' reveals the folder instead", PANEL, "            self.platform.open_with(target)", "            self.platform.show_in_folder(target)"),
+    ("app: an unknown way is accepted", PANEL, "        if how not in (\"default\", \"choose\", \"reveal\"):", "        if False:"),
+    ("app: a folder is not opened by default", PANEL, "        elif path.is_dir():\n            self.platform.open_path(target)\n", ""),
+    ("app: a long file is not cut", PANEL, "        if panel.lines > filetools.PANEL_LINES:", "        if False:"),
+    ("app: the lines of the reference are not sent", PANEL, "            \"line\": ref.line,\n            \"lineEnd\": ref.end,", "            \"line\": None,\n            \"lineEnd\": None,"),
+    ("app: a path is looked for outside the conversation's project", PANEL, 'filetools.resolve, raw, scope.project', 'filetools.resolve, raw, Path.cwd()'),
 ]
 
 args = sys.argv[1:]

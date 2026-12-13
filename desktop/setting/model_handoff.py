@@ -23,17 +23,16 @@ from core.prompt.handoff import (
     resolve_carry,
 )
 from core.prompt.input import InvalidInput
-from core.harness.errors import WittyHarnessError
+from core.error.base import WittyError
 from core.session.record.history import HistoryUnavailable
+from core.session.binding.switch_intent import SelectionError
 from core.session.state import SessionState
 from core.provider.sources import SOURCE_BY_ENGINE, runtime_engine
 from desktop.localization.messages import message
 from desktop.setting.catalog import OWN_ENGINE
 from desktop.ui.page.viewmodel import carry_choices
-from core.fusion.errors import WittyFusionError
-from desktop.ui.service.errors import error_text
 from desktop.setting.fusion_preferences import retained_snapshot
-from desktop.ui.service.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 def engine_label(engine):
@@ -112,8 +111,12 @@ class ModelHandoff:
             unsupported = info.display_name
         options = carry_options(
             session.controller.transcript.turns,
-            images_problem=f"「{unsupported}」不支持图片输入。" if unsupported else "",
-            scans_problem="交接时只能带上 PDF 里的文字，这个 PDF 里没有提取到文字。",
+            images_problem=InvalidInput(
+                "input.carry.image", params={"model": unsupported}, sent="no"
+            )
+            if unsupported
+            else None,
+            scans_problem=InvalidInput("input.carry.scan", sent="no"),
         )
         drafts = overage(session.composer.attachments)
         if options and ids is None:
@@ -121,7 +124,7 @@ class ModelHandoff:
         try:
             return resolve_carry(options, ids or (), drafts, confirmed=over_ok)
         except InvalidInput as error:
-            raise AppError(str(error)) from error
+            raise AppError.from_error(error) from error
 
     async def compact(self, session, page_model):
         source = session.controller
@@ -130,7 +133,7 @@ class ModelHandoff:
             return self._execution.sessions.for_handle(source) is session
 
         if not current():
-            raise AppError("会话已关闭或更换，未切换模型。")
+            raise AppError("session.switch.changed")
         if not session.in_history:
             return ""
         window = int((self._menu.catalog.find(page_model) or {}).get("window") or 0)
@@ -138,14 +141,13 @@ class ModelHandoff:
             try:
                 summary = await source.summarize_binding(window, current=current)
             except asyncio.CancelledError:
-                raise AppError("模型切换已停止，原模型和历史保留。") from None
-            except WittyHarnessError:
+                raise AppError("app.switch.cancelled") from None
+            except WittyError:
                 raise
             except Exception as error:
-                detail = str(error) if isinstance(error, SwitchError) else error_text(error)
-                raise AppError(f"切换前压缩未完成，仍使用原模型：{detail}") from error
+                raise AppError("app.switch.summary") from error
             if not current():
-                raise AppError("会话已关闭或更换，未切换模型。")
+                raise AppError("session.switch.changed")
             return summary
 
     async def change(
@@ -160,11 +162,11 @@ class ModelHandoff:
     ):
         source = session.controller
         if session.switching:
-            raise AppError("模型正在切换，稍后再试。")
+            raise AppError("session.switch.busy")
         if source.busy:
-            raise AppError("本轮还在运行：结束后才能换引擎。")
+            raise AppError("app.switch.running")
         if source.state is not SessionState.READY:
-            raise AppError("会话还没有就绪，稍后再换引擎。")
+            raise AppError("app.switch.not_ready")
         chosen = self.carry(session, page_model, carry_ids, over_ok)
         if isinstance(chosen, dict):
             return chosen
@@ -172,7 +174,7 @@ class ModelHandoff:
         target = catalog.target(page_model)
         listed = catalog.find(page_model)
         if listed and listed.get("disabled"):
-            raise AppError("所选模型当前不可用，原模型保持不变。")
+            raise AppError("app.model.unavailable")
         model = listed or {"label": page_model}
         current = catalog.binding_settings(session)
         was = catalog.find(current.get("model", "")) or {"label": source.model}
@@ -191,7 +193,7 @@ class ModelHandoff:
                 or (listed and not latest)
                 or (latest and latest.get("disabled"))
             ):
-                raise AppError("交接期间所选模型已改变或不可用，原会话未切换。")
+                raise AppError("app.switch.stale")
             settings.update(
                 self._menu.open_settings(
                     page_model,
@@ -263,12 +265,12 @@ class ModelHandoff:
                 ),
                 window_of=lambda candidate: self.window_of(candidate, page_model),
             )
-        except (SwitchError, HistoryUnavailable) as error:
-            raise AppError(str(error)) from error
-        except (AppError, WittyFusionError, WittyHarnessError):
+        except (SwitchError, HistoryUnavailable, SelectionError) as error:
+            raise AppError.from_error(error) from error
+        except WittyError:
             raise
         except Exception as error:
-            raise AppError(f"没有切换成功：{error_text(error)}") from error
+            raise AppError("app.switch.failed") from error
         finally:
             session.switching = False
             if self._execution.sessions.owns(session):
