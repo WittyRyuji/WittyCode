@@ -36,7 +36,7 @@ from core.fusion.task.job_store import (
     task_of,
 )
 from core.fusion.team.reasoning import requested_effort
-from core.fusion.team.policy import SEAT_ROLES
+from core.fusion.team import SEAT_ROLES
 from core.fusion.task.task_budget import task_budget
 from core.fusion.task.task_get_result import latest_result
 from core.fusion.task.task_join import task_join
@@ -137,12 +137,12 @@ class Checks:
         other than the author's can check it."""
 
         policy = self._policy()
-        seats = [
-            ("L1", policy.main),
-            *(("L2", m) for m in policy.workers),
-            *(("L3", m) for m in policy.lights),
+        pool = [
+            c
+            for seat in SEAT_ROLES
+            for model in policy.seat_pool(seat)
+            if (c := self._candidate(model, seat)) is not None
         ]
-        pool = [c for seat, model in seats if (c := self._candidate(model, seat)) is not None]
         writer = self._candidate(author, author_seat) or review_seat.Candidate(author, author_seat)
         choice = review_seat.choose(
             writer,

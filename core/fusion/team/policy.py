@@ -13,10 +13,8 @@ from typing import Any, Mapping
 
 from core.provider.sources import backend_for
 from core.fusion.routing.affinity import SeatAffinity, affinity_json, affinity_map
+from core.fusion.team import SEAT_ROLES
 from core.fusion.team.reasoning import reasoning_map
-
-SEAT_ROLES = {"L1": "main", "L2": "worker", "L3": "light"}
-SEATS = tuple(SEAT_ROLES)
 
 
 class FusionError(ValueError):
@@ -76,25 +74,27 @@ class Policy:
         ):
             raise FusionError("The Fusion policy is invalid.")
 
+    def seat_pool(self, seat: str) -> tuple[str, ...]:
+        return {"L1": (self.main,), "L2": self.workers, "L3": self.lights}.get(seat, ())
+
     def seat_model(self, seat: str) -> str:
-        """The policy model of one seat: L1 main, L2 worker, L3 light."""
-        if seat == "L1":
-            return self.main
-        if seat == "L2":
-            return self.workers[0]
-        if seat == "L3":
-            return self.light
+        """Legacy routes use the first model in a seat's pool."""
+        if pool := self.seat_pool(seat):
+            return pool[0]
         raise FusionError("The Fusion seat is invalid.")
 
     def allows_order(self, model: str, role: str, seat: str) -> bool:
         """Work orders bind one exact member of a configured pool, not just its first member."""
-        pools = {"L1": (self.main,), "L2": self.workers, "L3": self.lights}
-        return role == SEAT_ROLES.get(seat) and model in pools.get(seat, ())
+        return role == SEAT_ROLES.get(seat) and model in self.seat_pool(seat)
 
     def allowed(self, model: str, role: str, seat: str = "") -> bool:
         """A seated expert may only run its seat's policy model; tool permissions stay with the role."""
         if seat:
-            return seat in SEATS and model == self.seat_model(seat)
+            return (
+                seat in SEAT_ROLES
+                and role in SEAT_ROLES.values()
+                and model == self.seat_model(seat)
+            )
         return (
             model in self.workers if role == "worker" else role == "light" and model == self.light
         )

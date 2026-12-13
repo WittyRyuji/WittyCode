@@ -6,7 +6,7 @@
 
 | 数据 | 写入 | 读取与核对 | 回归入口 |
 |---|---|---|---|
-| 专家、绑定、交接、退役 | `team/registry.py` 的 `FusionRegistry.assign`、`assign_workstream`、`begin`、`finish`、`transfer` 和 `team/agent_team.py` 的 `TeamSettings.prepare_policy`，经 `Expert.to_json` | `FusionRegistry.from_json`；运行中断按 `interrupted` 恢复，退役不按新模型池重派 | `persistence/test_symmetry.py`、`test_fusion_registry.py`、`test_fusion_parallel.py` |
+| 专家、绑定、交接、退役 | `team/registry.py` 的 `FusionRegistry.assign`、`assign_workstream`、`begin`、`finish`、`transfer` 和 `team/agent_team.py` 的 `TeamSettings.prepare_policy`，经 `Expert.to_json` | `FusionRegistry.from_json`；派发、转交和恢复共用 `team.SEAT_ROLES` 与 `Policy.seat_pool`。运行中断按 `interrupted` 恢复，退役不按新模型池重派 | `persistence/test_symmetry.py`、`test_fusion_registry.py`、`test_fusion_parallel.py`、`test_app_fusion_restart_e2e.py`（两次独立启动桌面服务和 Electron，L1 实读检查后退出、重开、续发） |
 | 分配与依赖 | `FusionRegistry.freeze`、`routing/router.py` 的 `seal` | `FusionRegistry.from_json` 同样调用 `seal`，再由 `allocation_for` 按工作流和角色查回 | `test_fusion_allocation.py`、`persistence/test_symmetry.py` |
 | 任务指标、误路由 | `budget/metrics.py` 的 `Recorder.begin`、`misroute`、`finish` → `FusionRegistry.record_task` → `to_json` | `from_json` → `retained_tasks`、`load`、`summary`。任务误路由计数与旧账本顶层 `misroutes` 分开保存，不能相加 | `test_fusion_metrics.py`、`persistence/test_symmetry.py` |
 | 策略、保留团队 | `Policy.to_json`、`team/continuity.py` 的 `snapshot` | `Policy.from_json`、`RetainedTeam.decode`、`restore_usage`。`maxCalls`、`maxTokens` 为旧版回读的零哨兵；席位亲和由 `routing/affinity.py` 编解码 | `test_fusion_continuity.py`、`fusion/test_identity_affinity.py` |

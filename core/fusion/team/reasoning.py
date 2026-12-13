@@ -13,15 +13,13 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from core.fusion.team import SEAT_ROLES
 from core.provider.sources import backend_for, split_speed_model
-
-
-ROLES = ("main", "worker", "light")
 
 
 def reasoning_model(key: str) -> str:
     role, _, model = key.partition(":")
-    return model if role in ROLES else key
+    return model if role in SEAT_ROLES.values() else key
 
 
 def reasoning_map(value: Any) -> dict[str, str]:

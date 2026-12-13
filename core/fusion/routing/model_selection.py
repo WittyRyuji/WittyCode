@@ -30,7 +30,6 @@ import math
 
 from core.provider.sources import backend_for, split_speed_model
 
-SEATS = ("L1", "L2", "L3")
 _VERSION = 1
 _MAX_TEXT = 512
 _MAX_ITEMS = 128

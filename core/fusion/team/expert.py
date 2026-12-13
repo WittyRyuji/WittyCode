@@ -17,7 +17,8 @@ from typing import Any
 from core.fusion.catalog import identity
 from core.provider.sources import native_model
 from core.fusion.catalog.identity import display_name
-from core.fusion.team.policy import FusionError, SEAT_ROLES
+from core.fusion.team import SEAT_ROLES
+from core.fusion.team.policy import FusionError
 from core.fusion.team.reasoning import configured_effort
 from core.harness.binding import InstanceBinding
 

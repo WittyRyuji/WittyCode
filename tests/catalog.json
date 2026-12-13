@@ -7,7 +7,10 @@
       "cases": [
         "tests/persistence/test_symmetry.py::test_work_order_expert_writer_reader_symmetry",
         "tests/persistence/test_symmetry.py::test_retired_l1_check_survives_main_model_change",
-        "tests/persistence/test_symmetry.py::test_l1_check_archive_opens_in_a_fresh_process_without_writing"
+        "tests/persistence/test_symmetry.py::test_l1_check_archive_opens_in_a_fresh_process_without_writing",
+        "tests/persistence/test_symmetry.py::test_drafted_order_preserves_goal_and_single_line_label",
+        "tests/persistence/test_symmetry.py::test_transfer_of_an_order_retains_the_custom_identity_and_seat",
+        "tests/test_app_fusion_restart_e2e.py::test_restart_with_l1_review_continues_once_without_redispatch"
       ]
     },
     "F2": {
@@ -629,12 +632,14 @@
     ],
     "tests/persistence/test_symmetry.py": [
       "test_allocations_and_task_measurements_keep_their_owner_after_reopen",
+      "test_drafted_order_preserves_goal_and_single_line_label",
       "test_drive_pointers_and_published_generations_survive_session_reopen",
       "test_frozen_unit_round_trips_each_generated_stage_and_receipt",
       "test_l1_check_archive_opens_in_a_fresh_process_without_writing",
       "test_policy_writer_reader_symmetry",
       "test_restore_reports_the_failed_stage_without_rewriting_the_archive",
       "test_retired_l1_check_survives_main_model_change",
+      "test_transfer_of_an_order_retains_the_custom_identity_and_seat",
       "test_work_order_expert_writer_reader_symmetry"
     ],
     "tests/provider/test_acp_guarded.py": [
@@ -1041,6 +1046,9 @@
       "test_expert_approval_is_answered_on_main_while_it_waits_for_the_order",
       "test_restore_error_payload_reaches_the_real_preload_and_renderer",
       "test_returning_a_queued_resume_does_not_continue_a_fusion_task"
+    ],
+    "tests/test_app_fusion_restart_e2e.py": [
+      "test_restart_with_l1_review_continues_once_without_redispatch"
     ],
     "tests/test_app_fusion_titles_e2e.py": [
       "test_invalid_first_title_restores_draft_after_three_attempts",

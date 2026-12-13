@@ -34,7 +34,8 @@ from core.session.record.store import SessionStore
 from desktop.localization.messages import message
 from tests.app_support import MODEL, OTHER_MODEL, ready_core, save_conversation
 from core.fusion.team.agent_team import TeamSettings
-from core.fusion.team.policy import Policy, SEAT_ROLES
+from core.fusion.team import SEAT_ROLES
+from core.fusion.team.policy import Policy
 from core.fusion.team.registry import FusionRegistry
 
 
@@ -128,6 +129,62 @@ def _checkpoint(registry, root):
     restored = FusionRegistry.from_json(registry.project, loaded.fusion)
     assert restored.to_json() == raw
     return restored
+
+
+@pytest.mark.parametrize(
+    "goal", ["Read\0the\nfile " + "x" * 80, "Count " + "x" * 60_000], ids=["control", "long"]
+)
+def test_drafted_order_preserves_goal_and_single_line_label(tmp_path, goal):
+    from core.fusion.catalog.expert_catalog import MAX_NAME_CHARS
+    from tests.fake_responses import say
+    from tests.test_fusion_identity_runtime import _fusion
+
+    async def scenario():
+        async with _fusion(tmp_path) as (main, fake):
+            api = main.active_team.orders.for_turn("draft")
+            fake.script(
+                say(json.dumps({"tasks": [{"id": "inspect", "goal": goal}]})), say("Checked")
+            )
+            code, plan = await api.plan_init("Inspect")
+            assert code == 0, plan
+            task = plan["tasks"][0]["task_id"]
+            assert api.task_join(task) == 0
+            assert api.task_budget(task, 1)[0] == 0
+            result = await api.task_push(task)
+            if result == 0:
+                assert (await asyncio.wait_for(api.next_notice(), 10))["status"] == "completed"
+            else:
+                # Packet assembly may return the unsent order to idle after its first checkpoint.
+                assert len(goal) > 60_000 and result[0] == 409, result
+                assert len(fake.requests) == 1
+            loaded = _checkpoint(main.active_team.registry, tmp_path)
+            [expert] = loaded.agents.values()
+            assert expert.task == goal
+            assert len(expert.display_name) == MAX_NAME_CHARS
+            assert expert.display_name.endswith("…")
+            if "\0" in goal:
+                assert expert.display_name.startswith("Read the file ")
+
+    asyncio.run(scenario())
+
+
+def test_transfer_of_an_order_retains_the_custom_identity_and_seat(tmp_path):
+    policy = Policy(MODEL, (OTHER_MODEL, MODEL), OTHER_MODEL)
+    registry = FusionRegistry(tmp_path, policy)
+    owner = registry.assign_workstream(
+        "task", (), MODEL, "worker", seat="L2", stage="work_order", identity="project-reviewer"
+    )
+    registry.begin(owner.id)
+    registry.finish(owner.id, status="done", tokens=7)
+    replacement = registry.transfer(owner.id, OTHER_MODEL, "worker")
+    reopened = _checkpoint(registry, tmp_path)
+    successor = reopened.agents[replacement.id]
+    assert (successor.stage, successor.identity, successor.seat) == (
+        "work_order",
+        owner.identity,
+        owner.seat,
+    )
+    assert successor.transferred_from == owner.id and reopened.agents[owner.id].status == "retired"
 
 
 def test_allocations_and_task_measurements_keep_their_owner_after_reopen(tmp_path):

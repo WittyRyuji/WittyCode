@@ -32,6 +32,7 @@ from core.fusion.task.task_get_result import order_card, record_result, total_us
 from core.fusion.task.task_push import pending_binding
 from core.fusion.task.types import Binding
 from core.fusion.task.work_policy import RuntimeWorkPolicy
+from core.fusion.team import SEAT_ROLES
 from core.fusion.team.policy import Policy
 from tests.test_fusion_detail_flow import proposal
 from tests.test_fusion_v12_contract import _Driver, _api, _formal, _get_plan, _queue
@@ -267,7 +268,7 @@ def test_outcomes_and_observer_reports_across_takeover(tmp_path, reason):
     assert driver.starts == [ticket]
 
 
-@pytest.mark.parametrize("seat", ["L1", "L2", "L3"])
+@pytest.mark.parametrize("seat", SEAT_ROLES)
 def test_execution_reader_recovers_author_and_check_selection_reasons(tmp_path, seat):
     policy = Policy(
         "chatgpt:lead",
@@ -277,7 +278,7 @@ def test_execution_reader_recovers_author_and_check_selection_reasons(tmp_path, 
     )
     driver = _Driver()
     driver.place = RuntimeWorkPolicy(lambda: policy, None).place
-    available = {"L1": policy.main, "L2": policy.workers[1], "L3": policy.light}[seat]
+    available = next(m for m in policy.seat_pool(seat) if m != policy.workers[0])
     driver.checks = Checks(lambda: policy, lambda model, role: {} if model == available else None)
     path = tmp_path / "orders.sqlite"
     api = _api(path, driver)

@@ -191,7 +191,9 @@ async def prepare_order(
     Task paths describe planned writes; each tool uses Main's live permission and approval policy."""
 
     from core.provider.sources import native_model, split_speed_model
-    from core.fusion.team.policy import FusionError, SEAT_ROLES
+    from core.fusion.catalog.expert_catalog import MAX_NAME_CHARS
+    from core.fusion.team import SEAT_ROLES
+    from core.fusion.team.policy import FusionError
     from core.fusion.task.task_push import StartRefused
 
     parent = runtime.parent
@@ -228,7 +230,8 @@ async def prepare_order(
             raise StartRefused(409, "The original work-order checkpoint is unavailable")
         checkpoint = previous["checkpoint"]
         resume_check = lambda saved: order_checkpoint.matches(parent, expert, saved, checkpoint)
-    goal = " ".join(str(task.get("goal", "")).split())
+    goal = str(task.get("goal", ""))
+    label = " ".join(goal.replace("\0", " ").split())
     before = (expert.status, expert.started_at, expert.finished_at)
 
     async def release() -> None:
@@ -242,12 +245,10 @@ async def prepare_order(
         runtime.checkpoint()
         parent._changed()
 
-    expert.display_name = goal if len(goal) <= 80 else goal[:79] + "…"
-    expert.task, expert.status, expert.started_at = (
-        str(task.get("goal", "")),
-        "running",
-        time.time(),
+    expert.display_name = (
+        label if len(label) <= MAX_NAME_CHARS else label[: MAX_NAME_CHARS - 1] + "…"
     )
+    expert.task, expert.status, expert.started_at = goal, "running", time.time()
     runtime.checkpoint()
     if expert.id not in runtime.agents:
         runtime.agents[expert.id] = runtime.expert_view(expert)

@@ -16,7 +16,7 @@ from itertools import zip_longest
 from typing import Any
 
 from core.fusion.budget import step as step_budget
-from core.fusion.team.policy import SEAT_ROLES
+from core.fusion.team import SEAT_ROLES
 from core.provider.sources import GUARDED
 from core.fusion.task.job_store import DomainError
 from core.fusion.routing import affinity
@@ -79,9 +79,8 @@ class RuntimeWorkPolicy:
         rank = self._offers is not None and self._enabled("order_selection")
         if rank or bindings:
             original = seat
-            pools = {"L2": policy.workers, "L3": policy.lights}
             for candidate in (seat, "L3" if seat == "L2" else "L2"):
-                pool = pools[candidate]
+                pool = policy.seat_pool(candidate)
                 pivot = pool.index(model) if candidate == original else 0
                 role = SEAT_ROLES[candidate]
                 rotated = (*pool[pivot:], *pool[:pivot])

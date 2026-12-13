@@ -25,10 +25,11 @@ from typing import Any, Mapping, Sequence
 from core.fusion.task.write_scope import canonical as canonical_scope, logical as logical_scope
 from core.fusion.team.expert import Expert
 from core.fusion.errors import WittyFusionRestoreError
-from core.fusion.team.policy import FusionError, Policy, SEATS, SEAT_ROLES, valid_model
+from core.fusion.team import SEAT_ROLES
+from core.fusion.team.policy import FusionError, Policy, valid_model
 from core.fusion.plan import graph, verification_case
 from core.fusion.routing import router
-from core.fusion.catalog.expert_catalog import valid_stable_id
+from core.fusion.catalog.expert_catalog import MAX_NAME_CHARS, valid_stable_id
 from core.fusion.catalog.identity import load
 from core.fusion.budget.metrics import RETAINED_TASKS, retained_tasks
 
@@ -36,6 +37,7 @@ _IDENTITIES = load(None).names
 _FINISHED = ("done", "failed", "interrupted")
 _REPLACEABLE = ("idle", *_FINISHED)
 _STATUSES = (*_REPLACEABLE, "running", "retired")
+_MAX_SCOPES = 128
 _MAX_ALLOCATIONS = 1024
 """Total frozen work items a session may carry; it also bounds dependency checks."""
 
@@ -80,10 +82,7 @@ class FusionRegistry:
                 )
             return not stage and self.policy.allowed(model, role, seat)
         bound = self.binding(plan, unit, stage)
-        pool = {"L1": (self.policy.main,), "L2": self.policy.workers, "L3": self.policy.lights}.get(
-            seat, ()
-        )
-        return model in pool and (model, role, seat, identity) == (
+        return model in self.policy.seat_pool(seat) and (model, role, seat, identity) == (
             bound["model"],
             bound["role"],
             bound["seat"],
@@ -134,7 +133,7 @@ class FusionRegistry:
         if identity and not plan and stage != "work_order" and identity not in _IDENTITIES:
             raise FusionError("The expert identity is invalid.")
         label = self._workstream(workstream)
-        if not isinstance(paths, (list, tuple)) or len(paths) > 128:
+        if not isinstance(paths, (list, tuple)) or len(paths) > _MAX_SCOPES:
             raise FusionError(
                 "Provide up to 128 project-relative write paths; an empty list reserves the project."
             )
@@ -313,7 +312,7 @@ class FusionRegistry:
                     *[alias for alias in aliases if not alias.startswith(logical + "/")],
                     logical,
                 )
-                if len(aliases) > 128:
+                if len(aliases) > _MAX_SCOPES:
                     raise FusionError(
                         "This expert has too many distinct scope aliases; choose a broader concrete scope."
                     )
@@ -374,9 +373,9 @@ class FusionRegistry:
             raise FusionError(
                 "This expert is bound to a frozen unit; transferring it requires a new plan."
             )
-        if not self.policy.allowed(model, role, old.seat) or (
-            old.model == model and old.role == role
-        ):
+        if not self.authorized(
+            model, role, old.seat, old.identity, old.workstream, old.plan, old.stage
+        ) or (old.model == model and old.role == role):
             raise FusionError("Choose a different model or role from the authorised pool.")
         if old.identity and role != old.role:
             raise FusionError("An identified expert must keep its model role.")
@@ -391,6 +390,7 @@ class FusionRegistry:
             paths=old.paths,
             identity=old.identity,
             seat=old.seat,
+            stage=old.stage,
             allocation_workstream=old.allocation_workstream if old.role == role else "",
         )
         old.status = "retired"
@@ -728,7 +728,7 @@ class FusionRegistry:
                     or any(c not in "0123456789abcdef" for c in ident)
                     or role not in SEAT_ROLES.values()
                     or not valid_model(model)
-                    or seat not in ("", *SEATS)
+                    or seat not in ("", *SEAT_ROLES)
                     or not isinstance(plan, str)
                     or not isinstance(stage, str)
                     or (
@@ -754,7 +754,7 @@ class FusionRegistry:
                 name = item.get("displayName", "")
                 if (
                     not isinstance(name, str)
-                    or len(name) > 80
+                    or len(name) > MAX_NAME_CHARS
                     or "\0" in name
                     or len(name.splitlines()) > 1
                 ):
@@ -798,7 +798,7 @@ class FusionRegistry:
                 paths_raw = item.get("paths", [])
                 if (
                     not isinstance(paths_raw, list)
-                    or len(paths_raw) > 128
+                    or len(paths_raw) > _MAX_SCOPES
                     or (paths_raw and not workstream)
                 ):
                     raise FusionError("The expert write paths are invalid.")
@@ -811,7 +811,7 @@ class FusionRegistry:
                 aliases_raw = item.get("aliases")
                 if aliases_raw is None:
                     aliases_raw = [scope]
-                if not isinstance(aliases_raw, list) or len(aliases_raw) > 128:
+                if not isinstance(aliases_raw, list) or len(aliases_raw) > _MAX_SCOPES:
                     raise FusionError("The expert scope aliases are invalid.")
                 aliases = tuple(logical_scope(alias) for alias in aliases_raw)
                 frozen_label = item.get("allocationWorkstream", "")
@@ -880,7 +880,7 @@ class FusionRegistry:
                     not isinstance(handoff, bool)
                     or (handoff and not source)
                     or not isinstance(task, str)
-                    or len(task) > (60_000 if identity else 50_000)
+                    or (stage != "work_order" and len(task) > (60_000 if identity else 50_000))
                     or isinstance(started, bool)
                     or not isinstance(started, (int, float))
                     or not math.isfinite(started)
