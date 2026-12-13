@@ -15,7 +15,7 @@ from math import ceil, isfinite
 
 from core.fusion.recovery.checkpoint_evidence import LOST_RUN, unconfirmed_writes
 from core.fusion.task import order_checkpoint
-from core.fusion.task.job_store import dispatch_of, execution_view, task_of
+from core.fusion.task.job_store import delivery_baseline, dispatch_of, execution_view, task_of
 from core.fusion.task.prepare_order import check_for, formal_result, publish_result
 from core.fusion.task.task_get_result import total_usage
 from core.fusion.task.types import Observation
@@ -83,12 +83,7 @@ async def recover(runtime, store, ticket, binding):
         previous = total_usage(db, ticket.task)
         turn = db.execute("SELECT COUNT(*) FROM results WHERE task=?", (ticket.task,)).fetchone()[0]
         baselines = dict.fromkeys(task["paths"])
-        baselines.update(
-            db.execute(
-                "SELECT path,sha256 FROM delivery_baseline WHERE task=? AND generation=?",
-                (ticket.task, ticket.generation),
-            )
-        )
+        baselines.update(delivery_baseline(db, ticket.task, ticket.generation))
     expert = runtime.registry.agents.get(binding.professor_id)
     missing = {
         "outcome": "failed",

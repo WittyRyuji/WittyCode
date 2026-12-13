@@ -16,7 +16,14 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from core.fusion.task.types import TaskContext
-from core.fusion.task.job_store import DomainError, encode, key, task_of, task_view
+from core.fusion.task.job_store import (
+    DomainError,
+    delivery_baseline,
+    encode,
+    key,
+    task_of,
+    task_view,
+)
 from core.fusion.task.task_get_result import latest_result, total_usage
 from core.tool.local_file import fingerprint
 from core.usage import Tokens
@@ -86,12 +93,7 @@ def no_progress(db, task_id, project) -> bool:
             return False
         if prior and len(json.loads(row["remaining"])) < len(json.loads(prior["remaining"])):
             return False
-        before = dict(
-            db.execute(
-                "SELECT path,sha256 FROM delivery_baseline WHERE task=? AND generation=?",
-                (task_id, row["generation"]),
-            )
-        )
+        before = delivery_baseline(db, task_id, row["generation"])
         if after is None:
             after = {path: fingerprint(project, path) for path in before}
         if before != after:

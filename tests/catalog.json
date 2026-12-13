@@ -616,6 +616,12 @@
       "test_v3_failure_after_trigger_creation_rolls_back_to_v2",
       "test_v3_upgrade_keeps_unbound_orders_and_freezes_new_identities_atomically"
     ],
+    "tests/persistence/test_order_roundtrip.py": [
+      "test_dispatch_bindings_leases_and_artifacts_survive_a_fresh_reader",
+      "test_execution_reader_recovers_author_and_check_selection_reasons",
+      "test_handoff_observation_and_split_usage_round_trip",
+      "test_outcomes_and_observer_reports_across_takeover"
+    ],
     "tests/persistence/test_result_metadata.py": [
       "test_legacy_and_previous_extension_writers_preserve_original_documents",
       "test_reconciled_native_result_settles_metadata_atomically_without_resending",

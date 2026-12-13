@@ -10,7 +10,7 @@
 
 import json
 
-from core.fusion.task.job_store import DomainError, encode
+from core.fusion.task.job_store import DomainError, delivery_baseline, encode
 from core.tool.local_file import fingerprint
 
 
@@ -66,13 +66,7 @@ def attest(db, api, task, turn, facts):
         pinned = spec.get("subject", {}).get("contract_artifacts", {})
         artifacts = {p: h for p, h in pinned.items() if fingerprint(api.project, p) == h}
     else:
-        baselines = {
-            row["path"]: row["sha256"]
-            for row in db.execute(
-                "SELECT path,sha256 FROM delivery_baseline WHERE task=? AND generation=?",
-                (task["id"], task["generation"]),
-            )
-        }
+        baselines = delivery_baseline(db, task["id"], task["generation"])
         # Carry a paused delivery through a verification-only continuation only when the
         # version and digest still match. An observation is never a delivery receipt.
         prior = db.execute(

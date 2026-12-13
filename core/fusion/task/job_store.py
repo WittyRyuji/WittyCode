@@ -269,17 +269,24 @@ def task_view(row: sqlite3.Row) -> dict[str, Any]:
 def execution_view(db: sqlite3.Connection, task: sqlite3.Row) -> dict[str, Any]:
     """Only the dispatch adapter sees the seat frozen by the host, never by the proposal."""
     view = task_view(task)
-    row = (
-        db.execute(
-            "SELECT seat,model,effort FROM order_seats WHERE task=?", (task["id"],)
-        ).fetchone()
-        or db.execute(
-            "SELECT seat,model,effort FROM check_seats WHERE task=?", (task["id"],)
-        ).fetchone()
-    )
+    row = db.execute(
+        """SELECT seat,model,effort,reason FROM order_seats LEFT JOIN order_choices USING(task)
+           WHERE task=? UNION ALL SELECT seat,model,effort,reason FROM check_seats WHERE task=?""",
+        (task["id"], task["id"]),
+    ).fetchone()
     if row is not None:
         view["placement"] = dict(row)
     return view
+
+
+def delivery_baseline(db: sqlite3.Connection, task: str, generation: int) -> dict[str, str | None]:
+    """An absent row is a legacy delivery; a NULL digest is a recorded missing file."""
+    return dict(
+        db.execute(
+            "SELECT path,sha256 FROM delivery_baseline WHERE task=? AND generation=?",
+            (task, generation),
+        )
+    )
 
 
 def dispatch_of(db: sqlite3.Connection, ticket: Ticket) -> sqlite3.Row | None:

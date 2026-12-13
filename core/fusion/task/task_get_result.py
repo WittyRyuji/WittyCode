@@ -82,8 +82,8 @@ def order_card(db, owner, task_id, professor, session):
     }
     for row in db.execute(
         """SELECT COALESCE(u.kind,'round') AS kind,
-                  SUM(COALESCE(u.steps,json_extract(r.facts,'$.usage.steps'))) AS steps,
-                  SUM(COALESCE(u.seconds,json_extract(r.facts,'$.usage.seconds'))) AS seconds,
+                  SUM(CASE WHEN u.kind IS NULL THEN json_extract(r.facts,'$.usage.steps') ELSE u.steps END) AS steps,
+                  SUM(CASE WHEN u.kind IS NULL THEN json_extract(r.facts,'$.usage.seconds') ELSE u.seconds END) AS seconds,
                   SUM(CASE WHEN u.kind IS NULL THEN json_extract(r.facts,'$.usage.tokens') ELSE u.tokens END) AS tokens,
                   MIN(COALESCE(u.tokens_known,0)) AS known
            FROM results r LEFT JOIN usage_ledger u USING(task,run_turn)
@@ -97,6 +97,18 @@ def order_card(db, owner, task_id, professor, session):
             "tokensKnown": bool(row["known"]),
         }
     return card
+
+
+def _wrapup_usage(amounts: Mapping[str, int | None]) -> dict[str, int]:
+    """Use the ledger's optional fields and defaults both on replay and on read."""
+    result = {"tokens_known": int(amounts.get("tokens_known") == 1)}
+    for name in ("steps", "seconds", "tokens", "approval_seconds"):
+        value = amounts.get(name)
+        if value is not None and (name != "approval_seconds" or value):
+            result[name] = value
+    if not result["tokens_known"]:
+        result.pop("tokens", None)
+    return result
 
 
 def _result_view(
@@ -118,11 +130,11 @@ def _result_view(
         if not data["completed"]:
             data["completed"] = data["handoff"]["completed"]
     wrapup = db.execute(
-        "SELECT steps,seconds,tokens,tokens_known FROM usage_ledger WHERE task=? AND run_turn=? AND kind='wrapup'",
+        "SELECT steps,seconds,tokens,tokens_known,approval_seconds FROM usage_ledger WHERE task=? AND run_turn=? AND kind='wrapup'",
         (task["id"], run_turn),
     ).fetchone()
     if wrapup:
-        data["wrapup"] = {key: value for key, value in dict(wrapup).items() if value is not None}
+        data["wrapup"] = _wrapup_usage(dict(wrapup))
     finding = db.execute(
         "SELECT ref FROM watch_reports WHERE task=? AND run_turn=? AND kind=?",
         (task["id"], run_turn, data["reason"].removeprefix("fusion.observer.")),
@@ -274,6 +286,8 @@ def settle(
         not isinstance(wrapup, dict) or not all(type(n) is int and n >= 0 for n in wrapup.values())
     ):
         raise DomainError(400, "Wrapup usage must have nonnegative integer amounts")
+    if wrapup is not None:
+        wrapup = _wrapup_usage(wrapup)
     if "watch_report" in data and (
         outcome != "paused"
         or reason not in ("fusion.observer.repeat", "fusion.observer.stuck")

@@ -17,6 +17,7 @@ from math import ceil
 
 from core.error.base import WittyError
 from core.fusion.recovery.checkpoint_evidence import unconfirmed_writes
+from core.fusion.task.job_store import delivery_baseline
 from core.fusion.tool.declarations import BUDGET_HANDOFF
 from core.harness import compact
 from core.harness.side_stream import request
@@ -113,12 +114,7 @@ async def wrap_up(runtime, child, delivery, paths, report, deadline):
     ticket = delivery.ticket
     with runtime.orders.store.transaction() as db:
         baselines = dict.fromkeys(paths)
-        baselines.update(
-            db.execute(
-                "SELECT path,sha256 FROM delivery_baseline WHERE task=? AND generation=?",
-                (ticket.task, ticket.generation),
-            )
-        )
+        baselines.update(delivery_baseline(db, ticket.task, ticket.generation))
     loop = asyncio.get_running_loop()
     try:
         async with asyncio.timeout_at(deadline):
