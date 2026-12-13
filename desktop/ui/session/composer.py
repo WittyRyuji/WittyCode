@@ -27,10 +27,15 @@ from core.prompt.handoff import carried_attachments
 from core.prompt.input import InvalidInput, SubmittedInput
 from core.session.input.delivery import InputRefused
 from core.session.input.messages import EmptyMessage, restored_draft
+from desktop.localization.messages import message as translate
 from desktop.ui.service.errors import error_text
 from desktop.setting.profile import FOLLOW_UPS
 from desktop.ui.session.browse import BrowseSession, history_page
 from desktop.ui.service.platform import AppError
+
+
+def steer_notice(key, outcome):
+    return translate(key, reason=translate(outcome.reason, **outcome.params))
 
 
 @dataclass
@@ -140,7 +145,7 @@ class ComposerSend:
             session.dirty = True
             self._changed()
         if receipt.notice:
-            self._notice(receipt.notice)
+            self._notice(steer_notice("steer.queued", receipt.notice))
         return {"ok": True, **({receipt.route: True} if receipt.route != "sent" else {})}
 
 
@@ -304,7 +309,7 @@ class ComposerPanel:
         elif receipt.status == "offline":
             self._notice("会话还没连上：连上之后这条会自动发出。")
         else:
-            self._notice(f"没能引导本轮：{receipt.reason}。这条还在排队，本轮结束后发出。")
+            self._notice(steer_notice("steer.waiting", receipt.notice))
         return {"ok": False}
 
     def undelivered(self, session, result):

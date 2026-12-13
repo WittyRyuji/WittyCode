@@ -852,9 +852,9 @@ def test_saying_something_to_a_session_that_is_not_running_is_not_a_steer(tmp_pa
         assert not outcome.ok and outcome.over
         controller.send_prompt("[slow] wait")
         await until(lambda: tools_of(controller.transcript.turns[-1]))
-        assert (await controller.steer("   ")).message == "没有内容"
+        assert (await controller.steer("   ")).reason == "steer.empty"
         controller.transcript.mark_stopping()
-        assert (await controller.steer("late")).message == "本轮正在停止"
+        assert (await controller.steer("late")).reason == "steer.stopping"
         controller.transcript.clear_stopping()
         await controller.interrupt()
 

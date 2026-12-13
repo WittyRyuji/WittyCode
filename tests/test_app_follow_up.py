@@ -115,9 +115,9 @@ def blocks_of_last_turn(events):
     return []
 
 
-def refused(message="busy"):
+def refused():
     async def steer(text, attachments=()):
-        return SteerOutcome(False, message=message)
+        return SteerOutcome(False, reason="steer.stopping")
 
     return steer
 
@@ -601,7 +601,10 @@ def test_a_steer_the_turn_refuses_is_queued_instead_and_the_user_is_told(tmp_pat
         events.clear()
         result = await core.call("session.send", {"id": cid, "text": "please", "how": "steer"})
         assert result == {"ok": True, "queued": True}
-        assert any("没能引导本轮" in n["text"] and "排队" in n["text"] for n in events.of("notice"))
+        assert any(
+            n["text"] == "没能引导本轮：本轮正在停止。已改为排队，本轮结束后发出。"
+            for n in events.of("notice")
+        )
         await until(lambda: queued_texts(events, cid) == ["please"])
         await stop_all(core, turns)
 
@@ -727,7 +730,8 @@ def test_sending_now_a_message_the_turn_cannot_take_leaves_it_where_it_was_and_s
         events.clear()
         assert await core.call("session.sendQueued", {"id": cid, "queueId": first}) == {"ok": False}
         assert any(
-            "没能引导本轮" in n["text"] and "还在排队" in n["text"] for n in events.of("notice")
+            n["text"] == "没能引导本轮：本轮正在停止。这条还在排队，本轮结束后发出。"
+            for n in events.of("notice")
         )
         assert [m.id for m in core.sessions[cid].queue] == [first, second], (
             "the same place in the line"

@@ -287,8 +287,13 @@
       ]
     },
     "LZ": {
-      "state": "pending",
-      "cases": []
+      "state": "partial",
+      "cases": [
+        "tests/test_localization_catalogs.py",
+        "tests/test_composer_scope.py::test_steer_notices_localize_the_reason_and_its_parameters_once",
+        "tests/test_session_messages.py::test_steering_reasons_survive_both_queue_paths_without_exception_text",
+        "tests/test_app_native_steering_e2e.py::test_a_stopping_turn_keeps_one_message_and_localizes_both_steering_notices"
+      ]
     },
     "I": {
       "state": "verified",
@@ -1184,6 +1189,7 @@
       "test_native_approval_card_executes_only_after_the_main_renderer_answers"
     ],
     "tests/test_app_native_steering_e2e.py": [
+      "test_a_stopping_turn_keeps_one_message_and_localizes_both_steering_notices",
       "test_native_steering_capability_controls_buttons_shortcuts_and_returned_input"
     ],
     "tests/test_app_notifications.py": [
@@ -1891,7 +1897,8 @@
     "tests/test_composer_scope.py": [
       "test_closed_or_unknown_tab_never_resolves_the_other_tabs_attachment",
       "test_late_picker_does_not_read_or_append_after_losing_its_source",
-      "test_rejected_page_input_does_not_promote_a_saved_reader"
+      "test_rejected_page_input_does_not_promote_a_saved_reader",
+      "test_steer_notices_localize_the_reason_and_its_parameters_once"
     ],
     "tests/test_connection_boundaries.py": [
       "test_a_relative_stdio_command_runs_in_the_selected_project",
@@ -4749,6 +4756,7 @@
       "test_only_the_checked_queue_head_and_binding_can_start_a_turn",
       "test_stale_queue_item_cannot_take_or_replace_its_edit",
       "test_steering_claim_cannot_be_delivered_twice_or_requeued_after_a_binding_change",
+      "test_steering_reasons_survive_both_queue_paths_without_exception_text",
       "test_submitted_input_does_not_drop_a_missing_attachment_or_consume_a_reused_id",
       "test_withdraw_preserves_order_and_puts_returned_attachments_before_draft"
     ],

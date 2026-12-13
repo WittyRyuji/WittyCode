@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 
 PLAN = "spec"
@@ -29,4 +29,5 @@ class SteerOutcome:
     ok: bool
     over: bool = False
     """The turn was already over: the message was not given to anything (it can go as a message of its own)."""
-    message: str = ""
+    reason: str = ""
+    params: dict[str, int] = field(default_factory=dict)

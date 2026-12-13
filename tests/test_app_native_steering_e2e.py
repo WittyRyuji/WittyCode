@@ -21,6 +21,45 @@ from tests.ui_support import wait_for
 pytestmark = pytest.mark.ui
 
 
+def test_a_stopping_turn_keeps_one_message_and_localizes_both_steering_notices(tmp_path):
+    from tests.e2e_models import new_conversation
+    from tests.fake_responses import say
+
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        model = await new_conversation(rig)
+        try:
+            model.next(say("done"))
+            await rig.send("first")
+            await model.asked()
+            tab = rig.core.order[0]
+            tab.controller.transcript.mark_stopping()
+            await rig.focus_composer()
+            await rig.type("wait for next turn")
+            await rig.click('.send[aria-label="引导"]')
+            evidence = Path(os.environ.get("WITTYCODE_TEST_EVIDENCE", tmp_path))
+            for state, expected in [("queued", "已改为排队"), ("waiting", "这条还在排队")]:
+                if state == "waiting":
+                    await rig.click('[aria-label="立即发送（交给正在运行的这一轮）"]')
+                await rig.wait_text(".notice-text", expected)
+                assert (
+                    await rig.text(".notice-text")
+                    == f"没能引导本轮：本轮正在停止。{expected}，本轮结束后发出。"
+                )
+                await rig.shot(".notice-text", evidence / f"steer-{state}.png")
+                assert model.prompts == ["first"] and [item.text for item in tab.queue] == [
+                    "wait for next turn"
+                ]
+            await rig.click('[aria-label="取消排队（放回输入框）"]')
+            await rig.wait_for(".queue-strip", 0)
+            tab.controller.transcript.clear_stopping()
+        finally:
+            model.go_all()
+            await rig.finish()
+
+    run(scenario())
+
+
 @pytest.mark.parametrize("backend", ["devin", "factory", "antigravity"])
 @pytest.mark.parametrize("supported", [True, False])
 def test_native_steering_capability_controls_buttons_shortcuts_and_returned_input(

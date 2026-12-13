@@ -16,14 +16,14 @@ from core.prompt.attachment import Overage
 from core.prompt.handoff import carried_attachments
 from core.session.input.delivery import InputRefused
 from core.session.input.messages import DeliveryRejected
-from core.session.state import SessionState
+from core.session.state import SessionState, SteerOutcome
 
 
 @dataclass(frozen=True)
 class SendResult:
     route: str
     consumed: bool = False
-    notice: str = ""
+    notice: SteerOutcome | None = None
     over: Overage | None = None
 
 

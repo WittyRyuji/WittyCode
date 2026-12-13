@@ -114,7 +114,7 @@ class AcpRun(GuardedState):
         if not self.active or watcher is None or not watcher.current:
             return SteerOutcome(False, over=True)
         if not self.can_steer:
-            return SteerOutcome(False, message="当前 ACP 未声明运行中引导能力。")
+            return SteerOutcome(False, reason="steer.unsupported")
         outcome = self.host.steering.submit(
             turn,
             text,

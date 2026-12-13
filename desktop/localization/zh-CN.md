@@ -74,6 +74,13 @@ permission.harness.code.hint: "项目里改文件直接做；运行命令（简�
 permission.harness.full.label: "完全访问"
 permission.harness.full.hint: "什么都不问，也没有沙箱，请只在可信的项目里使用"
 
+steer.unsupported: "这个会话不支持运行中引导"
+steer.not_started: "ACP 尚未开始当前请求"
+steer.empty: "没有内容"
+steer.stopping: "本轮正在停止"
+steer.attachment: "无法发送附件（共 {count} 个）"
+steer.queued: "没能引导本轮：{reason}。已改为排队，本轮结束后发出。"
+steer.waiting: "没能引导本轮：{reason}。这条还在排队，本轮结束后发出。"
 steer.withdraw: "撤回待采纳消息"
 steer.withdrawing: "等待 SDK 确认撤回"
 steer.withdraw_hint: "仅撤回原生 SDK 尚未采纳的这条消息，当前回合继续运行。"

@@ -199,7 +199,7 @@ class HarnessSession(SessionHandle):
                 return SteerOutcome(
                     False,
                     over=self.state is not SessionState.RUNNING,
-                    message="ACP 尚未开始当前请求；引导未发送。",
+                    reason="steer.not_started",
                 )
             return actor.steer(text, attachments, encode=user_item)
         return self.steering.submit(

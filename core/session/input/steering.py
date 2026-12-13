@@ -74,13 +74,15 @@ class LiveSteers:
         if turn is None or turn.status is not TurnStatus.RUNNING:
             return SteerOutcome(False, over=True)
         if not text:
-            return SteerOutcome(False, message="没有内容")
+            return SteerOutcome(False, reason="steer.empty")
         if turn.stopping:
-            return SteerOutcome(False, message="本轮正在停止")
+            return SteerOutcome(False, reason="steer.stopping")
         try:
             item = encode(text, attachments)
-        except ValueError as error:
-            return SteerOutcome(False, message=f"附件无法发送：{error}")
+        except ValueError:
+            return SteerOutcome(
+                False, reason="steer.attachment", params={"count": len(attachments)}
+            )
         block = transcript.add_steer(turn, text, attachments, pending=True, retractable=retractable)
         self.offer(turn, block, item)
         changed()

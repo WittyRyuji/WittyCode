@@ -74,6 +74,13 @@ permission.harness.code.hint: "Edit project files directly; ask before commands 
 permission.harness.full.label: "Full access"
 permission.harness.full.hint: "No confirmation and no sandbox; use only in trusted projects"
 
+steer.unsupported: "this session does not support steering during a turn"
+steer.not_started: "the ACP request has not started yet"
+steer.empty: "there is no content to send"
+steer.stopping: "the current turn is stopping"
+steer.attachment: "could not send the attachments ({count} total)"
+steer.queued: "Could not steer this turn: {reason}. The message was queued and will be sent after this turn."
+steer.waiting: "Could not steer this turn: {reason}. The message is still in the queue and will be sent after this turn."
 steer.withdraw: "Withdraw pending input"
 steer.withdrawing: "Waiting for SDK confirmation"
 steer.withdraw_hint: "Withdraw only this input before the native SDK adopts it; keep the current turn running."

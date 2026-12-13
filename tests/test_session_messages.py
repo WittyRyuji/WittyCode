@@ -179,6 +179,48 @@ def test_an_accepted_native_prompt_is_not_a_retry_draft_after_a_terminal_error()
     assert turn not in queue.unsent
 
 
+def test_steering_reasons_survive_both_queue_paths_without_exception_text():
+    import asyncio
+    from types import SimpleNamespace
+
+    from core.prompt.input import SubmittedInput
+    from core.session.input.steering import LiveSteers
+    from core.session.state import SessionState, SteerOutcome
+    from core.session.turn.record import TurnStatus
+
+    async def scenario():
+        queue = MessageQueue("tab")
+        message = SubmittedInput("question", (text_attachment("note.txt", "sample"),))
+        turn = SimpleNamespace(status=TurnStatus.RUNNING, stopping=False)
+
+        def encode(text, attachments):
+            raise ValueError("private diagnostic。")
+
+        async def steer(text, attachments):
+            return LiveSteers().submit(
+                turn, text, attachments, transcript=None, encode=encode, changed=None
+            )
+
+        for send, expected in [
+            (None, SteerOutcome(False, reason="steer.unsupported")),
+            (steer, SteerOutcome(False, reason="steer.attachment", params={"count": 1})),
+        ]:
+            result = await queue.submit(
+                message,
+                state=lambda: SessionState.RUNNING,
+                prefer_steer=True,
+                steer=send,
+                current=lambda: True,
+            )
+            assert result.route == "queued" and result.notice == expected
+            (item,) = queue
+            receipt = await queue.steer(item.id, send, current=lambda: True)
+            assert receipt.status == "waiting" and receipt.notice == expected
+            assert queue.withdraw(item.id) is item
+
+    asyncio.run(scenario())
+
+
 def test_steering_claim_cannot_be_delivered_twice_or_requeued_after_a_binding_change():
     import asyncio
 

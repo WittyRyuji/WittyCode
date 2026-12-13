@@ -48,10 +48,16 @@ class DeliveryUncertain(RuntimeError):
 Steer = Callable[[str, Sequence[Attachment]], Awaitable[SteerOutcome]]
 
 
+async def _steer(send: Steer | None, text: str, attachments: Sequence[Attachment]) -> SteerOutcome:
+    if send is None:
+        return SteerOutcome(False, reason="steer.unsupported")
+    return await send(text, attachments)
+
+
 @dataclass(frozen=True)
 class Submission:
     route: Literal["queued", "steered", "dispatch"]
-    notice: str = ""
+    notice: SteerOutcome | None = None
 
 
 @dataclass(frozen=True)
@@ -68,7 +74,7 @@ class Delivery:
         "offline",
     ]
     message: QueuedMessage | None = None
-    reason: str = ""
+    notice: SteerOutcome | None = None
 
 
 DraftInput = tuple[str, Sequence[Attachment]]
@@ -191,21 +197,18 @@ class MessageQueue:
         """Order pending turns here. A definitely unaccepted steer can fall back; a lost receipt cannot."""
         if not message.text and not message.attachments:
             raise DeliveryRejected("现在不能发送：没有内容。")
-        notice = ""
+        notice = None
         if state() is SessionState.RUNNING and prefer_steer:
             try:
-                outcome = (
-                    await steer(message.text, message.attachments) if steer is not None else None
-                )
+                outcome = await _steer(steer, message.text, message.attachments)
             except Exception as error:
                 raise DeliveryRejected("引导投递状态不明，请先核对记录，未自动重发。") from error
-            if outcome is not None and outcome.ok:
+            if outcome.ok:
                 return Submission("steered")
             if not current():
                 raise DeliveryRejected("会话绑定已改变，引导未被采纳，未自动重发。")
-            if outcome is None or not outcome.over:
-                reason = outcome.message if outcome is not None else "这个会话不支持"
-                notice = f"没能引导本轮：{reason}。已改为排队，本轮结束后发出。"
+            if not outcome.over:
+                notice = outcome
         now = state()
         if now in (SessionState.OPENING, SessionState.RUNNING) or (
             now is SessionState.READY and (self or self.claiming or notice)
@@ -339,7 +342,7 @@ class MessageQueue:
     async def steer(
         self,
         message_id: str,
-        send: Callable[[str, Sequence[Attachment]], Awaitable[SteerOutcome]] | None,
+        send: Steer | None,
         *,
         current: Callable[[], bool],
     ) -> Delivery:
@@ -354,22 +357,22 @@ class MessageQueue:
         index = self.take(item)
         assert index is not None
         try:
-            result = await send(item.text, item.attachments) if send is not None else None
+            result = await _steer(send, item.text, item.attachments)
         except Exception:
             return Delivery("unknown", item)
         finally:
             self._claim = None
-        if result is not None and result.ok:
+        if result.ok:
             return Delivery("accepted")
         if not current():
             return Delivery("detached", item)
         if self._withdrawal != epoch:
             return Delivery("withdrawn", item)
-        if result is not None and result.over:
+        if result.over:
             self.restore(item, position=0)
             return Delivery("first")
         self.restore(item, position=index)
-        return Delivery("waiting", item, result.message if result is not None else "这个会话不支持")
+        return Delivery("waiting", item, result)
 
     def clear(self) -> None:
         """Discard messages when the session caller explicitly closes them."""

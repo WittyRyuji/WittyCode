@@ -516,15 +516,17 @@ class NativeTurns:
         if turn_active is not None and not turn_active(host.session_id):
             return SteerOutcome(False, over=True)
         if not host.can_steer:
-            return SteerOutcome(False, message="这个会话不支持运行中引导")
+            return SteerOutcome(False, reason="steer.unsupported")
         if not text:
-            return SteerOutcome(False, message="没有内容")
+            return SteerOutcome(False, reason="steer.empty")
         if turn.stopping:
-            return SteerOutcome(False, message="本轮正在停止")
+            return SteerOutcome(False, reason="steer.stopping")
         try:
             items.prompt_blocks(text, attachments, extensions=host.profile.extensions)
-        except ValueError as error:
-            return SteerOutcome(False, message=f"附件无法发送：{error}")
+        except ValueError:
+            return SteerOutcome(
+                False, reason="steer.attachment", params={"count": len(attachments)}
+            )
         context = host.manager.hooks.prompt(
             PromptEvent(host.engine, host.project, text, frozenset(host.recalled))
         )
