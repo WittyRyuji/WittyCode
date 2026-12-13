@@ -811,7 +811,7 @@ def test_a_chatgpt_plan_conversation_moves_to_devin_with_its_earlier_text_and_ba
         plan.script(say("It is four."), say("what is 2+2: It is four."))
         cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
         await until(lambda: meta(events, cid).get("mark") == "ready")
-        assert core.sessions[cid].engine == "chatgpt"
+        assert core.sessions[cid].engine == "wittyharness"
         await core.call("session.send", {"id": cid, "text": "what is 2+2"})
         await until(
             lambda: core.sessions[cid].controller.state is SessionState.READY
@@ -820,7 +820,7 @@ def test_a_chatgpt_plan_conversation_moves_to_devin_with_its_earlier_text_and_ba
         result = await core.call(
             "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
         )
-        assert result == {"ok": True} and core.sessions[cid].engine == "chatgpt"
+        assert result == {"ok": True} and core.sessions[cid].engine == "wittyharness"
         assert len(plan.requests) == 1, "selection does not request a summary"
         await core.call("session.send", {"id": cid, "text": "and 3+3?"})
         await until(
@@ -847,7 +847,7 @@ def test_a_chatgpt_plan_conversation_moves_to_devin_with_its_earlier_text_and_ba
         assert core.sessions[cid].controller.transcript.turns[-1].status.value == "done", (
             "closing the source must not cancel the destination's first turn"
         )
-        assert core.sessions[cid].engine == "chatgpt"
+        assert core.sessions[cid].engine == "wittyharness"
         await core.shutdown()
 
     run(scenario())

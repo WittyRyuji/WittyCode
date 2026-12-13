@@ -16,6 +16,7 @@ from pathlib import Path
 import stat
 import tempfile
 
+from core.provider.sources import OWN_ENGINE
 from core.extension.hooks import PromptContext, PromptEvent
 
 MAX_RULE_BYTES = 32 * 1024
@@ -114,7 +115,7 @@ def global_instructions(root: Path) -> str:
 def prompt_hook(event: PromptEvent, *, root: Path) -> PromptContext | None:
     """Supply current rules to a native engine using only the given profile."""
 
-    if event.engine == "chatgpt":
+    if event.engine == OWN_ENGINE:
         return None
     from core.prompt.instructions import load_agents
 

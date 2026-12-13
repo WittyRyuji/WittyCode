@@ -44,6 +44,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from core.provider.sources import LEGACY_OWN_ENGINE, OWN_ENGINE, runtime_engine
 from core.memory.note_policy import (
     MAX_TITLE,
     MAX_TEXT,
@@ -191,6 +192,17 @@ class Change:
     @property
     def entry(self) -> Entry | None:
         return self.after or self.before
+
+
+def _author_filter(engine: str | None, where: list[str], args: list[str]) -> None:
+    if not engine:
+        return
+    if runtime_engine(engine) == OWN_ENGINE:
+        where.append("e.engine in (?, ?)")
+        args.extend((OWN_ENGINE, LEGACY_OWN_ENGINE))
+    else:
+        where.append("e.engine = ?")
+        args.append(engine)
 
 
 def agent(engine: str, run: str = "") -> dict[str, str]:
@@ -512,6 +524,7 @@ class MemoryStore:
         scope: str = "all",
         limit: int = 5,
         status: str | None = ACTIVE,
+        engine: str | None = None,
     ) -> list[Hit]:
         """Notes matching ``query`` (best first). ``project``: the asker's project (``None``: every project, for the
         application itself); ``scope``: ``all`` | ``global`` | ``project``. No query: the newest notes."""
@@ -530,6 +543,7 @@ class MemoryStore:
         elif project is not None:
             where.append("(e.scope = 'global' or e.pkey = ?)")
             args.append(project_key(project))
+        _author_filter(engine, where, args)
         base = " and ".join(where) or "1"
         db = self._index()
         try:
@@ -595,11 +609,11 @@ class MemoryStore:
             ("scope", scope),
             ("kind", kind),
             ("status", status),
-            ("engine", engine),
         ):
             if value:
                 where.append(f"{column} = ?")
                 args.append(value)
+        _author_filter(engine, where, args)
         if project:
             where.append("pkey = ?")
             args.append(project_key(project))
@@ -608,7 +622,7 @@ class MemoryStore:
             ids = [
                 row[0]
                 for row in db.execute(
-                    f"select id from entries where {' and '.join(where) or '1'} order by updated desc limit ?",
+                    f"select id from entries e where {' and '.join(where) or '1'} order by updated desc limit ?",
                     (*args, limit),
                 )
             ]

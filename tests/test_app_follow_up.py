@@ -942,7 +942,7 @@ def test_a_switch_that_fails_does_not_disturb_the_total(tmp_path):
             await core.call(
                 "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
             )
-        assert core.sessions[cid].engine == "chatgpt", "the conversation stays where it was"
+        assert core.sessions[cid].engine == "wittyharness", "the conversation stays where it was"
         await say_and_wait(core, events, cid, "again")
         await until(lambda: (total_of(events, cid) or {}).get("input") == 1200)
         assert total_of(events, cid)["output"] == 120, "counted once, not twice"

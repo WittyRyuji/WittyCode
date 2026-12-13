@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
 
 
+from core.provider.sources import runtime_engine
 from core.session.state import SessionLimitError, SessionState
 from core.session.view.transcript import Transcript
 from workspace.project import same_folder
@@ -30,7 +31,7 @@ def _same_saved_handle(source: Any, target: Any) -> bool:
         target is not source
         and target.state is SessionState.READY
         and target.session_id == source.session_id
-        and getattr(target, "engine", None) == source.engine
+        and runtime_engine(getattr(target, "engine", "")) == runtime_engine(source.engine)
         and bool(getattr(target, "project", None))
         and same_folder(target.project, source.project)
     )
@@ -311,12 +312,12 @@ class SessionRegistry(Mapping[str, S]):
                     await target.close()
 
     def restoring(self, engine: str, native_id: str | None) -> bool:
-        return (engine, native_id) in self._restores
+        return (runtime_engine(engine), native_id) in self._restores
 
     @contextmanager
     def restore(self, engine: str, native_id: str) -> Iterator[bool]:
         """Reserve a native open, including its unpublished events, until success or cleanup."""
-        key = engine, native_id
+        key = runtime_engine(engine), native_id
         if key in self._restores:
             yield False
             return

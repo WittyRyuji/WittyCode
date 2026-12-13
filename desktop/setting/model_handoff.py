@@ -26,7 +26,7 @@ from core.prompt.input import InvalidInput
 from core.provider.openai.errors import ChatGPTError
 from core.session.record.history import HistoryUnavailable
 from core.session.state import SessionState
-from core.provider.sources import SOURCE_BY_ID
+from core.provider.sources import SOURCE_BY_ENGINE, runtime_engine
 from desktop.localization.messages import message
 from desktop.setting.catalog import OWN_ENGINE
 from desktop.ui.page.viewmodel import carry_choices
@@ -36,9 +36,10 @@ from desktop.ui.service.platform import AppError
 
 
 def engine_label(engine):
+    engine = runtime_engine(engine)
     if engine == OWN_ENGINE:
         return message("engine.wittyharness")
-    source = SOURCE_BY_ID.get(engine)
+    source = SOURCE_BY_ENGINE.get(engine)
     return message(source.label_key if source else "source.unknown")
 
 

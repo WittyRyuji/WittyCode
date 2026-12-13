@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Literal
 
+from core.provider.sources import OWN_ENGINE
 from core.session.binding.live import LiveSession
 from core.session.state import SessionState
 
@@ -47,7 +48,7 @@ class SessionEvents:
         if opened and (
             not sessions.available(source)
             or sessions.restoring(
-                getattr(source, "engine", "chatgpt"), getattr(source, "session_id", None)
+                getattr(source, "engine", OWN_ENGINE), getattr(source, "session_id", None)
             )
             or self._candidates.capture(source)
         ):

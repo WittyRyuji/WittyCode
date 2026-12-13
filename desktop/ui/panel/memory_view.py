@@ -29,6 +29,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from core.provider.sources import runtime_engine
 from core.memory.run_index import RunIndex
 from core.memory.launch import MemoryLaunch
 from core.memory.learn import Learner
@@ -170,11 +171,11 @@ class MemoryBridge:
         scope = str(params.get("scope") or "") or None
         project = str(params.get("project") or "") or None
         kind = str(params.get("kind") or "") or None
-        engine = str(params.get("engine") or "") or None
+        engine = runtime_engine(str(params.get("engine") or "")) or None
         query = str(params.get("query") or "").strip()
         if query:
             hits = self.store.search(
-                query, project=None, scope="all", limit=LIST_LIMIT, status=status
+                query, project=None, scope="all", limit=LIST_LIMIT, status=status, engine=engine
             )
             entries = [hit.entry for hit in hits]
             entries = [
@@ -186,19 +187,6 @@ class MemoryBridge:
                     not project or (e.project and project_path(e.project) == project_path(project))
                 )
             ]
-            if engine:
-                entries = [
-                    e
-                    for e in entries
-                    if (
-                        e.source.get("engine")
-                        if isinstance(e.source, Mapping)
-                        else APP
-                        if e.source == APP
-                        else "user"
-                    )
-                    == engine
-                ]
         else:
             entries = self.store.entries(
                 scope=scope,

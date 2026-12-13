@@ -1,5 +1,5 @@
 import type { ApiProvider, ChatGPTAccount, DevinAccount, Engine, ModelChoice } from "../../types";
-import { backendRegistry, sourceOf } from "../lib/sources.ts";
+import { backendRegistry, runtimeEngine, sourceOf } from "../lib/sources.ts";
 import { t } from "../lib/locale.ts";
 import { baseModelForChoice, engineLabel, engineOfSource, GROK_SUBSCRIPTION_SOURCE, savedPlanSpeed } from "../lib/models.ts"; // (with the extension: check/unit.mjs runs this file in Node)
 import type { MenuItem } from "./ui";
@@ -64,7 +64,7 @@ export function buildModelMenu(i: ModelMenuInput): MenuItem[] {
     description: "在设置「账号与模型」里选择要显示的",
     disabled: true,
   });
-  const foreign = (m: ModelChoice) => i.engine !== undefined && engineOfSource(m.source) !== i.engine;
+  const foreign = (m: ModelChoice) => i.engine !== undefined && engineOfSource(m.source) !== runtimeEngine(i.engine);
   const crossing = (m: ModelChoice) => {
     const to = engineLabel(m.source);
     return i.running ? `本轮结束后才能换到 ${to}` : undefined;

@@ -13,12 +13,13 @@ from __future__ import annotations
 from functools import partial
 from typing import Any
 
+from core.provider.sources import OWN_ENGINE
 from core.importer.workflow import ImportWorkflow
 from core.memory.curator import Curator
 from core.memory.import_target import ImportedNotes
 from core.memory.turn_capture import ExtractionChannels
 from core.provider.acp import side as devin_side
-from core.session import side_request as chatgpt_side
+from core.session import side_request as harness_side
 from core.session.record.import_target import ImportedHistory
 from desktop.ui.panel.import_panel import import_defaults
 from desktop.ui.panel.memory_view import MemoryBridge, explain
@@ -37,7 +38,7 @@ def wire_memory(
     """Give curation the engines that can be asked, and the import wizard its two stores."""
     channels = {}
     if chatgpt is not None:
-        channels["chatgpt"] = lambda _project, prompt: chatgpt_side.ask(chatgpt, prompt)
+        channels[OWN_ENGINE] = lambda _project, prompt: harness_side.ask(chatgpt, prompt)
     if devin is not None:
         channels["devin"] = partial(devin_side.ask, devin)
     extraction = ExtractionChannels(channels)

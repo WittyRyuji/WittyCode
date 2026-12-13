@@ -410,22 +410,39 @@ def test_archived_sessions_their_names_and_the_last_project_survive_the_file_and
     assert len(crowded.archived_sessions) == settings_module.MAX_REMEMBERED_SESSIONS
 
 
+def test_settings_keep_one_runtime_identity_and_a_rollback_readable_wire_value():
+    from desktop.setting.profile import settings_from_dict, settings_to_dict
+
+    raw = {
+        "version": 2,
+        "memory_engines": ["chatgpt", "wittyharness"],
+        "default_model": "chatgpt:base",
+        "chatgpt_autonomy": "ask",
+    }
+    settings = settings_from_dict(raw)
+    assert settings.memory_engines == ["wittyharness"]
+    data = settings_to_dict(settings)
+    assert data["memory_engines"] == ["chatgpt"]
+    assert data["default_model"] == "chatgpt:base" and data["chatgpt_autonomy"] == "ask"
+    assert settings_from_dict(data) == settings
+
+
 def test_the_shared_memory_engines_are_the_ones_there_are():
     from desktop.setting.profile import settings_from_dict
 
     assert settings_from_dict({}).memory_engines == [
         "devin",
-        "chatgpt",
+        "wittyharness",
         "factory",
         "antigravity",
     ], "on for every engine to begin with"
     assert settings_from_dict({"version": 2, "memory_engines": ["chatgpt"]}).memory_engines == [
-        "chatgpt"
+        "wittyharness"
     ], "a choice is kept"
     # a file from before the own loop joined the memory, with every engine then known on: the own loop gets it too
     assert settings_from_dict({"version": 1, "memory_engines": ["devin"]}).memory_engines == [
         "devin",
-        "chatgpt",
+        "wittyharness",
     ]
     # names of engines this version does not have are dropped
     assert settings_from_dict(

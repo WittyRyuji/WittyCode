@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from core.provider.sources import runtime_engine
 from core.session.binding.registry import ResumeError
 from core.session.state import SessionState
 
@@ -29,6 +30,9 @@ class SessionLaunch:
     mode: str | None
     speed: tuple[str, str] | str | None = None
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "engine", runtime_engine(self.engine))
+
 
 class EngineUnavailable(ValueError):
     pass
@@ -36,19 +40,21 @@ class EngineUnavailable(ValueError):
 
 class SessionEngines:
     def __init__(self, engines: Mapping[str, Any]) -> None:
-        self._engines = {name: engine for name, engine in engines.items() if engine is not None}
+        self._engines = {
+            runtime_engine(name): engine for name, engine in engines.items() if engine is not None
+        }
         self._stopped = False
         self._listener: Callable[[Any, str], None] | None = None
         self._opening: set[asyncio.Future[None]] = set()
         self._closing: asyncio.Future | None = None
 
     def get(self, name: str) -> Any:
-        return self._engines.get(name)
+        return self._engines.get(runtime_engine(name))
 
     def require(self, name: str) -> Any:
         engine = self.get(name)
         if engine is None or self._stopped:
-            raise EngineUnavailable(name)
+            raise EngineUnavailable(runtime_engine(name))
         return engine
 
     def listen(self, listener: Callable[[Any, str], None]) -> None:
@@ -70,7 +76,7 @@ class SessionEngines:
             if self._stopped:
                 if controller.state is not SessionState.CLOSED:
                     await controller.close()
-                raise EngineUnavailable(name)
+                raise EngineUnavailable(runtime_engine(name))
             return controller
         finally:
             self._opening.remove(done)

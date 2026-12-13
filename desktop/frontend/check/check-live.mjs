@@ -837,10 +837,10 @@ await page.waitFor("document.querySelectorAll('.mem-engine').length === 4", 2000
 ok("the saved three-engine selection leaves Antigravity off", await js("document.querySelector('.mem-engine .switch[aria-label=\"给 Antigravity\"]')?.getAttribute('aria-checked') === 'false'"));
 await page.click(".mem-engine .switch", 1);
 await waitCalls("settings.set", 13);
-ok("an engine left out is saved as the list of those that stay", isDeepStrictEqual(await lastCall("settings.set"), { key: "memoryEngines", value: ["chatgpt", "factory"] }));
+ok("an engine left out is saved as the list of those that stay", isDeepStrictEqual(await lastCall("settings.set"), { key: "memoryEngines", value: ["wittyharness", "factory"] }));
 await page.click(".mem-engine .switch", 1);
 await waitCalls("settings.set", 14);
-ok("and put back in the order of the engines", isDeepStrictEqual(await lastCall("settings.set"), { key: "memoryEngines", value: ["chatgpt", "devin", "factory"] }));
+ok("and put back in the order of the engines", isDeepStrictEqual(await lastCall("settings.set"), { key: "memoryEngines", value: ["wittyharness", "devin", "factory"] }));
 await page.click('.switch[aria-label="新会话开头带上相关笔记"]');
 await waitCalls("settings.set", 15);
 ok("the switch is about the start of a new conversation, not every message", await js("[...document.querySelectorAll('.settings-body .field')].some((f) => f.querySelector('.field-label')?.textContent === '新会话开头带上相关笔记' && /之后的消息不再带笔记/.test(f.textContent)) && ![...document.querySelectorAll('.settings-body .field')].some((f) => f.textContent.includes('每条消息带上'))"));

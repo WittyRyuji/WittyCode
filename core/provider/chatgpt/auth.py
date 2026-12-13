@@ -67,7 +67,7 @@ class RegistrationStore(Protocol):
     def set_active(self, client_id: str) -> None: ...
 
 
-log = logging.getLogger("desktop.chatgpt")
+log = logging.getLogger(__name__)
 
 ISSUER = "https://auth.openai.com"
 RESOURCE = "https://api.openai.com/v1"

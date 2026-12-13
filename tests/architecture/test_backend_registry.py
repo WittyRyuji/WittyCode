@@ -35,7 +35,7 @@ from desktop.setting import catalog, profile
 
 def test_archive_and_settings_keep_their_runtime_engine_identity():
     assert profile.MEMORY_ENGINES == MEMORY_ENGINES
-    assert tuple(MEMORY_ENGINES) == ("devin", "chatgpt", "factory", "antigravity")
+    assert tuple(MEMORY_ENGINES) == ("devin", "wittyharness", "factory", "antigravity")
     assert catalog.ENGINE_PREFIXES == ENGINE_PREFIXES
     assert catalog.OWN_ENGINE == OWN_ENGINE
     assert all(ROW_PREFIXES[source.engine] == source.row_prefix for source in SOURCES)

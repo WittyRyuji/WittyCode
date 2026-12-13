@@ -10,8 +10,8 @@
 
 Page ids: ChatGPT Plan's models are ``chatgpt:<id>``, Devin's ``devin:<id>``; an API provider's are
 ``api:<providerId>:<model entry id>``. An API provider's model is run by WittyCode's own agent loop (``core/llm``), in the
-engine that also runs the ChatGPT plan's models, under the same id the page uses (``Target("chatgpt", "api:...")``).
-An id of no known form (a model of an engine WittyCode no longer has) leads nowhere: ``Target("chatgpt", "")``.
+engine that also runs the ChatGPT plan's models, under the same id the page uses (``Target("wittyharness", "api:...")``).
+An id of no known form (a model of an engine WittyCode no longer has) leads nowhere: ``Target("wittyharness", "")``.
 Pure: no Qt.
 """
 
@@ -26,6 +26,9 @@ from core.provider.sources import (
     GUARDED,
     OWN_ENGINE,
     SOURCE_BY_ID,
+    SOURCE_BY_ENGINE,
+    runtime_engine,
+    stored_engine,
     backend_for,
     SERVICE_TIER_LABELS,
     speed_model_id,
@@ -108,7 +111,11 @@ class Catalog:
 
     def cache_items(self) -> list[dict[str, Any]]:
         return [
-            {key: value for key, value in item.items() if key != "speedChoices"}
+            {
+                key: stored_engine(value) if key == "engine" else value
+                for key, value in item.items()
+                if key != "speedChoices"
+            }
             for item in self.models
         ]
 
@@ -142,6 +149,8 @@ class Catalog:
                 item["fusionBackend"] = (
                     backend.fusion_backend
                 )  # Older cached rows predate seat capability metadata.
+            if "engine" in item:
+                item["engine"] = runtime_engine(item["engine"])
             catalog.models.append(item)
             catalog._targets[item["id"]] = target
             catalog._page_ids[(target.engine, target.model)] = item["id"]
@@ -170,10 +179,13 @@ class Catalog:
         return Target(OWN_ENGINE, "")
 
     def page_id(self, engine: str, model: str) -> str:
+        engine = runtime_engine(engine)
         found = self._page_ids.get((engine, model))
         if found is not None:
             return found
-        if model.startswith(API_PREFIX) or (engine == OWN_ENGINE and model.startswith(GUARDED)):
+        if model.startswith(API_PREFIX) or (
+            engine == OWN_ENGINE and model.startswith((CHATGPT_PREFIX, *GUARDED))
+        ):
             return model
         return ENGINE_PREFIXES.get(engine, "") + model
 
@@ -188,7 +200,7 @@ class Catalog:
             return found["source"]
         for engine, prefix in ENGINE_PREFIXES.items():
             if page_id.startswith(prefix):
-                return engine
+                return SOURCE_BY_ENGINE[engine].id
         parsed = _split_api_id(page_id)
         return f"{API_PREFIX}{parsed[0]}" if parsed is not None else ""
 
@@ -281,7 +293,7 @@ def build_catalog(
         }
         if not model.supports_images:
             item["noImages"] = True
-        add(item, Target("chatgpt", model.id), model.id)
+        add(item, Target(OWN_ENGINE, model.id), model.id)
         if speed_scope and not model.id.startswith((API_PREFIX, *GUARDED)):
             for tier in getattr(model, "service_tiers", ()):
                 label = SERVICE_TIER_LABELS.get(tier)

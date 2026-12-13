@@ -19,7 +19,13 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from core.provider.sources import MEMORY_ENGINES, SOURCE_BY_ID
+from core.provider.sources import (
+    MEMORY_ENGINES,
+    OWN_ENGINE,
+    SOURCE_BY_ID,
+    runtime_engine,
+    stored_engine,
+)
 from core.session.storage import policy as storage_policy
 from core.fusion import FUSION_SEAT_MODEL_LIMIT, GATES, SeatAffinity, affinity_map, reasoning_map
 from core.limits import (
@@ -56,6 +62,11 @@ to the running turn now. Ctrl+Enter does the other one."""
 SIDEBAR_WIDTH_RANGE = (220, 440)
 CONVERSATION_WIDTH_RANGE = (240, 600)
 INSPECTOR_WIDTH_RANGE = (340, 4000)
+
+
+def selected_memory_engines(values: list) -> list[str]:
+    selected = {runtime_engine(item) for item in values if isinstance(item, str)}
+    return [name for name in MEMORY_ENGINES if name in selected]
 
 
 def valid_inspector_width(value: object) -> bool:
@@ -340,15 +351,15 @@ def settings_from_dict(raw: object) -> AppSettings:
         memory_curate = defaults.memory_curate
     memory_engines = raw.get("memory_engines")
     if isinstance(memory_engines, list):
-        chosen = [name for name in MEMORY_ENGINES if name in memory_engines]
+        chosen = selected_memory_engines(memory_engines)
         version = raw.get("version")
         if (
             (not isinstance(version, int) or version < 2)
-            and "chatgpt" not in chosen
+            and OWN_ENGINE not in chosen
             and "devin" in chosen
         ):
             chosen.append(
-                "chatgpt"
+                OWN_ENGINE
             )  # (a file from before the own loop joined the memory, with every engine then known on)
         memory_engines = chosen
     else:
@@ -693,6 +704,7 @@ def settings_from_dict(raw: object) -> AppSettings:
 
 def settings_to_dict(settings: AppSettings) -> dict[str, Any]:
     data = {"version": SETTINGS_VERSION, **asdict(settings)}
+    data["memory_engines"] = [stored_engine(engine) for engine in settings.memory_engines]
     lights = list(
         dict.fromkeys(
             item for item in data.get("fusion_lights", []) if isinstance(item, str) and item.strip()

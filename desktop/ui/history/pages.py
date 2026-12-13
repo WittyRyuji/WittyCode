@@ -12,6 +12,7 @@ import asyncio
 from collections.abc import Callable
 from functools import partial
 
+from core.provider.sources import OWN_ENGINE
 from core.session.record.history import ConversationHistory, prepend
 from desktop.ui.page.cache import CacheProjectMismatch
 from desktop.ui.page.turn_window import DiskView
@@ -83,7 +84,7 @@ class HistoryPages:
         inspect,
     ) -> DiskView | None:
         """An explicit rebuild may import; a revoked page cannot request an import or publish it."""
-        local = view.engine == "chatgpt" and not self._linked(row)
+        local = view.engine == OWN_ENGINE and not self._linked(row)
         if not local or not await self.prepare_own(view.session_id, view.project):
             try:
                 await asyncio.to_thread(
@@ -104,7 +105,7 @@ class HistoryPages:
             prefix = await asyncio.to_thread(self._history.require_linked, row, view.project)
             if not current():
                 return None
-        if view.engine == "chatgpt":
+        if view.engine == OWN_ENGINE:
             segment = await self._own_turns(view, current)
             if not current():
                 return None

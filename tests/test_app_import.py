@@ -164,6 +164,48 @@ def test_a_confirmed_conversation_is_added_to_its_project_and_the_sidebar_reload
     run(scenario())
 
 
+@pytest.mark.parametrize("legacy", [True, False])
+def test_import_continues_on_the_same_row_with_one_native_plan_request(tmp_path, legacy):
+    from desktop.ui.panel.import_panel import import_defaults
+    from tests.app_support import MODEL, ready_core
+    from tests.fake_responses import say
+    from tests.test_app_commands import say_and_wait
+
+    async def scenario():
+        core, plan, events, _, engine = await ready_core(tmp_path)
+        try:
+            project = tmp_path / "proj"
+            info = conversation("claude:history", project)
+            defaults = import_defaults(core.catalog, core.settings)
+            assert defaults["model"] == MODEL.removeprefix("chatgpt:")
+            if legacy:
+                defaults["model"] = MODEL
+            target = ImportedHistory(engine.sessions, lambda: defaults)
+            receipt = target.add(
+                info,
+                [Message("user", "Original question"), Message("assistant", "Original answer")],
+            )
+            row = "cg:" + receipt.id
+            await core.call("project.refresh", {"id": str(project)})
+            await until(lambda: events.of("sidebar") and row in events.last("sidebar")["sessions"])
+            saved = events.last("sidebar")["sessions"][row]
+            assert saved["engine"] == "wittyharness" and saved["settings"]["model"] == MODEL
+            cid = (await core.call("session.openSaved", {"id": row, "projectId": str(project)}))[
+                "id"
+            ]
+            plan.script(say("Continuing"))
+            await say_and_wait(core, events, cid, "Next question", "Continuing")
+            assert core.sessions[cid].row == row
+            (request,) = plan.requests
+            assert request["model"] == MODEL.removeprefix("chatgpt:")
+            assert "Original answer" in str(request["input"])
+            assert target.contains(info.key) and len(engine.sessions.load(receipt.id).turns) == 2
+        finally:
+            await core.shutdown()
+
+    run(scenario())
+
+
 def test_undo_of_an_import_returns_the_memory_state(tmp_path):
     async def scenario():
         source = FakeSource("claude", memories=[])

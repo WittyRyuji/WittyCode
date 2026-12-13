@@ -3,6 +3,7 @@ import { ArrowUp, ChevronDown, Paperclip, Square } from "lucide-react";
 import type { FollowUp } from "../../protocol";
 import { currentSession, landingProjectId, settingsForModel, useStore } from "../store";
 import { MODES, effortLabel, permissionsFor, reasoningChoices } from "../lib/vocab";
+import { ownEngine } from "../lib/sources";
 import { baseModelForChoice, engineOfSource, findModel, planSpeedChoice, sourceLabel, sourceTag, unavailablePlanSpeed } from "../lib/models";
 import { fusionEffort } from "../lib/fusionReasoning";
 import { CHATGPT_USAGE_URL, chatgptReady } from "../lib/chatgpt";
@@ -49,7 +50,7 @@ function Controls({ values, disabled, fixedModel, fusion, live, onChoose }: { va
   const modelName = model?.label ?? unavailable ?? values.model;
   const billing = model && sourceLabel(model.source, providers);
   // An open session knows its engine even before the model list has arrived.
-  const engine = fusion?.selected ? "chatgpt" : live?.engine ?? engineOfSource(model?.source ?? "chatgpt");
+  const engine = fusion?.selected ? ownEngine() : live?.engine ?? engineOfSource(model?.source ?? "");
   const levels = permissionsFor(engine);
   // No level chosen: the model's own default is what runs.
   const reasoning = values.reasoning || model?.defaultEffort || "";
@@ -317,7 +318,7 @@ export function Composer() {
   const modelSource = findModel(models, values.model)?.source;
   const onPlan = !!session && modelSource === "chatgpt";
 
-  const scene: Scene = { session: !!session, engine: session?.engine ?? engineOfSource(modelSource ?? "chatgpt"), running, plan: values.mode === "spec" };
+  const scene: Scene = { session: !!session, engine: session?.engine ?? engineOfSource(modelSource ?? ""), running, plan: values.mode === "spec" };
   // The skills and commands of the user's come from the files, read again whenever a slash is started (one made a moment ago is there).
   const userSkills = useStore((s) => s.skills);
   const extra = useMemo(() => fromSkills(userSkills), [userSkills]);
@@ -335,7 +336,7 @@ export function Composer() {
     if (command.name === "plan") {
       const on = values.mode !== "spec";
       choose("mode", on ? "spec" : "auto");
-      const own = scene.engine === "chatgpt";
+      const own = scene.engine === ownEngine();
       return say(on ? (own ? "已切到 Plan：模型只读不改，提出完整方案后可选择执行或继续修改。" : "已切到 Plan：模型先出方案，批准后再动手。") : "已回到 Auto：模型直接动手。");
     }
     if (session && command.name === "compact") return void compact(session.id);

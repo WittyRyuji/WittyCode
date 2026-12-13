@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
 
-from core.provider.sources import GROK_PREFIX
+from core.provider.sources import GROK_PREFIX, OWN_ENGINE
 from desktop.ui.page.cache import Cache
 from desktop.setting.catalog import Catalog
 from desktop.ui.page.turn_window import DiskView
@@ -124,7 +124,7 @@ class DisplayIndex:
             if isinstance(model, str) and model not in self.windows:
                 self.learn_window(
                     catalog,
-                    str(snapshot.get("engine") or "chatgpt"),
+                    str(snapshot.get("engine") or OWN_ENGINE),
                     model,
                     str(context.get("model") or ""),
                     context.get("window"),

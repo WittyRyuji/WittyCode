@@ -56,7 +56,7 @@ from core.provider.chatgpt.record import PLAN_SCOPE, AccountRecord
 from core.provider.chatgpt.auth import Endpoints, ChatGPTSignIn, refresh, revoke
 from core.file_lock import try_lock as _try_lock, unlock as _unlock
 
-log = logging.getLogger("desktop.chatgpt")
+log = logging.getLogger(__name__)
 
 REFRESH_MARGIN = 300.0
 """Seconds before expiry at which an access token is renewed."""

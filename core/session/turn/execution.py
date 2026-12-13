@@ -441,7 +441,11 @@ class SubmittedTurn:
                     session.slot.retry_reason = "incomplete run"
         if isinstance(error, InferenceError):
             message = session.manager.failure_message(error)
-            log.warning("a ChatGPT turn failed: %s", error)
+            log.warning(
+                "WittyHarness inference failed (source=%s, status=%s)",
+                session.running_source,
+                error.status if type(error.status) is int else None,
+            )
             if isinstance(error, AuthError) and error.terminal:
                 session.manager.subscription.publish()
         elif isinstance(error, WittyError):
@@ -457,7 +461,7 @@ class SubmittedTurn:
                 else f"附件无法发送：{error}。"
             )
         else:
-            log.error("a ChatGPT turn failed unexpectedly", exc_info=error)
+            log.error("WittyHarness turn failed unexpectedly")
             message = f"出现内部错误：{type(error).__name__}: {error}"
         acp = session.saved.origin.get("fusionAcp")
         if (

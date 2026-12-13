@@ -75,7 +75,7 @@ function DefaultsPage() {
   const s = useStore();
   const model = baseModelForChoice(s.models, s.defaults.model);
   const unavailable = unavailablePlanSpeed(s.models, s.defaults.model);
-  const engine = engineOfSource(model?.source ?? "chatgpt");
+  const engine = engineOfSource(model?.source ?? "");
   const levels = permissionsFor(engine);
   const pick = (field: "reasoning" | "autonomy" | "mode", list: { value: string; label: string; hint?: string }[]): MenuItem[] =>
     list.map((o) => ({ id: o.value, label: o.label, description: o.hint, checked: s.defaults[field] === o.value, onSelect: () => s.setDefault(field, o.value) }));

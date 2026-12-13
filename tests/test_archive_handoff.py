@@ -142,7 +142,7 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
         (archive_root(tmp_path) / archive_io.INDEX_NAME).unlink()
         await core.handoff.change(conv, "chatgpt:gpt-6-luna")
         gpt_second = conv.controller
-        assert gpt_second is not gpt_first and gpt_second.engine == "chatgpt"
+        assert gpt_second is not gpt_first and gpt_second.engine == "wittyharness"
         assert gpt_second.saved.origin[ARCHIVE_ORIGIN] == sid, (
             "the restored binding lands in the checkpointed origin"
         )

@@ -14,6 +14,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
 
+from core.provider.sources import OWN_ENGINE
 from core.session.binding.identity import ROW_PREFIXES, row_id
 from desktop.sidebar import SavedRow, Sidebar
 from workspace.project import folder_key
@@ -98,7 +99,7 @@ class SidebarListings:
             )
             for engine, read in (
                 *feeds,
-                ("chatgpt", self._own if own or any(f for _, f in feeds) else None),
+                (OWN_ENGINE, self._own if own or any(f for _, f in feeds) else None),
             ):
                 if not current():
                     return
@@ -112,12 +113,12 @@ class SidebarListings:
                     rows.extend(
                         row
                         for row in self.sidebar.saved_for(root)
-                        if row.engine == engine and (engine != "chatgpt" or own or row.fusion)
+                        if row.engine == engine and (engine != OWN_ENGINE or own or row.fusion)
                     )
                     continue
                 for item in items:
                     ident = row_id(engine, item.id)
-                    if engine == "chatgpt":
+                    if engine == OWN_ENGINE:
                         if not own and not item.fusion:
                             continue  # A native Fusion seat reads the host archive, not the standalone CLI index.
                         rows.append(

@@ -19,6 +19,12 @@ test("page seed is the Python registry and keeps sources, runtimes and historica
   assert.equal(sourceOf("devin").capabilities.sessionList, "session/list");
   assert.equal(sourceOf("antigravity").capabilities.steering, "undeclared");
   assert.equal(engineOfSource("api:grok-subscription"), engineOfSource("api:custom"));
+  assert.equal(engineOfSource("chatgpt"), "wittyharness");
+  assert.equal(engineOfSource("api:grok-subscription"), "wittyharness");
+  assert.equal(sourceOf("wittyharness"), undefined);
+  assert.equal(runtimeEngineLabel("chatgpt"), "WittyHarness");
+  assert.deepEqual(permissionsFor("chatgpt"), permissionsFor("wittyharness"));
+  assert.equal(engineName("chatgpt"), engineName("wittyharness"));
   assert.equal(engineLabel("chatgpt"), "ChatGPT Plan");
   assert.equal(runtimeEngineLabel(engineOfSource("chatgpt")), "WittyHarness");
   for (const [id, label] of Object.entries({ codex: "Codex", claude: "Claude Code", droid: "Droid" })) assert.equal(engineName(id), label);

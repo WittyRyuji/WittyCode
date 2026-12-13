@@ -6,7 +6,7 @@ import { messageOf } from "../lib/errors";
 import { formatRelative } from "../lib/time";
 import { KINDS, changeVerb, engineName, isUnseen, kindLabel, parseTags, samePath, scopeLabel, sourceLine, whoConversation, whoName } from "../lib/memory";
 import type { MemoryChange, MemoryEntry, MemoryKind, MemoryReview, MemoryReviewItem, MemoryReviewSummary, MemoryScope, MemoryState } from "../../types";
-import { memoryEngines, ownEngine } from "../lib/sources";
+import { memoryEngines, ownEngine, runtimeEngine } from "../lib/sources";
 import type { MemoryFilter, ReviewEdit } from "../../protocol";
 import { Field, Select, Seg, Stack, Switch, TextInput } from "./formkit";
 import { ImportWizard } from "./ImportWizard";
@@ -604,7 +604,7 @@ function Notes({ onImport }: { onImport: () => void }) {
   }, []);
 
   const kindItems: MenuItem[] = [{ id: "all", label: "所有类型" }, ...KINDS.map((k) => ({ id: k.id, label: k.label, description: k.hint }))].map((k) => ({ ...k, checked: kind === k.id, onSelect: () => setKind(k.id as "all" | MemoryKind) }));
-  const present = new Set((data?.entries ?? []).map((e) => (e.source.kind === "agent" ? e.source.engine : e.source.kind === "app" ? "app" : "user")).filter(Boolean));
+  const present = new Set((data?.entries ?? []).map((e) => (e.source.kind === "agent" ? runtimeEngine(e.source.engine) : e.source.kind === "app" ? "app" : "user")).filter(Boolean));
   if (engine !== "all") present.add(engine); // (the chosen one stays in the menu while its notes are all there is)
   const sources: { id: string; label: string }[] = [
     { id: "all", label: "所有来源" },

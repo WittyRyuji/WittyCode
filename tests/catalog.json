@@ -291,8 +291,23 @@
       "cases": []
     },
     "I": {
-      "state": "pending",
-      "cases": []
+      "state": "verified",
+      "cases": [
+        "tests/architecture/test_backend_registry.py",
+        "tests/test_session_engines.py::test_legacy_and_current_keys_share_one_listener_and_one_shutdown",
+        "tests/test_session_registry.py::test_legacy_restore_reservation_covers_only_the_same_wittyharness_row",
+        "tests/test_catalog.py::test_legacy_model_cache_roundtrips_only_the_engine_not_the_billing_source",
+        "tests/test_settings.py::test_settings_keep_one_runtime_identity_and_a_rollback_readable_wire_value",
+        "tests/test_app_memory.py::test_author_filter_reads_both_generations_before_limits_without_resigning",
+        "tests/test_app_cache.py::test_the_window_is_shown_what_was_last_known_before_anything_is_connected",
+        "tests/test_app_import.py::test_import_continues_on_the_same_row_with_one_native_plan_request",
+        "tests/test_archive_handoff.py::test_a_switch_to_native_devin_and_back_keeps_one_logical_archive",
+        "tests/test_app_e2e.py::test_the_conversation_can_move_to_devin_and_back",
+        "tests/test_app_e2e.py::test_importing_from_another_application_previews_what_it_has_before_writing_anything",
+        "tests/test_app_fusion_restart_e2e.py::test_restart_with_l1_review_continues_once_without_redispatch",
+        "desktop/frontend/check/liveReducer.test.mjs",
+        "desktop/frontend/check/backend-registry.test.mjs"
+      ]
     },
     "U": {
       "state": "partial",
@@ -1081,6 +1096,7 @@
     ],
     "tests/test_app_import.py": [
       "test_a_confirmed_conversation_is_added_to_its_project_and_the_sidebar_reloads",
+      "test_import_continues_on_the_same_row_with_one_native_plan_request",
       "test_the_wizard_is_created_with_the_shared_memory",
       "test_the_wizard_reads_the_preview_through_the_core",
       "test_undo_of_an_import_returns_the_memory_state",
@@ -1121,6 +1137,7 @@
       "test_a_settings_file_without_the_memory_keys_gets_the_defaults_and_a_bad_one_too",
       "test_an_agents_note_says_which_conversation_wrote_it_and_can_be_followed_to_it",
       "test_an_own_loop_message_goes_with_the_notes_that_bear_on_it_once_and_the_page_says_so",
+      "test_author_filter_reads_both_generations_before_limits_without_resigning",
       "test_marking_as_seen_never_goes_past_the_newest_change_or_below_nothing",
       "test_nothing_is_added_when_nothing_bears_on_the_message_or_the_recall_is_off",
       "test_other_tools_are_not_taken_for_the_memory",
@@ -1470,7 +1487,8 @@
       "test_an_api_providers_model_is_run_by_the_own_loop_and_its_figures_are_the_users",
       "test_an_id_of_an_engine_this_version_does_not_have_runs_nowhere",
       "test_chatgpt_plan_models_have_their_own_prefix_source_and_engine",
-      "test_devin_models_keep_their_prefix_even_before_the_list_is_there"
+      "test_devin_models_keep_their_prefix_even_before_the_list_is_there",
+      "test_legacy_model_cache_roundtrips_only_the_engine_not_the_billing_source"
     ],
     "tests/test_chatgpt_401_retry.py": [
       "test_401_refreshes_once_and_retries_only_before_any_event"
@@ -1766,6 +1784,7 @@
     "tests/test_chatgpt_session_header.py": [
       "test_a_prefix_summary_keeps_the_session_header_but_a_side_request_has_none",
       "test_session_routing_is_independent_of_the_optional_prompt_cache_key",
+      "test_side_failure_logs_only_the_harness_and_selected_source",
       "test_the_plan_401_retry_keeps_the_session_header",
       "test_the_plan_sends_only_valid_session_header_values",
       "test_two_controller_turns_send_the_same_session_header_unless_disabled"
@@ -4677,6 +4696,7 @@
     "tests/test_session_engines.py": [
       "test_explicit_import_will_not_take_an_existing_native_handle",
       "test_launch_uses_only_the_selected_engine_and_its_options",
+      "test_legacy_and_current_keys_share_one_listener_and_one_shutdown",
       "test_shutdown_revokes_events_and_waits_for_late_handles"
     ],
     "tests/test_session_events.py": [
@@ -4743,6 +4763,7 @@
       "test_cancelling_an_unpublished_open_releases_its_slot",
       "test_close_cannot_cancel_its_own_request_and_releases_even_if_the_view_fails",
       "test_close_revokes_before_cancelling_preparation_and_survives_a_cancelled_client",
+      "test_legacy_restore_reservation_covers_only_the_same_wittyharness_row",
       "test_only_the_requested_live_binding_can_be_resumed_or_inspected",
       "test_opening_time_wait_does_not_follow_a_replacement_to_ready",
       "test_openings_count_pending_slots_and_match_settings_by_transcript",
@@ -4791,6 +4812,7 @@
       "test_save_is_atomic_and_writes_a_version",
       "test_session_limit_bounds_are_inclusive",
       "test_session_pins_sanitize_and_round_trip_with_old_settings",
+      "test_settings_keep_one_runtime_identity_and_a_rollback_readable_wire_value",
       "test_settings_path_resolution",
       "test_settings_to_dict_is_json_serializable",
       "test_the_compaction_threshold_of_the_chatgpt_plan_defaults_to_85_percent_and_is_validated",

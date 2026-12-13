@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from core.provider.sources import OWN_ENGINE
 from core.extension.hooks import PromptContext, PromptEvent, PromptHook
 
 THINK_CHINESE = (
@@ -27,8 +28,6 @@ THINK_CHINESE = (
     "just the first message. Express each update only once in Chinese; do not write an English version first or append a "
     "translation. Keep code, commands, paths and identifiers unchanged. Answer in the language the user writes in."
 )
-OWN_LOOP = "chatgpt"
-"""The engine whose instructions are WittyCode's own: the sentence is in them already."""
 
 
 def rules_for(answer: str = "auto", thinking: str = "", *, legacy_chinese: bool = True) -> str:
@@ -63,7 +62,7 @@ def prompt_hook(
 
     def hook(event: PromptEvent) -> PromptContext | None:
         if (
-            event.engine == OWN_LOOP
+            event.engine == OWN_ENGINE
             or not enabled()
             and answer() == "auto"
             and thinking() in ("", "auto")

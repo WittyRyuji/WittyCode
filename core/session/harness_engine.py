@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from core.memory.launch import MemoryLaunch
     from core.session.conversation import HarnessSession
 
-log = logging.getLogger("desktop.chatgpt")
+log = logging.getLogger(__name__)
 
 APP_NAME = "WittyCode"
 LOGIN_TIMEOUT_SECONDS = 300.0
@@ -186,7 +186,7 @@ class ModelSessionEngine:
             try:
                 callback(controller, kind)
             except Exception:
-                log.exception("chatgpt listener failed")
+                log.exception("WittyHarness listener failed")
 
     def _spawn(self, coroutine: Any) -> asyncio.Task[Any]:
         task = asyncio.ensure_future(coroutine)

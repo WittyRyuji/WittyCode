@@ -1,12 +1,12 @@
 # --------------------------------------------------------------------------
-# Info      :   A saved ChatGPT Plan conversation as the turns the page shows.
+# Info      :   A saved WittyHarness conversation as the turns the page shows.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-11
 # Guide     :   See the module docstring for its contract and its callers.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""A saved ChatGPT Plan conversation as the turns the page shows.
+"""A saved WittyHarness conversation as the turns the page shows.
 
 The saved file holds the Responses items the next request will send (``core.session.record.store``) and, per turn, where it starts and
 how it ended. A turn is rebuilt from the items between its start and the next one: the user message (its text, pictures and

@@ -539,7 +539,7 @@ def test_the_conversation_can_move_to_devin_and_back(tmp_path):
         await rig.send("Return to ChatGPT")
         await rig.wait_for(".block.engine-switch", 2, timeout=15)
         await rig.wait_text(".transcript", "Back on ChatGPT.")
-        assert rig.core.order[0].engine == "chatgpt", "and back on the own loop"
+        assert rig.core.order[0].engine == "wittyharness", "and back on the own loop"
         await rig.finish()
 
     run(scenario())
@@ -1633,7 +1633,7 @@ def test_a_note_is_written_and_the_memory_switched_off_from_the_settings(tmp_pat
         await rig.wait_for(".mem-engine", 4)
         await rig.click(".mem-engine .switch", 1)
         await wait_for(
-            lambda: rig.core.settings.memory_engines == ["chatgpt", "factory", "antigravity"],
+            lambda: rig.core.settings.memory_engines == ["wittyharness", "factory", "antigravity"],
             message="the engine switch to reach the settings",
         )
         await rig.finish()
@@ -1701,14 +1701,14 @@ def test_changing_engine_asks_which_of_the_attachments_go_along(tmp_path):
         assert await rig.texts(".dialog .dialog-btns .btn") == ["取消", "都不带，换过去"]
         await rig.press("Escape")
         await rig.wait_for(".dialog", 0)
-        assert rig.core.order[0].engine == "chatgpt", "cancelling changes nothing"
+        assert rig.core.order[0].engine == "wittyharness", "cancelling changes nothing"
 
         await pick_devin()
         await rig.click(".dialog .carry-list input", names.index("shot.png"))
         await rig.wait_text(".dialog .dialog-btns .btn.primary", "带上选中的 1 个，换过去")
         await rig.click_text(".dialog .btn", "带上选中的 1 个")
         await rig.wait_text(".chip-model .chip-v", "SWE-2")
-        assert rig.core.order[0].engine == "chatgpt" and len(model.requests) == 1
+        assert rig.core.order[0].engine == "wittyharness" and len(model.requests) == 1
         model.next(say("Previous request: read it; response: noted."), hold=False)
         await rig.send("Continue with the selected picture")
         await wait_for(
@@ -2267,7 +2267,7 @@ def test_a_chatgpt_plan_model_can_ask_a_question_mid_turn_and_goes_on_with_the_a
                 await rig.click(".controls .chip", 0)
                 await rig.click_text(".menu-item", "GPT-6.1-Sol")
                 await wait_for(
-                    lambda: rig.core.order[0].controller.engine == "chatgpt",
+                    lambda: rig.core.order[0].controller.engine == "wittyharness",
                     15,
                     "the conversation to move to ChatGPT Plan",
                 )
@@ -2411,7 +2411,7 @@ def test_a_chatgpt_plan_conversation_goes_from_the_model_menu_to_the_answer_and_
                 )
                 await rig.click_text(".menu-item", "GPT-6.1-Sol")
                 await wait_for(
-                    lambda: rig.core.order[0].controller.engine == "chatgpt",
+                    lambda: rig.core.order[0].controller.engine == "wittyharness",
                     15,
                     "the conversation to move to ChatGPT Plan",
                 )

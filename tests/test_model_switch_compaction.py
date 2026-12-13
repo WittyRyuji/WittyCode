@@ -336,7 +336,7 @@ def test_reselecting_source_before_send_does_not_open_an_unused_native_segment(
             )
             source = core.sessions[cid].controller
             turns = list(source.transcript.turns)
-            assert source.engine == "chatgpt" and len(fake.requests) == 1
+            assert source.engine == "wittyharness" and len(fake.requests) == 1
             await choose(core, cid, SOL)
             assert core.sessions[cid].controller is source
             assert source.transcript.turns == turns and not core.sessions[cid].selection.target

@@ -10,13 +10,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 
-from core.provider.sources import OWN_ENGINE, ROW_PREFIXES
+from core.provider.sources import OWN_ENGINE, ROW_PREFIXES, runtime_engine
 
 CHATGPT_ROW_PREFIX = ROW_PREFIXES[OWN_ENGINE]
 
 
 def row_id(engine: str, native: str) -> str:
-    return ROW_PREFIXES[engine] + native
+    return ROW_PREFIXES[runtime_engine(engine)] + native
 
 
 def resolve(links: Mapping[str, str], row: str) -> str:

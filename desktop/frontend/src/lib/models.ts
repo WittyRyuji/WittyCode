@@ -1,5 +1,5 @@
 import type { ApiProvider, Engine, ModelChoice, Session } from "../../types";
-import { ownEngine, runtimeSource, sourceOf } from "./sources.ts";
+import { ownEngine, runtimeEngine, runtimeSource, sourceOf } from "./sources.ts";
 import { t } from "./locale.ts";
 
 /** A model's source and its runtime engine are separate identities. */
@@ -41,7 +41,7 @@ export function unavailablePlanSpeed(models: ModelChoice[], id: string): string 
 
 /** The engine a session runs on: what the live app says, otherwise what its model implies. */
 export function engineOfSession(models: ModelChoice[], s: Pick<Session, "settings" | "engine">): Engine {
-  if (s.engine) return s.engine;
+  if (s.engine) return runtimeEngine(s.engine);
   const m = findModel(models, s.settings.model);
   return m ? engineOfSource(m.source) : ownEngine();
 }

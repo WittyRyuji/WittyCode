@@ -10,7 +10,14 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 
-from core.provider.sources import GUARDED, PREFIXES, SOURCE_BY_ID, native_model, split_speed_model
+from core.provider.sources import (
+    GUARDED,
+    PREFIXES,
+    SOURCE_BY_ENGINE,
+    runtime_engine,
+    native_model,
+    split_speed_model,
+)
 from core.fusion import configured_effort, fusion_light_pool, session_policy
 from core.fusion.errors import WittyFusionError
 from core.session.binding.lifetime import StartRequest
@@ -169,14 +176,14 @@ class ModelMenu:
 
     def _levels_of(self, engine: str) -> tuple[str, ...]:
         """The permission scale of an engine."""
-        source = SOURCE_BY_ID.get(engine)
+        source = SOURCE_BY_ENGINE.get(runtime_engine(engine))
         return source.permissions if source is not None else CHATGPT_PERMISSIONS
 
     def _autonomy_of(self, engine: str) -> str:
         """The permission level new sessions of an engine start with."""
-        source = SOURCE_BY_ID.get(engine)
+        source = SOURCE_BY_ENGINE.get(runtime_engine(engine))
         return (
-            getattr(self.settings, f"{source.engine}_autonomy")
+            getattr(self.settings, f"{source.id}_autonomy")
             if source is not None
             else self.settings.chatgpt_autonomy
         )
@@ -363,7 +370,7 @@ class ModelMenu:
                 settings.factory_autonomy = value
             elif current == "devin" and value in DEVIN_PERMISSIONS:
                 settings.devin_autonomy = value
-            elif current == "chatgpt" and value in CHATGPT_PERMISSIONS:
+            elif current == OWN_ENGINE and value in CHATGPT_PERMISSIONS:
                 settings.chatgpt_autonomy = value
         elif field_name == "mode" and value in ("auto", "spec"):
             settings.mode = value

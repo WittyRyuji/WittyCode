@@ -66,10 +66,10 @@ function fakeBackend(config) {
     enabled: true,
     welcomed: false,
   };
-  const engineOf = (model) => (model.startsWith("devin:") ? "devin" : "chatgpt");
-  const START = { devin: "code", chatgpt: "code" };
+  const engineOf = (model) => (model.startsWith("devin:") ? "devin" : "wittyharness");
+  const START = { devin: "code", wittyharness: "code" };
   const ago = (minutes) => Date.now() - minutes * 60_000;
-  const savedRow = (id, projectId, title, modifiedAt, engine = "chatgpt") => ({
+  const savedRow = (id, projectId, title, modifiedAt, engine = "wittyharness") => ({
     id,
     projectId,
     title,
@@ -126,7 +126,7 @@ function fakeBackend(config) {
     models: [...GW_MODELS],
     providers: [clone(GATEWAY)],
     defaults: { model: "", reasoning: "", autonomy: "code", mode: "auto" },
-    settings: { maxOpen: 4, maxSteps: 80, devinPath: "", hiddenModels: [], theme: "dark", fontScale: "md", sidebarWidth: 300, memoryEnabled: true, memoryRecall: true, memoryCapture: true, memoryCurate: true, memoryEngines: ["devin", "chatgpt", "factory"], compactAuto: true, compactAt: 85, maskAuto: true, maskKeep: 1, maskAt: 50, answerLanguage: "auto", thinkingLanguage: "zh-CN", thinkChinese: true, numberedReply: true, lastProject: "" },
+    settings: { maxOpen: 4, maxSteps: 80, devinPath: "", hiddenModels: [], theme: "dark", fontScale: "md", sidebarWidth: 300, memoryEnabled: true, memoryRecall: true, memoryCapture: true, memoryCurate: true, memoryEngines: ["devin", "wittyharness", "factory"], compactAuto: true, compactAt: 85, maskAuto: true, maskKeep: 1, maskAt: 50, answerLanguage: "auto", thinkingLanguage: "zh-CN", thinkChinese: true, numberedReply: true, lastProject: "" },
     devin: { cli: "found", auth: "checking", enabled: true },
     chatgpt: clone(CHATGPT_OUT),
     rules: {},
@@ -230,7 +230,7 @@ function fakeBackend(config) {
       model,
       engine,
       reasoning: info?.defaultEffort ?? "",
-      autonomy: engine === "chatgpt" && S.defaults.autonomy ? S.defaults.autonomy : START[engine],
+      autonomy: engine === "wittyharness" && S.defaults.autonomy ? S.defaults.autonomy : START[engine],
       mode: "auto",
       mark: "opening",
       title: "新会话",
@@ -321,7 +321,7 @@ function fakeBackend(config) {
     turn.prompts = [];
     c.mark = "ready";
     c.workingLabel = "就绪";
-    c.usage = { input: 1200 * c.sends, output: 340 * c.sends, cacheWrite: c.engine === "chatgpt" ? null : 800, cacheRead: 5000 * c.sends };
+    c.usage = { input: 1200 * c.sends, output: 340 * c.sends, cacheWrite: c.engine === "wittyharness" ? null : 800, cacheRead: 5000 * c.sends };
     c.speed = { tps: 42.3 + c.sends, tokens: 340 * c.sends, seconds: 8, first: 1.2, genTps: 50.1 };
     c.context = { used: 12345, window: c.engine === "devin" ? 262000 : 0, model: c.model, compacted: false };
     if (status === "done") recordActivity(c);
@@ -770,8 +770,8 @@ function fakeBackend(config) {
       const from = modelOf(c.model);
       const to = modelOf(p.value);
       const carried = c.turns.flatMap((t) => t.blocks).filter((b) => b.kind === "user" || (b.kind === "text" && b.markdown)).length;
-      const names = { devin: "Devin", chatgpt: "ChatGPT Plan" };
-      const shownEngine = (m) => (m.source.startsWith("api:") ? "API" : names[engineOf(m.id)]);
+      const names = { devin: "Devin", wittyharness: "WittyHarness" };
+      const shownEngine = (m) => names[engineOf(m.id)];
       Object.assign(c, { engine, model: p.value, reasoning: to.defaultEffort, autonomy: START[engine], usage: null, speed: null, context: { used: null, window: to.window, model: "", compacted: false }, handoff: carried || chosen.length ? { carried, truncated: false, attachments: chosen.length, to: to.label } : null, sent: {} });
       emitSidebar();
       if (carried) {
@@ -856,7 +856,7 @@ function fakeBackend(config) {
       else if (p.key === "memoryRecall" && typeof v === "boolean") s.memoryRecall = v;
       else if (p.key === "memoryCapture" && typeof v === "boolean") s.memoryCapture = v;
       else if (p.key === "memoryCurate" && typeof v === "boolean") s.memoryCurate = v;
-      else if (p.key === "memoryEngines" && Array.isArray(v) && v.every((e) => ["devin", "chatgpt", "factory"].includes(e))) s.memoryEngines = [...new Set(v)];
+      else if (p.key === "memoryEngines" && Array.isArray(v) && v.every((e) => ["devin", "wittyharness", "factory"].includes(e))) s.memoryEngines = [...new Set(v)];
       else if (p.key === "compactAuto" && typeof v === "boolean") s.compactAuto = v;
       else if (p.key === "compactAt" && Number.isInteger(v) && v >= 50 && v <= 95) s.compactAt = v;
       else if (p.key === "maskAuto" && typeof v === "boolean") s.maskAuto = v;
@@ -1084,7 +1084,7 @@ function fakeBackend(config) {
     },
     /** an agent writes a note to the memory, from a conversation (saved row s-saved-1) or from none */
     /** the application wrote a note by itself after a turn (it is in the memory, waiting for the weekly review) */
-    autoNote: (title, text, score = 0.7, engine = "chatgpt", conversation = "整理发布说明") => {
+    autoNote: (title, text, score = 0.7, engine = "wittyharness", conversation = "整理发布说明") => {
       const made = memoryNew({ title, text, scope: "project", project: PROJECT, kind: "convention" }, { kind: "app" });
       M.review.push({ id: made.entry.id, title, text, scope: "project", project: PROJECT, projectName: PROJECT.split(/[\\/]/).pop(), kind: "convention", tags: [], engine, conversation, row: "s-saved-1", why: "用户明确说了", score, explain: ["提交", "中文"], at: Date.now(), suggestKeep: score >= 0.5 });
       emit("memory", memoryState());

@@ -595,7 +595,7 @@ def test_the_shared_memory_is_offered_to_the_model_and_a_note_it_writes_says_who
             (note,) = memory.store.entries(project=None)
             assert (
                 note.title == "Deploy command"
-                and note.source["engine"] == "chatgpt"
+                and note.source["engine"] == "wittyharness"
                 and note.source["run"] == controller.run
             )
             tool = next(iter(tools_of(controller)))

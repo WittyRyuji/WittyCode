@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
+from core.provider.sources import OWN_ENGINE
 from core.session.record.history import HistoryUnavailable
 from core.session.input.delivery import InputRefused
 from core.session.binding.engines import EngineUnavailable
@@ -52,7 +53,7 @@ class CommandBridge:
                 else {
                     "devin": "没有找到 Devin 命令行：先在「设置 → 账号与模型」里安装并登录。",
                     "factory": "这个版本未提供 Factory CLI 兼容。",
-                    "chatgpt": "WittyCode 自己的代理循环在这个版本里不可用。",
+                    OWN_ENGINE: "WittyCode 自己的代理循环在这个版本里不可用。",
                 }.get(str(error), "所选引擎不可用。")
             ) from error
         except (

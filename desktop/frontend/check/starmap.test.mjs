@@ -332,14 +332,14 @@ test("forgotten notes are stars flagged forgotten", () => {
 test("who wrote a note: the user, an engine, another agent, or unknown", () => {
   assert.deepEqual(
     [{ kind: "user" }, { kind: "agent", engine: "chatgpt" }, { kind: "agent", engine: "devin" }, { kind: "agent", engine: "factory" }, { kind: "agent", engine: "cursor" }, { kind: "unknown" }, undefined].map(sourceKey),
-    ["user", "chatgpt", "devin", "factory", "other", "unknown", "unknown"],
+    ["user", "wittyharness", "devin", "factory", "other", "unknown", "unknown"],
   );
 });
 
 test("colours: four hues for the kinds, six for the sources, silver for the branches", () => {
   const kinds = ["preference", "convention", "pitfall", "fact"].map((kind) => starColor({ type: "note", kind, source: "user" }, "kind"));
   assert.equal(new Set(kinds).size, 4);
-  const sources = ["user", "chatgpt", "devin", "factory", "other", "unknown"].map((source) => starColor({ type: "note", kind: "fact", source }, "source"));
+  const sources = ["user", "wittyharness", "devin", "factory", "other", "unknown"].map((source) => starColor({ type: "note", kind: "fact", source }, "source"));
   assert.equal(new Set(sources).size, 6);
   assert.equal(colorKey({ type: "scope", kind: null, source: null }, "kind"), "branch");
   assert.equal(colorKey({ type: "kind", kind: "pitfall", source: null }, "kind"), "k-pitfall", "a kind node in its kind's hue");

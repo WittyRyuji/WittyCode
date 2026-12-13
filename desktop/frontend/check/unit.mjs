@@ -639,7 +639,7 @@ test("the ChatGPT account: what the card says and when the plan may be used", ()
 });
 
 test("a ChatGPT Plan model, session and permission scale are told apart from the others'", () => {
-  assert.equal(engineOfSource("chatgpt"), "chatgpt");
+  assert.equal(engineOfSource("chatgpt"), "wittyharness");
   assert.equal(sourceLabel("chatgpt", []), "ChatGPT Plan");
   assert.equal(sourceTag("chatgpt"), "订阅");
   assert.deepEqual(permissionsFor("chatgpt").map((l) => l.value), ["ask", "code", "full"], "the order of WittyCode's own levels, least to most");
@@ -768,7 +768,7 @@ test("Devin's program path is a setting like the others", () => {
 });
 
 test("a Devin model, session and permission scale are told apart from the own loop's", () => {
-  assert.deepEqual(["devin", "api:x", "chatgpt"].map(engineOfSource), ["devin", "chatgpt", "chatgpt"], "an API provider's models run in the own loop");
+  assert.deepEqual(["devin", "api:x", "chatgpt"].map(engineOfSource), ["devin", "wittyharness", "wittyharness"], "an API provider's models run in the own loop");
   assert.deepEqual(["devin", "chatgpt", "api:x", "api:p1"].map(engineLabel), ["Devin", "ChatGPT Plan", "API", "API"], "to the user they are API, never the plan");
   assert.equal(sourceLabel("devin", []), "Devin");
   assert.equal(sourceLabel("chatgpt", []), "ChatGPT Plan");
@@ -858,12 +858,12 @@ test("Masking old tool results: on, one earlier turn and 50% by default; the set
 
 test("shared memory: switches come with the settings, the badge with app.init and the memory event", () => {
   const empty = emptyLiveData();
-  assert.deepEqual([empty.memoryEnabled, empty.memoryRecall, empty.memoryCapture, empty.memoryCurate, empty.memoryEngines, empty.memory], [true, true, true, true, ["devin", "chatgpt", "factory", "antigravity"], { latest: 0, unseen: 0, seen: 0, pending: 0 }]);
+  assert.deepEqual([empty.memoryEnabled, empty.memoryRecall, empty.memoryCapture, empty.memoryCurate, empty.memoryEngines, empty.memory], [true, true, true, true, ["devin", "wittyharness", "factory", "antigravity"], { latest: 0, unseen: 0, seen: 0, pending: 0 }]);
   const off = { ...SETTINGS, memoryEnabled: false, memoryRecall: false, memoryCapture: false, memoryCurate: false, memoryEngines: ["devin"] };
   const { state } = play(started(), ["settings", { settings: off }]);
   assert.deepEqual([state.memoryEnabled, state.memoryRecall, state.memoryCapture, state.memoryCurate, state.memoryEngines], [false, false, false, false, ["devin"]]);
   const defaults = play(state, ["settings", { settings: SETTINGS }]).state;
-  assert.deepEqual([defaults.memoryEnabled, defaults.memoryRecall, defaults.memoryCapture, defaults.memoryCurate, defaults.memoryEngines], [true, true, true, true, ["devin", "chatgpt", "factory", "antigravity"]], "a settings view without the keys is the default: on, for every engine");
+  assert.deepEqual([defaults.memoryEnabled, defaults.memoryRecall, defaults.memoryCapture, defaults.memoryCurate, defaults.memoryEngines], [true, true, true, true, ["devin", "wittyharness", "factory", "antigravity"]], "a settings view without the keys is the default: on, for every engine");
   const init = applyInit(emptyLiveData(), { ...INIT, memory: { latest: 7, unseen: 2, seen: 5, pending: 3 } });
   assert.deepEqual(init.memory, { latest: 7, unseen: 2, seen: 5, pending: 3 });
   assert.deepEqual(applyInit(emptyLiveData(), { ...INIT, memory: null }).memory, { latest: 0, unseen: 0, seen: 0, pending: 0 }, "an application without memory");

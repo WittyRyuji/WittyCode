@@ -24,7 +24,7 @@ import type {
 } from "../types";
 import type { Events, FollowUp, FusionAffinities, InitResult, SavedRow, SettingsView } from "../protocol";
 import { pinnedOrder } from "./sessionOrder.ts"; // (with the extension: check/unit.mjs runs this file in Node)
-import { memoryEngines } from "../src/lib/sources.ts";
+import { memoryEngines, runtimeEngine } from "../src/lib/sources.ts";
 
 /** The part of the store that Python owns in the live app. */
 export interface LiveData {
@@ -236,6 +236,8 @@ export function newConversation(id: string): Session {
   };
 }
 
+const archivedRow = (row: SavedRow): SavedRow => ({ ...row, engine: runtimeEngine(row.engine) });
+
 export function savedSession(row: SavedRow): Session {
   return {
     id: row.id,
@@ -243,7 +245,7 @@ export function savedSession(row: SavedRow): Session {
     title: row.title,
     modified: row.modified,
     modifiedAt: row.modifiedAt,
-    engine: row.engine,
+    engine: runtimeEngine(row.engine),
     fusion: row.fusion === true,
     pinned: row.pinned === true,
     turns: [],
@@ -288,7 +290,7 @@ export function settingsFields(v: SettingsView): Partial<LiveData> {
     memoryRecall: v.memoryRecall ?? true,
     memoryCapture: v.memoryCapture ?? true,
     memoryCurate: v.memoryCurate ?? true,
-    memoryEngines: v.memoryEngines ?? memoryEngines(),
+    memoryEngines: v.memoryEngines ? [...new Set(v.memoryEngines.map(runtimeEngine))] : memoryEngines(),
     compactAuto: v.compactAuto ?? true,
     compactAt: v.compactAt ?? COMPACT_AT_DEFAULT,
     maskAuto: v.maskAuto ?? true,
@@ -354,7 +356,7 @@ export function applyInit(s: LiveData, init: InitResult): Partial<LiveData> {
     ...withTabs(s, tabs, sessions, select),
     projects,
     pinnedSessionIds: pinnedOrder(projects, sessions, init.pinnedSessionIds),
-    archived: init.archived ?? [],
+    archived: init.archived?.map(archivedRow) ?? [],
     models: init.models,
     defaults: init.defaults,
     devin: init.devin ?? { cli: "missing", auth: "signed-out", enabled: false },
@@ -372,6 +374,7 @@ function onSession(s: LiveData, e: Events["session"]): Partial<LiveData> {
   const before = s.sessions[e.id] ?? newConversation(e.id);
   const { handoff, queued, preparing, ...rest } = e.patch;
   const next: Session = { ...before, ...rest, id: e.id };
+  if (next.engine) next.engine = runtimeEngine(next.engine);
   if (rest.pinned === undefined && s.pinnedSessionIds.includes(e.id)) next.pinned = true; // the strip's declared order already knows this row
   if ("handoff" in e.patch) next.handoff = handoff ?? undefined;
   if ("queued" in e.patch) next.queued = queued && queued.length > 0 ? queued : undefined;
@@ -441,7 +444,7 @@ export function applyEvent(s: LiveData, name: string, payload: unknown): Applied
       const e = payload as Events["sidebar"];
       const projects = mergeProjects(s.projects, e.projects);
       const sessions = withSavedRows(s.sessions, e.sessions);
-      return done({ projects, sessions, pinnedSessionIds: pinnedOrder(projects, sessions, e.pinnedSessionIds), archived: e.archived ?? s.archived });
+      return done({ projects, sessions, pinnedSessionIds: pinnedOrder(projects, sessions, e.pinnedSessionIds), archived: e.archived?.map(archivedRow) ?? s.archived });
     }
     case "models": {
       const e = payload as Events["models"];

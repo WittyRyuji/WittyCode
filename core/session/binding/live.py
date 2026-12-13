@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from core.provider.sources import OWN_ENGINE, runtime_engine
 from core.session.record.history import prepend
 from core.session.goal.goal import GoalRun
 from core.session.binding.identity import row_id
@@ -45,7 +46,7 @@ class LiveSession:
 
     @property
     def engine(self) -> str:
-        return getattr(self.controller, "engine", "chatgpt")
+        return runtime_engine(getattr(self.controller, "engine", OWN_ENGINE))
 
     @property
     def row(self) -> str:

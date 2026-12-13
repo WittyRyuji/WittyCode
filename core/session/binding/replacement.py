@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import nullcontext
 
+from core.provider.sources import runtime_engine
 from core.session.record.history import HistoryUnavailable
 from core.session.binding.identity import row_id
 from core.session.state import SessionState
@@ -49,7 +50,7 @@ class Replacement:
     ):
         self._sessions, self._session, self._source = sessions, session, session.controller
         self._history, self._identity, self._save_candidate = history, identity, save_candidate
-        self._engine, self._model, self._old_row = engine, model, old_row
+        self._engine, self._model, self._old_row = runtime_engine(engine), model, old_row
         self._stored, self._title = session.in_history, title
         self._prior, self._retained = tuple(prior), retained
         self._candidate, self._row, self._staged_ledger = None, "", None
@@ -64,7 +65,7 @@ class Replacement:
             or candidate is self._source
             or not self._sessions.available(candidate)
             or candidate.state is not SessionState.READY
-            or candidate.engine != self._engine
+            or runtime_engine(candidate.engine) != self._engine
             or candidate.model != self._model
             or not isinstance(candidate.session_id, str)
             or not candidate.session_id

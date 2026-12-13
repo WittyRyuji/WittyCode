@@ -53,7 +53,7 @@ from core.session.input.receipt import InputReceipt
 from core.session.record.saved import SavedSession
 from core.session.service import DEFAULT_LEVEL, SessionLifecycle, TurnQuestions
 from core.session.state import PLAN, LiveSettings, SessionState, SteerOutcome
-from core.provider.sources import GUARDED, SOURCE_BY_ID, source_for
+from core.provider.sources import GUARDED, OWN_ENGINE, SOURCE_BY_ID, source_for
 from core.session.input.steering import LiveSteers
 from core.session.record.store import FIRST_PROMPT, SessionStore
 from core.session.meter.token_count import Tokens
@@ -84,7 +84,7 @@ class SessionServices(ModelDirectory, Protocol):
     def _notify(self, controller: HarnessSession, kind: str) -> None: ...
 
 
-log = logging.getLogger("desktop.chatgpt")
+log = logging.getLogger(__name__)
 
 MODES = ("auto", PLAN)
 
@@ -118,7 +118,7 @@ class HarnessSession(SessionHandle):
     """``auto`` | ``spec`` (Plan: ``HarnessTools.plan``). A change reaches the next turn, not the one that runs."""
     saved_settings: LiveSettings | None = None
     expert_usage: Callable[[Tokens], None] | None = None
-    engine: ClassVar[str] = "chatgpt"
+    engine: ClassVar[str] = OWN_ENGINE
     run: str = field(default_factory=new_run)
     """Tells the shared memory which conversation a note comes from (it is in the command of the memory server)."""
     preface: str = ""
@@ -683,12 +683,16 @@ class HarnessSession(SessionHandle):
         turn = self.slot.turn
         return turn if turn is not None and turn.status is TurnStatus.RUNNING else None
 
-    async def _ask_questions(self, call: Call, views: tuple[QuestionView, ...]):
+    @property
+    def running_source(self) -> str:
         model = self.running_model
         source = source_for(model)
         if source is None and self.manager.plan_directory.model_info(model) is not None:
             source = SOURCE_BY_ID["chatgpt"]
-        return await self.questions.question(call, views, source.id if source else "unknown")
+        return source.id if source else "unknown"
+
+    async def _ask_questions(self, call: Call, views: tuple[QuestionView, ...]):
+        return await self.questions.question(call, views, self.running_source)
 
     def answer_permission(self, prompt_id: str, value: str) -> bool:
         return self.approvals.answer_permission(prompt_id, value)

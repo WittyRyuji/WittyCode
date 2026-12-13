@@ -24,6 +24,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from core.provider.sources import OWN_ENGINE
 from core.fusion import CatalogSource, ProfileRefresh
 from desktop.setting.factory_panel import FactoryPanel
 from desktop.setting.antigravity_panel import AntigravityPanel
@@ -126,7 +127,7 @@ class Desktop:
         """Whether the model list holds a model of an API provider: it runs in the same engine as the ChatGPT plan's models, so
         that engine's saved conversations are listed for it even when the plan is switched off."""
         return self.catalog is not None and any(
-            model.get("engine") == "chatgpt" for model in self.catalog.models
+            model.get("engine") == OWN_ENGINE for model in self.catalog.models
         )
 
     async def _devin_path_changed(self) -> None:
@@ -197,7 +198,7 @@ def _wire(
     app.factory = engines.get("factory")
     app.antigravity = engines.get("antigravity")
     app.devin = engines.get("devin")
-    app.chatgpt = engines.get("chatgpt")
+    app.chatgpt = engines.get(OWN_ENGINE)
     app.grok = grok
     app.grok_panel = GrokPanel(grok)
     app.extensions = extensions
@@ -352,7 +353,7 @@ def assemble_desktop(
         platform,
         workspace=workspace,
         menu=menu,
-        title_sources={"chatgpt": harness_title_request, "devin": devin_side.draft_request},
+        title_sources={OWN_ENGINE: harness_title_request, "devin": devin_side.draft_request},
         plan_panel=plan_panel,
         devin_panel=devin_panel,
         factory_panel=FactoryPanel(
@@ -375,7 +376,7 @@ def assemble_desktop(
         experts=getattr(chatgpt, "professors", None)
         or CatalogSource(active_paths(root).professors),
         engines=SessionEngines(
-            {"factory": factory, "devin": devin, "chatgpt": chatgpt, "antigravity": antigravity}
+            {"factory": factory, "devin": devin, OWN_ENGINE: chatgpt, "antigravity": antigravity}
         ),
         providers=providers,
         extensions=ExtensionPanel(

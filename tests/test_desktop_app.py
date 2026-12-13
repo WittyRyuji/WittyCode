@@ -168,7 +168,7 @@ def test_a_new_session_appears_as_a_tab_then_becomes_ready(tmp_path):
         patch = sessions_of(events)[cid]
         assert (
             patch["projectId"] == str(project)
-            and patch["engine"] == "chatgpt"
+            and patch["engine"] == "wittyharness"
             and patch["nativeId"] == core.sessions[cid].controller.session_id
         )
         assert patch["settings"] == {
@@ -373,7 +373,7 @@ def test_the_sidebar_lists_saved_sessions_and_shows_an_open_one_once(tmp_path):
         assert (
             row["title"] == "Newer"
             and row["modified"] == "5 分钟前"
-            and row["engine"] == "chatgpt"
+            and row["engine"] == "wittyharness"
             and row["settings"]["model"] == MODEL
         )
         cid = (
@@ -1016,7 +1016,7 @@ def test_session_choices_do_not_change_the_saved_defaults(tmp_path):
         await until(
             lambda: sessions_of(events).get(cid, {}).get("settings", {}).get("model") == OTHER_MODEL
         )
-        assert core.sessions[cid].engine == "chatgpt", (
+        assert core.sessions[cid].engine == "wittyharness", (
             "a model of the same engine: the same session"
         )
         # Without a session the choice only changes the defaults for new ones.
@@ -1404,9 +1404,9 @@ def test_changing_engine_lists_every_attachment_and_changes_nothing_until_told_w
         ]
         assert not any("reason" in i for i in listed_items.values())
         assert asked["choose"]["limits"] == {"files": 10, "bytes": 20 * 1024 * 1024}
-        assert core.sessions[cid].controller is controller and controller.engine == "chatgpt", (
-            "asking changes nothing"
-        )
+        assert (
+            core.sessions[cid].controller is controller and controller.engine == "wittyharness"
+        ), "asking changes nothing"
 
         for bad in ("yes", 1, "true", [1], {"a": "b"}, True):
             with pytest.raises(AppError, match="不合法"):
@@ -1618,11 +1618,12 @@ def test_a_switch_that_fails_leaves_the_conversation_as_it_was(tmp_path):
         with pytest.raises(AppError):
             await ask_to_switch(core, cid)
         assert (
-            core.sessions[cid].controller is controller and core.sessions[cid].engine == "chatgpt"
+            core.sessions[cid].controller is controller
+            and core.sessions[cid].engine == "wittyharness"
         )
         assert len(controller.transcript.turns) == turns, "no divider was left behind"
         await until(
-            lambda: sessions_of(events)[cid]["engine"] == "chatgpt"
+            lambda: sessions_of(events)[cid]["engine"] == "wittyharness"
             and sessions_of(events)[cid]["settings"]["model"] == MODEL
         )  # (the page is told with the next flush)
         await talk(core, plan, cid, "still here?", "yes")

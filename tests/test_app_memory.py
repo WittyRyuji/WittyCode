@@ -77,7 +77,7 @@ def test_a_new_own_loop_session_is_given_the_memory_server_and_the_note_after_it
         assert server.name == "wittycode-memory" and server.command == sys.executable
         assert args_of(server.args) == {
             "--store": str(memory.root),
-            "--engine": "chatgpt",
+            "--engine": "wittyharness",
             "--project": str((tmp_path / "proj").resolve()),
             "--run": controller.run,
         }
@@ -561,6 +561,42 @@ def test_what_the_store_refuses_is_said_in_the_users_words(tmp_path):
     run(scenario())
 
 
+def test_author_filter_reads_both_generations_before_limits_without_resigning(tmp_path):
+    async def scenario():
+        memory = launch(tmp_path)
+        core, *_ = make_core(tmp_path, memory=memory)
+        try:
+            store = MemoryStore(memory.root)
+            authors = ("chatgpt", "wittyharness", "devin")
+            for stamp, author in enumerate(authors, 1):
+                store.create(
+                    title=author,
+                    text=f"inventory by {author}",
+                    by=agent(author),
+                    scope="global",
+                    now=stamp,
+                )
+            for engine in authors[:2]:
+                assert [e.source["engine"] for e in store.entries(engine=engine, limit=1)] == [
+                    "wittyharness"
+                ]
+                assert (
+                    store.search("inventory", engine=engine, limit=1)[0].entry.source["engine"]
+                    == "wittyharness"
+                )
+                for query in ("", "inventory"):
+                    entries = (await core.call("memory.list", {"engine": engine, "query": query}))[
+                        "entries"
+                    ]
+                    assert {e["title"]: e["source"]["engine"] for e in entries} == {
+                        a: a for a in authors[:2]
+                    }
+        finally:
+            await core.shutdown()
+
+    run(scenario())
+
+
 def test_an_agents_note_says_which_conversation_wrote_it_and_can_be_followed_to_it(tmp_path):
     async def scenario():
         memory = launch(tmp_path)
@@ -622,7 +658,12 @@ def test_the_page_is_told_when_an_agent_writes_and_how_many_notes_it_has_not_see
             init["memory"] == {"latest": 0, "unseen": 0, "seen": 0, "pending": 0}
             and init["settings"]["memoryEnabled"] is True
         )
-        assert init["settings"]["memoryEngines"] == ["devin", "chatgpt", "factory", "antigravity"]
+        assert init["settings"]["memoryEngines"] == [
+            "devin",
+            "wittyharness",
+            "factory",
+            "antigravity",
+        ]
         store = MemoryStore(memory.root)
         store.create(title="By the user", text="The user wrote this.", scope="global", by="user")
         await until(lambda: events.of("memory"), timeout=3)
@@ -662,7 +703,7 @@ def test_the_memory_settings_are_checked(tmp_path):
         view = await core.call(
             "settings.set", {"key": "memoryEngines", "value": ["chatgpt", "nothing", "devin"]}
         )
-        assert view["memoryEngines"] == ["devin", "chatgpt"], (
+        assert view["memoryEngines"] == ["devin", "wittyharness"], (
             "known engines only, in the usual order"
         )
         assert (await core.call("settings.set", {"key": "memoryEnabled", "value": False}))[
@@ -706,18 +747,18 @@ def test_a_settings_file_without_the_memory_keys_gets_the_defaults_and_a_bad_one
 
     assert settings_from_dict({}).memory_enabled is True and settings_from_dict(
         {}
-    ).memory_engines == ["devin", "chatgpt", "factory", "antigravity"]
+    ).memory_engines == ["devin", "wittyharness", "factory", "antigravity"]
     odd = settings_from_dict(
         {"memory_enabled": "yes", "memory_engines": ["chatgpt", "bogus", "chatgpt"]}
     )
-    assert odd.memory_enabled is True and odd.memory_engines == ["chatgpt"]
+    assert odd.memory_enabled is True and odd.memory_engines == ["wittyharness"]
     assert settings_from_dict({"memory_engines": "devin"}).memory_engines == [
         "devin",
-        "chatgpt",
+        "wittyharness",
         "factory",
         "antigravity",
     ]
-    assert settings_from_dict(settings_to_dict(odd)).memory_engines == ["chatgpt"]
+    assert settings_from_dict(settings_to_dict(odd)).memory_engines == ["wittyharness"]
     assert (
         settings_from_dict({}).memory_recall is True
         and settings_from_dict({"memory_recall": "no"}).memory_recall is True

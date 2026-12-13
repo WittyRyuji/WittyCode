@@ -20,6 +20,7 @@ from bisect import bisect_right
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
+from core.provider.sources import OWN_ENGINE, runtime_engine
 from core.session.storage.meter import ArchiveMeter
 from core.session.archive.manifest import ArchiveError
 from core.session.binding.native_handoff import NativeHandoff
@@ -196,7 +197,7 @@ def adopt_archive(
         archive.enter("devin", "devin", new.session_id, handoff=handoff.receipt)
         new._archive, new._archive_sid = archive, sid
         return
-    if new.engine != "chatgpt":
+    if runtime_engine(new.engine) != OWN_ENGINE:
         return
     binding = ArchiveBinding.restore(new.manager, sid, new.session_id)
     new.archive_mirror.adopt(binding)

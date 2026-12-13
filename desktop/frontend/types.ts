@@ -424,7 +424,7 @@ export interface Project {
   sessionIds: string[];
 }
 
-/** Which program runs a session. "chatgpt" is WittyCode's own agent loop: it calls OpenAI with the user's ChatGPT plan
+/** Which program runs a session. "wittyharness" is WittyCode's own agent loop: it calls OpenAI with the user's ChatGPT plan
  *  ("Sign in with ChatGPT") and the user's API providers directly, so its sessions are WittyCode's own files. Devin
  *  (Cognition's `devin acp`, optional) runs the models of a Devin account. Each keeps its own native sessions, and neither
  *  can read the other's context. A conversation can still change engine: WittyCode starts a fresh native session on the
@@ -524,7 +524,7 @@ export interface ChatGPTSavedAccount {
   active: boolean;
 }
 
-/** The ChatGPT plan as an engine (WittyCode's own harness, `desktop/core/chatgpt`). The tokens stay in WittyCode's
+/** The ChatGPT Plan account used by WittyHarness. The tokens stay in WittyCode's
  *  folder; the page only learns who is signed in and whether the plan may be used. */
 export interface ChatGPTAccount {
   /** signed-out; signing-in (the browser is open: also what the page shows right after the click); signed-in */
@@ -538,7 +538,7 @@ export interface ChatGPTAccount {
   enabled: boolean;
   /** the one-time "You're using your ChatGPT plan" note was seen */
   welcomed: boolean;
-  /** false: this build has no ChatGPT Plan engine */
+  /** false: this build has no ChatGPT Plan integration */
   available: boolean;
   /** the backend is waiting for the browser */
   signingIn?: boolean;
@@ -683,7 +683,7 @@ export interface ImportMemory {
   exists: boolean;
 }
 
-/** A conversation of another application that can become a conversation of the ChatGPT plan engine. */
+/** A conversation of another application that can become a WittyHarness conversation. */
 export interface ImportSession {
   key: string;
   app: ImportApp;

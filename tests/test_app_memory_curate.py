@@ -116,7 +116,7 @@ def test_a_turn_leaves_a_note_the_application_wrote_itself_and_the_user_confirms
                 item["why"],
                 item["projectName"],
                 item["suggestKeep"],
-            ) == (entry.id, "chatgpt", "步骤不在代码里", "proj", True)
+            ) == (entry.id, "wittyharness", "步骤不在代码里", "proj", True)
             assert (
                 listed["due"] is False
                 and listed["pending"] == 1

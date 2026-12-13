@@ -1,7 +1,7 @@
 // How the shared memory's notes and changes read on the page. Pure functions (the unit script runs them as they are).
 
 import type { MemoryChange, MemoryEntry, MemoryKind, MemoryWho } from "../../types";
-import { memoryAuthor } from "./sources.ts";
+import { memoryAuthor, runtimeEngine } from "./sources.ts";
 
 export const KINDS: { id: MemoryKind; label: string; hint: string }[] = [
   { id: "preference", label: "偏好", hint: "你喜欢怎样的回答、工具和风格" },
@@ -41,7 +41,7 @@ export const scopeLabel = (entry: Pick<MemoryEntry, "scope" | "projectName">) =>
 export function sourceLine(entry: Pick<MemoryEntry, "source" | "editor" | "rev">): string {
   const wrote = `${named(entry.source)}写入`;
   if (entry.rev <= 1) return wrote;
-  const sameEditor = entry.editor.kind === entry.source.kind && (entry.editor.kind !== "agent" || (entry.source.kind === "agent" && entry.editor.engine === entry.source.engine));
+  const sameEditor = entry.editor.kind === entry.source.kind && (entry.editor.kind !== "agent" || (entry.source.kind === "agent" && runtimeEngine(entry.editor.engine) === runtimeEngine(entry.source.engine)));
   return sameEditor ? wrote : `${wrote}，${named(entry.editor)}改过`;
 }
 

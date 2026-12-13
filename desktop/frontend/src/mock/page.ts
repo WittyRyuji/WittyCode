@@ -20,7 +20,7 @@ import {
 import { MOCK_MEMORY_LATEST, MOCK_PENDING } from "./memory";
 import { readFiles } from "./attachments";
 import { cancelRun, runTurn, settlePrompt } from "./simulator";
-import { engineLabel, engineOfSource, findModel } from "../lib/models";
+import { engineOfSession, engineOfSource, findModel, runtimeEngineLabel } from "../lib/models";
 import { fusionEffort } from "../lib/fusionReasoning";
 import { memoryEngines, sourceOf } from "../lib/sources";
 import { handoffOf } from "../lib/handoff";
@@ -224,7 +224,7 @@ export function previewCommands({ setState: set, getState: get }: StoreApi<Store
         title: s.title,
         modified: s.modified,
         modifiedAt: s.modifiedAt ?? Date.now(),
-        engine: s.engine ?? "chatgpt",
+        engine: engineOfSession(get().models, s),
         pinned: !!s.pinned,
         settings: { ...s.settings, model: "" },
         usage: null,
@@ -411,7 +411,7 @@ export function previewCommands({ setState: set, getState: get }: StoreApi<Store
       if (!model) return;
       if (session.fusion) get().patchSession(id, (s) => ({ ...s, fusion: false }));
       const was = findModel(st.models, session.settings.model);
-      if (engineOfSource(model.source) !== engineOfSource(was?.source ?? "chatgpt")) return switchEngine(get(), id, model, was);
+      if (engineOfSource(model.source) !== engineOfSession(st.models, session)) return switchEngine(get(), id, model, was);
       const { settings, changed } = settingsForModel(st.models, session.settings, value);
       get().patchSession(id, (s) => ({ ...s, settings, context: { ...s.context, model: value, window: model.window } }));
       if (changed.includes("reasoning")) {
@@ -574,8 +574,8 @@ function switchEngine(st: Store<File>, id: string, model: ModelChoice, was: Mode
   const block: SwitchBlock = {
     kind: "switch",
     id: `sw-${++switchCounter}`,
-    from: { model: was?.label ?? session.settings.model, engine: engineLabel(was?.source ?? "chatgpt") },
-    to: { model: model.label, engine: engineLabel(model.source) },
+    from: { model: was?.label ?? session.settings.model, engine: runtimeEngineLabel(engineOfSession(st.models, session)) },
+    to: { model: model.label, engine: runtimeEngineLabel(engine) },
     carried: h.carried,
     total: h.total,
     bytes: h.bytes,
@@ -584,6 +584,7 @@ function switchEngine(st: Store<File>, id: string, model: ModelChoice, was: Mode
   st.patchSession(id, (s) => ({
     ...s,
     settings,
+    engine,
     // Tokens add up over the whole conversation, whatever engine used them; the context window is the new model's own.
     context: { used: null, model: model.id, window: model.window },
     handoff: h.carried > 0 ? { carried: h.carried, truncated: h.truncated, to: model.label } : undefined,
@@ -591,6 +592,6 @@ function switchEngine(st: Store<File>, id: string, model: ModelChoice, was: Mode
   }));
   const level = permissionsFor(engine).find((l) => l.value === settings.autonomy)?.label;
   st.say(
-    `已换到 ${model.label}（${engineLabel(model.source)}）。${h.carried > 0 ? `之前 ${h.carried} 条对话的文字会随下一条消息交给它。` : ""}${changed.includes("autonomy") ? `权限回到「${level}」。` : ""}`,
+    `已换到 ${model.label}（${runtimeEngineLabel(engine)}）。${h.carried > 0 ? `之前 ${h.carried} 条对话的文字会随下一条消息交给它。` : ""}${changed.includes("autonomy") ? `权限回到「${level}」。` : ""}`,
   );
 }

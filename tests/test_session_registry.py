@@ -348,6 +348,17 @@ def test_cancelling_an_unpublished_open_releases_its_slot():
     asyncio.run(scenario())
 
 
+def test_legacy_restore_reservation_covers_only_the_same_wittyharness_row():
+    registry = SessionRegistry()
+    with registry.restore("chatgpt", "one") as first:
+        assert first and registry.restoring("wittyharness", "one")
+        with registry.restore("wittyharness", "one") as second:
+            assert not second
+        assert not registry.restoring("wittyharness", "two")
+        assert not registry.restoring("devin", "one")
+    assert not registry.restoring("chatgpt", "one")
+
+
 def test_restore_reservations_hide_only_the_same_backend_and_native_id_until_cleanup():
     registry = SessionRegistry()
     with pytest.raises(OSError):

@@ -61,6 +61,22 @@ const play = (state, ...events) => {
   return state;
 };
 
+test("legacy engine fields normalize without changing the row, chosen source or historical account", () => {
+  const row = saved("cg:one", P, { settings: { model: "chatgpt:one", autonomy: "ask" } });
+  let s = started({ sessions: { [row.id]: row }, tabs: ["live"], archived: [saved("cg:two", P)],
+    settings: { ...SETTINGS, memoryEngines: ["chatgpt", "devin", "wittyharness"] } });
+  assert.equal(s.sessions[row.id].engine, "wittyharness");
+  assert.equal(s.sessions[row.id].settings.model, "chatgpt:one");
+  assert.equal(s.archived[0].engine, "wittyharness");
+  assert.deepEqual(s.memoryEngines, ["wittyharness", "devin"]);
+  s = play(s, ["session", { id: "live", patch: meta("live") }], ["session", { id: "live", patch: { title: "new" } }]);
+  assert.equal(s.sessions.live.engine, "wittyharness");
+  s = play(s, ["session", { id: "live", patch: { engine: "factory" } }], ["sidebar", { projects: [], sessions: {}, archived: [row] }]);
+  assert.equal(s.sessions.live.engine, "factory");
+  assert.equal(s.archived[0].engine, "wittyharness");
+  assert.equal(row.engine, "chatgpt");
+});
+
 test("app.init selects a restored tab once its open-session details arrive", () => {
   let s = started({ tabs: ["open", "other"] });
   assert.equal(s.currentId, null);

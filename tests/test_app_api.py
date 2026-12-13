@@ -154,13 +154,13 @@ def test_the_providers_models_are_in_the_list_for_the_own_loop_without_any_sign_
             ]
             assert (model["label"], model["engine"], model["window"], model["defaultEffort"]) == (
                 "Deep",
-                "chatgpt",
+                "wittyharness",
                 64_000,
                 "medium",
             )
             assert (
-                core.catalog.target(model["id"]).engine == "chatgpt"
-                and core.catalog.engine_of(model["id"]) == "chatgpt"
+                core.catalog.target(model["id"]).engine == "wittyharness"
+                and core.catalog.engine_of(model["id"]) == "wittyharness"
             )
             assert not [m for m in events.last("models")["models"] if m["source"] == "chatgpt"], (
                 "no ChatGPT plan models: nobody is signed in"
@@ -181,7 +181,7 @@ def test_a_conversation_with_an_api_model_is_asked_at_the_provider(tmp_path, num
             core, _, events, _, _ = await api_core(tmp_path, api)
             await core.call("settings.set", {"key": "numberedReply", "value": numbered_reply})
             cid = await new_session(core, events, tmp_path, api_model_id(events))
-            assert meta(events, cid)["engine"] == "chatgpt"
+            assert meta(events, cid)["engine"] == "wittyharness"
             await core.call("session.send", {"id": cid, "text": "what is 2+2"})
             await until(
                 lambda: meta(events, cid).get("mark") == "ready"
@@ -393,7 +393,7 @@ def test_the_conversation_is_in_the_sidebar_even_when_the_chatgpt_plan_is_switch
             await core.call("session.close", {"id": cid})
             await core.listings.reload(str((tmp_path / "proj").resolve()))
             rows = core.sidebar.saved_for(tmp_path / "proj")
-            assert [row.engine for row in rows] == ["chatgpt"], (
+            assert [row.engine for row in rows] == ["wittyharness"], (
                 "the saved conversation is listed: it belongs to the own loop, not to the plan"
             )
             model = api_model_id(events)

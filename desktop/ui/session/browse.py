@@ -13,6 +13,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from core.provider.sources import runtime_engine
 from core.session.binding.identity import SavedAddress, row_id
 from core.session.state import SessionState
 from core.session.meter.token_count import Tokens
@@ -50,6 +51,9 @@ class BrowseSession:
     state = SessionState.READY
     busy = False
     history_loaded = False
+
+    def __post_init__(self) -> None:
+        self.engine = runtime_engine(self.engine)
 
     @property
     def address(self) -> SavedAddress:

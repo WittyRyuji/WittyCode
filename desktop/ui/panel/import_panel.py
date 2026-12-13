@@ -15,7 +15,7 @@ from typing import Any
 
 from core.importer.workflow import ImportWorkflow
 from desktop.setting.catalog import Catalog
-from core.provider.sources import split_speed_model
+from core.provider.sources import native_model
 from desktop.setting.profile import AppSettings
 from core.session.binding.identity import CHATGPT_ROW_PREFIX
 from desktop.ui.service.platform import AppError
@@ -25,12 +25,11 @@ from workspace.project import Workspace
 def import_defaults(catalog: Catalog, settings: AppSettings) -> dict[str, str]:
     model = settings.default_model
     if model and catalog.source_of(model) == "chatgpt":
-        speed = split_speed_model(model)
-        model = catalog.page_id("chatgpt", speed[0]) if speed else model
+        model = native_model(model)
     else:
         model = next(
             (
-                item["id"]
+                native_model(item["id"])
                 for item in catalog.models
                 if item["source"] == "chatgpt" and not item.get("disabled")
             ),

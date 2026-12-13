@@ -21,7 +21,7 @@ from core.session.checkpoint.codec import decode_turn
 from core.session.record.saved import SavedRow, SavedSession, SavedTurn
 from workspace.project import same_folder
 
-log = logging.getLogger("desktop.chatgpt")
+log = logging.getLogger(__name__)
 
 
 @dataclass

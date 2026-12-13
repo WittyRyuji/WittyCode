@@ -24,6 +24,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from copy import deepcopy
+from core.provider.sources import IMPORT_LABELS, OWN_ENGINE, native_model
 from core.harness.attempt import RunHandle
 from core.harness.permissions import normalize_level
 from core.provider.openai.errors import ChatGPTError
@@ -58,7 +59,7 @@ from core.session.turn.control import RunControl
 from core.session.binding.saved import SavedExecution
 from core.session.input.submission import SessionSubmission
 
-log = logging.getLogger("desktop.chatgpt")
+log = logging.getLogger(__name__)
 DEFAULT_LEVEL = "code"
 """The own loop's permission level when none was chosen (as in ``conversation``)."""
 QUEUE_SECONDS = 180.0
@@ -223,7 +224,7 @@ class SessionLifecycle:
         host = self.host
         host.checkpoints.claim()
         memory = host.manager.memory
-        host.preface = memory.brief_for("chatgpt", host.project) if memory is not None else ""
+        host.preface = memory.brief_for(OWN_ENGINE, host.project) if memory is not None else ""
         # An engine with a session root archives; one without (a bare fake manager) is never even asked to.
         host.archive_mirror.pending = (
             host._fusion_parent is None or "all" in getattr(host._fusion_identity, "tools", ())
@@ -264,12 +265,16 @@ class SessionLifecycle:
         if worker_checkpoint is None or "all" in getattr(host._fusion_identity, "tools", ()):
             host.archive_mirror.reopen()
         host.checkpoints.written = True
-        host.requested_model = saved.model
+        host.requested_model = (
+            native_model(saved.model)
+            if not saved.fusion and saved.origin.get("app") in IMPORT_LABELS
+            else saved.model
+        )
         host.reasoning = saved.reasoning
         host.autonomy = normalize_level(saved.autonomy) or DEFAULT_LEVEL
         host.mode = PLAN if saved.mode == PLAN else "auto"
         host.saved_title = saved.title or host.saved_title
-        host.transcript.model = saved.model or None
+        host.transcript.model = host.requested_model or None
         builder, outputs, registry = (
             host.transcript.history_builder(),
             host._outputs,
@@ -306,7 +311,7 @@ class SessionLifecycle:
             host.transcript.add_notice(saved.plan["warning"])
         if recovered:
             log.warning(
-                "the ChatGPT conversation %s was saved in the middle of a turn (the application closed or crashed); repaired",
+                "the WittyHarness conversation %s was saved in the middle of a turn (the application closed or crashed); repaired",
                 host.session_id,
             )
             writing = asyncio.create_task(
@@ -330,7 +335,7 @@ class SessionLifecycle:
         host = self.host
         memory = host.manager.memory
         host.servers.begin(
-            partial(memory.hosted_server, "chatgpt") if memory is not None else None,
+            partial(memory.hosted_server, OWN_ENGINE) if memory is not None else None,
             getattr(host.manager, "connections", None),
             host.run,
             host.saved.prompt.setdefault("mcp", {}),

@@ -34,7 +34,7 @@ from desktop.setting.profile import (
     SIDEBAR_WIDTH_RANGE,
     CONVERSATION_WIDTH_RANGE,
     LANGUAGES,
-    MEMORY_ENGINES,
+    selected_memory_engines,
     valid_inspector_width,
 )
 from desktop.setting.storage import StorageSettings
@@ -206,7 +206,7 @@ class Preferences:
             and isinstance(value, list)
             and all(isinstance(name, str) for name in value)
         ):
-            s.memory_engines = [name for name in MEMORY_ENGINES if name in value]
+            s.memory_engines = selected_memory_engines(value)
         elif key.startswith("fusion"):
             await fusion_preferences.apply(
                 s, key, value, check_speed=self._check_speed, find_model=self._find_model

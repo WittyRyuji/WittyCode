@@ -1,12 +1,12 @@
 # --------------------------------------------------------------------------
-# Info      :   One small request to the ChatGPT plan that is not part of any conversation…
+# Info      :   One small WittyHarness request that is not part of any conversation…
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-11
 # Guide     :   See the module docstring for its contract and its callers.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""One small request to the ChatGPT plan that is not part of any conversation: nothing is sent to the user's
+"""One small WittyHarness request that is not part of any conversation: nothing is sent to the user's
 conversation, nothing is stored (``store: false``), nothing is left in a list. The memory curator uses it to ask what a
 turn holds that is worth keeping."""
 
@@ -18,6 +18,7 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from core.provider.sources import source_for
 from core.provider.inference import Finished, TextDelta, TextDone, Usage
 from core.prompt.input import user_message
 
@@ -106,6 +107,10 @@ async def ask(
         return text.strip() or None
     except asyncio.CancelledError:
         raise
-    except Exception as error:
-        log.info("the ChatGPT side request failed: %s", error)
+    except Exception:
+        source = source_for(model_id)
+        log.info(
+            "WittyHarness side request failed (source=%s)",
+            source.id if source else ("unknown" if model_id else "chatgpt"),
+        )
         return None

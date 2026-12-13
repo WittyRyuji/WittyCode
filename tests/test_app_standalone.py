@@ -63,7 +63,7 @@ def test_a_conversation_started_without_naming_a_model_is_the_plans_and_gets_an_
             core, events = await fresh_core(tmp_path, fake)
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
             await until(lambda: meta(events, cid).get("mark") == "ready")
-            assert meta(events, cid)["engine"] == "chatgpt"
+            assert meta(events, cid)["engine"] == "wittyharness"
             await core.call("session.send", {"id": cid, "text": "hi"})
             await until(lambda: "Hello from the plan." in answer_of(events, cid))
             await core.shutdown()

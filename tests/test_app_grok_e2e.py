@@ -111,7 +111,7 @@ def test_grok_device_login_model_selection_harness_tools_and_logout(tmp_path, mo
             await rig.wait_text(".chip-reasoning", "XHigh")
             await rig.send("Read sample.txt")
             await rig.wait_text(".text-block", "Grok saw the local file.")
-            assert rig.core.catalog.engine_of(MODEL) == "chatgpt"
+            assert rig.core.catalog.engine_of(MODEL) == "wittyharness"
             assert len(http.inference) == 3  # title, prompt with tools, and tool output
             for method, url, headers, body in http.inference:
                 assert (method, url, headers["Authorization"], body["model"]) == (

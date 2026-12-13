@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, Protocol, TypedDict
 
+from core.provider.sources import runtime_engine, stored_engine
 from core.session.binding.identity import ROW_PREFIXES, resolve
 from desktop.setting.session_rows import display_keys
 from desktop.ui.sidebar.order import move_relative, pin_mirror
@@ -94,7 +95,7 @@ def row_to_cache(row: SavedRow) -> dict[str, Any]:
     return {
         "id": row.id,
         "native": row.native,
-        "engine": row.engine,
+        "engine": stored_engine(row.engine),
         "title": row.title,
         "modified": row.modified.timestamp(),
         "count": row.count,
@@ -109,7 +110,7 @@ def row_from_cache(raw: Any) -> SavedRow | None:
         return SavedRow(
             str(raw["id"]),
             str(raw["native"]),
-            str(raw["engine"]),
+            runtime_engine(str(raw["engine"])),
             str(raw["title"]),
             datetime.fromtimestamp(float(raw["modified"]), timezone.utc),
             int(raw.get("count") or 0),

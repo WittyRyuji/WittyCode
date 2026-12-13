@@ -33,6 +33,7 @@ from typing import Any, BinaryIO
 
 from threading import RLock
 
+from core.provider.sources import runtime_engine, stored_engine
 from core.session.archive import page_ranges
 from core.session.archive.page_ranges import PAGE_SIZE, TurnCursor
 from desktop.ui.page.turn_window import TurnPage
@@ -229,6 +230,8 @@ class Cache:
         path = self.session_path(key)
         if path is None:
             return False
+        if "engine" in data:
+            data = {**data, "engine": stored_engine(data["engine"])}
         turns = data.get("turns")
         if not isinstance(turns, list):
             return self._write(
@@ -296,6 +299,8 @@ class Cache:
             return None
         if not isinstance(data, dict) or data.get("v") != CACHE_VERSION:
             return None
+        if "engine" in data:
+            data["engine"] = runtime_engine(data["engine"])
         return data
 
     def _write(self, path: Path, data: dict[str, Any], *, limit: int | None = None) -> bool:

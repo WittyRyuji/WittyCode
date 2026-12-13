@@ -86,13 +86,13 @@ def test_the_window_is_shown_what_was_last_known_before_anything_is_connected(tm
         init = await again.call("app.init")
         assert (
             set(init["sessions"]) == {f"cg:{native}"}
-            and init["sessions"][f"cg:{native}"]["engine"] == "chatgpt"
+            and init["sessions"][f"cg:{native}"]["engine"] == "wittyharness"
         )
         assert init["projects"][0]["sessionIds"] == [f"cg:{native}"]
         assert MODEL in {m["id"] for m in init["models"]}, (
             "the model list of last time, before the account is asked"
         )
-        assert again.catalog.target(MODEL).engine == "chatgpt"
+        assert again.catalog.target(MODEL).engine == "wittyharness"
         await again.shutdown()
 
     run(scenario())
@@ -203,7 +203,7 @@ def test_a_conversation_is_cached_when_its_turn_has_ended_and_when_it_closes(tmp
         )
         assert (
             saved["project"] == str(proj)
-            and saved["engine"] == "chatgpt"
+            and saved["engine"] == "wittyharness"
             and saved["meta"]["settings"]["model"] == MODEL
         )
         await core.shutdown()

@@ -23,6 +23,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.provider.sources import runtime_engine
+
 log = logging.getLogger(__name__)
 
 
@@ -31,7 +33,7 @@ class PromptEvent:
     """A message about to be sent."""
 
     engine: str
-    """``droid`` | ``codex`` | ``devin``."""
+    """Runtime engine, independent of model or account."""
     project: Path | str
     text: str
     """What the user typed."""
@@ -43,6 +45,9 @@ class PromptEvent:
     internal: bool = False
     """Sent to an internal session (a Fusion expert's delegation), not to one the user is talking with: hooks meant only
     for the user's own messages leave these to their own protocol."""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "engine", runtime_engine(self.engine))
 
 
 @dataclass(frozen=True, slots=True)

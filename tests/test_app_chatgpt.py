@@ -95,9 +95,9 @@ def test_the_chatgpt_plan_models_are_in_the_catalog_under_their_own_prefix(tmp_p
                 400000,
             )
             target = core.catalog.target("chatgpt:gpt-6-luna")
-            assert (target.engine, target.model) == ("chatgpt", "gpt-6-luna")
+            assert (target.engine, target.model) == ("wittyharness", "gpt-6-luna")
             assert (
-                core.catalog.engine_of("chatgpt:gpt-6-luna") == "chatgpt"
+                core.catalog.engine_of("chatgpt:gpt-6-luna") == "wittyharness"
                 and core.catalog.source_of("chatgpt:gpt-6-luna") == "chatgpt"
             )
             await core.shutdown()
@@ -435,7 +435,7 @@ def test_a_chatgpt_plan_session_opens_runs_and_reports_its_settings_and_total(tm
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             cid = await new_chatgpt(core, events, tmp_path)
             conv = core.sessions[cid]
-            assert conv.engine == "chatgpt" and meta(events, cid)["engine"] == "chatgpt"
+            assert conv.engine == "wittyharness" and meta(events, cid)["engine"] == "wittyharness"
             patch = meta(events, cid)
             assert (
                 patch["settings"]["model"] == "chatgpt:gpt-6.1-sol"
@@ -528,7 +528,7 @@ def test_saved_chatgpt_sessions_are_in_the_sidebar_and_open_from_there(tmp_path)
                 == fake.title_answer
             )
             row = events.last("sidebar")["sessions"]["cg:" + session_id]
-            assert row["title"] == fake.title_answer and row["engine"] == "chatgpt"
+            assert row["title"] == fake.title_answer and row["engine"] == "wittyharness"
             again = (
                 await core.call(
                     "session.openSaved",
@@ -541,7 +541,7 @@ def test_saved_chatgpt_sessions_are_in_the_sidebar_and_open_from_there(tmp_path)
             )["id"]
             await until(lambda: meta(events, again).get("mark") == "ready")
             assert (
-                meta(events, again)["engine"] == "chatgpt"
+                meta(events, again)["engine"] == "wittyharness"
                 and meta(events, again)["nativeId"] == session_id
             )
             page = next(p for p in reversed(events.of("turns")) if p["id"] == again)
@@ -749,7 +749,9 @@ def test_the_shared_memory_reaches_a_chatgpt_plan_conversation_when_the_engine_i
     async def scenario():
         from core.memory.launch import MemoryLaunch
 
-        memory = MemoryLaunch(tmp_path / "memory", enabled=lambda engine: engine in ("chatgpt",))
+        memory = MemoryLaunch(
+            tmp_path / "memory", enabled=lambda engine: engine in ("wittyharness",)
+        )
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             args = {"title": "Release steps", "text": "Tag, then push.", "tags": ["release"]}
             fake.script(
@@ -766,11 +768,13 @@ def test_the_shared_memory_reaches_a_chatgpt_plan_conversation_when_the_engine_i
                 and answer_of(events, cid) == "noted"
             )
             (note,) = memory.store.entries(project=None)
-            assert note.title == "Release steps" and note.source["engine"] == "chatgpt"
+            assert note.title == "Release steps" and note.source["engine"] == "wittyharness"
             # the page learns whose note it is: this conversation
             state = await core.call("memory.list", {})
             entry = next(e for e in state["entries"] if e["title"] == "Release steps")
-            assert entry["source"]["kind"] == "agent" and entry["source"]["engine"] == "chatgpt"
+            assert (
+                entry["source"]["kind"] == "agent" and entry["source"]["engine"] == "wittyharness"
+            )
             await core.shutdown()
 
     run(scenario())

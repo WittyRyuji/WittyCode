@@ -5,7 +5,7 @@
 
 import type { Engine, MemoryEntry, MemoryWho } from "../../types";
 import { KINDS, engineName, kindLabel } from "./memory.ts";
-import { memoryEngines, ownEngine } from "./sources.ts";
+import { memoryEngines, ownEngine, runtimeEngine } from "./sources.ts";
 
 export type ColorBy = "kind" | "source";
 export type SourceKey = Engine | "user" | "other" | "unknown";
@@ -217,7 +217,10 @@ export const SOURCES: { id: SourceKey; label: string }[] = [
 export function sourceKey(who: MemoryWho | null | undefined): SourceKey {
   if (!who) return "unknown";
   if (who.kind === "user") return "user";
-  if (who.kind === "agent") return memoryEngines().includes(who.engine) ? who.engine : "other";
+  if (who.kind === "agent") {
+    const engine = runtimeEngine(who.engine);
+    return memoryEngines().includes(engine) ? engine : "other";
+  }
   return "unknown";
 }
 

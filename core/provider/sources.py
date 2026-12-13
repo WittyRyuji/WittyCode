@@ -10,7 +10,18 @@
 
 from dataclasses import dataclass
 
-OWN_ENGINE = "chatgpt"
+OWN_ENGINE = "wittyharness"
+LEGACY_OWN_ENGINE = "chatgpt"
+
+
+def runtime_engine(engine: str) -> str:
+    """Decode an engine field, never a model id, provider, account or archive segment."""
+    return OWN_ENGINE if engine == LEGACY_OWN_ENGINE else engine
+
+
+def stored_engine(engine: str) -> str:
+    """Settings and display indexes remain readable by releases using the old engine key."""
+    return LEGACY_OWN_ENGINE if engine == OWN_ENGINE else engine
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,7 +104,9 @@ SOURCES = (
 SOURCE_BY_ID = {source.id: source for source in SOURCES}
 GROK_PREFIX = SOURCE_BY_ID["grok"].prefix
 ROW_PREFIXES = {source.engine: source.row_prefix for source in SOURCES}
-ENGINE_PREFIXES = {source.engine: source.prefix for source in SOURCES if source.engine == source.id}
+# Plan models have native ids; API and Grok retain the complete page id on the same engine.
+SOURCE_BY_ENGINE = {s.engine: s for s in SOURCES if s.engine != OWN_ENGINE or s.id == "chatgpt"}
+ENGINE_PREFIXES = {engine: source.prefix for engine, source in SOURCE_BY_ENGINE.items()}
 MEMORY_ENGINES = tuple(dict.fromkeys(source.engine for source in SOURCES))
 HISTORICAL_IMPORT_LABELS = {"claude": "Claude Code", "codex": "Codex"}
 IMPORT_LABELS = {
@@ -102,6 +115,7 @@ IMPORT_LABELS = {
 }
 MEMORY_AUTHOR_NAMES = {
     "droid": "Droid",
+    LEGACY_OWN_ENGINE: SOURCE_BY_ENGINE[OWN_ENGINE].memory_author,
     **HISTORICAL_IMPORT_LABELS,
     **{source.engine: source.memory_author for source in SOURCES},
 }
@@ -132,11 +146,11 @@ SERVICE_TIER_LABELS = {"priority": "Fast", "ultrafast": "UltraFast"}
 
 def speed_model_id(native: str, tier: str) -> str:
     """A saved Plan model option, independent of any one account's live catalogue scope."""
-    return f"{SOURCE_BY_ID[OWN_ENGINE].prefix}{native}@{tier}"
+    return f"{ENGINE_PREFIXES[OWN_ENGINE]}{native}@{tier}"
 
 
 def split_speed_model(page_id: str) -> tuple[str, str] | None:
-    prefix = SOURCE_BY_ID[OWN_ENGINE].prefix
+    prefix = ENGINE_PREFIXES[OWN_ENGINE]
     if page_id.startswith(prefix):
         model, _, tier = page_id[len(prefix) :].rpartition("@")
         if model and ":" not in model and "@" not in model and tier in SERVICE_TIER_LABELS:
