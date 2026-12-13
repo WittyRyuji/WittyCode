@@ -7,6 +7,8 @@ import { turnSummary } from "../lib/format";
 import { SUGGESTIONS } from "../lib/vocab";
 import { t } from "../lib/locale";
 import { Markdown } from "./blocks/Markdown";
+import { PathRef } from "./blocks/PathRef";
+import { chatPaths } from "../lib/pathref";
 import { ActivityView, TurnActivity } from "./blocks/Activity";
 import { PermissionCard, QuestionCard } from "./blocks/Prompts";
 import { SentAttachments } from "./Attachments";
@@ -30,7 +32,9 @@ function UserView({ block, sessionId, onCopyMenu }: { block: Extract<Block, { ki
         </button>
       )}
       {block.attachments && <SentAttachments items={block.attachments} />}
-      <div className="body selectable" onContextMenuCapture={onCopyMenu && ((e) => onCopyMenu(e, block.text))}>{block.text}</div>
+      <div className="body selectable" onContextMenuCapture={onCopyMenu && ((e) => onCopyMenu(e, block.text))}>
+        {chatPaths(block.text).map((part, i) => typeof part === "string" ? part : <PathRef key={i} text={part.path} label={part.path} />)}
+      </div>
       {block.handoff && (
         <div className="handoff-note">
           <ArrowRightLeft size={11} /> 附带了之前 {block.handoff.carried} 条对话的文字{block.handoff.truncated ? "（节选）" : ""}
@@ -69,7 +73,7 @@ const BlockView = memo(function BlockView({ block, running, sessionId, inlineMed
     case "text":
       return block.markdown ? (
         <div className="block text-block" onContextMenuCapture={onCopyMenu && ((e) => onCopyMenu(e, block.markdown))}>
-          <Markdown source={block.markdown} streaming={block.streaming} mediaSessionId={inlineMedia ? sessionId : undefined} />
+          <Markdown chat source={block.markdown} streaming={block.streaming} mediaSessionId={inlineMedia ? sessionId : undefined} />
         </div>
       ) : null;
     case "activity":

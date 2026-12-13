@@ -23,7 +23,7 @@
 .fp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* a path in the conversation: code (a bare path) or a link (a path with words of its own) that can be clicked */
-.text .pathref { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+:is(.text, .user .body) .pathref { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 .text code.pathref { text-decoration-style: dotted; }
 .text .pathref:hover, .text .pathref:focus-visible { text-decoration-style: solid; outline: none; }
 .text code.pathref:hover, .text code.pathref:focus-visible { background: var(--hover); }

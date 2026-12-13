@@ -322,8 +322,15 @@
       ]
     },
     "U1": {
-      "state": "pending",
-      "cases": []
+      "state": "verified",
+      "cases": [
+        "desktop/frontend/check/chat-paths.test.mjs",
+        "tests/test_app_inline_media_e2e.py::test_chat_paths_open_the_named_lines_and_reopen_without_resending",
+        "tests/test_app_e2e.py::test_a_file_the_answer_names_opens_in_the_side_panel_with_the_default_program_or_by_the_menu",
+        "tests/test_app_chat_copy_e2e.py",
+        "tests/test_app_web_preview_e2e.py",
+        "tests/test_app_inline_media_e2e.py"
+      ]
     },
     "U2": {
       "state": "pending",
@@ -356,6 +363,9 @@
       "script"
     ],
     "desktop/frontend/check/backend-registry.test.mjs": [
+      "script"
+    ],
+    "desktop/frontend/check/chat-paths.test.mjs": [
       "script"
     ],
     "desktop/frontend/check/check-agents-team.mjs": [
@@ -1115,6 +1125,7 @@
     ],
     "tests/test_app_inline_media_e2e.py": [
       "test_broken_video_reports_the_fallback_and_aac_controls_use_the_native_player",
+      "test_chat_paths_open_the_named_lines_and_reopen_without_resending",
       "test_gif_is_a_centered_still_until_started_then_removes_play_button",
       "test_inline_images_and_missing_refs_use_the_message_project",
       "test_inline_mp4_plays_pauses_seeks_and_releases_its_decoder",

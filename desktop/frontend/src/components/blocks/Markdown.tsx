@@ -1,8 +1,6 @@
 import { createContext, memo, useContext, useMemo, useState, type ReactElement } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import { findAndReplace } from "mdast-util-find-and-replace";
+import { chatPlugins, plugins, streamingPlugins } from "../../lib/chatMarkdown";
 import { Check, Copy } from "lucide-react";
 import { highlight, LANGUAGE_LABEL } from "../../lib/highlight";
 import { inlineMediaTarget, localVideoLink } from "../../lib/inlineMedia";
@@ -38,15 +36,7 @@ export const CodeBlock = memo(function CodeBlock({ code, language }: { code: str
 });
 
 const MediaSession = createContext<string | undefined>(undefined);
-// GFM recognizes ordinary websites, but not a developer's bare localhost:port address.
-const loopbackLinks = () => (tree: Parameters<typeof findAndReplace>[0]) => {
-  const address = /(?<![\w@./:-])(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\]):\d+(?:[/?#][^\s<>"'`()，。；！？]*)?/gi;
-  findAndReplace(tree, [address, (text: string) => {
-    const url = webAddress(text);
-    return url ? { type: "link", url, children: [{ type: "text", value: text }] } : false;
-  }], { ignore: ["link", "linkReference"] });
-};
-const plugins = [remarkGfm, remarkMath, loopbackLinks];
+
 function markdownUrl(url: string): string {
   if (/^(?:file:|[a-z]:[\\/])/i.test(url) && /\.html?$/i.test(localTarget(url) ?? "")) return url;
   return webAddress(url) ?? defaultUrlTransform(url);
@@ -60,6 +50,10 @@ const components: Components = {
     if (/\bmath-display\b/.test(props.className ?? "")) return <MathFormula tex={code} display />;
     const language = /language-([\w+-]+)/.exec(props.className ?? "")?.[1] ?? "";
     return <CodeBlock code={code} language={language} />;
+  },
+  span({ node: _node, className, children, ...props }) {
+    if (className === "chat-path" && typeof children === "string") return <PathRef text={children} label={children} />;
+    return <span {...props} className={className}>{children}</span>;
   },
   table({ children }) {
     return <div className="table-wrap"><table>{children}</table></div>;
@@ -98,14 +92,15 @@ const components: Components = {
 };
 
 /** Assistant text. Raw HTML in the markdown is never rendered; only finished blocks opt in to local media. */
-export const Markdown = memo(function Markdown({ source, streaming, mediaSessionId }: {
-  source: string; streaming?: boolean; mediaSessionId?: string;
+export const Markdown = memo(function Markdown({ source, streaming, mediaSessionId, chat }: {
+  source: string; streaming?: boolean; mediaSessionId?: string; chat?: boolean;
 }) {
   const prepared = useMemo(() => normalizeMathSource(source), [source]);
+  const remarkPlugins = !chat ? plugins : streaming ? streamingPlugins : chatPlugins;
   return (
     <MediaSession.Provider value={streaming ? undefined : mediaSessionId}>
       <div className={`text selectable${streaming ? " streaming" : ""}`}>
-        <ReactMarkdown remarkPlugins={plugins} components={components} urlTransform={markdownUrl}>{prepared}</ReactMarkdown>
+        <ReactMarkdown remarkPlugins={remarkPlugins} components={components} urlTransform={markdownUrl}>{prepared}</ReactMarkdown>
       </div>
     </MediaSession.Provider>
   );

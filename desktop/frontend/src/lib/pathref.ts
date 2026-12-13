@@ -14,7 +14,7 @@ const BARE = new Set(
 /** Files that are only an extension: `.gitignore`, `.env`. */
 const DOTFILES = new Set("gitignore gitattributes gitmodules env editorconfig npmrc prettierrc eslintrc dockerignore".split(" "));
 
-const NAME = /^[\p{L}\p{N}_.\-@+~ ()[\]]+$/u;
+const NAME = /^[\p{L}\p{N}_.\-@+~ ()（）[\]]+$/u;
 const SUFFIX = /:(\d+)(?:-(\d+))?(?::\d+)?$/;
 
 export interface Ref {
@@ -46,6 +46,46 @@ export function parsePathRef(text: string): Ref | null {
 }
 
 export const looksLikePath = (text: string): boolean => parsePathRef(text) !== null;
+
+// Keep a whole token together: in particular never retry the tail of an address, a command or an expression.
+const LITERAL = /(?<ticks>`+)[\s\S]*?\k<ticks>|!?\[[^\]\n]*\](?:\([^\n)]*\)|\[[^\]\n]*\])/;
+const ADDRESS = /(?:\w+:\/\/|\/\/|www\.|(?:localhost|127\.0\.0\.1|\[::1\]):\d+)[^\s<>"'`，。；！？、：“”‘’《》【】（）]*/;
+const QUOTED = /["“'‘](?<quoted>(?:[A-Za-z]:[\\/]|\/)[^"”'’\n]+)["”'’]/;
+const TOKEN = /(?:[^\s,;!<>"'`，。；！？、：“”‘’《》【】（）]|（[^（）\s]*）(?=[.\w\\/]))+/;
+const WORD = new RegExp(`(?<skip>${LITERAL.source}|${ADDRESS.source})|${QUOTED.source}|${TOKEN.source}`, "giu");
+
+function balanced(path: string): boolean {
+  const closes: string[] = [];
+  for (const ch of path) {
+    if (ch === "(" || ch === "[") closes.push(ch === "(" ? ")" : "]");
+    else if ((ch === ")" || ch === "]") && closes.pop() !== ch) return false;
+  }
+  return !closes.length;
+}
+
+/** Plain chat text, after Markdown parsing for the assistant. Concatenating the parts recovers the input verbatim. */
+export function chatPaths(text: string, streaming = false): (string | { path: string })[] {
+  const parts: (string | { path: string })[] = [];
+  let start = 0;
+  for (const { 0: word, groups, index } of text.matchAll(WORD)) {
+    if (groups?.skip) continue;
+    const quoted = groups?.quoted;
+    let path = quoted ?? word.replace(/[.:]$/, "");
+    if (streaming && !quoted && index + word.length === text.length && !word.endsWith(")")) continue;
+    let at = index + (quoted ? 1 : 0);
+    while ((path.startsWith("(") && path.endsWith(")")) || (path.startsWith("[") && path.endsWith("]"))) {
+      path = path.slice(1, -1);
+      at++;
+    }
+    if (/^(?:[\\/]{2}|www\.|localhost\/|[^\\/]+@[^\\/]+$)/i.test(path)) continue;
+    if (!looksLikePath(path) || !balanced(path)) continue;
+    if (start < at) parts.push(text.slice(start, at));
+    parts.push({ path });
+    start = at + path.length;
+  }
+  if (start < text.length) parts.push(text.slice(start));
+  return parts;
+}
 
 /** Only HTTP(S) addresses (including an unprefixed loopback host and port) belong in the web inspector. */
 export function webAddress(text?: string): string | null {

@@ -54,6 +54,94 @@ async def natural_width(rig: Rig, selector: str, width: int) -> None:
     )
 
 
+def test_chat_paths_open_the_named_lines_and_reopen_without_resending(tmp_path, monkeypatch):
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        try:
+            calls = record_file_calls(rig, monkeypatch)
+            folder = rig.project / "docs"
+            folder.mkdir()
+            (folder / "笔记(1).md").write_text(
+                "# Note\n\nsee docs/plain.txt\n\nend", encoding="utf-8"
+            )
+            (folder / "plain.txt").write_text(
+                "project file\nsecond\nthird\nfourth", encoding="utf-8"
+            )
+            prompt = "请核对（docs/笔记(1).md:3），保留 **原文** [literal](docs/other.txt)"
+            answer = (
+                "参看 [旧链接](docs/plain.txt:4) 和 `docs/笔记(1).md`，"
+                "网址 https://example.test/docs/plain.txt 与 localhost:3000/file.py ，范围：docs/plain.txt:2-3"
+            )
+            model = await new_conversation(rig)
+            events = say(answer, chunks=1)
+            i = next(i for i, e in enumerate(events) if e["type"] == "response.output_text.delta")
+            events[i : i + 1] = [
+                dict(events[i], delta=answer[:-2]),
+                ("hold", "range"),
+                dict(events[i], delta="-3"),
+            ]
+            model.next(events, hold=False)
+            await rig.send(prompt)
+            await rig.wait_text(".text-block .streaming", "plain.txt:2")
+            assert await rig.texts(".text-block .pathref") == ["旧链接", "docs/笔记(1).md"]
+            rig.plan.release("range")
+            await rig.wait_text(".statusbar .st-left", "就绪")
+            for reopened in (False, True):
+                if reopened:
+                    await rig.click(".tab-x")
+                    await rig.wait_for(".tab", 0)
+                    await rig.wait_for(".srow:not(.open)", 1)
+                    await rig.click(".srow")
+                await rig.wait_for(".text-block .pathref", 3)
+                assert model.prompts == [prompt]
+                assert await rig.text(".user .body") == prompt
+                assert await rig.texts(".user .pathref") == ["docs/笔记(1).md:3"]
+                assert await rig.texts(".text-block .pathref") == [
+                    "旧链接",
+                    "docs/笔记(1).md",
+                    "docs/plain.txt:2-3",
+                ]
+                assert await rig.texts(".text-block a[data-web-preview]") == [
+                    "https://example.test/docs/plain.txt",
+                    "localhost:3000/file.py",
+                ]
+                assert not calls
+                await rig.click(".user .pathref")
+                await rig.wait_text(".fp-facts", "第 3 行")
+                assert await rig.text(".fp-name") == "笔记(1).md"
+                assert await rig.js("document.querySelector('.fp-mark').style.top") == "48px"
+                await rig.click(".text-block .pathref", 1)
+                await rig.wait_text(".fp-doc", "see docs/plain.txt")
+                assert not await rig.exists(".fp-doc .pathref")
+                await rig.click(".text-block .pathref", 0)
+                await rig.wait_text(".fp-facts", "第 4 行")
+                assert await rig.text(".fp-name") == "plain.txt"
+                assert await rig.js("document.querySelector('.fp-mark').style.top") == "68px"
+                await rig.click(".text-block .pathref", 2)
+                await rig.wait_text(".fp-facts", "第 2–3 行")
+                assert "project file" in await rig.text(".fp-text")
+                assert await rig.js("document.querySelector('.fp-mark').style.height") == "40px"
+                assert await rig.js("document.querySelector('.fp-mark').style.top") == "28px"
+                assert [(m, p["path"]) for m, p in calls] == [
+                    ("files.read", ref)
+                    for ref in (
+                        "docs/笔记(1).md:3",
+                        "docs/笔记(1).md",
+                        "docs/plain.txt:4",
+                        "docs/plain.txt:2-3",
+                    )
+                ]
+                calls.clear()
+                if reopened and (evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE")):
+                    await rig.shot(".turn", Path(evidence) / "chat-paths.png")
+                    await rig.shot(".fp-rows", Path(evidence) / "chat-path-range.png")
+        finally:
+            rig.plan.release("range")
+            await rig.finish()
+
+    run(scenario())
+
+
 def test_inline_images_and_missing_refs_use_the_message_project(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
