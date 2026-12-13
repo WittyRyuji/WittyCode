@@ -104,7 +104,7 @@ class Endpoints:
                 return reply
         if method == "session/request_permission":
             return CANCELLED
-        raise ACPRpcError(-32601, f"no open WittyCode session for {method}")
+        raise ACPRpcError(-32601, "No open session", backend=client.backend)
 
 
 class SessionManager(Protocol):
@@ -269,7 +269,10 @@ class NativeLifecycle:
             host.manager.set_new_draft(session_id, True)
             host.manager.endpoints.attach(host)
             options = await host.selection.configure(
-                client, session_id, result.get("configOptions"), host.transcript.add_notice
+                client,
+                session_id,
+                result.get("configOptions"),
+                lambda error: host.transcript.add_notice(host.describe_error(error)),
             )
             host._learn(options, adopt=True)
         except asyncio.CancelledError:
@@ -501,10 +504,6 @@ class NativeLifecycle:
                 mode=mode,
                 on_model=host._selected_model,
             )
-        except ValueError as error:
-            host.transcript.add_notice(f"设置更新失败：{error}")
-            host.changed()
-            return False
         except ACPProcessError as error:
             self.lost(error)
             return False

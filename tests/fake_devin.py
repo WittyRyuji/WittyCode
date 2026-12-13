@@ -524,6 +524,8 @@ class Fake:
         text = texts[0] if texts else ""
         self.state["counter"] += 1
         message_id = f"msg-{self.state['counter']}"
+        if "[reject]" in text and not is_title_prompt(text):
+            raise RpcError(-32602, "Rejected before dispatch")
         if "[fail]" in text and not is_title_prompt(text):
             raise RpcError(-32000, "Insufficient credits")
         turn = self.running.get(sid)

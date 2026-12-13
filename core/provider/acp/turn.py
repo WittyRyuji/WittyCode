@@ -50,6 +50,13 @@ STOP_NOTES = {
 }
 
 
+def prepare_prompt(text, attachments, *, extensions, backend):
+    try:
+        return items.prompt_blocks(text, attachments, extensions=extensions)
+    except ValueError as error:
+        raise ACPError("acp.prompt.attachment", backend=backend, sent="no") from error
+
+
 class PromptRequest:
     """One cancellable RPC, distinct from SDK admission and from the native turn."""
 
@@ -105,8 +112,9 @@ class PromptRequest:
 
 class PromptDelivery:
     def __init__(
-        self, mark_draft: Callable[[str, bool], None], visible: Callable[[], None]
+        self, mark_draft: Callable[[str, bool], None], visible: Callable[[], None], *, backend: str
     ) -> None:
+        self._backend = backend
         self._mark_draft = mark_draft
         self._visible = visible
         self._first_sent = False
@@ -122,7 +130,7 @@ class PromptDelivery:
         self, client: Any, sid: str, prompt: Sequence[dict[str, Any]], *, request=None
     ) -> Any:
         if client is None or not client.running:
-            raise ACPProcessError(backend=getattr(client, "backend", ""), sent="no")
+            raise ACPProcessError(backend=self._backend, sent="no")
         if request is None and getattr(client, "request_cancellation", False):
             request = PromptRequest(
                 client, on_admitted=lambda _message_id: self.keep_possible_delivery()
@@ -142,9 +150,10 @@ class PromptDelivery:
                 )
             )
         except (Exception, asyncio.CancelledError) as error:
-            refused = (request is None or not request.admitted) and (
-                isinstance(error, ACPRpcError)
-                or (isinstance(error, ACPError) and error.sent == "no")
+            refused = (
+                isinstance(error, ACPError)
+                and error.sent == "no"
+                and (request is None or not request.admitted)
             )
             if refused:
                 if first and not self.history_ready and self.pending == 1:
@@ -363,10 +372,16 @@ class NativeTurns:
             assert host.session_id is not None
             if steer is None:
                 prompts.first.set()
+            blocks = prepare_prompt(
+                sent,
+                attachments,
+                extensions=host.profile.extensions,
+                backend=host.profile.source.id,
+            )
             result = await host.delivery.submit(
                 host.transport.client,
                 host.session_id,
-                items.prompt_blocks(sent, attachments, extensions=host.profile.extensions),
+                blocks,
                 request=request,
             )
         except asyncio.CancelledError:
@@ -390,32 +405,36 @@ class NativeTurns:
 
     def prompt_failed(self, turn: Turn, error: BaseException, steer: UserBlock | None) -> None:
         host = self.host
+        if steer is None and isinstance(error, ACPError) and error.sent == "no":
+            host.unsent_prompt = turn.id
         if isinstance(error, ACPProcessError):
             host._connection_lost(error)
             return
         request = self.inputs.get(steer.id) if steer is not None else None
+        withdrawn = request is not None and request.was_withdrawn(error)
         if steer is not None and not (request is not None and request.admitted):
-            # The turn goes on without what was said to it: the words go back to the user.
-            host.transcript.remove_steer(turn, steer)
-            host._unadopted.append((steer.text, tuple(steer.attachments)))
-            host.transcript.add_notice(
-                "引导已撤回，内容已放回输入框。"
-                if request is not None and request.was_withdrawn(error)
-                else f"引导没有送达：{host.describe_error(error)}"
-            )
+            if withdrawn or (isinstance(error, ACPError) and error.sent == "no"):
+                host.transcript.remove_steer(turn, steer)
+                host._unadopted.append((steer.text, tuple(steer.attachments)))
+                notice = (
+                    "引导已撤回，内容已放回输入框。"
+                    if withdrawn
+                    else f"引导没有送达：{host.describe_error(error)}"
+                )
+            else:
+                host.transcript.settle_steer(turn, steer)
+                notice = host.describe_error(
+                    ACPError("acp.steer.unknown", backend=host.profile.source.id)
+                )
+            host.transcript.add_notice(notice)
             host.notify("steer")
             host.changed()
             if host.prompt_turn.closed:
                 self.complete(turn)
             return
-        if isinstance(error, ValueError):
-            message = f"附件无法发送：{error}。"
-        elif isinstance(error, ACPError):
-            message = host.describe_error(error)
-        else:
-            log.error("a %s prompt failed", host.profile.name, exc_info=error)
-            message = f"出现内部错误：{type(error).__name__}: {error}"
-        host.transcript.fail_turn(message)
+        if not isinstance(error, ACPError):
+            log.error("a %s prompt failed", host.profile.name)
+        host.transcript.fail_turn(host.describe_error(error))
         self.end_turn(turn)
 
     def complete(self, turn: Turn) -> None:
@@ -424,7 +443,9 @@ class NativeTurns:
         reason = _text(host._stop.get("stopReason")) if host._stop else ""
         note = STOP_NOTES.get(reason, "").format(backend=host.profile.name)
         if not note and reason not in ("end_turn", "cancelled"):
-            note = "未收到正常结束的回执；请检查记录，本轮未标记完成。"
+            note = host.describe_error(
+                ACPError("acp.prompt.incomplete", backend=host.profile.source.id, sent="yes")
+            )
         if note:
             host.transcript.add_notice(note)
         # (a turn that was stopped reports no figures of its own: what its model calls said is all there is)

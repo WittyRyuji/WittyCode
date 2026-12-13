@@ -73,7 +73,7 @@ class AcpEvents:
             ):
                 self._on_stats(params)
         except Exception:
-            log.exception("handling %s for session %s failed", method, self.session_id)
+            log.error("handling a native update from %s failed", self.profile.source.id)
 
     def _live(self) -> Turn | None:
         turn = self._turn

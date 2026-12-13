@@ -193,12 +193,11 @@ def test_without_the_engine_the_account_is_missing_and_nothing_else_changes(tmp_
         init = await core.call("app.init")
         assert init["devin"] == {"cli": "missing", "auth": "signed-out", "enabled": True}
         assert not [m for m in events.last("models")["models"] if m["source"] == "devin"]
-        try:
+        with pytest.raises(ACPError) as failed:
             await core.call("devin.login")
-        except Exception as error:
-            assert "没有找到 Devin" in str(error)
-        else:
-            raise AssertionError("signing in without a CLI must say so")
+        error = failed.value
+        assert (error.reason, error.backend, error.sent) == ("acp.cli.missing", "devin", "no")
+        assert error.code == 503
         await core.shutdown()
 
     run(scenario())
@@ -302,6 +301,42 @@ def test_a_devin_startup_failure_after_allocation_leaves_no_project_row(tmp_path
     run(scenario())
 
 
+@pytest.mark.parametrize("prompt, restored", [("[reject]", True), ("[fail]", False)])
+def test_attachment_returns_only_on_confirmed_native_rejection(tmp_path, prompt, restored):
+    import base64
+    from tests.support import tiny_png
+
+    async def scenario():
+        core, _, events, harness = await devin_core(tmp_path)
+        try:
+            cid = await new_devin(core, events, tmp_path)
+            controller = core.sessions[cid].controller
+            await core.call(
+                "attachments.add",
+                {
+                    "id": cid,
+                    "files": [{"name": "shot.png", "data": base64.b64encode(tiny_png()).decode()}],
+                },
+            )
+            await core.call("session.send", {"id": cid, "text": prompt})
+            await controller.execution.wait()
+            await until(lambda: not core.sessions[cid].queue.ran)
+            assert controller.history_ready is not restored
+            assert [event["text"] for event in events.of("restore")] == (
+                [prompt] if restored else []
+            )
+            sent = [
+                row
+                for row in harness.requests("session/prompt")
+                if row["sessionId"] == controller.session_id
+            ]
+            assert len(sent) == 1 and any(block["type"] == "image" for block in sent[0]["prompt"])
+        finally:
+            await core.shutdown()
+
+    run(scenario())
+
+
 def test_a_rejected_devin_prompt_keeps_a_draft_until_retry_succeeds(tmp_path):
     async def scenario():
         core, _, events, harness = await devin_core(tmp_path)
@@ -310,9 +345,9 @@ def test_a_rejected_devin_prompt_keeps_a_draft_until_retry_succeeds(tmp_path):
             cid = await new_devin(core, events, tmp_path)
             native = core.sessions[cid].controller.session_id
             assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == []
-            await core.call("session.send", {"id": cid, "text": "[fail]"})
+            await core.call("session.send", {"id": cid, "text": "[reject]"})
             await until(lambda: events.of("restore"))
-            assert events.last("restore")["text"] == "[fail]"
+            assert events.last("restore")["text"] == "[reject]"
             await core.call("project.refresh", {"id": project})
             assert (
                 not await harness.engine.list_sessions(project)
@@ -348,9 +383,9 @@ def test_old_devin_keeps_only_confirmed_new_rows_after_close_and_restart(tmp_pat
             await core.call("session.close", {"id": blank})
             rejected = await new_devin(core, events, tmp_path)
             rejected_native = core.sessions[rejected].controller.session_id
-            await core.call("session.send", {"id": rejected, "text": "[fail]"})
+            await core.call("session.send", {"id": rejected, "text": "[reject]"})
             await until(lambda: events.of("restore"))
-            assert events.last("restore")["text"] == "[fail]"
+            assert events.last("restore")["text"] == "[reject]"
             await core.call("session.close", {"id": rejected})
             good = await new_devin(core, events, tmp_path)
             controller = core.sessions[good].controller

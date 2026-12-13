@@ -163,6 +163,22 @@ def test_account_transition_invalidates_the_model_catalog(tmp_path, monkeypatch)
     run(go())
 
 
+def test_cli_spawn_failure_is_a_local_devin_error(tmp_path, monkeypatch):
+    async def go():
+        harness = make_engine(tmp_path)
+
+        async def fail(*args, **kwargs):
+            raise OSError("private startup diagnostic")
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fail)
+        with pytest.raises(ACPProcessError) as failed:
+            await harness.engine.cli.start(["test-cli"])
+        assert (failed.value.backend, failed.value.sent) == ("devin", "no")
+        assert "private" not in str(failed.value.to_payload())
+
+    run(go())
+
+
 def test_status_failure_is_not_misreported_as_signed_out(tmp_path, monkeypatch):
     async def go():
         harness = make_engine(tmp_path)

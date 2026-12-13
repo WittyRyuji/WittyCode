@@ -254,7 +254,8 @@ def test_a_failed_prompt_is_a_failed_turn_and_the_session_goes_on(tmp_path):
         turn = await finish_turn(controller, "[fail] now")
         assert turn.status is TurnStatus.FAILED and controller.state is SessionState.READY
         errors = [b for b in turn.blocks if isinstance(b, ErrorBlock)]
-        assert [e.message for e in errors] == ["Devin 报错：Insufficient credits"]
+        assert [e.message for e in errors] == ["Devin [502] 原生后端返回 RPC 错误"]
+        assert controller.history_ready and len(harness.requests("session/prompt")) == 1
         turn = await finish_turn(controller, "again")
         assert turn.status is TurnStatus.DONE and text_of(turn) == "echo: again"
 
@@ -638,7 +639,7 @@ def test_an_approval_for_a_session_nobody_shows_is_cancelled(tmp_path):
                 client, "fs/read_text_file", {"sessionId": controller.session_id}, 2
             )
         except Exception as error:
-            assert error.rpc_code == -32601 and error.code == 502
+            assert error.rpc_code == -32601 and error.code == 502 and error.backend == "devin"
         else:
             raise AssertionError("an unknown request must be refused")
 
@@ -861,6 +862,24 @@ def test_saying_something_to_a_session_that_is_not_running_is_not_a_steer(tmp_pa
     run(scenario())
 
 
+def test_uncertain_steer_is_not_returned_or_resent_and_original_prompt_keeps_running(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        controller = await opened(harness, tmp_path)
+        controller.send_prompt("[slow] wait")
+        turn = controller.transcript.turns[-1]
+        await until(lambda: tools_of(turn))
+        assert (await controller.steer("[fail] uncertain")).ok
+        await until(
+            lambda: any("无法确认引导" in b.text for b in turn.blocks if isinstance(b, NoticeBlock))
+        )
+        assert controller.state is SessionState.RUNNING and not controller.take_unadopted()
+        assert len(harness.requests("session/prompt")) == 2
+        await controller.interrupt()
+
+    run(scenario())
+
+
 def test_a_steer_the_process_refuses_goes_back_to_the_user(tmp_path):
     async def scenario():
         harness = make_engine(tmp_path)
@@ -869,11 +888,11 @@ def test_a_steer_the_process_refuses_goes_back_to_the_user(tmp_path):
         await until(lambda: tools_of(controller.transcript.turns[-1]))
         kinds: list[str] = []
         controller.add_listener(lambda c, kind: kinds.append(kind))
-        outcome = await controller.steer("[fail] nope")
+        outcome = await controller.steer("[reject] nope")
         assert outcome.ok
         await until(lambda: controller.take_unadopted.__self__._unadopted)  # the refusal arrives
         assert "steer" in kinds
-        assert controller.take_unadopted() == [("[fail] nope", ())]
+        assert controller.take_unadopted() == [("[reject] nope", ())]
         turn = controller.transcript.turns[-1]
         assert not [b for b in turn.blocks if isinstance(b, UserBlock) and b.steer]
         assert controller.state is SessionState.RUNNING
@@ -971,7 +990,7 @@ def test_a_dead_process_leaves_a_session_that_reconnects(tmp_path):
             errors
             and errors[-1].recoverable
             and "重新连接" in errors[-1].message
-            and "exit code 3" in errors[-1].message
+            and "退出码 3" in errors[-1].message
         )
         assert not controller.send_prompt("nothing")
         turns_before = len(controller.transcript.turns)
@@ -1162,7 +1181,10 @@ def test_a_session_that_cannot_be_loaded_is_dead_with_the_reason(tmp_path):
     async def scenario():
         harness = make_engine(tmp_path)
         controller = await harness.engine.open_saved(tmp_path, "no-such-session", title="gone")
-        assert controller.state is SessionState.DEAD and "no-such-session" in controller.last_error
+        assert (
+            controller.state is SessionState.DEAD and "no-such-session" not in controller.last_error
+        )
+        assert controller.last_error == "Devin [502] 原生后端返回 RPC 错误"
         assert controller.title == "gone"
         errors = [
             b for t in controller.transcript.turns for b in t.blocks if isinstance(b, ErrorBlock)

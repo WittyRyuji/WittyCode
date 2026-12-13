@@ -183,7 +183,7 @@ class _Question:
     ) -> Any:
         if method != "session/request_permission":
             raise ACPRpcError(
-                METHOD_NOT_FOUND, f"a WittyCode side question does not handle {method}"
+                METHOD_NOT_FOUND, "Method not found", backend=self.engine.session_profile.source.id
             )
         log.info("Devin asked the side question for a permission: refused")
         return outcome_for(

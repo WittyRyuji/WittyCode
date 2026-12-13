@@ -107,7 +107,7 @@ def test_failed_or_cancelled_metadata_queries_do_not_leave_a_process(tmp_path, m
             waiting.set()
             if cancel:
                 await asyncio.Event().wait()
-            raise ACPRpcError(-32603, "Metadata unavailable")
+            raise ACPRpcError(-32603, "Metadata unavailable", backend="devin")
 
         monkeypatch.setattr(client, "request", request)
         query = asyncio.create_task(harness.engine.list_models())

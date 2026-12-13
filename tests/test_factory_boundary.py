@@ -33,6 +33,7 @@ async def exercise():
     sys.meta_path.insert(0, Isolate())
     root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(root))
+    from core.provider.acp.errors import ACPError
     from core.provider.acp.ordered import OrderedRpcClient
     from core.provider.factory.engine import FactoryEngine
     from core.session.turn.record import TurnStatus
@@ -67,8 +68,8 @@ async def exercise():
     before = saved.index.path.read_bytes()
     try:
         await saved.open_saved(work / "other", row.id)
-    except ValueError as error:
-        assert "项目" in str(error)
+    except ACPError as error:
+        assert (error.reason, error.backend, error.sent) == ("acp.session.project", "factory", "no")
     else:
         raise AssertionError("cross-project native binding accepted")
     assert len(starts) == 1 and not saved.controllers and saved.index.path.read_bytes() == before

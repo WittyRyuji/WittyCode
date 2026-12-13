@@ -65,25 +65,36 @@ class OrderedRpcClient(JsonRpcClient):
         request_id: str | int | None = None,
         on_admitted=None,
     ) -> Any:
+        admitted = False
+
+        def confirm(message_id):
+            nonlocal admitted
+            admitted = True
+            if on_admitted is not None:
+                return on_admitted(message_id)
+
         try:
             if self.adapter is None:
                 result = await super().request(
                     method, params, timeout=timeout, request_id=request_id
                 )
             else:
+                admission = method == "session/prompt" and self.request_cancellation
                 async with asyncio.timeout(timeout):
                     result = await self.adapter.request(
-                        self._send_for_admission if on_admitted is not None else super().request,
+                        self._send_for_admission if admission else super().request,
                         method,
                         params,
                         timeout=None,
                         request_id=request_id,
-                        on_admitted=on_admitted,
+                        on_admitted=confirm if admission else on_admitted,
                     )
         except ACPTimeoutError:
             raise
         except TimeoutError as error:
-            raise ACPTimeoutError(backend=self.backend) from error
+            raise ACPTimeoutError(
+                backend=self.backend, sent="yes" if admitted else "unknown"
+            ) from error
         except ACPRpcError as error:
             replacement = self._rpc_error(error) if self._rpc_error is not None else None
             if replacement is not None:

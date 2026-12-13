@@ -143,13 +143,14 @@ def test_guarded_receipts_keep_backend_and_distinguish_pauses_from_missing_repor
     assert isinstance(runner, GuardedRunner)
     runner.finish({"stopReason": "end_turn"}, reported=True, stopped=False)
     runner.finish({"stopReason": "cancelled"}, reported=False, stopped=True)
-    for stop, reason in (
-        ("end_turn", "acp.prompt.no_report"),
-        ("cancelled", "acp.prompt.interrupted"),
-        ("max_tokens", "acp.prompt.incomplete"),
+    for receipt, reason in (
+        ({"stopReason": "end_turn"}, "acp.prompt.no_report"),
+        ({"stopReason": "cancelled"}, "acp.prompt.interrupted"),
+        ({"stopReason": "max_tokens"}, "acp.prompt.incomplete"),
+        (None, "acp.prompt.incomplete"),
     ):
         with pytest.raises(ACPError) as failed:
-            runner.finish({"stopReason": stop}, reported=False, stopped=False)
+            runner.finish(receipt, reported=False, stopped=False)
         error = failed.value
         assert (error.backend, error.reason, error.sent) == (profile.source.id, reason, "yes")
 
@@ -193,7 +194,7 @@ def test_guarded_turn_waits_for_reserved_steer_and_its_history_receipt():
 
         state = GuardedState()
         state.session = "native-test"
-        state.client = SimpleNamespace(request=request)
+        state.client = SimpleNamespace(request=request, backend="devin")
         state.extensions = DevinSessionProfile().extensions
         state.capabilities = {"_meta": {"cognition.ai/midTurnPrompts": True}}
         runner = AcpGuardedRunner(state)

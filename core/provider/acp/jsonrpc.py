@@ -295,7 +295,7 @@ class JsonRpcClient:
         except asyncio.CancelledError:
             raise
         except Exception as error:  # a broken pipe is the same as the end of the stream
-            log.warning("reading from %s failed: %s: %s", self.name, type(error).__name__, error)
+            log.warning("reading from %s failed: %s", self.name, type(error).__name__)
         await self._stream_ended()
 
     async def _read_stderr(self) -> None:
@@ -337,7 +337,7 @@ class JsonRpcClient:
     def _resolve(self, message: Mapping[str, Any]) -> None:
         future = self._pending.pop(message.get("id"), None)
         if future is None or future.done():
-            log.debug("%s answered request %r that nobody waits for", self.name, message.get("id"))
+            log.debug("%s answered an inactive request", self.name)
             return
         error = message.get("error")
         if error is not None:
@@ -414,7 +414,7 @@ class JsonRpcClient:
         except asyncio.CancelledError:
             raise
         except Exception:
-            log.exception("handling %s from %s failed", method, self.name)
+            log.error("handling a notification from %s failed", self.name)
 
     async def _serve(self, message: Mapping[str, Any]) -> None:
         request_id = message.get("id")
@@ -422,18 +422,18 @@ class JsonRpcClient:
         reply: dict[str, Any]
         try:
             if self.on_request is None:
-                raise ACPRpcError(METHOD_NOT_FOUND, f"this client does not handle {method}")
+                raise ACPRpcError(METHOD_NOT_FOUND, "Method not found", backend=self.backend)
             result = await self.on_request(method, message.get("params"), request_id)
             reply = {"id": request_id, "result": result}
         except ACPRpcError as error:
             reply = {"id": request_id, "error": {"code": error.rpc_code, "message": error.message}}
         except asyncio.CancelledError:
             raise  # closing: there is nobody left to answer
-        except Exception as error:
-            log.exception("serving %s from %s failed", method, self.name)
+        except Exception:
+            log.error("serving a request from %s failed", self.name)
             reply = {
                 "id": request_id,
-                "error": {"code": INTERNAL_ERROR, "message": f"{type(error).__name__}: {error}"},
+                "error": {"code": INTERNAL_ERROR, "message": "Internal error"},
             }
         with contextlib.suppress(ACPError):
             await self._write(reply)

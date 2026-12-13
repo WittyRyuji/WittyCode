@@ -176,18 +176,22 @@ def test_profile_model_and_thought_keys_drive_configure_change_and_restore():
     asyncio.run(scenario())
 
 
-def test_shared_failure_wording_uses_the_supplied_backend_name():
+@pytest.mark.parametrize("backend", ["devin", "factory", "antigravity"])
+def test_shared_failure_wording_uses_the_supplied_backend_name(backend, tmp_path):
+    from core.error.log import ErrorLog
     from core.provider.acp.errors import friendly_failure
+    from desktop.localization.messages import message
 
-    assert (
-        friendly_failure(ACPProcessError(backend="test", closed=True), backend="Native test agent")
-        == "与 Native test agent 的连接已关闭。"
-    )
-    assert (
-        friendly_failure(ACPRpcError(-32000, "wire detail"), backend="Native test agent")
-        == "Native test agent 报错：wire detail"
-    )
-    assert friendly_failure(ACPProcessError(backend="test", closed=True)) == "与 ACP 的连接已关闭。"
+    rpc = ACPRpcError(-32000, "wire detail", {"raw": "private body"}, backend=backend)
+    assert (rpc.sent, rpc.code, rpc.backend) == ("unknown", 502, backend)
+    english = friendly_failure(rpc, backend="Native test agent")
+    chinese = friendly_failure(rpc, backend="Native test agent", translate=message)
+    assert english == "Native test agent [502] Native backend returned an RPC error"
+    assert chinese == "Native test agent [502] 原生后端返回 RPC 错误"
+    log = ErrorLog(tmp_path).write(rpc).read_text(encoding="utf-8")
+    assert backend in log and "acp.rpc.failed" in log
+    assert "wire detail" not in log and "private body" not in log
+    assert "wire detail" not in friendly_failure(ValueError("wire detail"), backend=backend)
 
 
 def test_shared_permission_values_preserve_foreign_ids_names_and_native_kinds():
@@ -230,23 +234,38 @@ def test_devin_account_uses_the_neutral_contract_and_owns_its_listeners(tmp_path
     run(scenario())
 
 
-def test_rejected_first_prompt_is_a_draft_but_unknown_delivery_never_is():
+@pytest.mark.parametrize(
+    "uncertain",
+    [
+        ACPProcessError(backend="test"),
+        ACPRpcError(-32603, "internal", backend="test"),
+        ACPRpcError(-32000, "upstream", backend="test"),
+    ],
+)
+def test_rejected_first_prompt_is_a_draft_but_unknown_delivery_never_is(uncertain):
     async def scenario():
         changes = []
         delivery = PromptDelivery(
-            lambda sid, draft: changes.append((sid, draft)), lambda: changes.append("visible")
+            lambda sid, draft: changes.append((sid, draft)),
+            lambda: changes.append("visible"),
+            backend="test",
         )
         client = SimpleNamespace(
             running=True,
             request=AsyncMock(
-                side_effect=[ACPRpcError(-1, "refused"), ACPProcessError(backend="test")]
+                side_effect=[ACPRpcError(-32602, "refused", backend="test"), uncertain]
             ),
         )
-        with pytest.raises(ACPRpcError):
+        with pytest.raises(ACPProcessError) as missing:
+            await delivery.submit(None, "native", [])
+        assert (missing.value.backend, missing.value.sent) == ("test", "no") and changes == []
+        with pytest.raises(ACPRpcError) as invalid:
             await delivery.submit(client, "native", [])
+        assert invalid.value.sent == "no"
         assert changes == [("native", False), ("native", True)] and not delivery.history_ready
-        with pytest.raises(ACPProcessError):
+        with pytest.raises(ACPError) as lost:
             await delivery.submit(client, "native", [])
+        assert lost.value is uncertain and lost.value.sent == "unknown"
         delivery.keep_possible_delivery()
         assert changes[2:] == [("native", False), "visible"] and delivery.history_ready
         assert client.request.await_count == 2 and delivery.pending == 0

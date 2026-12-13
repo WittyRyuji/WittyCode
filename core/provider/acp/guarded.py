@@ -20,9 +20,9 @@ from core.provider.acp.events import tool_patch
 from core.provider.acp import items
 from core.provider.inference import Finished, Started, TextDone
 from core.provider.acp.items import prompt_blocks
-from core.provider.acp.errors import ACPError, ACPRpcError, friendly_failure
+from core.provider.acp.errors import ACPError, ACPRpcError
 from core.provider.acp.options import SessionProfile, current_value
-from core.provider.acp.turn import PromptRequest, PromptTurn
+from core.provider.acp.turn import PromptRequest, PromptTurn, prepare_prompt
 from core.provider.contracts import GuardedState, GuardedToolCall
 from core.provider.acp.values import CANCELLED, selected
 
@@ -167,7 +167,7 @@ class AcpGuardedRunner:
                 {"cwd": str(root), "mcpServers": mcp},
                 timeout=120,
             )
-        self.state.session = ident or result.get("sessionId", "")
+        self.state.session = ident or items.wire_value(result, ("sessionId",), "")
         if not isinstance(self.state.session, str) or not self.state.session:
             raise ACPError(
                 "acp.session.missing_id", backend=self.profile.session_profile.source.id, sent="no"
@@ -209,7 +209,7 @@ class AcpGuardedRunner:
         return CANCELLED
 
     def finish(self, result: Mapping[str, Any], *, reported: bool, stopped: bool) -> None:
-        reason = result.get("stopReason")
+        reason = items.wire_value(result, ("stopReason",))
         backend = self.profile.session_profile.source.id
         if reason not in ("end_turn", "cancelled"):
             raise ACPError("acp.prompt.incomplete", backend=backend, sent="yes")
@@ -304,7 +304,10 @@ class AcpGuardedRunner:
             {"sessionId": self.state.session, "configId": profile.model_option, "value": model},
             timeout=30,
         )
-        if current_value(result.get("configOptions"), profile.model_option) != model:
+        if (
+            current_value(items.wire_value(result, ("configOptions",)), profile.model_option)
+            != model
+        ):
             raise ACPError(
                 "acp.session.model_unconfirmed",
                 backend=self.profile.session_profile.source.id,
@@ -326,7 +329,10 @@ class AcpGuardedRunner:
                 },
                 timeout=30,
             )
-            if current_value(result.get("configOptions"), profile.thought_option) != reasoning:
+            if (
+                current_value(items.wire_value(result, ("configOptions",)), profile.thought_option)
+                != reasoning
+            ):
                 raise ACPError(
                     "acp.session.effort_unconfirmed",
                     backend=self.profile.session_profile.source.id,
@@ -394,7 +400,7 @@ class AcpGuardedRunner:
             )
             if cancel is not None:
                 raise ACPError("acp.summary.tool_requested", backend=backend, sent="yes")
-            if result.get("stopReason") != "end_turn" or not answer.strip():
+            if items.wire_value(result, ("stopReason",)) != "end_turn" or not answer.strip():
                 raise ACPError("acp.summary.incomplete", backend=backend, sent="yes")
             yield TextDone("summary", answer.strip())
             yield Finished(state.prompt_usage())
@@ -516,7 +522,12 @@ class AcpGuardedRunner:
             if turn.closed:
                 raise asyncio.CancelledError
             try:
-                blocks = prompt_blocks(text, attachments, extensions=self.state.extensions)
+                blocks = prepare_prompt(
+                    text,
+                    attachments,
+                    extensions=self.state.extensions,
+                    backend=self.state.client.backend,
+                )
                 result = (
                     await request.send(self.state.session, blocks)
                     if request is not None
@@ -526,14 +537,15 @@ class AcpGuardedRunner:
                         timeout=None,
                     )
                 )
-            except ACPRpcError as error:
-                if on_rejected is None or (request is not None and request.admitted):
+            except ACPError as error:
+                withdrawn = request is not None and request.was_withdrawn(error)
+                if (
+                    on_rejected is None
+                    or (request is not None and request.admitted)
+                    or (not withdrawn and error.sent != "no")
+                ):
                     raise
-                on_rejected(
-                    None
-                    if request is not None and request.was_withdrawn(error)
-                    else friendly_failure(error)
-                )
+                on_rejected(None if withdrawn else error)
                 return None
             if after_reply is not None:
                 await after_reply(result)

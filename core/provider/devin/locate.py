@@ -194,6 +194,9 @@ class DevinCli:
         except asyncio.TimeoutError:
             await self.reap(process)
             raise ACPTimeoutError(backend="devin") from None
+        except OSError as error:
+            await self.reap(process)
+            raise ACPProcessError(backend="devin") from error
         except BaseException:
             # (cancelled, e.g. at shutdown: a process left running keeps its pipes open past the end of the event loop)
             await self.reap(process)
@@ -209,6 +212,8 @@ class DevinCli:
         )
         try:
             return await asyncio.shield(starting)
+        except (OSError, ValueError) as error:
+            raise ACPProcessError(backend="devin", sent="no") from error
         except asyncio.CancelledError:
             with contextlib.suppress(Exception):
                 await self.reap(await starting)

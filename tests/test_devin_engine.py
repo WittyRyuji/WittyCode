@@ -371,22 +371,20 @@ def test_default_thought_suffixes_are_not_part_of_display_names():
 
 
 def test_failures_are_put_into_words_with_devins_name():
-    assert "Devin" in friendly_failure(
-        ACPError("acp.cli.missing", backend="devin", sent="no"), backend="Devin"
-    ) and "登录" in friendly_failure(ACPError("acp.auth.required", backend="devin", sent="no"))
+    from desktop.localization.messages import message
+
+    def describe(error):
+        return friendly_failure(error, backend="Devin", translate=message)
+
+    assert "Devin" in describe(ACPError("acp.cli.missing", backend="devin", sent="no"))
+    assert "登录" in describe(ACPError("acp.auth.required", backend="devin", sent="no"))
+    assert "退出码 3" in describe(ACPProcessError(backend="devin", exit_code=3))
+    assert "连接已关闭" in describe(ACPProcessError(backend="devin", closed=True))
     assert (
-        friendly_failure(ACPProcessError(backend="devin", exit_code=3), backend="Devin")
-        == "Devin 进程异常退出（exit code 3）。"
+        describe(ACPRpcError(-32000, "Insufficient credits", backend="devin"))
+        == "Devin [502] 原生后端返回 RPC 错误"
     )
-    assert (
-        friendly_failure(ACPProcessError(backend="devin", closed=True), backend="Devin")
-        == "与 Devin 的连接已关闭。"
-    )
-    assert (
-        friendly_failure(ACPRpcError(-32000, "Insufficient credits"), backend="Devin")
-        == "Devin 报错：Insufficient credits"
-    )
-    assert friendly_failure(ValueError("boom")) == "ValueError: boom"
+    assert describe(ValueError("boom")) == "Devin [500] 处理原生后端请求时发生内部错误"
 
 
 # ---------------------------------------------------------------------------------------------- the account
@@ -416,7 +414,10 @@ def test_without_a_cli_the_account_is_missing_and_nothing_opens(tmp_path):
         engine = DevinEngine(AppSettings(), profile_root=tmp_path, locate=lambda explicit: None)
         assert await engine.account_service.account() == {"cli": "missing", "auth": "signed-out"}
         controller = await engine.open_new(tmp_path)
-        assert controller.state is SessionState.CLOSED and "找不到 Devin" in controller.last_error
+        assert (
+            controller.state is SessionState.CLOSED
+            and controller.last_error == "Devin [503] Native backend CLI was not found"
+        )
         assert engine.controllers == [] and await engine.list_sessions(tmp_path) == []
 
     run(scenario())

@@ -185,7 +185,7 @@ def test_a_permission_devin_asks_for_is_refused_and_the_answer_is_what_follows_t
 
 def test_the_side_question_answers_only_permission_requests(tmp_path):
     async def scenario():
-        question = side._Question(None, None)
+        question = side._Question(make_engine(tmp_path).engine, None)
         refused = await question._on_server_request(
             "session/request_permission",
             {"options": [{"optionId": "allow_once", "kind": "allow_once"}]},
@@ -196,7 +196,7 @@ def test_the_side_question_answers_only_permission_requests(tmp_path):
         )
         with pytest.raises(ACPRpcError) as raised:
             await question._on_server_request("fs/read_text_file", {}, 2)
-        assert raised.value.rpc_code == -32601
+        assert raised.value.rpc_code == -32601 and raised.value.backend == "devin"
 
     run(scenario())
 

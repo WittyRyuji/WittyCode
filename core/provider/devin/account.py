@@ -24,7 +24,6 @@ from core.provider.devin.locate import DevinCli
 from core.provider.acp.errors import (
     ACPError,
     ACPProcessError,
-    friendly_failure,
 )
 
 log = logging.getLogger(__name__)
@@ -163,7 +162,7 @@ class DevinAccount:
                 code, text = await self.cli.run("auth", "status")
                 if code != 0:
                     raise ACPProcessError(backend="devin", exit_code=code, sent="no")
-            except (ACPError, OSError) as error:
+            except ACPError as error:
                 self._status_at = float(
                     "-inf"
                 )  # Last known display status is not current authorization.
@@ -171,10 +170,10 @@ class DevinAccount:
                     binary,
                     self._status,
                     signing_in=self._login is not None,
-                    error=friendly_failure(error, backend="Devin"),
+                    error=error.reason,
                 )
             if generation != self._generation:
-                return {**self.snapshot(), "error": "Devin 的路径已改，请重新检查登录状态。"}
+                return {**self.snapshot(), "error": "acp.auth.changed"}
             status = parse_status(text)
             if status != self._status:
                 self._invalidate()
@@ -234,9 +233,9 @@ class DevinAccount:
             try:
                 code = await asyncio.wait_for(process.wait(), self.login_timeout)
                 if code:
-                    error = "Devin 登录窗口已关闭，但 CLI 尚未完成登录。请重试。"
+                    error = "acp.auth.incomplete"
             except asyncio.TimeoutError:
-                error = "Devin CLI 登录超时，请重试。"
+                error = "acp.auth.timeout"
         finally:
             # Keep ownership until termination AND pipe/handle disconnection, including cancellation by shutdown.
             await self._stop(attempt)

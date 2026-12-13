@@ -93,6 +93,7 @@ def test_native_permission_can_be_answered_synchronously_but_not_after_a_rebind(
             open_url=lambda _: None,
             changed=changed,
             source_name="Native test agent",
+            backend="test",
         )
         reply = await asyncio.wait_for(service.request("session/request_permission", params, 1), 1)
         assert reply["outcome"]["optionId"] == "allow_once"
@@ -135,6 +136,7 @@ def test_permission_metadata_uses_explicit_paths_and_neutral_defaults():
             open_url=None,
             changed=changed,
             source_name="Native test agent",
+            backend="test",
             extensions=extensions,
         )
         result = await interaction.request(

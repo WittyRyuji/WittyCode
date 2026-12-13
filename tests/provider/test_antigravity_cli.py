@@ -95,7 +95,7 @@ def test_antigravity_missing_cli_reports_its_backend_without_sending(tmp_path):
     cli = agy.AntigravityCli(lambda: str(tmp_path / "missing.exe"))
     with pytest.raises(ACPError) as failed:
         cli.client(tmp_path)
-    assert failed.value.reason == "acp.connection.failed"
+    assert failed.value.reason == "acp.cli.missing"
     assert failed.value.backend == "antigravity"
     assert failed.value.sent == "no" and failed.value.code == 503
 

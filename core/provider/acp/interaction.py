@@ -35,11 +35,13 @@ class AcpInteraction:
         open_url,
         changed,
         source_name,
+        backend,
         option_label=None,
         extensions: items.AcpExtensions = items.AcpExtensions(),
     ):
         self._extensions = extensions
         self._source_name = source_name
+        self._backend = backend
         self._current, self._live, self._quiet = transcript, live, quiet
         self._open_url, self._changed = open_url, changed
         self._option_label = option_label
@@ -60,7 +62,7 @@ class AcpInteraction:
             return await self._permission(params, request_id)
         if method == "elicitation/create":
             return await self._elicitation(params, request_id)
-        raise ACPRpcError(METHOD_NOT_FOUND, f"WittyCode does not handle {method}")
+        raise ACPRpcError(METHOD_NOT_FOUND, "Method not found", backend=self._backend)
 
     async def _elicitation(self, params: Mapping[str, Any], request_id: Any) -> dict[str, Any]:
         """Devin asks the user something (its ``ask_user_question``): ACP's ``elicitation/create``, the MCP data model (a

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import inspect
 
 from core.provider.acp.items import AcpExtensions, wire_value
-from core.provider.acp.errors import ACPRpcError
+from core.provider.acp.errors import ACPProcessError, ACPRpcError
 from core.provider.acp.options import PermissionModes
 from core.provider.factory import policy as factory_policy
 from core.provider.sources import SOURCE_BY_ID, Source
@@ -161,12 +161,23 @@ class FactoryWire:
                     if inspect.isawaitable(received):
                         await received
                 result = await asyncio.shield(future)
+                if isinstance(result, ACPProcessError):
+                    raise ACPProcessError(
+                        backend="factory",
+                        exit_code=result.exit_code,
+                        closed=result.closed,
+                        sent="yes",
+                    ) from result
                 if isinstance(result, BaseException):
                     raise result
                 if isinstance(result.get("error"), dict):
                     error = result["error"]
                     raise ACPRpcError(
-                        error["code"], error["message"], error.get("data"), backend="factory"
+                        error["code"],
+                        error["message"],
+                        error.get("data"),
+                        backend="factory",
+                        sent="yes",
                     )
             return self.options(result)
         finally:

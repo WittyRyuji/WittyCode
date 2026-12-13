@@ -112,7 +112,7 @@ class SessionOptions:
         return model
 
     async def configure(
-        self, client: Any, sid: str, options: Any, notice: Callable[[str], None]
+        self, client: Any, sid: str, options: Any, notice: Callable[[ACPError], None]
     ) -> Any:
         # Keep the requested selection even if a native options notification arrives between RPCs.
         wanted, effort, mode, level = (
@@ -124,9 +124,13 @@ class SessionOptions:
         if wanted and current_value(options, self.profile.model_option) != wanted:
             try:
                 options = await _option(client, sid, self.profile.model_option, wanted, options)
-            except ACPRpcError as error:
+            except ACPRpcError:
                 notice(
-                    f"{self.profile.name} 不接受模型「{wanted}」（{error.message.strip() or error.rpc_code}），用默认模型。"
+                    ACPError(
+                        "acp.settings.model",
+                        backend=self.profile.source.id,
+                        params={"model": wanted},
+                    )
                 )
                 self.requested = ""
         levels, current = thought_levels(options, self.profile.thought_option)
@@ -136,9 +140,13 @@ class SessionOptions:
         if mode != current_value(options, self.profile.mode_option):
             try:
                 await _mode(client, sid, mode)
-            except ACPRpcError as error:
+            except ACPRpcError:
                 notice(
-                    f"{self.profile.name} 不接受权限档位「{self.profile.policy.level_of(mode) or mode}」（{error.message.strip() or error.rpc_code}）。"
+                    ACPError(
+                        "acp.settings.permission",
+                        backend=self.profile.source.id,
+                        params={"level": self.profile.policy.level_of(mode) or mode},
+                    )
                 )
             else:
                 options = [
@@ -194,7 +202,12 @@ class SessionOptions:
             name = str(getattr(autonomy, "value", autonomy) or self.autonomy)
             level = self.profile.policy.normalize_level(name)
             if level is None:
-                raise ValueError(f"{self.profile.name} 没有「{name}」这个权限档位。")
+                raise ACPError(
+                    "acp.settings.invalid_level",
+                    backend=self.profile.source.id,
+                    sent="no",
+                    params={"level": name},
+                )
             interaction = str(getattr(mode, "value", mode) or self.mode)
             native = (
                 self.profile.spec_mode

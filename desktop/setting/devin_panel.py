@@ -12,9 +12,9 @@ import logging
 from collections.abc import Callable
 
 from core.provider.devin.account import DevinAccount
-from core.provider.acp.errors import friendly_failure
+from core.provider.acp.errors import ACPError
+from desktop.localization.messages import message
 from desktop.setting.profile import AppSettings
-from desktop.ui.service.platform import AppError
 
 
 class DevinPanel:
@@ -45,7 +45,11 @@ class DevinPanel:
             self.provider.remove_listener(self._changed)
 
     def _view(self, data: dict) -> dict:
-        return {**data, "enabled": self.settings.devin_enabled}
+        view = {**data, "enabled": self.settings.devin_enabled}
+        if reason := data.get("error"):
+            error = ACPError(reason, backend="devin")
+            view.update(error=error.to_payload(message)["ErrorMsg"], errorCode=error.code)
+        return view
 
     def _changed(self, data: dict) -> None:
         self._emit(self._view(data))
@@ -57,16 +61,13 @@ class DevinPanel:
             data = await self.provider.account()
         except Exception:
             logging.getLogger(__name__).warning("could not refresh the native CLI account")
-            data = {**self.provider.snapshot(), "error": "暂时无法读取 Devin 账号。"}
+            data = {**self.provider.snapshot(), "error": "acp.internal"}
         return self._view(data)
 
     async def _change(self, name: str) -> dict:
         if self.provider is None:
-            raise AppError("没有找到 Devin 命令行：先安装 Devin 桌面版或 Devin CLI。")
-        try:
-            data = await getattr(self.provider, name)()
-        except Exception as error:
-            raise AppError(friendly_failure(error, backend="Devin")) from error
+            raise ACPError("acp.cli.missing", backend="devin", sent="no")
+        data = await getattr(self.provider, name)()
         self._catalog()
         return self._view(data)
 

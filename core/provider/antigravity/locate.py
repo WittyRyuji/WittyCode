@@ -166,7 +166,7 @@ class AntigravityCli:
     ) -> OrderedRpcClient:
         command = self.command()
         if not command:
-            raise ACPError("acp.connection.failed", backend="antigravity", sent="no")
+            raise ACPError("acp.cli.missing", backend="antigravity", sent="no")
         arguments = [*command, "acp", *acp_args]
         for directory in additional_directories:
             arguments.extend(("--add-dir", str(directory.resolve())))

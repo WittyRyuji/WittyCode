@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 
+from core.provider.acp.errors import ACPError
 from core.session.archive.io import atomic_write_text
 from workspace.project import normalize_folder, same_folder
 
@@ -50,7 +51,7 @@ class FactoryIndex:
     def get(self, project, native):
         row = self._rows.get(native)
         if row is not None and not _same_project(row, normalize_folder(project)):
-            raise ValueError("Factory 会话不属于此项目。")
+            raise ACPError("acp.session.project", backend="factory", sent="no")
         return row
 
     def save(self, native: str, row: Mapping) -> None:

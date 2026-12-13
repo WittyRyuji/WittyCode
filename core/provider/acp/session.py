@@ -173,12 +173,17 @@ class AcpSession(AcpEvents, SessionHandle):
             open_url=self.manager.open_url,
             changed=self.changed,
             source_name=self.profile.name,
+            backend=self.profile.source.id,
             extensions=self.profile.extensions,
             option_label=self.selection.profile.policy.option_label,
         )
         self.turns = NativeTurns(self)
         self.lifecycle = NativeLifecycle(self)
-        self.delivery = PromptDelivery(self.manager.set_new_draft, lambda: self.notify("history"))
+        self.delivery = PromptDelivery(
+            self.manager.set_new_draft,
+            lambda: self.notify("history"),
+            backend=self.profile.source.id,
+        )
         self.transport = WarmConnection(
             quiet=self._idle_ready,
             session_id=lambda: self.session_id,
@@ -230,6 +235,10 @@ class AcpSession(AcpEvents, SessionHandle):
     @property
     def rpc_client(self) -> Any:
         return self.transport.client
+
+    def prompt_submitted(self, turn: Turn) -> bool:
+        """An uncertain receipt must not put an attachment back into the outgoing draft."""
+        return self.delivery.history_ready and turn.id != self.unsent_prompt
 
     @property
     def history_ready(self) -> bool:

@@ -72,6 +72,7 @@ def test_acp_errors_keep_wire_identity_and_delivery_separate_from_safe_status(tr
                 await client.request("reject", timeout=10)
             rpc = refused.value
             assert (rpc.backend, rpc.code, rpc.rpc_code) == ("example", 502, -32602)
+            assert rpc.sent == "no"
             assert rpc.data == {"raw": "private body"} and rpc.message == "peer text"
             assert rpc.to_payload()["ErrorDetail"] == "" and str(rpc) == "acp.rpc.failed"
             with pytest.raises(ACPTimeoutError) as late:
@@ -95,6 +96,25 @@ def test_acp_errors_keep_wire_identity_and_delivery_separate_from_safe_status(tr
             assert gone.value.sent == "no" and gone.value.backend == "example"
         finally:
             await client.close()
+
+    run(scenario())
+
+
+def test_reverse_rpc_internal_error_does_not_echo_request_or_exception(monkeypatch, caplog):
+    from unittest.mock import AsyncMock
+
+    async def scenario():
+        async def fail(method, params, request_id):
+            raise ValueError("private diagnostic")
+
+        rpc = JsonRpcClient([], backend="devin", on_request=fail)
+        write = AsyncMock()
+        monkeypatch.setattr(rpc, "_write", write)
+        await rpc._serve({"method": "private method", "id": 1})
+        write.assert_awaited_once_with(
+            {"id": 1, "error": {"code": -32603, "message": "Internal error"}}
+        )
+        assert "private" not in caplog.text
 
     run(scenario())
 

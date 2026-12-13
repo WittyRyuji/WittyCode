@@ -751,6 +751,7 @@
     ],
     "tests/provider/test_factory_v2.py": [
       "test_batched_sdk_reply_records_admission_before_thought_and_answer",
+      "test_closing_after_sdk_admission_marks_only_that_request_as_sent",
       "test_completed_sdk_turn_does_not_accept_late_steering_while_admission_is_settling",
       "test_guarded_v2_withdrawal_waits_for_sdk_receipt_and_does_not_cancel_main",
       "test_native_failure_after_admission_does_not_return_an_already_consumed_sdk_input",
@@ -926,6 +927,7 @@
       "test_a_new_session_starts_with_the_default_permission_of_devin_and_remembers_the_one_chosen",
       "test_a_rejected_devin_prompt_keeps_a_draft_until_retry_succeeds",
       "test_an_approval_is_answered_from_the_page",
+      "test_attachment_returns_only_on_confirmed_native_rejection",
       "test_each_message_to_devin_asks_for_chinese_thinking_until_the_setting_is_off",
       "test_enter_can_steer_the_running_turn_and_it_is_one_turn_with_the_message_in_it",
       "test_hiding_the_devin_models_with_the_switch_takes_them_and_the_sessions_away",
@@ -2170,6 +2172,7 @@
       "test_already_signed_in_cli_does_not_launch_another_login",
       "test_cancel_during_cli_spawn_acquires_and_reaps_the_process",
       "test_cancelling_login_waits_for_its_process_and_transport",
+      "test_cli_spawn_failure_is_a_local_devin_error",
       "test_concurrent_login_requests_share_one_process",
       "test_login_uses_a_real_console_instead_of_hiding_the_native_picker",
       "test_new_cli_acp_is_owned_in_process_without_changing_older_commands",
@@ -2181,6 +2184,7 @@
       "test_acp_errors_keep_wire_identity_and_delivery_separate_from_safe_status",
       "test_an_answer_is_handled_after_the_notifications_that_came_before_it",
       "test_every_message_carries_the_protocol_version",
+      "test_reverse_rpc_internal_error_does_not_echo_request_or_exception",
       "test_what_a_process_said_before_it_left_is_delivered_and_only_then_are_the_waiting_failed"
     ],
     "tests/test_devin_side.py": [
@@ -2249,6 +2253,7 @@
       "test_the_sessions_share_one_process_and_do_not_hear_each_other",
       "test_the_settings_asked_for_are_applied_to_a_new_session",
       "test_the_turn_is_over_when_every_prompt_sent_to_it_has_been_answered",
+      "test_uncertain_steer_is_not_returned_or_resent_and_original_prompt_keeps_running",
       "test_what_the_running_turn_has_cost_so_far_is_known_before_the_prompt_s_figure"
     ],
     "tests/test_diffs.py": [

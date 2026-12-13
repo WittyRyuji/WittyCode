@@ -11,7 +11,7 @@ import json
 
 import pytest
 
-from core.provider.acp.errors import ACPRpcError
+from core.provider.acp.errors import ACPProcessError, ACPRpcError, ACPTimeoutError
 from core.provider.contracts import GuardedState
 from tests.fakes import until
 from tests.test_factory import engine_for, peer_requests
@@ -233,7 +233,7 @@ def test_v2_request_timeout_still_covers_native_completion_after_sdk_admission(t
         admitted = asyncio.Event()
         try:
             controller = await engine.open_new(project)
-            with pytest.raises(TimeoutError):
+            with pytest.raises(ACPTimeoutError) as expired:
                 await controller.rpc_client.request(
                     "session/prompt",
                     {
@@ -244,9 +244,41 @@ def test_v2_request_timeout_still_covers_native_completion_after_sdk_admission(t
                     on_admitted=lambda _message_id: admitted.set(),
                 )
             assert admitted.is_set() and controller.rpc_client.running
+            assert expired.value.backend == "factory" and expired.value.sent == "yes"
             await controller.rpc_client.notify(
                 "session/cancel", {"sessionId": controller.session_id}
             )
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_closing_after_sdk_admission_marks_only_that_request_as_sent(tmp_path):
+    async def scenario():
+        engine, _, project = engine_for(tmp_path, peer="fake_factory_v2.py")
+        try:
+            controller = await engine.open_new(project)
+            client = controller.rpc_client
+            admitted = asyncio.Event()
+            pending = asyncio.create_task(
+                client.request(
+                    "session/prompt",
+                    {
+                        "sessionId": controller.session_id,
+                        "prompt": [{"type": "text", "text": "[hold] original request"}],
+                    },
+                    on_admitted=lambda _mid: admitted.set(),
+                )
+            )
+            await asyncio.wait_for(admitted.wait(), 10)
+            await client.close()
+            with pytest.raises(ACPProcessError) as lost:
+                await pending
+            assert (lost.value.backend, lost.value.sent) == ("factory", "yes")
+            with pytest.raises(ACPProcessError) as closed:
+                await client.request("session/list", {})
+            assert closed.value.sent == "no"
         finally:
             await engine.close_all()
 
@@ -342,7 +374,7 @@ def test_completed_sdk_turn_does_not_accept_late_steering_while_admission_is_set
         runner = profile.create_runner(GuardedState())
         admitted, release = asyncio.Event(), asyncio.Event()
         tasks, rejected = [], []
-        failure = ACPRpcError(-32099, "Synthetic receipt checkpoint failure")
+        failure = ACPRpcError(-32099, "Synthetic receipt checkpoint failure", backend="factory")
 
         async def checkpoint(message_id):
             assert message_id

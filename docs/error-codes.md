@@ -4,10 +4,15 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 
 | Reason | Code | Domain | Localization key | Parameters | Default English |
 |---|---|---|---|---|---|
+| `acp.auth.changed` | 409 | acp | `error.acp.auth.changed` | — | The CLI path changed. Check sign-in status again. |
+| `acp.auth.incomplete` | 401 | acp | `error.acp.auth.incomplete` | — | The CLI sign-in window closed before sign-in finished. Try again. |
 | `acp.auth.required` | 401 | acp | `error.acp.auth.required` | — | Native backend sign-in is required |
+| `acp.auth.timeout` | 408 | acp | `error.acp.auth.timeout` | — | CLI sign-in timed out. Try again. |
 | `acp.cli.missing` | 503 | acp | `error.acp.cli.missing` | — | Native backend CLI was not found |
 | `acp.connection.closed` | 503 | acp | `error.acp.connection.closed` | — | Native backend connection closed |
 | `acp.connection.failed` | 503 | acp | `error.acp.connection.failed` | — | Native backend connection failed |
+| `acp.internal` | 500 | acp | `error.acp.internal` | — | The native backend request failed unexpectedly |
+| `acp.prompt.attachment` | 400 | acp | `error.acp.prompt.attachment` | — | The attachment could not be prepared. The message was not sent. |
 | `acp.prompt.incomplete` | 502 | acp | `error.acp.prompt.incomplete` | — | The native turn did not finish normally and was not replayed. |
 | `acp.prompt.interrupted` | 409 | acp | `error.acp.prompt.interrupted` | — | The native turn was interrupted and was not replayed. |
 | `acp.prompt.no_report` | 502 | acp | `error.acp.prompt.no_report` | — | Native backend ended without a report |
@@ -21,7 +26,12 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `acp.session.lost` | 409 | acp | `error.acp.session.lost` | — | The native session is unavailable. Requests may already have run. Check the saved evidence before resuming; nothing was replayed. |
 | `acp.session.missing_id` | 502 | acp | `error.acp.session.missing_id` | — | Native backend did not return a session ID |
 | `acp.session.model_unconfirmed` | 502 | acp | `error.acp.session.model_unconfirmed` | — | Native backend did not confirm the original model; message not sent |
+| `acp.session.project` | 409 | acp | `error.acp.session.project` | — | This native session belongs to another project. |
 | `acp.session.unavailable` | 503 | acp | `error.acp.session.unavailable` | — | The native backend is unavailable. No substitute model was selected. |
+| `acp.settings.invalid_level` | 400 | acp | `error.acp.settings.invalid_level` | level | Unknown permission level: {level} |
+| `acp.settings.model` | 400 | acp | `error.acp.settings.model` | model | The native backend declined model {model}. Using its default model. |
+| `acp.settings.permission` | 400 | acp | `error.acp.settings.permission` | level | The native backend declined permission level {level}. |
+| `acp.steer.unknown` | 502 | acp | `error.acp.steer.unknown` | — | Steering delivery is uncertain. The message was not sent again. |
 | `acp.summary.incomplete` | 502 | acp | `error.acp.summary.incomplete` | — | The native summary did not finish. The original model and history were retained. |
 | `acp.summary.tool_requested` | 502 | acp | `error.acp.summary.tool_requested` | — | The summary attempted to use a tool. The original model and history were retained. |
 | `app.host.disconnected` | 503 | app | `error.app.host.disconnected` | — | Desktop service disconnected |

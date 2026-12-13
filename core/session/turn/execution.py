@@ -35,7 +35,7 @@ from core.provider.openai.errors import (
     request_refused,
 )
 from core.provider.common.responses import user_item
-from core.provider.acp.errors import ACPRpcError
+from core.provider.acp.errors import ACPError
 from core.session.turn.masking import mask_after_turn
 from core.session.turn.attempt import AttemptRecord
 from core.session.record.saved import SavedTurn
@@ -449,6 +449,15 @@ class SubmittedTurn:
         elif isinstance(error, WittyError):
             message = session.manager.failure_message(error)
             if error.sent == "no":
+                acp = session.saved.origin.get("fusionAcp")
+                if (
+                    isinstance(error, ACPError)
+                    and isinstance(acp, dict)
+                    and session.saved.origin.get(FIRST_PROMPT) is True
+                    and len(session.saved.items) == self.record.start + 1
+                    and not self.receipt.retained
+                ):
+                    acp["promptAttempted"] = False
                 self.receipt.refuse()
         elif isinstance(error, ExtensionError):
             message = f"扩展连接未完成：{error}"
@@ -461,16 +470,6 @@ class SubmittedTurn:
         else:
             log.error("WittyHarness turn failed unexpectedly")
             message = f"出现内部错误：{type(error).__name__}: {error}"
-        acp = session.saved.origin.get("fusionAcp")
-        if (
-            isinstance(error, ACPRpcError)
-            and error.rpc_code in (-32600, -32601, -32602)
-            and isinstance(acp, dict)
-            and session.saved.origin.get(FIRST_PROMPT) is True
-            and len(session.saved.items) == self.record.start + 1
-        ):
-            self.receipt.refuse()
-            acp["promptAttempted"] = False
         self.receipt.keep()  # an ACP dispatch may have reached the native agent even when it did not answer
         if not (
             not self.receipt.retained and self.record.retract(written=session.checkpoints.written)
