@@ -9,35 +9,32 @@ function sheetOf(identity: DragonIdentity, palette: DragonPalette, status: Drago
   const cached = sheets.get(key);
   if (cached) return cached;
   const frames = dragonFrames(identity, status);
-  const canvas = document.createElement("canvas");
-  canvas.width = DRAGON_SIZE * frames.length;
-  canvas.height = DRAGON_SIZE;
-  const context = canvas.getContext("2d");
-  if (!context) return null;
+  // Encode the source rows directly: a failed canvas export can otherwise cache an empty image for a whole role.
   const colours = dragonColours(palette, status);
+  const paths = { K: "", B: "", L: "", A: "" };
   frames.forEach((frame, i) => frame.forEach((row, y) => {
-    for (let x = 0; x < row.length; x++) {
-      const pixel = row[x];
-      if (pixel === ".") continue;
-      context.fillStyle = colours[pixel as keyof typeof colours];
-      context.fillRect(i * DRAGON_SIZE + x, y, 1, 1);
+    for (const run of row.matchAll(/([KBLA])\1*/g)) {
+      const width = run[0].length;
+      paths[run[1] as keyof typeof paths] += `M${i * DRAGON_SIZE + run.index} ${y}h${width}v1h-${width}Z`;
     }
   }));
-  const sheet = { url: canvas.toDataURL(), count: frames.length };
+  const width = DRAGON_SIZE * frames.length;
+  const shapes = Object.entries(paths).map(([key, d]) => d && `<path fill="${colours[key as keyof typeof colours]}" d="${d}"/>`).join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${DRAGON_SIZE}" shape-rendering="crispEdges">${shapes}</svg>`;
+  const sheet = { url: `data:image/svg+xml;base64,${btoa(svg)}`, count: frames.length };
   sheets.set(key, sheet);
   return sheet;
 }
 
 export function DragonSprite({ identity, palette, status, scale }: { identity: DragonIdentity; palette: DragonPalette; status: DragonStatus; scale: 2 | 3 }) {
-  const sheet = sheetOf(identity, palette, status);
-  const count = sheet?.count ?? 1;
+  const { url, count } = sheetOf(identity, palette, status);
   const size = DRAGON_SIZE * scale;
   const style = {
     "--dragon-size": `${size}px`,
     "--dragon-strip": `${size * count}px`,
     "--dragon-frames": count,
     "--dragon-time": `${count / DRAGON_FPS}s`,
-    backgroundImage: sheet ? `url(${sheet.url})` : undefined,
+    backgroundImage: `url(${url})`,
   } as CSSProperties;
   return <span className={`dragon-sprite${count > 1 ? " playing" : ""}`} style={style} role="img" aria-label={AGENT_STATE[status].text} />;
 }

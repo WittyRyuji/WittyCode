@@ -364,6 +364,9 @@ class Rig:
         await self._call("reload")
         await self.ready()
 
+    async def reduced_motion(self, enabled: bool) -> None:
+        await self._call("reducedMotion", enabled=enabled)
+
     async def capture_png(self) -> bytes:
         return base64.b64decode(await self._call("capture"))
 

@@ -116,6 +116,11 @@ async function testWindow(): Promise<void> {
     }
     if (win.isDestroyed()) throw new Error("Window closed");
     if (method === "evaluate") return win.webContents.executeJavaScript(String(params.source));
+    if (method === "reducedMotion") {
+      return debug.sendCommand("Emulation.setEmulatedMedia", {
+        features: [{ name: "prefers-reduced-motion", value: params.enabled ? "reduce" : "no-preference" }],
+      });
+    }
     if (method === "reload") return win.loadURL(win.webContents.getURL());
     if (method === "close") return win.close();
     if (method === "resize") return win.setContentSize(Number(params.width), Number(params.height));

@@ -333,8 +333,11 @@
       ]
     },
     "U2": {
-      "state": "pending",
-      "cases": []
+      "state": "verified",
+      "cases": [
+        "desktop/frontend/check/dragon-sprites.test.mjs",
+        "tests/test_app_dragons_e2e.py::test_expert_portraits_survive_creation_state_changes_and_reduced_motion"
+      ]
     },
     "R": {
       "state": "partial",
@@ -925,6 +928,9 @@
       "test_the_total_goes_on_across_a_restart_and_nothing_is_counted_twice",
       "test_the_total_moves_while_a_devin_turn_runs_and_is_not_counted_twice_when_it_ends",
       "test_without_the_engine_the_account_is_missing_and_nothing_else_changes"
+    ],
+    "tests/test_app_dragons_e2e.py": [
+      "test_expert_portraits_survive_creation_state_changes_and_reduced_motion"
     ],
     "tests/test_app_e2e.py": [
       "test_a_chatgpt_plan_conversation_goes_from_the_model_menu_to_the_answer_and_an_approval",
