@@ -18,7 +18,9 @@ from pathlib import Path
 import pytest
 
 from desktop.setting.catalog import build_catalog
-from core.provider.openai.errors import ChatGPTError, request_refused
+from core.harness.errors import WittyHarnessError
+from core.provider.common.http import response_failure
+from core.provider.errors import request_refused
 from core.provider.common.http import HttpClient
 from core.http_response import HttpResponse
 from core.provider.inference import Shape, TextDone
@@ -370,7 +372,7 @@ def test_expiring_token_refreshes_once_for_concurrent_turns_and_rotation_is_pers
 def test_rejected_subscription_never_sends_the_turn_to_an_api_key_route(tmp_path, status):
     async def go():
         http = FakeGrok()
-        http.responses = [ChatGPTError(ACCESS, status=status, body={"private": REFRESH})]
+        http.responses = [response_failure(ACCESS, status=status)]
         store = make_store(tmp_path)
         store.models_file.write_text(
             json.dumps(

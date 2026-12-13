@@ -108,7 +108,7 @@ def test_a_cancel_while_the_temporary_file_waits_leaves_the_target_alone(
     project, ctx, registry, monkeypatch, caplog
 ):
     monkeypatch.setattr("core.tool.registry.THREAD_WAIT_SECONDS", 0.3)
-    caplog.set_level(logging.WARNING, logger="desktop.harness.tools")
+    caplog.set_level(logging.WARNING, logger="core.tool.registry")
     target = project / "f.txt"
     target.write_bytes(b"before\n")
     file_read.read_file(
@@ -281,7 +281,7 @@ def test_a_cancel_that_arrives_during_the_commit_does_not_claim_that_nothing_was
     project, ctx, registry, monkeypatch, caplog
 ):
     monkeypatch.setattr("core.tool.registry.THREAD_WAIT_SECONDS", 0.3)
-    caplog.set_level(logging.WARNING, logger="desktop.harness.tools")
+    caplog.set_level(logging.WARNING, logger="core.tool.registry")
     target = project / "f.txt"
     target.write_bytes(b"before\n")
     file_read.read_file(

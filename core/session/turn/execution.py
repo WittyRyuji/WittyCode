@@ -25,15 +25,10 @@ from core.harness.runtime import AgentLoop, BoundTurn
 from core.harness.stop_note import stop_note
 from core.prompt.attachment import Attachment
 from core.prompt.turn_instructions import prepare as prepare_instructions
-from core.provider.errors import InferenceError
+from core.harness.errors import WittyHarnessError
 from core.provider.inference import Usage
-from core.provider.openai.errors import (
-    AuthError,
-    ChatGPTError,
-    RequestNotSent,
-    is_transient,
-    request_refused,
-)
+from core.provider.chatgpt.errors import GPTPlanError
+from core.provider.errors import is_transient, request_refused
 from core.provider.common.responses import user_item
 from core.provider.acp.errors import ACPError
 from core.session.turn.masking import mask_after_turn
@@ -116,9 +111,7 @@ class SubmittedTurn:
                 )
                 receipt.ensure_current()
                 if turn_speed.model != model:
-                    raise ChatGPTError(
-                        "所选速度档与当前模型不匹配；未发送请求。", code="service_tier_unavailable"
-                    )
+                    raise GPTPlanError("gpt.plan.speed")
             elif speed_choice is not None:
                 turn_speed = await session.manager.plan_directory.turn_service_tier(
                     model, *speed_choice
@@ -354,7 +347,7 @@ class SubmittedTurn:
             self.record.finish("done")
             try:
                 await session.checkpoints.durable(required=True)
-            except ChatGPTError as error:
+            except WittyHarnessError as error:
                 receipt.ensure_current()
                 session.saved.plan = previous
                 if record is not None and before is not None:
@@ -429,25 +422,24 @@ class SubmittedTurn:
             elif isinstance(error, WittyError) and error.reason == "acp.prompt.no_report":
                 session.slot.retry_reason = "incomplete run"
             elif (
-                isinstance(error, ChatGPTError)
-                and not isinstance(error, (AuthError, RequestNotSent))
+                isinstance(error, WittyHarnessError)
+                and error.sent != "no"
                 and not error.retry_after
             ):
-                if error.code in ("timeout", "stream_idle"):
+                if error.provider_code in ("timeout", "stream_idle"):
                     session.slot.retry_reason = "timeout"
-                elif is_transient(error) or error.code == "stream":
+                elif is_transient(error) or error.provider_code == "stream":
                     session.slot.retry_reason = "incomplete run"
-        if isinstance(error, InferenceError):
+        if isinstance(error, WittyError):
             message = session.manager.failure_message(error)
             log.warning(
-                "WittyHarness inference failed (source=%s, status=%s)",
+                "Turn failed (source=%s, reason=%s, sent=%s)",
                 session.running_source,
-                error.status if type(error.status) is int else None,
+                error.reason,
+                error.sent,
             )
-            if isinstance(error, AuthError) and error.terminal:
+            if isinstance(error, GPTPlanError) and error.terminal:
                 session.manager.subscription.publish()
-        elif isinstance(error, WittyError):
-            message = session.manager.failure_message(error)
             if error.sent == "no":
                 acp = session.saved.origin.get("fusionAcp")
                 if (
@@ -468,8 +460,8 @@ class SubmittedTurn:
                 else f"附件无法发送：{error}。"
             )
         else:
-            log.error("WittyHarness turn failed unexpectedly")
-            message = f"出现内部错误：{type(error).__name__}: {error}"
+            log.error("WittyHarness turn failed unexpectedly (source=%s)", session.running_source)
+            message = session.manager.failure_message(error)
         self.receipt.keep()  # an ACP dispatch may have reached the native agent even when it did not answer
         if not (
             not self.receipt.retained and self.record.retract(written=session.checkpoints.written)

@@ -261,7 +261,10 @@ def test_a_turn_that_fails_is_reported_and_the_run_goes_on(tmp_path):
         1,
         0,
     )
-    assert first.failed_requests == 1 and "the request is not valid" in first.note
+    from desktop.localization.messages import message
+
+    assert first.failed_requests == 1 and first.note == message("error.harness.request.invalid")
+    assert "the request is not valid" not in first.note
     assert (second.end, second.passed) == ("done", True)
 
 

@@ -16,11 +16,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mutate_harness_g678 as base  # noqa: E402
 
-CORE = Path("desktop") / "core"
+CORE = Path("core")
 HARNESS = CORE / "harness"
-COMPACT, GOAL, PROMPT, TOOLSET, STORE = (HARNESS / name for name in ("compact.py", "goal.py", "prompt.py", "toolset.py", "store.py"))
-CONTROLLER, ENGINE, APP = CORE / "chatgpt" / "controller.py", CORE / "chatgpt" / "engine.py", CORE / "app_core.py"
-SESSIONS, CODEX = CORE / "session_manager.py", CORE / "codex" / "controller.py"
+COMPACT, GOAL, PROMPT = HARNESS / "compact.py", CORE / "session/goal/goal.py", CORE / "prompt/instructions.py"
+TOOLSET, STORE = HARNESS / "toolset.py", CORE / "session/record/store.py"
+CONTROLLER, ENGINE, APP = CORE / "session/conversation.py", CORE / "session/harness_engine.py", Path("desktop/ui/service/service.py")
+SESSIONS, CODEX = CORE / "provider/factory/session.py", CORE / "codex" / "controller.py"
 
 NEW = ["tests/test_harness_commands.py", "tests/test_app_commands.py", "tests/test_codex_turns.py"]
 OLDER = ["tests/test_chatgpt_compaction.py", "tests/test_chatgpt_controller.py", "tests/test_harness_compact.py", "tests/test_harness_toolset.py", "tests/test_harness_store.py"]
@@ -102,7 +103,7 @@ M = [
     ("app: /compact behind queued messages", APP, '        if conv.queue:\n            return {"ok": False, "text": "还有排队的消息没有发出：它们发完后再压缩。"}\n', ""),
     ("app: /goal behind queued messages", APP, '        if conv.queue:\n            return {"ok": False, "text": "还有排队的消息没有发出：它们发完后再设目标。"}\n', ""),
     ("app: /goal off starts a goal called off", APP, "        if text.lower() in goals.STOP_WORDS:\n", "        if False:\n"),
-    ("app: a new conversation forgets the chosen mode", APP, '                    mode=settings.get("mode", self.settings.mode),\n                    transcript=transcript,\n                    handoff=handoff,\n                )\n            except ChatGPTError', '                    transcript=transcript,\n                    handoff=handoff,\n                )\n            except ChatGPTError'),
+    ("app: a new conversation forgets the chosen mode", Path("core/session/binding/engines.py"), '        if launch.mode is not None:\n            options["mode"] = launch.mode\n', ''),
     ("engine: a new conversation always starts in Auto", ENGINE, '            mode=PLAN if str(getattr(mode, "value", mode) or "") == PLAN else "auto",\n', '            mode="auto",\n'),
 ]
 

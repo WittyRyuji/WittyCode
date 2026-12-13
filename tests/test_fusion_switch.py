@@ -19,7 +19,7 @@ import pytest
 
 from desktop.ui.service.platform import AppError
 from core.session.archive.binding import archive_sid_of
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.fusion.errors import WittyFusionError
 from core.fusion.team.policy import Policy
 from core.session.archive.io import INDEX_NAME
@@ -269,9 +269,12 @@ def test_mode_save_failure_restores_model_mode_and_retained_configuration(
             # Keep the native model fixed so no source summary can fail before the mode checkpoint.
             with monkeypatch.context() as patch:
                 patch.setattr(store, "save", fail_save)
-                with pytest.raises(ChatGPTError) as error:
+                with pytest.raises(WittyHarnessError) as error:
                     await choose(core, cid, SOL if active else "fusion")
-            assert error.value.code == "checkpoint" and error.value.__cause__ is disk_error
+            assert (
+                error.value.reason == "harness.checkpoint.write_failed"
+                and error.value.__cause__ is disk_error
+            )
             assert writes == [(native, before[0], True, not active)]
             assert before == (main.model, main.reasoning, main.saved.fusion, main.saved.origin)
             assert (main.active_team, main.paused_team) == runtimes and (

@@ -16,7 +16,7 @@ import pytest
 
 from core.provider.common.responses import user_item
 from core.session.conversation import HarnessSession
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.session.record.saved import SavedTurn
 from core.session.record.store import SessionStore
 from core.session.state import SessionState
@@ -24,7 +24,9 @@ from core.session.state import SessionState
 
 def controller(tmp_path):
     manager = SimpleNamespace(
-        sessions=SessionStore(tmp_path / "archive"), notify_session=lambda *_: None
+        sessions=SessionStore(tmp_path / "archive"),
+        notify_session=lambda *_: None,
+        failure_message=lambda error: error.to_payload()["ErrorMsg"],
     )
     ctl = HarnessSession(manager, tmp_path / "project", state=SessionState.READY, session_id="demo")
     ctl.saved.turns = [SavedTurn(start=0, at=1, finished=2)]
@@ -108,7 +110,7 @@ def test_required_worker_checkpoint_reports_disk_failure_to_caller(tmp_path, mon
         "save",
         lambda _: (_ for _ in ()).throw(OSError("synthetic disk failure")),
     )
-    with pytest.raises(ChatGPTError) as caught:
+    with pytest.raises(WittyHarnessError) as caught:
         asyncio.run(ctl.checkpoints.durable(required=True))
-    assert caught.value.code == "checkpoint" and ctl.checkpoints.failed
+    assert caught.value.reason == "harness.checkpoint.write_failed" and ctl.checkpoints.failed
     assert not ctl.checkpoints.writing

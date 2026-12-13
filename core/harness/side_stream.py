@@ -2,7 +2,7 @@
 # Info      :   Route side requests through neutral inference contracts.
 # Author    :   WittyCode contributors
 # Date      :   2026-12-10
-# Guide     :   Native adapters are supplied by the caller until provider migration completes.
+# Guide     :   Preserve transport errors and report usage once for each side request.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
@@ -10,9 +10,7 @@
 
 import time
 
-from core.error.base import WittyError
 from core.harness.errors import WittyHarnessError
-from core.provider.errors import classify
 from core.provider.inference import CallBegun, CallDone, Finished, TextDone, forced_function
 
 
@@ -24,12 +22,14 @@ def seat_stream(controller, model, *, before_prompt=None, native=None):
 async def request(stream, body, *, on_request=None, action=None):
     started = time.monotonic()
     response, failed, events = None, True, None
+    received = False
     required = forced_function(body)
     texts, calls = [], []
     started_calls = set()
     try:
         events = stream(body)
         async for event in events:
+            received = True
             if isinstance(event, TextDone):
                 texts.append(event.text)
             elif isinstance(event, CallBegun) and required:
@@ -40,28 +40,16 @@ async def request(stream, body, *, on_request=None, action=None):
                 response = event
                 break
         if response is None:
-            raise WittyHarnessError("harness.request.failed")
+            raise WittyHarnessError("harness.request.failed", sent="yes" if received else "unknown")
         if required and (
             response.incomplete
             or len(calls) != 1
             or calls[0].name != required
             or started_calls - {(calls[0].call_id, required)}
         ):
-            raise WittyHarnessError("harness.request.failed")
+            raise WittyHarnessError("harness.request.failed", sent="yes")
         failed = False
         return "\n".join([call.arguments for call in calls] if calls else texts).strip()
-    except WittyError:
-        raise
-    except Exception as error:
-        converted = classify(error)
-        if converted is None:
-            raise
-        sent, detail = converted
-        raise WittyHarnessError(
-            "harness.request.not_sent" if sent == "no" else "harness.request.failed",
-            sent=sent,
-            detail=detail,
-        ) from None
     finally:
         try:
             if on_request is not None:

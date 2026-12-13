@@ -50,7 +50,7 @@ from core.provider.acp.ordered import OrderedRpcClient
 from core.provider.inference import Event
 from workspace.project import normalize_folder
 
-log = logging.getLogger("desktop.devin")
+log = logging.getLogger(__name__)
 
 REQUEST_SECONDS = 30.0
 SESSION_LIST_LIMIT = 50

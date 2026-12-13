@@ -66,7 +66,7 @@ from core.tool.registry import (
 )
 from core.winproc import CREATE_NO_WINDOW
 
-log = logging.getLogger("desktop.harness.shell")
+log = logging.getLogger(__name__)
 IS_WINDOWS = sys.platform == "win32"
 
 DEFAULT_TIMEOUT = 120

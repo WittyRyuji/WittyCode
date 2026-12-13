@@ -323,7 +323,10 @@ def test_an_expert_refused_before_its_provider_accepted_ends_as_a_formal_failure
             assert await api.task_push(task) == 0
             result = await _result(api, task)
             assert result["outcome"] == "failed" and result["remaining"]
-            assert "refused" in result["reason"], result["reason"]
+            from desktop.localization.messages import message
+
+            assert result["reason"] == message("error.harness.request.invalid")
+            assert "The request was refused" not in str(result)
             (expert,) = [e for e in main.active_team.registry.agents.values() if e.seat]
             assert expert.status == "failed" and expert.finished_at
             with api.store.transaction() as db:

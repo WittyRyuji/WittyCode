@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.provider.inference import (
     CallBegun,
     CallDone,
@@ -389,7 +389,7 @@ def test_the_reasons_an_answer_stops_short():
 
 
 def test_an_error_event_is_raised_and_a_stream_that_stops_early_is_an_error():
-    with pytest.raises(ChatGPTError, match="Overloaded") as error:
+    with pytest.raises(WittyHarnessError, match="harness.request.failed") as error:
         read(
             [
                 start(),
@@ -402,12 +402,12 @@ def test_an_error_event_is_raised_and_a_stream_that_stops_early_is_an_error():
                 ),
             ]
         )
-    assert error.value.code == "overloaded_error"
-    with pytest.raises(ChatGPTError) as cut:
+    assert error.value.provider_code == "overloaded_error"
+    with pytest.raises(WittyHarnessError) as cut:
         read(
             [start(), block(0, {"type": "text", "text": ""}), delta(0, type="text_delta", text="x")]
         )
-    assert cut.value.code == "stream"
+    assert cut.value.provider_code == "stream"
 
 
 def test_pings_and_unknown_events_are_ignored():

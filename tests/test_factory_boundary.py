@@ -54,7 +54,7 @@ async def exercise():
     project = work / "sample"
     project.mkdir()
     assert await engine.list_sessions(project) == [] and not starts
-    assert "core.provider.factory_session" not in sys.modules
+    assert not engine.controllers and not engine.index.path.exists()
     try:
         session = await engine.open_new(project, model="demo-model")
         assert session.send_prompt("Inventory status")

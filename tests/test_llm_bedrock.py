@@ -16,7 +16,7 @@ import json
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.provider.inference import (
     CallBegun,
     CallDone,
@@ -345,7 +345,7 @@ def test_a_frame_is_read_whole_and_a_wrong_checksum_is_refused():
     for at in (5, len(frame) - 2, 20):  # the prelude, the message CRC, the headers
         broken = bytearray(frame)
         broken[at] ^= 0xFF
-        with pytest.raises(ChatGPTError, match="损坏"):
+        with pytest.raises(WittyHarnessError, match="harness.stream.crc"):
             bedrock.parse_frame(bytes(broken))
 
 
@@ -358,9 +358,9 @@ def test_the_reader_assembles_frames_from_pieces_cut_anywhere_and_refuses_a_cut_
     assert asyncio.run(go([one + two])) == [("a", {"n": 1}), ("b", {"n": 2})]
     cuts = [(one + two)[i : i + 7] for i in range(0, len(one + two), 7)]
     assert asyncio.run(go(cuts)) == [("a", {"n": 1}), ("b", {"n": 2})]
-    with pytest.raises(ChatGPTError, match="ended before"):
+    with pytest.raises(WittyHarnessError, match="harness.stream.interrupted"):
         asyncio.run(go([one[:-3]]))
-    with pytest.raises(ChatGPTError, match="长度"):
+    with pytest.raises(WittyHarnessError, match="harness.stream.length"):
         asyncio.run(go([b"\xff\xff\xff\xff" + b"\x00" * 12]))
 
 
@@ -546,7 +546,7 @@ def test_an_answer_without_usage_has_none_and_one_that_ends_before_the_stop_is_a
         event("messageStop", stopReason="end_turn"),
     )
     assert isinstance(events[-1], Finished) and events[-1].usage is None
-    with pytest.raises(ChatGPTError, match="ended before"):
+    with pytest.raises(WittyHarnessError, match="harness.stream.interrupted"):
         read(event("contentBlockDelta", contentBlockIndex=0, delta={"text": "x"}))
 
 
@@ -563,14 +563,14 @@ def test_an_answer_without_usage_has_none_and_one_that_ends_before_the_stop_is_a
 def test_an_exception_in_the_stream_is_an_error_with_the_status_that_goes_with_it(
     exception, status
 ):
-    with pytest.raises(ChatGPTError) as caught:
+    with pytest.raises(WittyHarnessError) as caught:
         read(
             event("contentBlockDelta", contentBlockIndex=0, delta={"text": "x"}),
             event_frame(exception, {"message": "Too many requests, please wait"}, kind="exception"),
         )
     assert (
-        caught.value.message == "Too many requests, please wait"
-        and caught.value.code == exception
+        caught.value.provider_message == "Too many requests, please wait"
+        and caught.value.provider_code == exception
         and caught.value.status == status
     )
 
@@ -647,7 +647,7 @@ def test_an_exception_frame_ends_an_invoke_stream_with_an_error_and_a_chunk_that
         )
         == []
     )
-    with pytest.raises(ChatGPTError, match="slow down") as caught:
+    with pytest.raises(WittyHarnessError, match="harness.request.limit") as caught:
         asyncio.run(
             lines([event_frame("throttlingException", {"message": "slow down"}, kind="exception")])
         )

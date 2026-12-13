@@ -152,7 +152,7 @@
       ]
     },
     "P1": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
         "tests/architecture/test_naming.py",
         "tests/provider/test_model_info.py",
@@ -285,6 +285,24 @@
         "tests/test_grok_subscription.py::test_rejected_subscription_never_sends_the_turn_to_an_api_key_route",
         "tests/error/test_codes.py",
         "tests/error/test_log.py",
+        "tests/provider/test_common_protocols.py",
+        "tests/provider/test_contracts.py",
+        "tests/test_chatgpt_accounts.py",
+        "tests/test_chatgpt_errors.py",
+        "tests/test_chatgpt_401_retry.py",
+        "tests/test_chatgpt_http.py",
+        "tests/test_harness_header_wait.py",
+        "tests/test_app_speed_options.py",
+        "tests/test_evals_runner.py::test_a_turn_that_fails_is_reported_and_the_run_goes_on",
+        "tests/test_closing_live_side.py::test_resumed_turn_failure_stops_and_reports_saved_error",
+        "tests/test_app_chatgpt.py",
+        "tests/test_app_e2e.py::test_plan_quota_failure_keeps_the_login_and_hides_the_wire_message",
+        "tests/test_submitted_turn_isolation.py",
+        "tests/test_turn_dispatch_record.py",
+        "tests/test_llm_stream_retry_boundaries.py",
+        "tests/test_llm_bedrock_backend.py",
+        "tests/test_provider_keys.py",
+        "tests/test_model_switch_compaction.py",
         "desktop/ui/tests/errorLog.test.ts",
         "tests/test_release_icons.py::test_release_brands_only_the_copied_electron_executable"
       ]
@@ -709,7 +727,8 @@
       "test_antigravity_ordinary_sessions_use_shared_acp_then_load_and_replay",
       "test_antigravity_permission_modes_match_reported_modes",
       "test_antigravity_prompt_auth_refusal_restores_the_unsent_first_draft",
-      "test_antigravity_running_input_follows_initialize_and_replays_one_turn"
+      "test_antigravity_running_input_follows_initialize_and_replays_one_turn",
+      "test_antigravity_server_error_without_auth_rejection_keeps_delivery_unknown"
     ],
     "tests/provider/test_antigravity_cli.py": [
       "test_antigravity_bootstrap_uses_real_cwd_add_dirs_and_ordered_eof_cleanup",
@@ -725,6 +744,7 @@
       "test_explicit_antigravity_path_is_absolute_and_never_falls_back"
     ],
     "tests/provider/test_common_protocols.py": [
+      "test_malformed_protocol_packets_do_not_log_the_wire_text",
       "test_shared_failure_maps_the_wire_fact_used_by_its_reader",
       "test_shared_operations_build_and_read_without_changing_the_neutral_request",
       "test_shared_reader_keeps_a_delta_but_never_completes_an_unconfirmed_stream"
@@ -734,6 +754,7 @@
       "test_api_sign_out_cancels_only_api_streams_on_a_shared_http_client",
       "test_api_sign_out_discards_late_credentials_and_model_probes",
       "test_backend_contracts",
+      "test_backend_failure_classification_distinguishes_inference_from_sign_in",
       "test_contracts_import_without_a_backend_or_execution_runtime",
       "test_external_sign_out_closes_only_its_own_native_processes_and_preserves_history",
       "test_models_and_stream_contracts_use_the_production_plan_directory_and_transport",
@@ -985,6 +1006,7 @@
       "test_it_starts_with_the_saved_sessions_and_nothing_made_up",
       "test_models_hidden_in_the_settings_leave_the_conversations_model_menu",
       "test_plan_badge_tracks_the_confirmed_model_source_not_the_session_engine",
+      "test_plan_quota_failure_keeps_the_login_and_hides_the_wire_message",
       "test_sidebar_clicks_keep_order_but_messages_and_answers_promote_the_session",
       "test_the_app_menu_and_shortcuts",
       "test_the_chatgpt_plan_card_shows_the_account_and_its_switch_takes_the_models_out_of_the_menu",
@@ -1660,6 +1682,7 @@
       "test_error_from_body_reads_the_oauth_shape_and_plain_text",
       "test_form_body_is_urlencoded",
       "test_json_body_is_sent_as_utf8_json",
+      "test_post_without_a_complete_reply_is_not_a_pre_send_failure",
       "test_stream_raises_the_error_of_a_failed_request_with_its_facts",
       "test_stream_yields_lines_without_their_ends"
     ],
@@ -4108,10 +4131,11 @@
       "test_a_claude_model_is_asked_with_the_x_api_key_and_a_responses_model_with_a_bearer",
       "test_a_compatible_gateway_model_keeps_top_level_instructions_on_the_wire",
       "test_a_failure_without_a_status_is_left_alone",
+      "test_a_gateway_timeout_is_not_an_ordinary_api_failure",
       "test_a_key_set_after_the_application_started_works_at_once_and_a_missing_one_says_which",
       "test_a_key_that_is_not_set_and_a_model_that_was_removed_are_told_to_the_user",
       "test_a_provider_that_needs_no_key_sends_none",
-      "test_a_refusal_about_the_request_itself_keeps_its_own_words_and_code",
+      "test_a_refusal_about_the_request_itself_keeps_its_code_without_exposing_the_response",
       "test_a_responses_host_gets_its_own_items_back_and_another_hosts_without_their_ids",
       "test_a_responses_model_with_a_level_asks_for_reasoning_and_its_encrypted_content_back",
       "test_a_server_that_is_not_there_is_a_network_error_with_the_providers_name",
@@ -4160,7 +4184,7 @@
       "test_a_credentials_command_that_prints_json_signs_the_request",
       "test_a_method_nobody_knows_is_no_method",
       "test_a_model_that_was_taken_out_of_the_settings_is_told_to_the_user",
-      "test_a_validation_error_about_the_request_keeps_its_own_words",
+      "test_a_validation_error_about_the_request_preserves_the_code_only",
       "test_an_exception_in_the_middle_of_the_stream_is_told_the_same_way",
       "test_bedrock_entries_of_every_kind_are_models_of_the_own_loop",
       "test_missing_credentials_a_missing_region_and_a_bad_variable_say_what_to_do",
@@ -4182,7 +4206,7 @@
       "test_a_thinking_turn_sends_every_assistant_step_back_with_its_thoughts_even_empty_ones",
       "test_an_answer_cut_by_the_length_limit_says_so_and_a_filtered_one_too",
       "test_an_answer_in_parts_is_joined",
-      "test_an_error_in_the_stream_is_raised_with_the_servers_words",
+      "test_an_in_stream_rate_limit_keeps_the_wire_code_without_exposing_server_text",
       "test_calls_without_ids_get_their_own_and_one_index_used_for_two_ids_makes_two_calls",
       "test_done_without_a_finish_reason_still_ends_the_answer_but_a_cut_stream_is_an_error",
       "test_openai_itself_wants_max_completion_tokens_and_the_users_own_arguments_have_the_last_word",
@@ -4540,6 +4564,7 @@
       "test_rejected_provider_edit_does_not_publish_or_change_the_default"
     ],
     "tests/test_provider_keys.py": [
+      "test_a_missing_selected_key_is_reported_before_transport",
       "test_direct_entry_rejects_auth_headers_for_save_probe_fetch_and_runtime",
       "test_dpapi_failure_never_persists_plaintext_or_falls_back_to_other_sources",
       "test_dpapi_save_and_reopen_without_plaintext_or_ciphertext_in_the_view",
@@ -4997,11 +5022,13 @@
       "test_unmetered_data_is_never_deleted"
     ],
     "tests/test_submitted_turn_isolation.py": [
+      "test_incomplete_side_request_reports_only_observed_delivery",
       "test_late_speed_lookup_cannot_clear_the_next_turn_choice",
       "test_local_binding_veto_never_marks_the_first_message_as_submitted",
       "test_old_response_after_replacement_settles_cannot_change_its_measurement",
       "test_only_proven_rejection_allows_draft_rollback",
-      "test_single_submission_keeps_uncertainty_but_retracts_a_refused_first_prompt"
+      "test_single_submission_keeps_uncertainty_but_retracts_a_refused_first_prompt",
+      "test_unexpected_decoder_failure_keeps_the_receipt_without_exposing_wire_data"
     ],
     "tests/test_summary_commit.py": [
       "test_flush_precedes_archive_lock_and_only_a_saved_result_changes_the_live_view",

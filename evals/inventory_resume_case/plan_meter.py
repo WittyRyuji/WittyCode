@@ -420,7 +420,7 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
       else never reaches the wire."""
     from core.provider.chatgpt.account import AccountStore, TokenProvider
     from core.session.harness_engine import ModelSessionEngine
-    from core.provider.openai.errors import AuthError
+    from core.provider.chatgpt.errors import GPTPlanError
     from core.provider.common.http import HttpClient
     from core.session.record.store import SessionStore
     from desktop.setting.profile import AppSettings
@@ -456,11 +456,7 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
     tokens = TokenProvider(accounts, http, Endpoints.default())
 
     async def _no_renewal(client_id: str, rejected: str | None = None) -> str:
-        raise AuthError(
-            "plan_meter: refreshing the sign-in would rewrite the account; failing closed instead",
-            terminal=True,
-            code="refresh_disabled",
-        )
+        raise GPTPlanError("gpt.auth.refresh_disabled")
 
     async def _no_sign_out(client_id: str | None = None) -> bool:
         return False

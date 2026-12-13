@@ -162,7 +162,10 @@ class AcpSession(AcpEvents, SessionHandle):
 
     def describe_error(self, error: BaseException) -> str:
         return friendly_failure(
-            error, backend=self.profile.name, translate=self.manager.translate_error
+            error,
+            backend=self.profile.source.id,
+            name=self.profile.name,
+            translate=self.manager.translate_error,
         )
 
     def __post_init__(self) -> None:

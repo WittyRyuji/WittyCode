@@ -35,7 +35,8 @@ from core.provider.inference import Event, Shape
 from core.provider.chatgpt.account import AccountStore, TokenProvider
 from core.provider.chatgpt.models import ChatGPTModels, TurnServiceTier
 from core.error.base import WittyError
-from core.provider.openai.errors import ChatGPTError, friendly_failure
+from core.harness.errors import WittyHarnessError
+from core.provider.chatgpt.errors import GPTPlanError
 from core.provider.common.http import HttpClient
 from core.provider.model import ModelInfo
 from core.provider.chatgpt.auth import Endpoints
@@ -190,7 +191,9 @@ class ModelSessionEngine:
     def failure_message(self, error: BaseException) -> str:
         if isinstance(error, WittyError):
             return str(error.to_payload(self.translate_error)["ErrorMsg"])
-        return friendly_failure(error)
+        return str(
+            WittyHarnessError("harness.loop.internal").to_payload(self.translate_error)["ErrorMsg"]
+        )
 
     async def stream(
         self, request: dict[str, Any], *, speed: TurnServiceTier | None = None
@@ -207,9 +210,7 @@ class ModelSessionEngine:
         elif source.id == "api" and self.api is not None:
             stream = self.api.stream(request)
         else:
-            raise ChatGPTError(
-                "所选后端不能通过 Plan 传输运行；未发送请求。", code="fusion_transport"
-            )
+            raise WittyHarnessError("harness.model.transport", sent="no")
         async with contextlib.aclosing(stream) as events:
             async for event in events:
                 yield event
@@ -336,7 +337,7 @@ class ModelSessionEngine:
 
         if str(model or "").startswith(GUARDED):
             if self.model_info(str(model)) is None:
-                raise ChatGPTError("受控模型当前不可用；未选择替代模型。", code="fusion_transport")
+                raise WittyHarnessError("harness.model.guarded", sent="no")
         elif not is_api_model(
             str(model or "")
         ):  # (an API provider's model needs its key, not a ChatGPT sign-in)
@@ -348,9 +349,7 @@ class ModelSessionEngine:
                 else await self.plan_directory.turn_service_tier(str(model or ""), *speed)
             )
             if tier is None or tier.model != model:
-                raise ChatGPTError(
-                    "所选速度档当前不可用，请重新选择模型。", code="service_tier_unavailable"
-                )
+                raise GPTPlanError("gpt.plan.speed")
         return await self.owned.new(
             project,
             session_id=uuid.uuid4().hex,
@@ -376,7 +375,7 @@ class ModelSessionEngine:
         try:
             return await self.owned.reopen(project, session_id, title=title, modified=modified)
         except SessionScopeError as error:
-            raise ChatGPTError(str(error), code="session_scope") from error
+            raise WittyHarnessError("harness.session.scope", sent="no") from error
 
     async def close(self, controller: HarnessSession) -> None:
         await controller.close()

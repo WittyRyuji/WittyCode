@@ -14,6 +14,7 @@ import asyncio
 
 import pytest
 
+from core.harness.errors import WittyHarnessError
 from desktop.ui.service.platform import AppError
 from core.fusion.team.policy import Policy
 from tests.app_support import ready_core
@@ -241,8 +242,12 @@ def test_explicit_main_model_change_preserves_session_and_never_falls_back(tmp_p
                 raise OSError("simulated disk failure")
 
             monkeypatch.setattr(main.manager.sessions, "save", fail_save)
-            with pytest.raises(AppError, match="仍使用原模型"):
+            with pytest.raises(
+                WittyHarnessError, match="harness.checkpoint.write_failed"
+            ) as rejected:
                 await core.call("fusion.changeMain", {"id": cid, "model": "chatgpt:gpt-6.1-sol"})
+            assert rejected.value.code == 507
+            assert "simulated disk failure" not in str(rejected.value.to_payload())
             assert (
                 main.model == "gpt-6-luna"
                 and main.active_team.registry.policy.main == "chatgpt:gpt-6-luna"

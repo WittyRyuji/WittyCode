@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from core.provider.openai.errors import AuthError, ChatGPTError
+from core.provider.chatgpt.errors import GPTPlanError
 from core.provider.chatgpt.models import FALLBACK_MODELS
 from core.provider.inference import Finished, TextDone
 from core.provider.common.responses import build_request
@@ -120,11 +120,11 @@ def test_a_second_sign_in_while_one_is_open_is_refused_and_the_open_one_is_shown
         assert any(view.get("signingIn") for view in seen), (
             "the page is told that a sign-in is open"
         )
-        with pytest.raises(ChatGPTError) as caught:
+        with pytest.raises(GPTPlanError) as caught:
             await engine.subscription.login()
-        assert caught.value.code == "busy"
+        assert caught.value.reason == "gpt.auth.busy"
         await engine.subscription.cancel_login()
-        with pytest.raises(AuthError):
+        with pytest.raises(GPTPlanError):
             await first
         assert "signingIn" not in engine.subscription.snapshot()
 
@@ -134,9 +134,9 @@ def test_a_second_sign_in_while_one_is_open_is_refused_and_the_open_one_is_shown
 def test_only_a_saved_account_can_be_made_the_one_in_use(tmp_path):
     async def go() -> None:
         engine = make_engine(tmp_path, None)
-        with pytest.raises(ChatGPTError) as caught:
+        with pytest.raises(GPTPlanError) as caught:
             await engine.subscription.use_account("oaiapp_unknown")
-        assert caught.value.code == "unknown_account"
+        assert caught.value.reason == "gpt.auth.unknown_account"
         assert engine.accounts.active_id() == CLIENT_ID
         sign_in(tmp_path / "chatgpt", client_id="oaiapp_test0002", email="second@example.com")
         assert engine.accounts.active_id() == "oaiapp_test0002"

@@ -18,7 +18,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass
 from core.session.archive.mirror import ArchiveMirror
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.session.record.store import FIRST_PROMPT
 from core.session.checkpoint.repair import paired
 from core.session.record.saved import SavedSession
@@ -78,7 +78,7 @@ class CheckpointWriter:
         try:
             self._lock = self._store.claim(self._sid)
         except OSError as error:
-            raise ChatGPTError(str(error), code="session_in_use") from error
+            raise WittyHarnessError("harness.session.locked", sent="no") from error
 
     def release(self) -> None:
         if self._lock is not None:
@@ -119,18 +119,18 @@ class CheckpointWriter:
             self._archive.begin()
         return None
 
-    def _save_error(self, error: OSError, *, title_only: bool = False) -> str:
+    def _save_error(self, error: OSError, *, title_only: bool = False) -> None:
         if title_only:
             log.warning("could not checkpoint the optional title", exc_info=error)
-            return ""
+            return
         if not self.written:
             self._view().record.origin.pop(FIRST_PROMPT, None)
         log.warning("could not save the conversation", exc_info=error)
-        message = "会话保存失败，请检查存储空间和权限；未保存的内容在退出后可能丢失，后续请求和写操作已暂停。"
         if not self.failed:
             self.failed = True
-            self._notice(message)
-        return message
+            self._notice(
+                WittyHarnessError("harness.checkpoint.write_failed", detail={"errno": error.errno})
+            )
 
     def _finish_checkpoint(self, pending: _Checkpoint) -> None:
         if pending.settled:
@@ -180,7 +180,7 @@ class CheckpointWriter:
             await self._wait_checkpoint(self._checkpoint)
         if self._view().closed:
             if replacement:
-                raise ChatGPTError("候选会话已关闭，未提交切换。", code="checkpoint")
+                raise WittyHarnessError("harness.checkpoint.closed")
             return False
         if not replacement:
             decision = self._prepare_save()
@@ -193,8 +193,8 @@ class CheckpointWriter:
         )
         await self._wait_checkpoint(pending)
         if pending.error is not None and required:
-            raise ChatGPTError(
-                "会话保存失败，后续请求和写操作已暂停。", code="checkpoint"
+            raise WittyHarnessError(
+                "harness.checkpoint.write_failed", detail={"errno": pending.error.errno}
             ) from pending.error
         return pending.error is None
 
@@ -210,9 +210,11 @@ class CheckpointWriter:
         try:
             self._store.save(paired(self._snapshot()))
         except OSError as error:
-            message = self._save_error(error, title_only=title_only)
+            self._save_error(error, title_only=title_only)
             if required and not title_only:
-                raise ChatGPTError(message, code="checkpoint") from error
+                raise WittyHarnessError(
+                    "harness.checkpoint.write_failed", detail={"errno": error.errno}
+                ) from error
             return False
         self.written = True
         self.failed = False

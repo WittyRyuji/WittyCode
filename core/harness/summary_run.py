@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from core.harness import compact
-from core.provider.errors import InferenceError
+from core.harness.errors import WittyHarnessError
 from core.session.summary.commit import SummaryCommit
 
 
@@ -69,10 +69,7 @@ async def reduce_context(
                 on_request=on_request,
             )
         except compact.CompactionFailed as error:
-            raise InferenceError(
-                "摘要未完成，已暂停；原始历史和执行证据仍保留，没有用用户请求清单替代。可以重试压缩或换更大窗口的模型。",
-                code="compaction",
-            ) from error
+            raise WittyHarnessError("harness.summary.failed") from error
         finally:
             if current():
                 thinking()

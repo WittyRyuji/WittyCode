@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.prompt.input import user_message
 from core.harness.runtime import AgentLoop, Observer
 from core.provider.common.bedrock_converse import read_stream as bedrock_read_stream
@@ -59,7 +59,7 @@ def test_an_accepted_empty_api_stream_is_not_resent_after_eof(kind):
         instructions="",
         retry_delays=(0, 0),
     )
-    with pytest.raises(ChatGPTError) as caught:
+    with pytest.raises(WittyHarnessError) as caught:
         asyncio.run(loop.run([user_message("go")]))
-    assert caught.value.code == "stream"
+    assert caught.value.provider_code == "stream"
     assert len(requests) == 1

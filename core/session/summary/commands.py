@@ -16,7 +16,7 @@ import logging
 import time
 
 from core.harness import compact
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.session.turn.attempt import AttemptRecord
 from core.session.turn.slot import ExecutionSlot
 from core.session.state import SessionState
@@ -68,7 +68,7 @@ async def compact_for_switch(source, window: int = 0) -> str:
             else ""
         )
     if source.state is not SessionState.READY or source.current_turn is not None:
-        raise ChatGPTError("会话尚未就绪，未切换模型。", code="compaction")
+        raise WittyHarnessError("harness.summary.not_ready")
     record = source.saved.compaction
     if (
         record
@@ -97,10 +97,7 @@ async def compact_for_switch(source, window: int = 0) -> str:
         )
         record = source.saved.compaction
         if not done or not record or record.get("upto") != len(source.saved.items):
-            raise ChatGPTError(
-                "交接摘要未能覆盖历史或放入目标窗口；原模型和历史保留，消息未发送。",
-                code="compaction",
-            )
+            raise WittyHarnessError("harness.summary.handoff")
         return str(record["summary"])
 
 

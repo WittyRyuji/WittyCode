@@ -13,7 +13,7 @@ import asyncio
 import pytest
 
 from desktop.setting.catalog import build_catalog
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.provider.api.transport import ApiTransport
 from core.provider.api.models import known_window
 from core.provider.api.models import EFFORTS
@@ -92,9 +92,9 @@ def test_an_unknown_window_refuses_before_credentials_or_network(tmp_path):
             store = store_for(
                 settings_with(tmp_path, api.base_url, maxContextLimit=None), environ={}
             )
-            with pytest.raises(ChatGPTError, match="上下文上限") as error:
+            with pytest.raises(WittyHarnessError, match="api.setup.window") as error:
                 await ask(ApiTransport(store), request_for(model_id_of(store)))
-            assert error.value.code == "api" and "填写" in str(error.value)
+            assert error.value.code == 400 and error.value.sent == "no"
             assert api.posts == []
 
     asyncio.run(go())

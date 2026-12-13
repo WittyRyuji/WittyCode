@@ -22,7 +22,7 @@ from core.fusion import configured_effort, fusion_light_pool, session_policy
 from core.session.binding.lifetime import StartRequest
 from core.provider.discovery import ModelSources
 from core.session.binding.engines import SessionLaunch
-from core.provider.openai.errors import ChatGPTError
+from core.provider.chatgpt.errors import GPTPlanError
 from desktop.setting.catalog import (
     OWN_ENGINE,
     SPEED_PREFIX,
@@ -317,11 +317,8 @@ class ModelMenu:
         if split_speed_model(page_model):
             lookup = getattr(self.sources.plan, "configured_service_tier", None)
             if lookup is None:
-                raise AppError("当前 ChatGPT 账号不支持所选速度档，请重新选择模型。")
-            try:
-                await lookup(page_model)
-            except ChatGPTError as error:
-                raise AppError(str(error)) from error
+                raise GPTPlanError("gpt.plan.speed")
+            await lookup(page_model)
 
     def open_settings(
         self, page_model: str, base: Mapping[str, str] | None = None, *, fusion: bool = False

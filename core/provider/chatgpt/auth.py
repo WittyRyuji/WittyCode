@@ -49,13 +49,9 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Protocol, TypeVar
 
 from core.provider.chatgpt import jwt
-from core.provider.openai.errors import (
-    REFRESH_TERMINAL_CODES,
-    AuthError,
-    ChatGPTError,
-    error_from_body,
-)
-from core.provider.common.http import HttpClient
+from core.harness.errors import WittyHarnessError
+from core.provider.chatgpt.errors import GPTPlanError
+from core.provider.common.http import REFRESH_TERMINAL_CODES, HttpClient, error_from_body
 from core.http_response import HttpResponse
 
 from core.provider.chatgpt.record import PLAN_SCOPE, AccountRecord
@@ -263,7 +259,7 @@ class ChatGPTSignIn:
         self._answering: set[asyncio.Task[Any]] = set()
 
     def cancel(self) -> None:
-        """End the attempt: ``result`` raises ``AuthError(code="cancelled")``. Any time, from any thread."""
+        """End the attempt: ``result`` raises ``GPTPlanError("gpt.auth.cancelled")``. Any time, from any thread."""
         self._cancel_requested = True
         stop = self._stop
         if stop is None or stop.done():
@@ -307,9 +303,7 @@ class ChatGPTSignIn:
             server = await asyncio.start_server(self._serve, CALLBACK_HOST, self._port)
         except OSError as error:
             log.warning("ChatGPT sign-in: cannot listen on port %d: %s", self._port, error)
-            raise AuthError(
-                f"cannot listen on {CALLBACK_HOST}:{self._port}: {error}", code="listen"
-            ) from error
+            raise GPTPlanError("gpt.auth.listen") from error
         succeeded = False
         try:
             port = server.sockets[0].getsockname()[1]
@@ -338,19 +332,21 @@ class ChatGPTSignIn:
                     self._store.save(record)
                     self._store.set_active(record.client_id)
                 except OSError as error:
-                    raise AuthError(
-                        f"could not save the sign-in: {error}", code="storage"
-                    ) from error
+                    raise GPTPlanError("gpt.auth.storage") from error
             succeeded = True
             plan = "allowed" if record.plan_enabled else f"NOT granted (no {PLAN_SCOPE})"
             log.info("ChatGPT sign-in done: client %s, plan usage %s", record.client_id, plan)
             return record
-        except ChatGPTError as error:
-            if error.code in ("cancelled", "timeout"):
+        except GPTPlanError as error:
+            if error.reason in ("gpt.auth.cancelled", "gpt.auth.timeout"):
                 log.info("ChatGPT sign-in ended: %s", error)
             else:
                 log.warning("ChatGPT sign-in failed: %s", error)
             raise
+        except WittyHarnessError as error:
+            raise GPTPlanError(
+                "gpt.auth.network", provider_code=error.provider_code, transient=True
+            ) from None
         finally:
             server.close()
             if not self._callback.done():
@@ -370,7 +366,7 @@ class ChatGPTSignIn:
             # (cancelled already: the step does not start at all, so no browser opens and no request goes out)
             task.cancel()
             await asyncio.wait({task}, timeout=5.0)
-            raise AuthError("the sign-in was cancelled", code="cancelled")
+            raise GPTPlanError("gpt.auth.cancelled")
         timeout = None if deadline is None else max(0.0, deadline - loop.time())
         try:
             done, _ = await asyncio.wait(
@@ -384,8 +380,8 @@ class ChatGPTSignIn:
         task.cancel()
         await asyncio.wait({task}, timeout=5.0)
         if self._stop.done():
-            raise AuthError("the sign-in was cancelled", code="cancelled")
-        raise AuthError("the browser did not come back in time", code="timeout")
+            raise GPTPlanError("gpt.auth.cancelled")
+        raise GPTPlanError("gpt.auth.timeout")
 
     async def _open_browser(self, url: str) -> None:
         try:
@@ -393,9 +389,7 @@ class ChatGPTSignIn:
             if inspect.isawaitable(opened):
                 await opened
         except Exception as error:
-            raise AuthError(
-                f"could not open the browser: {type(error).__name__}: {error}", code="browser"
-            ) from error
+            raise GPTPlanError("gpt.auth.browser") from error
 
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """One browser connection. A request for anything but the callback (``/favicon.ico``, a pre-connection that
@@ -446,7 +440,7 @@ class ChatGPTSignIn:
             return
         try:
             self._callback.set_result(self._check(_query(query)))
-        except AuthError as error:
+        except GPTPlanError as error:
             self._callback.set_exception(error)
 
     def _check(self, params: Mapping[str, str]) -> _Callback:
@@ -454,20 +448,17 @@ class ChatGPTSignIn:
         if state is not None and not hmac.compare_digest(
             state.encode("utf-8"), self._state.encode("utf-8")
         ):
-            raise AuthError("the callback's state is not this sign-in's", code="state_mismatch")
+            raise GPTPlanError("gpt.auth.state_mismatch")
         error = params.get("error")
         if error:
-            description = _clean(params.get("error_description", ""))
-            detail = f": {description}" if description else ""
             if error == "access_denied":
-                raise AuthError(f"the authorization was declined{detail}", code="access_denied")
-            code = _clean(error, 80)
-            raise AuthError(f"the authorization failed ({code}){detail}", code=code)
+                raise GPTPlanError("gpt.auth.access_denied")
+            raise GPTPlanError("gpt.auth.failed", provider_code=error)
         if state is None:
-            raise AuthError("the callback carries no state", code="state_mismatch")
+            raise GPTPlanError("gpt.auth.state_mismatch")
         code = params.get("code")
         if not code:
-            raise AuthError("the callback carries no authorization code", code="invalid_callback")
+            raise GPTPlanError("gpt.auth.invalid_callback")
         returned = params.get("client_id") or None
         if self._client_id is None:
             if (
@@ -475,18 +466,12 @@ class ChatGPTSignIn:
                 or returned == REGISTRATION_CLIENT_ID
                 or not _CLIENT_ID.fullmatch(returned)
             ):
-                raise AuthError(
-                    "registration incomplete: the callback carries no issued client_id",
-                    code="registration_incomplete",
-                )
+                raise GPTPlanError("gpt.auth.registration_incomplete")
             client_id = returned
         else:
             # (re-authorization: the callback may leave the client id out, but must not bring another one)
             if returned is not None and returned != self._client_id:
-                raise AuthError(
-                    f"the callback is for client {_clean(returned, 80)!r}, not for this account's {self._client_id!r}",
-                    code="client_mismatch",
-                )
+                raise GPTPlanError("gpt.auth.client_mismatch")
             client_id = self._client_id
         self.issued_client_id = client_id
         return _Callback(code=code, client_id=client_id, scopes=_scopes(params.get("scope")))
@@ -508,7 +493,7 @@ class ChatGPTSignIn:
             },
         )
         if response.status != 200:
-            raise _failure("the code exchange failed", response)
+            raise _failure("gpt.auth.exchange", response)
         tokens = _token_response(response, ("access_token", "refresh_token", "id_token"))
         claims = jwt.verify_id_token(
             tokens["id_token"],
@@ -520,10 +505,7 @@ class ChatGPTSignIn:
         )
         expected = self._expected_subject()
         if expected is not None and claims["sub"] != expected:
-            raise AuthError(
-                "the browser signed in to another ChatGPT account than the one being authorized again",
-                code="account_mismatch",
-            )
+            raise GPTPlanError("gpt.auth.account_mismatch")
         email = claims.get("email")
         return AccountRecord(
             email=email if isinstance(email, str) else "",
@@ -549,7 +531,7 @@ class ChatGPTSignIn:
             if saved is not None and saved.subject:
                 return saved.subject
         if self._id_token_hint:
-            with contextlib.suppress(AuthError):
+            with contextlib.suppress(GPTPlanError):
                 subject = jwt.decode(self._id_token_hint)[1].get("sub")
                 if isinstance(subject, str) and subject:
                     return subject
@@ -575,17 +557,13 @@ async def fetch_jwks(http: HttpClient, endpoints: Endpoints) -> dict[str, Any]:
     """The issuer's signing keys (fetched for every sign-in: keys rotate, and a sign-in is rare)."""
     response = await http.request("GET", endpoints.jwks, headers=_ACCEPT_JSON)
     if response.status != 200:
-        raise _failure("could not read OpenAI's signing keys", response)
+        raise _failure("gpt.auth.invalid_jwks", response)
     try:
         data = response.json()
     except ValueError:
         data = None
     if not isinstance(data, dict) or not isinstance(data.get("keys"), list):
-        raise AuthError(
-            "OpenAI's signing keys (JWKS) are not a key set",
-            code="invalid_jwks",
-            status=response.status,
-        )
+        raise GPTPlanError("gpt.auth.invalid_jwks", status=response.status)
     return data
 
 
@@ -597,29 +575,28 @@ async def refresh(
     clock: Callable[[], float] = time.time,
 ) -> AccountRecord:
     """``record`` with renewed tokens. The new refresh token, access token, expiry and scopes come together; a new ID
-    token replaces the old one only when it is for the same account and client. Raises ``AuthError(terminal=True)``
-    when the refresh token is unusable, ``AuthError`` for other refusals, and a plain ``ChatGPTError`` when OpenAI is
-    unreachable or unavailable (the stored tokens are still good then)."""
+    token replaces the old one only when it is for the same account and client. Only an explicit terminal refusal invalidates the old credentials."""
     if not record.refresh_token:
-        raise AuthError(
-            "this ChatGPT account is signed out (no refresh token)",
-            terminal=True,
-            code="signed_out",
-        )
+        raise GPTPlanError("gpt.auth.signed_out")
     started = clock()
-    response = await http.request(
-        "POST",
-        endpoints.token,
-        headers=_ACCEPT_JSON,
-        form={
-            "grant_type": "refresh_token",
-            "client_id": record.client_id,
-            "refresh_token": record.refresh_token,
-            "resource": endpoints.resource,
-        },
-    )
+    try:
+        response = await http.request(
+            "POST",
+            endpoints.token,
+            headers=_ACCEPT_JSON,
+            form={
+                "grant_type": "refresh_token",
+                "client_id": record.client_id,
+                "refresh_token": record.refresh_token,
+                "resource": endpoints.resource,
+            },
+        )
+    except WittyHarnessError as error:
+        raise GPTPlanError(
+            "gpt.auth.network", provider_code=error.provider_code, transient=True
+        ) from None
     if response.status != 200:
-        raise _refresh_failure(response, record.client_id)
+        raise _failure("gpt.auth.refresh", response)
     tokens = _token_response(response, ("access_token",))
     return replace(
         record,
@@ -659,7 +636,7 @@ async def revoke(
             response = await http.request(
                 "POST", endpoints.revoke, form=form, timeout=REVOKE_TIMEOUT
             )
-        except ChatGPTError as error:
+        except WittyHarnessError as error:
             log.info(
                 "ChatGPT sign-out: revoking client %s failed (attempt %d): %s",
                 record.client_id,
@@ -692,38 +669,21 @@ async def revoke(
     return False
 
 
-def _failure(what: str, response: HttpResponse) -> AuthError:
+def _failure(reason: str, response: HttpResponse) -> GPTPlanError:
     error = error_from_body(response.status, response.body, response.headers)
-    return AuthError(
-        f"{what}: {error.message}",
-        code=error.code,
-        status=error.status,
+    if reason == "gpt.auth.refresh" and response.status < 500 and response.status != 429:
+        if error.provider_code in REFRESH_TERMINAL_CODES:
+            reason = "gpt.auth.expired"
+        elif error.provider_code == "invalid_client":
+            reason = "gpt.auth.invalid_client"
+    return GPTPlanError(
+        reason,
+        status=response.status,
+        provider_code=error.provider_code,
         request_id=error.request_id,
-        body=error.body,
+        retry_after=error.retry_after,
+        transient=response.status >= 500 or response.status == 429,
     )
-
-
-def _refresh_failure(response: HttpResponse, client_id: str) -> ChatGPTError:
-    error = error_from_body(response.status, response.body, response.headers)
-    facts: dict[str, Any] = {
-        "code": error.code,
-        "status": error.status,
-        "request_id": error.request_id,
-        "body": error.body,
-    }
-    if error.code in REFRESH_TERMINAL_CODES:
-        return AuthError(
-            f"the refresh token can no longer be used: {error.message}", terminal=True, **facts
-        )
-    if error.code == "invalid_client":
-        return AuthError(
-            f"OpenAI does not accept the client id {client_id} (a client configuration error, not an expired sign-in): "
-            f"{error.message}",
-            **facts,
-        )
-    if response.status >= 500 or response.status == 429:
-        return ChatGPTError(f"the token endpoint is unavailable: {error.message}", **facts)
-    return AuthError(f"renewing the sign-in failed: {error.message}", **facts)
 
 
 def _token_response(response: HttpResponse, required: tuple[str, ...]) -> dict[str, Any]:
@@ -733,18 +693,10 @@ def _token_response(response: HttpResponse, required: tuple[str, ...]) -> dict[s
     except ValueError:
         data = None
     if not isinstance(data, dict):
-        raise AuthError(
-            "the token endpoint's answer is not a JSON object",
-            code="invalid_token_response",
-            status=response.status,
-        )
+        raise GPTPlanError("gpt.auth.invalid_token_response", status=response.status)
     missing = [name for name in required if not _text(data.get(name))]
     if missing:
-        raise AuthError(
-            f"the token endpoint's answer has no {', '.join(missing)}",
-            code="invalid_token_response",
-            status=response.status,
-        )
+        raise GPTPlanError("gpt.auth.invalid_token_response", status=response.status)
     return data
 
 
@@ -754,7 +706,7 @@ def _replacement_id_token(token: str, record: AccountRecord) -> str:
         return record.id_token
     try:
         _, claims = jwt.decode(token)
-    except AuthError:
+    except GPTPlanError:
         log.warning(
             "ChatGPT token renewal for client %s: the new ID token is unreadable, kept the old one",
             record.client_id,
@@ -810,21 +762,15 @@ def _token_type(tokens: Mapping[str, Any]) -> str:
     return _text(tokens.get("token_type")) or "Bearer"
 
 
-def _clean(text: str, limit: int = 300) -> str:
-    return _CONTROL.sub(" ", text).strip()[:limit]
-
-
 def _query(query: str) -> dict[str, str]:
     try:
         pairs = urllib.parse.parse_qsl(query, keep_blank_values=True, max_num_fields=MAX_FIELDS)
     except ValueError:
-        raise AuthError("the callback has too many parameters", code="invalid_callback") from None
+        raise GPTPlanError("gpt.auth.invalid_callback") from None
     params: dict[str, str] = {}
     for key, value in pairs:
         if key in params:
-            raise AuthError(
-                f"the callback repeats the parameter {_clean(key, 40)!r}", code="invalid_callback"
-            )
+            raise GPTPlanError("gpt.auth.invalid_callback")
         params[key] = value
     return params
 

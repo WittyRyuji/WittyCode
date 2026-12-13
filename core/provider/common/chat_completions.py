@@ -31,7 +31,8 @@ import uuid
 from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any
 
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
+from core.provider.common.http import response_failure
 from core.provider.inference import (
     CallBegun,
     CallDone,
@@ -265,7 +266,7 @@ def _tag_prefix(text: str, tag: str) -> int:
     return 0
 
 
-def failure(payload: Mapping[str, Any]) -> ChatGPTError:
+def failure(payload: Mapping[str, Any]) -> WittyHarnessError:
     error = payload.get("error")
     if isinstance(error, Mapping):
         code = error.get("code") if isinstance(error.get("code"), (str, int)) else error.get("type")
@@ -274,8 +275,8 @@ def failure(payload: Mapping[str, Any]) -> ChatGPTError:
             if isinstance(error.get("message"), str)
             else "The response failed."
         )
-        return ChatGPTError(message, code=None if code is None else str(code), body=dict(error))
-    return ChatGPTError(str(error or "The response failed."), body=dict(payload))
+        return response_failure(message, code=None if code is None else str(code))
+    return response_failure(str(error or "The response failed."))
 
 
 def _usage(raw: Any) -> Usage | None:
@@ -305,7 +306,7 @@ class _Call:
 
 async def read_stream(lines: AsyncIterator[str], origin: str = "") -> AsyncIterator[Event]:
     """The stream of a chat completion as events. ``origin`` marks the thoughts so only the same origin gets them back. Raises
-    ``ChatGPTError`` for an error the server reports in the stream, and for a stream that ends before the answer is complete."""
+    ``WittyHarnessError`` for an error the server reports in the stream, and for a stream that ends before the answer is complete."""
     thinker = ThinkSplitter()
     own_thoughts = False  # (the server sends them itself: no tags to look for)
     thoughts = ""
@@ -333,7 +334,7 @@ async def read_stream(lines: AsyncIterator[str], origin: str = "") -> AsyncItera
             break
         payload = load_json(data)
         if payload is None:
-            log.warning("a stream chunk was not JSON: %.200s", data)
+            log.warning("ignoring malformed Chat Completions stream event")
             continue
         if payload.get("error"):
             raise failure(payload)
@@ -398,8 +399,8 @@ async def read_stream(lines: AsyncIterator[str], origin: str = "") -> AsyncItera
         if choice.get("finish_reason"):
             reason = str(choice["finish_reason"])
     if not ended and not reason:
-        raise ChatGPTError(
-            "The stream ended before the response was complete.", code="stream", transient=False
+        raise WittyHarnessError(
+            "harness.stream.interrupted", sent="yes", provider_code="stream", transient=False
         )
     if not own_thoughts:
         for is_thought, piece in thinker.finish():

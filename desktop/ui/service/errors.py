@@ -9,7 +9,6 @@
 from core.error.base import WittyError
 from desktop.localization.messages import message
 from core.provider.api.models import ProviderError
-from core.provider.openai.errors import ChatGPTError, friendly_failure as plan_failure
 from core.session.state import SessionLimitError
 from desktop.ui.service.platform import AppError
 
@@ -28,6 +27,4 @@ def error_text(error: BaseException) -> str:
         return str(error.args[0])
     if isinstance(error, ProviderError):
         return str(error)
-    if isinstance(error, ChatGPTError):
-        return plan_failure(error)
     return f"{type(error).__name__}: {error}"

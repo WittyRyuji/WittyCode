@@ -711,7 +711,7 @@ class AcpRun(GuardedState):
         )
         self.host.saved.origin["fusionAcp"] = state
         # Bind the real native session id before any retained-text write.
-        self.host.archive_mirror.require_synced("交接")
+        self.host.archive_mirror.require_synced()
         await self.host.checkpoints.durable(required=True)
 
     @contextlib.asynccontextmanager

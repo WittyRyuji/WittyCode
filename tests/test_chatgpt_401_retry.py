@@ -15,7 +15,7 @@ from dataclasses import replace
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError
+from core.provider.chatgpt.errors import GPTPlanError
 from core.provider.common.responses import build_request
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses, say
@@ -46,9 +46,10 @@ def test_401_refreshes_once_and_retries_only_before_any_event(tmp_path, monkeypa
                     and fake.headers[0]["authorization"] == "Bearer new-demo-token"
                 )
             else:
-                with pytest.raises(ChatGPTError) as caught:
+                with pytest.raises(GPTPlanError) as caught:
                     _ = [event async for event in engine.stream(request)]
-                assert caught.value.status == 401
+                assert caught.value.status == 401 and caught.value.reason == "gpt.plan.rejected"
+                assert caught.value.sent == "yes" and not caught.value.terminal
             assert len(renewed) == 1
 
     asyncio.run(go())

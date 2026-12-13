@@ -22,7 +22,6 @@ from collections.abc import Callable
 from contextlib import aclosing
 from typing import Any
 
-from core.error.base import WittyError
 from core.provider.inference import Started
 from core.session.record.store import FIRST_PROMPT
 
@@ -91,12 +90,7 @@ class TurnDispatch:
                         self.keep()
                     yield event
         except Exception as error:
-            rejected = (
-                error.sent == "no"
-                if isinstance(error, WittyError)
-                else refused(error, started=started)
-            )
-            if rejected:
+            if refused(error, started=started):
                 self.refuse()
             else:
                 self.keep()

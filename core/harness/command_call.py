@@ -26,7 +26,7 @@ from core.prompt.history import prune_tool_images
 from core.provider.inference import CallDone, call_output
 
 
-log = logging.getLogger("desktop.harness")
+log = logging.getLogger(__name__)
 
 OUTPUT_LIMIT = 60_000
 """A tool result longer than this is cut (head and tail kept) before the model sees it."""

@@ -23,6 +23,8 @@ def test_cold_api_stream_without_a_desktop_or_harness(tmp_path):
 async def exercise():
     class Isolate:
         def find_spec(self, fullname, path, target=None):
+            if fullname in {"core.harness", "core.harness.errors"}:
+                return None
             if fullname.split(".")[0] in {"desktop", "workspace", "tests"} or fullname.startswith(
                 ("core.harness", "core.fusion")
             ):
@@ -34,7 +36,7 @@ async def exercise():
     from core.provider.api.models import ApiModels, ApiModelSpec
     from core.provider.common.http import StreamGroup
     from core.provider.inference import Finished, TextDelta
-    from core.provider.openai.errors import ChatGPTError
+    from core.harness.errors import WittyHarnessError
 
     spec = ApiModelSpec(
         id="api:sample:one",
@@ -100,8 +102,8 @@ async def exercise():
     try:
         async for event in backend.stream(request):
             partial.append(event)
-    except ChatGPTError as error:
-        assert error.code == "stream"
+    except WittyHarnessError as error:
+        assert error.provider_code == "stream"
     else:
         raise AssertionError("unconfirmed stream returned successfully")
     assert any(isinstance(event, TextDelta) for event in partial) and not any(

@@ -89,6 +89,9 @@ def make_engine(
     engine = ModelSessionEngine(
         settings or AppSettings(), folder, http=http, base_url=base_url, **kwargs
     )
+    from desktop.localization.messages import message
+
+    engine.translate_error = message
     return engine
 
 

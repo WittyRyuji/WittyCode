@@ -19,11 +19,13 @@ from typing import Any
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError, friendly_failure
+from core.harness.errors import WittyHarnessError
+from desktop.localization.messages import message as localized
 from core.provider.inference import Finished, ItemDone, TextDone
 from core.provider.common.responses import build_request
 from core.prompt.input import user_message
-from core.provider.api.transport import ApiTransport, api_failure, route_of
+from core.provider.api.transport import ApiTransport, route_of
+from core.provider.api.errors import classify
 from core.provider.api import is_api_model
 from core.provider.common.route import ANTHROPIC, CHAT, RESPONSES
 from core.provider.api.models import ApiModelSpec, ProviderError, _Key
@@ -674,17 +676,17 @@ def test_what_the_user_is_told_names_the_provider_and_what_to_check(
         with FakeApi() as api:
             store = store_for(settings_with(tmp_path, api.base_url))
             api.script(http_error(status, {"error": {"message": message}}))
-            with pytest.raises(ChatGPTError) as raised:
+            with pytest.raises(WittyHarnessError) as raised:
                 await ask(ApiTransport(store), request_for(model_id_of(store)))
-            text = friendly_failure(raised.value)
+            text = raised.value.to_payload(localized)["ErrorMsg"]
             provider = store.api_models()[0].provider_name
-            assert headline in text and message in text and provider in text
-            assert (raised.value.status, raised.value.code) == (status, "api")
+            assert headline in text and message not in text and provider in text
+            assert (raised.value.status, raised.value.backend) == (status, "api")
 
     asyncio.run(go())
 
 
-def test_a_refusal_about_the_request_itself_keeps_its_own_words_and_code(tmp_path):
+def test_a_refusal_about_the_request_itself_keeps_its_code_without_exposing_the_response(tmp_path):
     async def go() -> None:
         with FakeApi() as api:
             store = store_for(settings_with(tmp_path, api.base_url))
@@ -699,11 +701,11 @@ def test_a_refusal_about_the_request_itself_keeps_its_own_words_and_code(tmp_pat
                     },
                 )
             )
-            with pytest.raises(ChatGPTError) as raised:
+            with pytest.raises(WittyHarnessError) as raised:
                 await ask(ApiTransport(store), request_for(model_id_of(store)))
             assert (
-                raised.value.code == "context_length_exceeded"
-                and "maximum context length" in raised.value.message
+                raised.value.provider_code == "context_length_exceeded"
+                and "maximum context length" not in str(raised.value.to_payload())
             )
 
     asyncio.run(go())
@@ -713,14 +715,14 @@ def test_a_key_that_is_not_set_and_a_model_that_was_removed_are_told_to_the_user
     async def go() -> None:
         store = store_for(settings_with(tmp_path, "http://127.0.0.1:9/v1"), environ={})
         backend = ApiTransport(store)
-        with pytest.raises(ChatGPTError, match="TEST_API_KEY") as unset:
+        with pytest.raises(WittyHarnessError, match="api.setup.variable") as unset:
             await ask(backend, request_for(model_id_of(store)))
-        assert unset.value.code == "api" and friendly_failure(unset.value).startswith(
-            "环境变量 TEST_API_KEY"
-        )
-        with pytest.raises(ChatGPTError, match="不在 API Provider 的设置里") as gone:
+        assert unset.value.sent == "no" and unset.value.backend == "api"
+        assert unset.value.params == {"name": "TEST_API_KEY"}
+        assert "TEST_API_KEY" in unset.value.to_payload(localized)["ErrorMsg"]
+        with pytest.raises(WittyHarnessError, match="api.setup.removed") as gone:
             await ask(backend, request_for("api:p:custom:gone-0"))
-        assert gone.value.code == "api"
+        assert gone.value.sent == "no" and gone.value.backend == "api"
 
     asyncio.run(go())
 
@@ -728,18 +730,43 @@ def test_a_key_that_is_not_set_and_a_model_that_was_removed_are_told_to_the_user
 def test_a_server_that_is_not_there_is_a_network_error_with_the_providers_name(tmp_path):
     async def go() -> None:
         store = store_for(settings_with(tmp_path, "http://127.0.0.1:9/v1"))
-        with pytest.raises(ChatGPTError) as raised:
+        with pytest.raises(WittyHarnessError) as raised:
             await ask(ApiTransport(store), request_for(model_id_of(store)))
-        assert friendly_failure(raised.value).startswith("连不上 ") and store.api_models()[
-            0
-        ].provider_name in friendly_failure(raised.value)
+        assert (
+            raised.value.to_payload(localized)["ErrorMsg"].startswith("连不上 ")
+            and store.api_models()[0].provider_name
+            in raised.value.to_payload(localized)["ErrorMsg"]
+        )
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("status", [408, 504])
+def test_a_gateway_timeout_is_not_an_ordinary_api_failure(tmp_path, status):
+    async def go() -> None:
+        with FakeApi() as api:
+            store = store_for(settings_with(tmp_path, api.base_url))
+            api.script(http_error(status, {"error": {"code": "timeout", "message": "private"}}))
+            with pytest.raises(WittyHarnessError) as raised:
+                await ask(ApiTransport(store), request_for(model_id_of(store)))
+            error = raised.value
+            assert (error.code, error.status, error.backend, error.sent) == (
+                504,
+                status,
+                "api",
+                "yes",
+            )
+            assert error.reason == "harness.request.timeout" and len(api.posts) == 1
+            assert "private" not in str(error.to_payload(localized))
 
     asyncio.run(go())
 
 
 def test_a_failure_without_a_status_is_left_alone():
-    cut = ChatGPTError("The stream ended before the response was complete.", code="stream")
-    assert api_failure(cut, spec_of("generic-chat-completion-api")) is cut
+    cut = WittyHarnessError(
+        "harness.stream.interrupted", provider_code="stream", sent="unknown", transient=None
+    )
+    assert classify(cut, spec_of("generic-chat-completion-api")) is cut
 
 
 def test_a_responses_host_gets_its_own_items_back_and_another_hosts_without_their_ids():

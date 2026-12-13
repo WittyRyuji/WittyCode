@@ -41,7 +41,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
 
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
+from core.provider.common.http import response_failure
 from core.provider.inference import (
     CallBegun,
     CallDone,
@@ -71,7 +72,7 @@ from core.provider.common.route import (
     usage_of,
 )
 
-log = logging.getLogger("desktop.llm")
+log = logging.getLogger(__name__)
 
 CACHE_POINT = {"cachePoint": {"type": "default"}}
 IMAGE_FORMATS = {
@@ -338,7 +339,7 @@ def _header_value(data: bytes, at: int, kind: int) -> tuple[Any, int]:
 
 
 def parse_frame(data: bytes) -> Frame:
-    """One complete frame (all of its bytes). Raises ``ChatGPTError`` if a CRC or a length is wrong."""
+    """One complete frame (all of its bytes). Raises ``WittyHarnessError`` if a CRC or a length is wrong."""
     try:
         total, header_length, prelude_crc = struct.unpack_from(">III", data, 0)
         if (
@@ -355,8 +356,8 @@ def parse_frame(data: bytes) -> Frame:
             headers[name], at = _header_value(data, at + 2 + name_length, kind)
         return Frame(headers, data[end : total - 4])
     except (ValueError, struct.error, IndexError):
-        raise ChatGPTError(
-            "Bedrock 的响应流损坏了（帧校验失败）。", code="stream", transient=False
+        raise WittyHarnessError(
+            "harness.stream.crc", sent="yes", provider_code="stream", transient=False
         ) from None
 
 
@@ -368,8 +369,8 @@ async def frames(chunks: AsyncIterator[bytes]) -> AsyncIterator[Frame]:
         while len(buffer) >= 12:
             (total,) = struct.unpack_from(">I", buffer, 0)
             if total < 16 or total > MAX_FRAME:
-                raise ChatGPTError(
-                    "Bedrock 的响应流损坏了（帧长度不对）。", code="stream", transient=False
+                raise WittyHarnessError(
+                    "harness.stream.length", sent="yes", provider_code="stream", transient=False
                 )
             if len(buffer) < total:
                 break
@@ -377,12 +378,12 @@ async def frames(chunks: AsyncIterator[bytes]) -> AsyncIterator[Frame]:
             del buffer[:total]
             yield frame
     if buffer:
-        raise ChatGPTError(
-            "The stream ended before the response was complete.", code="stream", transient=False
+        raise WittyHarnessError(
+            "harness.stream.interrupted", sent="yes", provider_code="stream", transient=False
         )
 
 
-def failure(frame: Frame) -> ChatGPTError:
+def failure(frame: Frame) -> WittyHarnessError:
     """The error an ``exception`` / ``error`` frame carries."""
     payload = load_json(frame.payload.decode("utf-8", "replace")) or {}
     message = (
@@ -391,9 +392,7 @@ def failure(frame: Frame) -> ChatGPTError:
         else (frame.payload.decode("utf-8", "replace")[:300] or "The response failed.")
     )
     name = frame.name
-    return ChatGPTError(
-        message, code=name or None, status=_EXCEPTION_STATUS.get(name), body=dict(payload) or None
-    )
+    return response_failure(message, code=name or None, status=_EXCEPTION_STATUS.get(name))
 
 
 # ---------------------------------------------------------------------- the stream: Converse
@@ -417,7 +416,7 @@ class _Block:
 
 
 async def read_stream(chunks: AsyncIterator[bytes], origin: str = "") -> AsyncIterator[Event]:
-    """The answer of ``converse-stream`` as events. Raises ``ChatGPTError`` for an exception frame and for a stream that ends early."""
+    """The answer of ``converse-stream`` as events. Raises ``WittyHarnessError`` for an exception frame and for a stream that ends early."""
     blocks: dict[int, _Block] = {}
     usage: Mapping[str, Any] = {}
     stop = ""
@@ -435,7 +434,7 @@ async def read_stream(chunks: AsyncIterator[bytes], origin: str = "") -> AsyncIt
             raise failure(frame)
         payload = load_json(frame.payload.decode("utf-8", "replace"))
         if payload is None:
-            log.warning("a stream event was not JSON: %.200s", frame.payload)
+            log.warning("ignoring malformed Bedrock stream event")
             continue
         name = frame.name
         index = (
@@ -524,8 +523,8 @@ async def read_stream(chunks: AsyncIterator[bytes], origin: str = "") -> AsyncIt
             usage = payload.get("usage") if isinstance(payload.get("usage"), Mapping) else {}
             finished = True
     if not (stopped or finished):
-        raise ChatGPTError(
-            "The stream ended before the response was complete.", code="stream", transient=False
+        raise WittyHarnessError(
+            "harness.stream.interrupted", sent="yes", provider_code="stream", transient=False
         )
     cached, written = (
         count(usage.get("cacheReadInputTokens")),

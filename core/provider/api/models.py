@@ -58,7 +58,12 @@ _JS_SPACE_RUN = re.compile("[" + re.escape(_JS_SPACE) + "]+")
 
 
 class ProviderError(Exception):
-    """Something the user can act on; the message is one Chinese sentence."""
+    """Keep settings validation separate from facts safe to report on a model request."""
+
+    def __init__(self, message: str, *, reason: str = "api.setup.config", **params: object) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.params = params
 
 
 def _custom_name(display_name: str) -> str:
@@ -314,7 +319,10 @@ def _bedrock_settings(block: Any) -> BedrockSettings | None:
 def _check_metadata(pairs: Sequence[tuple[str, str]]) -> None:
     """AWS's limits on request metadata; exceeding one fails every call of the model, so it is said here with the key."""
     if len(pairs) > MAX_METADATA:
-        raise ProviderError(f"requestMetadata 最多 {MAX_METADATA} 项，现在有 {len(pairs)} 项。")
+        raise ProviderError(
+            f"requestMetadata 最多 {MAX_METADATA} 项，现在有 {len(pairs)} 项。",
+            reason="api.setup.metadata",
+        )
     for key, value in pairs:
         if (
             not 1 <= len(key) <= 256
@@ -323,7 +331,8 @@ def _check_metadata(pairs: Sequence[tuple[str, str]]) -> None:
             or not _METADATA_TEXT.match(value)
         ):
             raise ProviderError(
-                f"requestMetadata 里「{key}」不合 AWS 的限制（键 1–256 个字符、值最多 256 个，只能含字母数字、空白和 : _ @ $ # = / + , . -）。"
+                f"requestMetadata 里「{key}」不合 AWS 的限制（键 1–256 个字符、值最多 256 个，只能含字母数字、空白和 : _ @ $ # = / + , . -）。",
+                reason="api.setup.metadata",
             )
 
 
@@ -369,7 +378,9 @@ def _protected_header_conflict(names: Iterable[str]) -> str:
 
 def _key_index(value: Any, count: int) -> int:
     if type(value) is not int or not 0 <= value < count:
-        raise ProviderError("模型所选的 API Key 不存在，请在模型设置中重新选择。")
+        raise ProviderError(
+            "模型所选的 API Key 不存在，请在模型设置中重新选择。", reason="api.setup.selection"
+        )
     return value
 
 
@@ -377,7 +388,7 @@ def _open_key(blob: str | None, kind: str, base_url: str) -> str:
     try:
         return unseal(blob, kind, base_url)
     except ProviderSecretError as error:
-        raise ProviderError(str(error)) from None
+        raise ProviderError(str(error), reason="api.setup.decrypt") from None
 
 
 def _carries_secret(name: str, value: str) -> bool:

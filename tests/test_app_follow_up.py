@@ -160,7 +160,7 @@ def test_messages_typed_while_a_turn_runs_wait_in_line_and_each_goes_out_as_its_
 def test_queue_rechecks_saved_speed_and_never_sends_after_refusal_or_withdrawal(
     tmp_path, monkeypatch, action
 ):
-    from core.provider.openai.errors import ChatGPTError
+    from core.provider.chatgpt.errors import GPTPlanError
 
     async def scenario():
         core, turns, events, cid = await running_turn(tmp_path)
@@ -172,7 +172,7 @@ def test_queue_rechecks_saved_speed_and_never_sends_after_refusal_or_withdrawal(
             enter.set()
             await resume.wait()
             if action == "deny":
-                raise ChatGPTError("所选速度档不再可用。")
+                raise GPTPlanError("gpt.plan.speed")
             return "priority"
 
         try:
@@ -193,7 +193,7 @@ def test_queue_rechecks_saved_speed_and_never_sends_after_refusal_or_withdrawal(
             assert turns.prompts == ["first"]
             assert [e["text"] for e in events.of("restore")] == ["queued"]
             if action == "deny":
-                assert "速度档不再可用" in events.last("notice")["text"]
+                assert "速度档已不可用" in events.last("notice")["text"]
         finally:
             resume.set()
             await stop_all(core, turns)

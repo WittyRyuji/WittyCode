@@ -20,7 +20,8 @@ from typing import Any
 import pytest
 
 from core.tool.builtin_tools import builtin_registry
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
+from core.provider.common.http import response_failure
 from core.prompt.input import user_message
 from core.harness import compact
 from core.session.goal import goal as goals
@@ -358,7 +359,7 @@ def test_a_summary_that_cannot_be_written_raises_when_the_user_asked_for_it():
                 fallback=False,
             )
         )
-    with pytest.raises(ChatGPTError):
+    with pytest.raises(WittyHarnessError):
         run_coroutine(
             compact.compact(
                 big_view(),
@@ -384,7 +385,7 @@ def test_a_summary_that_cannot_be_written_raises_when_the_user_asked_for_it():
 
 
 async def _failing(request: dict[str, Any]):
-    raise ChatGPTError("the server said no")
+    raise response_failure("the server said no")
     yield  # pragma: no cover
 
 

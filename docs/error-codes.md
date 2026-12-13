@@ -34,6 +34,26 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `acp.steer.unknown` | 502 | acp | `error.acp.steer.unknown` | — | Steering delivery is uncertain. The message was not sent again. |
 | `acp.summary.incomplete` | 502 | acp | `error.acp.summary.incomplete` | — | The native summary did not finish. The original model and history were retained. |
 | `acp.summary.tool_requested` | 502 | acp | `error.acp.summary.tool_requested` | — | The summary attempted to use a tool. The original model and history were retained. |
+| `api.bedrock.access` | 403 | harness | `error.api.bedrock.access` | model, provider | Check Bedrock Model access and the region for {model} on {provider}. |
+| `api.bedrock.expired` | 401 | harness | `error.api.bedrock.expired` | model, provider | {provider} rejected AWS credentials for {model}. Renew them or check credentials and region. |
+| `api.bedrock.key` | 401 | harness | `error.api.bedrock.key` | model, provider | {provider} rejected the Bedrock API key for {model}. Check AWS_BEARER_TOKEN_BEDROCK and the region. |
+| `api.bedrock.model` | 404 | harness | `error.api.bedrock.model` | model, provider | {provider} could not find {model}. Check the Bedrock model ID and region. |
+| `api.bedrock.profile` | 400 | harness | `error.api.bedrock.profile` | model, provider | Use an inference profile ID or ARN for {model} on {provider}. |
+| `api.request.key` | 403 | harness | `error.api.request.key` | model, provider | {provider} rejected the API key. Check access to {model}. |
+| `api.request.limit` | 429 | harness | `error.api.request.limit` | model, provider | {provider} rate or quota limit reached for {model}. |
+| `api.request.model` | 404 | harness | `error.api.request.model` | model, provider | {provider} could not find the endpoint or {model}. Check the base URL and model ID. |
+| `api.request.network` | 503 | harness | `error.api.request.network` | model, provider | Could not reach {provider} for {model}. Check the connection. |
+| `api.request.unavailable` | 503 | harness | `error.api.request.unavailable` | model, provider | {provider} is temporarily unavailable for {model}. Try again later. |
+| `api.setup.config` | 400 | harness | `error.api.setup.config` | — | Could not prepare the API credentials or headers. Check the provider settings. |
+| `api.setup.credentials` | 401 | harness | `error.api.setup.credentials` | — | No AWS credentials are available. Check the Bedrock configuration. |
+| `api.setup.decrypt` | 400 | harness | `error.api.setup.decrypt` | — | Could not decrypt the saved API key. Use the original Windows account and endpoint or enter the key again. |
+| `api.setup.header` | 400 | harness | `error.api.setup.header` | — | Remove the Host, Authorization or API key header that conflicts with the saved key. |
+| `api.setup.metadata` | 400 | harness | `error.api.setup.metadata` | — | Check the number, length and characters of the Bedrock requestMetadata entries. |
+| `api.setup.region` | 400 | harness | `error.api.setup.region` | — | Set the AWS region in bedrock.awsRegion, AWS_REGION or the AWS profile. |
+| `api.setup.removed` | 404 | harness | `error.api.setup.removed` | — | This model is no longer configured. Add it back or choose another model. |
+| `api.setup.selection` | 400 | harness | `error.api.setup.selection` | — | The selected API key no longer exists. Select a key in the model settings. |
+| `api.setup.variable` | 400 | harness | `error.api.setup.variable` | name | Set the environment variable {name} before sending. No restart is needed. |
+| `api.setup.window` | 400 | harness | `error.api.setup.window` | — | Set the model context window under Accounts and models before sending. |
 | `app.host.disconnected` | 503 | app | `error.app.host.disconnected` | — | Desktop service disconnected |
 | `app.host.start_failed` | 503 | app | `error.app.host.start_failed` | — | Desktop startup failed |
 | `app.internal` | 500 | app | `error.app.internal` | — | Application internal error |
@@ -139,6 +159,43 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `fusion.transfer.model` | 422 | fusion | `error.fusion.transfer.model` | — | Choose a different model or role from the authorised pool. |
 | `fusion.transfer.role` | 409 | fusion | `error.fusion.transfer.role` | — | An identified expert must keep its model role. |
 | `fusion.transfer.unavailable` | 409 | fusion | `error.fusion.transfer.unavailable` | — | The original expert is unavailable or already transferred. |
+| `gpt.auth.access_denied` | 403 | harness | `error.gpt.auth.access_denied` | — | You declined authorization in the browser. |
+| `gpt.auth.account_changed` | 409 | harness | `error.gpt.auth.account_changed` | — | The sign-in changed during renewal. Check the selected account. |
+| `gpt.auth.account_mismatch` | 409 | harness | `error.gpt.auth.account_mismatch` | — | This is a different ChatGPT account. Use Add another account instead. |
+| `gpt.auth.browser` | 503 | harness | `error.gpt.auth.browser` | — | Could not open the default browser. Check your browser settings. |
+| `gpt.auth.busy` | 409 | harness | `error.gpt.auth.busy` | — | Another account change is in progress. Wait for it to finish. |
+| `gpt.auth.cancelled` | 499 | harness | `error.gpt.auth.cancelled` | — | ChatGPT sign-in was cancelled. |
+| `gpt.auth.client_mismatch` | 409 | harness | `error.gpt.auth.client_mismatch` | — | The registered application did not match. Sign in again. |
+| `gpt.auth.exchange` | 502 | harness | `error.gpt.auth.exchange` | — | Could not exchange the authorization code. Start sign-in again. |
+| `gpt.auth.expired` | 401 | harness | `error.gpt.auth.expired` | — | Your ChatGPT sign-in expired. Sign in again in Settings. |
+| `gpt.auth.failed` | 502 | harness | `error.gpt.auth.failed` | — | ChatGPT authorization failed. Try again later. |
+| `gpt.auth.invalid_callback` | 400 | harness | `error.gpt.auth.invalid_callback` | — | The sign-in callback was incomplete. Start again. |
+| `gpt.auth.invalid_client` | 400 | harness | `error.gpt.auth.invalid_client` | — | OpenAI rejected the app configuration. The saved sign-in was kept. |
+| `gpt.auth.invalid_id_token` | 502 | harness | `error.gpt.auth.invalid_id_token` | — | The ID token could not be verified. Try again later. |
+| `gpt.auth.invalid_jwks` | 502 | harness | `error.gpt.auth.invalid_jwks` | — | Could not get OpenAI signing keys. Check your connection and try again. |
+| `gpt.auth.invalid_token_response` | 502 | harness | `error.gpt.auth.invalid_token_response` | — | OpenAI returned an invalid token response. |
+| `gpt.auth.listen` | 423 | harness | `error.gpt.auth.listen` | — | The local callback port is busy. Close the app using it and try again. |
+| `gpt.auth.lock_unavailable` | 423 | harness | `error.gpt.auth.lock_unavailable` | — | Could not lock the sign-in record. Check file permissions. |
+| `gpt.auth.network` | 503 | harness | `error.gpt.auth.network` | — | Could not reach the ChatGPT authorization service. Check your connection. |
+| `gpt.auth.refresh` | 502 | harness | `error.gpt.auth.refresh` | — | Could not renew the ChatGPT sign-in. Credentials were kept. Try again later. |
+| `gpt.auth.refresh_disabled` | 401 | harness | `error.gpt.auth.refresh_disabled` | — | Sign-in renewal is disabled for this read-only evaluation. |
+| `gpt.auth.registration_incomplete` | 502 | harness | `error.gpt.auth.registration_incomplete` | — | OpenAI did not return the app registration. Try again later. |
+| `gpt.auth.signed_out` | 401 | harness | `error.gpt.auth.signed_out` | — | You are signed out of ChatGPT. Sign in again. |
+| `gpt.auth.state_mismatch` | 400 | harness | `error.gpt.auth.state_mismatch` | — | The callback did not match this sign-in. Start again. |
+| `gpt.auth.storage` | 507 | harness | `error.gpt.auth.storage` | — | Could not save the sign-in. Check disk space and file permissions. |
+| `gpt.auth.timeout` | 408 | harness | `error.gpt.auth.timeout` | — | ChatGPT sign-in timed out. Start again. |
+| `gpt.auth.unknown_account` | 404 | harness | `error.gpt.auth.unknown_account` | — | The selected account is no longer saved. Choose another account. |
+| `gpt.plan.capability` | 400 | harness | `error.gpt.plan.capability` | — | The ChatGPT plan does not support this request. |
+| `gpt.plan.disabled` | 403 | harness | `error.gpt.plan.disabled` | — | Sign in again and allow this app to use your ChatGPT plan. |
+| `gpt.plan.ineligible` | 403 | harness | `error.gpt.plan.ineligible` | — | This account cannot share its ChatGPT plan. Choose another account or provider. |
+| `gpt.plan.invalid_user` | 401 | harness | `error.gpt.plan.invalid_user` | — | ChatGPT rejected this account. Sign in again. |
+| `gpt.plan.limit` | 429 | harness | `error.gpt.plan.limit` | — | ChatGPT plan usage limit reached. Check usage in ChatGPT settings. |
+| `gpt.plan.rejected` | 401 | harness | `error.gpt.plan.rejected` | — | ChatGPT rejected the plan credentials. Check the selected account. |
+| `gpt.plan.route` | 400 | harness | `error.gpt.plan.route` | — | This endpoint cannot use your ChatGPT plan. |
+| `gpt.plan.scope` | 403 | harness | `error.gpt.plan.scope` | — | This operation was not authorized. Allow plan access in Settings. |
+| `gpt.plan.speed` | 409 | harness | `error.gpt.plan.speed` | — | The selected speed tier is no longer available. Choose a model again. |
+| `gpt.plan.usage_unavailable` | 503 | harness | `error.gpt.plan.usage_unavailable` | — | ChatGPT plan usage is temporarily unavailable. Try again later. |
+| `gpt.plan.user_unavailable` | 503 | harness | `error.gpt.plan.user_unavailable` | — | ChatGPT account information is temporarily unavailable. Try again later. |
 | `grok.auth.changed` | 409 | harness | `error.grok.auth.changed` | — | The Grok account changed. No model request was sent. |
 | `grok.auth.denied` | 403 | harness | `error.grok.auth.denied` | — | Grok sign-in was not authorized. |
 | `grok.auth.failed` | 502 | harness | `error.grok.auth.failed` | — | Grok could not complete authorization. Try signing in again. |
@@ -159,7 +216,41 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `grok.plan.limit` | 429 | harness | `error.grok.plan.limit` | — | Grok subscription usage or rate limit reached. No API key was used. |
 | `grok.plan.rejected` | 401 | harness | `error.grok.plan.rejected` | — | Grok subscription sign-in rejected. Sign out and sign in again. |
 | `grok.plan.update` | 502 | harness | `error.grok.plan.update` | — | Update WittyCode to continue using your Grok subscription. No API key was used. |
-| `harness.checkpoint.write_failed` | 507 | harness | `error.harness.checkpoint.write_failed` | — | Checkpoint could not be saved |
+| `harness.archive.commit` | 507 | harness | `error.harness.archive.commit` | — | Could not save the summary to the archive. Original history was kept. |
+| `harness.archive.prepare` | 507 | harness | `error.harness.archive.prepare` | — | Could not stage the archive for summarization. Original history was kept. |
+| `harness.archive.unavailable` | 507 | harness | `error.harness.archive.unavailable` | — | The session archive is unavailable. Original history was kept. Check storage settings. |
+| `harness.archive.write_failed` | 507 | harness | `error.harness.archive.write_failed` | — | Could not write to the session archive. Compaction is paused. Check storage settings and disk space. |
+| `harness.checkpoint.changed` | 409 | harness | `error.harness.checkpoint.changed` | — | The work order checkpoint changed. Cannot resume. |
+| `harness.checkpoint.closed` | 409 | harness | `error.harness.checkpoint.closed` | — | The replacement session closed. The switch was not committed. |
+| `harness.checkpoint.unsettled` | 409 | harness | `error.harness.checkpoint.unsettled` | — | The work order checkpoint has unsettled actions. Cannot resume. |
+| `harness.checkpoint.write_failed` | 507 | harness | `error.harness.checkpoint.write_failed` | — | Could not save the session. Check disk space and permissions. Further requests and writes are paused. |
+| `harness.context.full` | 413 | harness | `error.harness.context.full` | model, need, window | The next request needs about {need}, beyond the context of {model} ({window}). It was not sent. History was kept. Shorten the message or choose a larger context window. |
+| `harness.context.refused` | 413 | harness | `error.harness.context.refused` | model, need, window | The server rejected the context as too long. The next request needs about {need}, beyond the context of {model} ({window}). It was not sent. History was kept. Shorten the message or choose a larger context window. |
 | `harness.loop.internal` | 500 | harness | `error.harness.loop.internal` | — | Loop control internal error |
+| `harness.model.guarded` | 503 | harness | `error.harness.model.guarded` | — | The controlled model is unavailable. No substitute was selected. |
+| `harness.model.transport` | 400 | harness | `error.harness.model.transport` | — | The selected backend cannot use the Plan transport. No request was sent. |
+| `harness.output.storage` | 507 | harness | `error.harness.output.storage` | — | Could not save the full tool output. Paused to preserve evidence. Check disk space and permissions. |
+| `harness.request.context` | 413 | harness | `error.harness.request.context` | — | The request exceeds the model context window. Shorten the conversation. |
+| `harness.request.denied` | 403 | harness | `error.harness.request.denied` | — | The model service denied access. Check region and permissions. |
 | `harness.request.failed` | 502 | harness | `error.harness.request.failed` | — | Inference request failed |
+| `harness.request.invalid` | 400 | harness | `error.harness.request.invalid` | — | The model service rejected the request. Check the model and request settings. |
+| `harness.request.limit` | 429 | harness | `error.harness.request.limit` | — | Request rate or quota limit reached. Try again later. |
+| `harness.request.network` | 503 | harness | `error.harness.request.network` | — | Could not connect to the model service. Check your connection. |
 | `harness.request.not_sent` | 503 | harness | `error.harness.request.not_sent` | — | Inference request was not sent |
+| `harness.request.timeout` | 504 | harness | `error.harness.request.timeout` | — | The model service timed out. Delivery is unconfirmed. The request was not resent. |
+| `harness.request.unavailable` | 503 | harness | `error.harness.request.unavailable` | — | The model service is temporarily unavailable. Try again later. |
+| `harness.session.locked` | 423 | harness | `error.harness.session.locked` | — | Another window is using the session. Close it and try again. |
+| `harness.session.missing` | 404 | harness | `error.harness.session.missing` | — | The session archive could not be found. |
+| `harness.session.scope` | 403 | harness | `error.harness.session.scope` | — | The session belongs to another project or cannot be opened outside its team. |
+| `harness.stream.crc` | 502 | harness | `error.harness.stream.crc` | — | Bedrock stream checksum failed. |
+| `harness.stream.decode` | 502 | harness | `error.harness.stream.decode` | — | Could not decode the model response. |
+| `harness.stream.echo` | 502 | harness | `error.harness.stream.echo` | — | The response contained a request credential. Reception stopped. |
+| `harness.stream.idle` | 504 | harness | `error.harness.stream.idle` | — | The model stopped responding. The request may still be in progress and was not resent. |
+| `harness.stream.interrupted` | 502 | harness | `error.harness.stream.interrupted` | — | The response stream ended before completion. The request was not resent. |
+| `harness.stream.items` | 502 | harness | `error.harness.stream.items` | — | The server opened too many output items. Reception stopped. |
+| `harness.stream.length` | 502 | harness | `error.harness.stream.length` | — | Invalid Bedrock stream frame length. |
+| `harness.summary.failed` | 502 | harness | `error.harness.summary.failed` | — | Summarization paused. History and evidence were kept. Retry or use a larger context window. |
+| `harness.summary.handoff` | 413 | harness | `error.harness.summary.handoff` | — | The handoff summary could not fit the target window or cover history. The original model and history were kept. |
+| `harness.summary.not_ready` | 409 | harness | `error.harness.summary.not_ready` | — | The session is not ready. The model was not switched. |
+| `harness.thinking.effort` | 400 | harness | `error.harness.thinking.effort` | effort | The model does not support {effort} reasoning. Choose low, medium, high or max. |
+| `harness.thinking.required` | 400 | harness | `error.harness.thinking.required` | — | This model requires thinking. Choose low reasoning effort or another model. |

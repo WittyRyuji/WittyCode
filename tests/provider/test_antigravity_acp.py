@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.provider.acp.errors import ACPError
+from core.provider.acp.errors import ACPError, ACPRpcError
 from core.provider.acp.session import AcpSession
 from core.provider.antigravity import policy
 from core.provider.antigravity.models import AntigravityModels
@@ -261,6 +261,14 @@ def test_antigravity_running_input_follows_initialize_and_replays_one_turn(tmp_p
             await engine.close_all()
 
     asyncio.run(scenario())
+
+
+def test_antigravity_server_error_without_auth_rejection_keeps_delivery_unknown(tmp_path):
+    account = make_engine(tmp_path).engine.account_service
+    account.observe("session/prompt", {})
+    error = ACPRpcError(-32000, "Model unavailable", backend="antigravity")
+    assert account.rpc_error(error) is None
+    assert error.sent == "unknown" and account.snapshot()["auth"] == "available"
 
 
 def test_antigravity_native_auth_error_is_401_and_does_not_freeze_external_login_retry(tmp_path):

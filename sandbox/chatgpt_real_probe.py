@@ -23,11 +23,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from desktop.core.provider.openai.engine import ChatGPTEngine  # noqa: E402
-from core.provider.openai.errors import ChatGPTError  # noqa: E402
+from core.session.harness_engine import ModelSessionEngine as ChatGPTEngine  # noqa: E402
+from core.harness.errors import WittyHarnessError  # noqa: E402
 from core.provider.inference import CallDone, Finished, ItemDone, ReasoningDone, Shape, TextDone, call_output  # noqa: E402
-from core.provider.openai.responses import build_request  # noqa: E402
-from core.prompt.items import user_message
+from core.provider.common.responses import build_request  # noqa: E402
+from core.prompt.input import user_message
 from desktop.setting.profile import AppSettings  # noqa: E402
 
 OUT = ROOT / "sandbox" / "chatgpt_probe"
@@ -46,8 +46,8 @@ async def ask(engine: ChatGPTEngine, request: dict) -> tuple[list, str]:
     try:
         async for event in engine.stream(request):
             events.append(event)
-    except ChatGPTError as error:
-        return events, f"{error.status or ''} {error.code or ''} {error} [request {error.request_id or '?'}]".strip()
+    except WittyHarnessError as error:
+        return events, f"{error.status or ''} {error.provider_code or ''} {error} [request {error.request_id or '?'}]".strip()
     return events, ""
 
 

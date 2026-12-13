@@ -54,6 +54,14 @@ class ExecutionSlot:
     def execution(self):
         return self.task if isinstance(self.task, RunHandle) else None
 
+    def provisional_input(self) -> bool:
+        return (
+            self.dispatch is not None
+            and not self.dispatch.retained
+            and self.record.current
+            and len(self.record.saved.items) == self.record.start + 1
+        )
+
     def committed(self, *, write_failed):
         return (
             self.record.current

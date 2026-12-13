@@ -25,7 +25,6 @@ from core.prompt.input import user_message
 from core.provider.sources import GROK_PREFIX, GUARDED
 from core.harness.native_summary import native_stream
 from core.harness.side_stream import seat_stream
-from core.provider.errors import classify
 from core.harness.diagnostics import MAX_RECORDS
 
 log = logging.getLogger(__name__)
@@ -213,7 +212,7 @@ async def generate(
             requested = (
                 False  # A proven local preparation failure cannot have consumed model tokens.
             )
-        if draft and (isinstance(error, WittyError) or classify(error) is not None):
+        if draft and isinstance(error, WittyError):
             raise session_title.AttemptFailed(controller.manager.failure_message(error)) from error
         log.info("Fusion title request did not complete: %s", type(error).__name__)
     finally:

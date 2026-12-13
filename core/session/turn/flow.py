@@ -16,9 +16,7 @@ from core.fusion import RecoveryDecisions, ResumeTarget, resume_notice
 from core.harness.attempt import start_turn
 from core.prompt.attachment import DEFAULT_PROMPT, Attachment
 from core.prompt.outgoing import assemble
-from core.provider.openai.errors import (
-    ChatGPTError,
-)
+from core.harness.errors import WittyHarnessError
 from core.provider.sources import split_speed_model
 from core.session.record import replay as saved_history
 from core.session.input.messages import DeliveryRejected
@@ -28,7 +26,7 @@ from core.session.turn.execution import SubmittedTurn
 from core.session.turn.lifetime import discard_unstarted
 
 
-class PlanRevisionRejected(ChatGPTError, DeliveryRejected):
+class PlanRevisionRejected(WittyHarnessError, DeliveryRejected):
     """The plan could not be checkpointed; no replacement turn reached the backend."""
 
 
@@ -69,8 +67,10 @@ def submit(
             session.checkpoints.now(required=True)
         except BaseException as error:
             session.saved.plan = previous
-            if isinstance(error, ChatGPTError):
-                raise PlanRevisionRejected(error.message, code=error.code) from error
+            if isinstance(error, WittyHarnessError):
+                raise PlanRevisionRejected(
+                    error.reason, params=error.params, detail=error.detail, sent="no"
+                ) from error
             raise
     rt = session.active_team
     if rt is not None:

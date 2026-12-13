@@ -18,6 +18,7 @@ import re
 import pytest
 
 from desktop.ui.service.platform import AppError
+from core.harness.errors import WittyHarnessError
 from core.fusion.team.policy import Policy
 from core.memory.launch import MemoryLaunch
 from tests.app_support import ready_core
@@ -153,7 +154,7 @@ def test_switch_into_fusion_archives_an_unanswered_tail_only_after_saving_summar
             )
             assert (await choose(core, cid, "fusion"))["ok"]
             if save_fails:
-                with pytest.raises(AppError, match="保存失败"):
+                with pytest.raises(WittyHarnessError, match="harness.checkpoint.write_failed"):
                     await core.call("session.send", {"id": cid, "text": "New request"})
                 assert main.saved.items == original and not main.saved.compaction
                 assert conv.selection.target["model"] == "fusion" and main.active_team is None
@@ -214,8 +215,13 @@ def test_summary_failure_or_stop_keeps_original_model_history_and_mode(tmp_path,
             if outcome == "cancel":
                 await until(lambda: len(fake.requests) == 2)
                 await core.call("session.stop", {"id": cid})
-            with pytest.raises(AppError):
+            with pytest.raises(AppError if outcome == "cancel" else WittyHarnessError) as caught:
                 await task
+            if outcome != "cancel":
+                assert caught.value.reason == (
+                    "harness.request.failed" if outcome == "failure" else "harness.summary.failed"
+                )
+                assert "summary unavailable" not in str(caught.value.to_payload())
             assert main.model == "gpt-6.1-sol" and main.active_team is None
             assert main.saved.items == before and not main.saved.compaction
             assert main.state.value == "ready" and not core.sessions[cid].switching

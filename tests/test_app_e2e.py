@@ -103,6 +103,39 @@ def test_bad_gateway_shows_the_30_second_retry_notice(tmp_path):
     run(scenario())
 
 
+def test_plan_quota_failure_keeps_the_login_and_hides_the_wire_message(tmp_path):
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        try:
+            await new_conversation(rig)
+            rig.plan.script(
+                http_error(
+                    429,
+                    {
+                        "error": {
+                            "code": "subscription_sharing_usage_limit_exceeded",
+                            "message": "private wire sample",
+                        }
+                    },
+                )
+            )
+            await rig.send("检查套餐用量")
+            await rig.wait_text(".block.error", "ChatGPT 套餐用量到了上限")
+            text = await rig.text(".block.error")
+            assert "登录" not in text and "private wire sample" not in text
+            assert len(rig.plan.requests) == 1
+            assert (await rig.core.call("chatgpt.account"))["auth"] == "signed-in"
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.js(
+                    "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
+                )
+                await rig.shot(".block.error", Path(evidence) / "plan-quota-error.png")
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
 def devin_prompts(harness) -> list[str]:
     prompts = (request["prompt"][0]["text"] for request in harness.requests("session/prompt"))
     return [strip_context(text) for text in prompts if not is_title_prompt(text)]

@@ -14,7 +14,7 @@ run in worker threads so the event loop never waits on the network.
 
 ``request`` returns every HTTP status as a ``HttpResponse`` (the caller decides what a 400 means); only a connection that
 cannot be made or kept raises. ``stream_lines`` yields the lines of a streamed body (server-sent events) as they arrive and
-raises ``ChatGPTError`` for an HTTP error, with the error body read; ``stream_chunks`` does the same for a body that is not text
+raises ``WittyHarnessError`` for an HTTP error, with the error body read; ``stream_chunks`` does the same for a body that is not text
 (AWS's event stream), as the bytes that arrive. Closing the generator drops the connection at once
 (the worker is blocked in a read: the socket is shut down from here), whatever phase the request is in; a connection that
 is still being made when the generator is closed is closed unread by the worker when it arrives (``_StreamCall``).
@@ -51,7 +51,8 @@ from core.provider.inference import (
 )
 from core.provider.common.route import ANTHROPIC, Route
 from core.provider.common.sse import sse_data
-from core.provider.openai.errors import ChatGPTError, error_from_body
+from core.error.base import Sent
+from core.harness.errors import WittyHarnessError
 
 USER_AGENT = "WittyCode"
 DEFAULT_TIMEOUT = 30.0
@@ -63,6 +64,170 @@ STREAM_QUEUE_LINES = 256
 reading (and so the server stops being drained) instead of buffering the rest of the answer."""
 CANCEL_POLL_SECONDS = 0.05
 """How long a worker that is waiting for room in the queue waits before it looks again at the cancelled flag and the loop."""
+
+
+REFRESH_TERMINAL_CODES = frozenset(
+    {
+        "invalid_grant",
+        "invalid_refresh_token",
+        "token_expired",
+        "refresh_token_expired",
+        "refresh_token_invalidated",
+        "refresh_token_reused",
+    }
+)
+USAGE_LIMIT_CODES = frozenset({"subscription_sharing_usage_limit_exceeded"})
+
+
+_TRANSIENT_CODES = frozenset(
+    {
+        "network",  # (the connection broke)
+        "stream",  # (the answer was cut off)
+        "server_error",
+        "rate_limit_exceeded",
+        "rate_limit_error",
+        "overloaded",
+        "overloaded_error",
+        "api_error",
+        "service_unavailable",
+        "timeout",
+        "throttlingException",
+        "ThrottlingException",
+        "serviceUnavailableException",
+        "ServiceUnavailableException",
+        "internalServerException",
+        "InternalServerException",
+        "modelStreamErrorException",
+        "modelTimeoutException",
+        "ModelTimeoutException",
+        "modelNotReadyException",
+    }
+)
+_PERMANENT_CODES = frozenset(
+    {
+        "insufficient_quota",
+        "billing_not_active",
+        "invalid_api_key",
+        "context_length_exceeded",
+        "ServiceQuotaExceededException",
+    }
+)
+
+
+_REFUSED_CODES = frozenset(
+    {"invalid_request_error", "insufficient_quota", "invalid_api_key", "context_length_exceeded"}
+)
+
+
+def response_failure(
+    message: str,
+    *,
+    code: str | None = None,
+    status: int | None = None,
+    request_id: str | None = None,
+    retry_after: float | None = None,
+) -> WittyHarnessError:
+    """Keep the wire code separate from both our numeric code and authorization reasons."""
+    if code == "context_length_exceeded":
+        reason = "harness.request.context"
+    elif status == 429:
+        reason = "harness.request.limit"
+    elif status in (408, 504):
+        reason = "harness.request.timeout"
+    elif status is not None and status >= 500:
+        reason = "harness.request.unavailable"
+    elif status == 403:
+        reason = "harness.request.denied"
+    elif status is not None and 400 <= status < 500:
+        reason = "harness.request.invalid"
+    else:
+        reason = {
+            "invalid_request_error": "harness.request.invalid",
+            "insufficient_quota": "harness.request.limit",
+            "rate_limit_error": "harness.request.limit",
+            "rate_limit_exceeded": "harness.request.limit",
+            "429": "harness.request.limit",
+            "timeout": "harness.request.timeout",
+        }.get(code, "harness.request.failed")
+    transient = None
+    if code in _PERMANENT_CODES:
+        transient = False
+    elif code in _TRANSIENT_CODES:
+        transient = True
+    return WittyHarnessError(
+        reason,
+        sent="yes",
+        refused=code in _REFUSED_CODES,
+        transient=transient,
+        detail={"status": status},
+        provider_code=code,
+        request_id=request_id,
+        retry_after=retry_after,
+        provider_message=message,
+    )
+
+
+def error_from_body(status: int, body: bytes, headers: Mapping[str, str]) -> WittyHarnessError:
+    """The error for an HTTP failure. The body is either ``{"error": {"code", "message", "param"}}`` or, before a
+    Responses request starts, ``{"detail": "..."}`` (diagnostic text only), or something else entirely."""
+
+    request_id = (
+        headers.get("x-request-id")
+        or headers.get("openai-request-id")
+        or headers.get("x-amzn-requestid")
+    )
+    text = body.decode("utf-8", "replace").strip()
+    parsed: Any = None
+    try:
+        parsed = json.loads(text) if text else None
+    except ValueError:
+        parsed = None
+    code: str | None = None
+    message = ""
+    if isinstance(parsed, Mapping):
+        error = parsed.get("error")
+        if isinstance(error, Mapping):
+            code = _text(error.get("code")) or _text(error.get("type")) or None
+            message = _text(error.get("message"))
+            param = _text(error.get("param"))
+            if param:
+                message = f"{message} (param: {param})" if message else f"param: {param}"
+        elif isinstance(error, str):
+            code = error
+            message = _text(parsed.get("error_description"))
+        if not message:
+            message = (
+                _text(parsed.get("detail"))
+                or _text(parsed.get("message"))
+                or _text(parsed.get("Message"))
+            )  # (AWS capitalises it at times)
+    if code is None and headers.get(
+        "x-amzn-errortype"
+    ):  # (AWS names the error in a header: "ValidationException:http://...")
+        code = headers["x-amzn-errortype"].split(":", 1)[0].strip() or None
+    if not message:
+        message = text[:300] or f"HTTP {status}"
+    wait = headers.get("retry-after-ms")
+    seconds: float | None = None
+    try:
+        seconds = (
+            float(wait) / 1000
+            if wait
+            else (float(headers["retry-after"]) if headers.get("retry-after") else None)
+        )
+    except ValueError:
+        seconds = None  # (a date: not worth parsing, the backoff is as good)
+    return response_failure(
+        message,
+        code=code,
+        status=status,
+        request_id=request_id,
+        retry_after=seconds,
+    )
+
+
+def _text(value: Any) -> str:
+    return value if isinstance(value, str) else ""
 
 
 def _headers_of(message: Any) -> dict[str, str]:
@@ -90,9 +255,17 @@ def _prepare(
     return urllib.request.Request(url, data=data, headers=merged, method=method.upper())
 
 
-def _network_error(error: BaseException) -> ChatGPTError:
-    reason = getattr(error, "reason", None) or error
-    return ChatGPTError(str(reason) or type(reason).__name__, code="network", transient=True)
+def _network_error(error: BaseException, *, sent: Sent) -> WittyHarnessError:
+    cause = getattr(error, "reason", None) or error
+    if sent == "unknown" and isinstance(cause, (socket.gaierror, ConnectionRefusedError)):
+        sent = "no"
+    return WittyHarnessError(
+        "harness.request.network",
+        sent=sent,
+        provider_code="network",
+        transient=sent == "no",
+        detail={"errno": getattr(cause, "errno", None)},
+    )
 
 
 def _socket_of(response: Any) -> Any:
@@ -235,7 +408,7 @@ class _StreamCall:
         self.cancelled = threading.Event()
 
     def start(self) -> threading.Thread:
-        thread = threading.Thread(target=self.run, name="chatgpt-stream", daemon=True)
+        thread = threading.Thread(target=self.run, name="wittyharness-stream", daemon=True)
         thread.start()
         return thread
 
@@ -306,21 +479,20 @@ class _StreamCall:
             ValueError,
             http.client.HTTPException,
         ) as error:
-            if self._sent or held is not None and 200 <= getattr(held, "status", 0) < 300:
+            if self._sent or held is not None:
                 timed_out = isinstance(getattr(error, "reason", error), TimeoutError)
-                message = (
-                    "模型长时间没有输出，已停止等待；请求可能已在处理，未自动重发。"
-                    if timed_out
-                    else "响应流中断；请求已被服务端接受，未自动重发。"
-                )
                 self._put(
                     "error",
-                    ChatGPTError(
-                        message, code="stream_idle" if timed_out else "stream", transient=False
+                    WittyHarnessError(
+                        "harness.stream.idle" if timed_out else "harness.stream.interrupted",
+                        sent="yes" if held is not None else "unknown",
+                        provider_code="stream_idle" if timed_out else "stream",
+                        transient=False,
                     ),
                 )
             else:
-                self._put("error", _network_error(error))
+                sent: Sent = "no" if self._connection is not None else "unknown"
+                self._put("error", _network_error(error, sent=sent))
         except BaseException as error:  # the consumer must not hang on anything
             self._put("error", error)
         finally:
@@ -438,12 +610,14 @@ class HttpClient:
         return await asyncio.to_thread(self._send, request, timeout)
 
     def _send(self, request: urllib.request.Request, timeout: float) -> HttpResponse:
+        response = None
         try:
-            with self._opener.open(request, timeout=timeout) as response:
+            try:
+                response = self._opener.open(request, timeout=timeout)
+            except urllib.error.HTTPError as error:
+                response = error
+            with response:
                 return HttpResponse(response.status, _headers_of(response.headers), response.read())
-        except urllib.error.HTTPError as error:
-            with error:
-                return HttpResponse(error.code, _headers_of(error.headers), error.read())
         except (
             urllib.error.URLError,
             OSError,
@@ -451,7 +625,7 @@ class HttpClient:
             ValueError,
             http.client.HTTPException,
         ) as error:
-            raise _network_error(error) from error
+            raise _network_error(error, sent="yes" if response is not None else "unknown") from None
 
     async def stream_lines(
         self,
@@ -530,9 +704,9 @@ class HttpClient:
             call.cancel()
 
 
-def _key_echo_error() -> ChatGPTError:
-    return ChatGPTError(
-        "服务端回显了请求凭据，已停止接收。", code="credential_echo", transient=False
+def _key_echo_error(status: int | None = None) -> WittyHarnessError:
+    return WittyHarnessError(
+        "harness.stream.echo", sent="yes", detail={"status": status}, transient=False
     )
 
 
@@ -586,9 +760,7 @@ class _KeyEchoGuard:
                 self.tails.pop(channel, None)
             else:
                 if channel not in self.tails and len(self.tails) >= 128:
-                    raise ChatGPTError(
-                        "服务端同时打开了太多输出项，已停止接收。", code="api", transient=False
-                    )
+                    raise WittyHarnessError("harness.stream.items", sent="yes", transient=False)
                 self.tails[channel] = text[candidate:]
         elif isinstance(event, (TextDone, ReasoningDone)):
             self.tails.pop(
@@ -663,30 +835,18 @@ async def stream_events(
             checked if checked is not None else lines, route.origin
         ):
             yield guard.check(event) if guard is not None else event
-    except ChatGPTError as error:
-        if guard is None:
-            raise
-        if any(guard.literal(text) for text in (error.message, error.code, error.request_id)):
-            safe = ChatGPTError(
-                "服务端错误信息包含请求凭据，已隐藏。",
-                status=error.status,
-                code="credential_echo",
-                transient=False,
-            )
-        else:
-            # Keep safe error details, never the untrusted raw body (including arbitrary property names).
-            safe = ChatGPTError(
-                error.message,
-                status=error.status,
-                code=error.code,
-                request_id=error.request_id,
-                transient=error.transient,
-                retry_after=error.retry_after,
-            )
-        raise safe from None
+    except WittyHarnessError as error:
+        if guard is not None and any(
+            guard.literal(text)
+            for text in (error.provider_message, error.provider_code, error.request_id)
+        ):
+            raise _key_echo_error(error.status) from None
+        raise
     except Exception:
         if key:
-            raise ChatGPTError("处理服务端响应时出错。", code="stream", transient=False) from None
+            raise WittyHarnessError(
+                "harness.stream.decode", provider_code="stream", transient=False
+            ) from None
         raise
     finally:
         if checked is not None:

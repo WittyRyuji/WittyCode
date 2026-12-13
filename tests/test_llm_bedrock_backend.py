@@ -18,7 +18,8 @@ from typing import Any
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError, friendly_failure
+from core.harness.errors import WittyHarnessError
+from desktop.localization.messages import message as localized
 from core.provider.inference import Finished, TextDone
 from core.provider.common.responses import build_request
 from core.prompt.input import user_message
@@ -361,13 +362,13 @@ def test_the_openai_wire_goes_to_responses_with_a_bearer_key_and_sends_no_metada
 # ------------------------------------------------------------------------------------------------ what goes wrong
 
 
-def failing(tmp_path, turn, **more) -> ChatGPTError:
+def failing(tmp_path, turn, **more) -> WittyHarnessError:
     with FakeApi() as api:
         api.script(turn)
         store = store_for(
             write_settings(tmp_path, entry(base=api.base_url.removesuffix("/v1"))), **more
         )
-        with pytest.raises(ChatGPTError) as caught:
+        with pytest.raises(WittyHarnessError) as caught:
             run(ask(ApiTransport(store), request_for(store)))
     return caught.value
 
@@ -416,13 +417,13 @@ def test_what_aws_says_is_told_with_what_usually_cures_it(
         ),
     )
     assert (
-        error.code == "api"
-        and headline in error.message
+        error.backend == "api"
+        and headline in error.to_payload(localized)["ErrorMsg"]
         and error.status == status
         and error.request_id == "req-1"
     )
-    assert message in error.message or status == 403 and error_type.startswith("Expired")
-    assert friendly_failure(error) == error.message
+    assert message not in str(error.to_payload(localized))
+    assert error.provider_code == error_type.split(":")[0]
 
 
 def test_a_bedrock_api_key_that_is_refused_is_told_so_not_as_a_missing_permission(tmp_path):
@@ -431,16 +432,14 @@ def test_a_bedrock_api_key_that_is_refused_is_told_so_not_as_a_missing_permissio
         http_error(403, {"Message": "Invalid API Key format: Must start with pre-defined prefix"}),
     )
     assert (
-        error.code == "api"
-        and "API Key" in error.message
-        and "AWS_BEARER_TOKEN_BEDROCK" in error.message
+        error.backend == "api"
+        and "API Key" in error.to_payload(localized)["ErrorMsg"]
+        and "AWS_BEARER_TOKEN_BEDROCK" in error.to_payload(localized)["ErrorMsg"]
     )
-    assert "Invalid API Key format" in error.message, (
-        "AWS's own words come with it, although it capitalises the key of its message"
-    )
+    assert "Invalid API Key format" not in str(error.to_payload())
 
 
-def test_a_validation_error_about_the_request_keeps_its_own_words(tmp_path):
+def test_a_validation_error_about_the_request_preserves_the_code_only(tmp_path):
     error = failing(
         tmp_path,
         http_error(
@@ -449,7 +448,9 @@ def test_a_validation_error_about_the_request_keeps_its_own_words(tmp_path):
             {"x-amzn-ErrorType": "ValidationException"},
         ),
     )
-    assert error.code == "ValidationException" and "exceeds the model limit" in error.message
+    assert error.provider_code == "ValidationException" and "exceeds the model limit" not in str(
+        error.to_payload()
+    )
 
 
 def test_an_exception_in_the_middle_of_the_stream_is_told_the_same_way(tmp_path):
@@ -458,18 +459,22 @@ def test_an_exception_in_the_middle_of_the_stream_is_told_the_same_way(tmp_path)
         event_frame("throttlingException", {"message": "Too many requests"}, kind="exception"),
     )
     error = failing(tmp_path, turn)
-    assert error.code == "api" and "请求太频繁" in error.message and error.status == 429
+    assert (
+        error.backend == "api"
+        and "请求太频繁" in error.to_payload(localized)["ErrorMsg"]
+        and error.status == 429
+    )
 
 
 def test_missing_credentials_a_missing_region_and_a_bad_variable_say_what_to_do(tmp_path):
-    with pytest.raises(ChatGPTError, match="找不到 AWS 凭据") as nothing:
+    with pytest.raises(WittyHarnessError, match="api.setup.credentials") as nothing:
         run(
             ask(
                 ApiTransport(store_for(write_settings(tmp_path, entry()), {})),
                 request_for(store_for(write_settings(tmp_path, entry()), {})),
             )
         )
-    assert nothing.value.code == "api"
+    assert nothing.value.backend == "api" and nothing.value.sent == "no"
     no_region = {
         "model": CLAUDE,
         "provider": "bedrock-converse",
@@ -477,11 +482,18 @@ def test_missing_credentials_a_missing_region_and_a_bad_variable_say_what_to_do(
         "bedrock": {"authMethod": "environment-api-key"},
     }
     store = store_for(write_settings(tmp_path, no_region), {"AWS_BEARER_TOKEN_BEDROCK": "k"})
-    with pytest.raises(ChatGPTError, match="没有指定 AWS 区域"):
+    with pytest.raises(WittyHarnessError, match="api.setup.region") as region:
         run(ask(ApiTransport(store), request_for(store)))
-    store = store_for(write_settings(tmp_path, entry(awsRegion="${NOWHERE}")), KEYS)
-    with pytest.raises(ChatGPTError, match="环境变量 NOWHERE 没有设置"):
-        run(ask(ApiTransport(store), request_for(store)))
+    assert "AWS_REGION" in region.value.to_payload(localized)["ErrorMsg"]
+    for config, name in [
+        (entry(awsRegion="${NOWHERE}"), "NOWHERE"),
+        (entry(authMethod="environment-api-key"), "AWS_BEARER_TOKEN_BEDROCK"),
+    ]:
+        store = store_for(write_settings(tmp_path, config), KEYS)
+        with pytest.raises(WittyHarnessError, match="api.setup.variable") as missing:
+            run(ask(ApiTransport(store), request_for(store)))
+        assert missing.value.params == {"name": name} and missing.value.sent == "no"
+        assert name in missing.value.to_payload(localized)["ErrorMsg"]
 
 
 def test_request_metadata_beyond_awss_limits_fails_the_model_and_names_the_key(tmp_path):
@@ -494,6 +506,9 @@ def test_request_metadata_beyond_awss_limits_fails_the_model_and_names_the_key(t
         store = store_for(write_settings(tmp_path, entry(requestMetadata=tags)))
         with pytest.raises(ProviderError, match=needle):
             store.bedrock_plan(store.api_models()[0])
+        with pytest.raises(WittyHarnessError, match="api.setup.metadata") as bad_metadata:
+            run(ask(ApiTransport(store), request_for(store)))
+        assert bad_metadata.value.sent == "no" and not bad_metadata.value.params
     store = store_for(write_settings(tmp_path, entry("openai", requestMetadata=many)))
     assert store.bedrock_plan(store.api_models()[0]).metadata == {}, (
         "a wire that sends no tags is not failed by them"
@@ -536,7 +551,7 @@ def test_a_model_that_was_taken_out_of_the_settings_is_told_to_the_user(tmp_path
     store = store_for(write_settings(tmp_path, entry()))
     request = request_for(store)
     store.models_file.write_text(json.dumps({"customModels": []}), encoding="utf-8")
-    with pytest.raises(ChatGPTError, match="已经不在 API Provider"):
+    with pytest.raises(WittyHarnessError, match="api.setup.removed"):
         run(ask(ApiTransport(store_for(store.models_file)), request))
 
 
@@ -556,7 +571,7 @@ def test_the_openai_wire_without_an_endpoint_goes_to_mantle_and_is_signed_for_it
             return nothing()
 
     store = store_for(write_settings(tmp_path, entry("openai")))
-    with pytest.raises(ChatGPTError, match="ended before"):
+    with pytest.raises(WittyHarnessError, match="harness.stream.interrupted"):
         run(ask(ApiTransport(store, http=Recorder()), request_for(store)))
     assert (
         seen["method"] == "POST"
@@ -564,7 +579,7 @@ def test_the_openai_wire_without_an_endpoint_goes_to_mantle_and_is_signed_for_it
     )
     assert "/us-east-1/bedrock-mantle/aws4_request" in seen["headers"]["Authorization"]
     store = store_for(write_settings(tmp_path, entry("openai", base="https://vpce.example.com/v1")))
-    with pytest.raises(ChatGPTError):
+    with pytest.raises(WittyHarnessError):
         run(ask(ApiTransport(store, http=Recorder()), request_for(store)))
     assert (
         seen["url"] == "https://vpce.example.com/v1/responses"
@@ -575,7 +590,7 @@ def test_the_openai_wire_without_an_endpoint_goes_to_mantle_and_is_signed_for_it
 def test_a_busy_server_and_a_dead_connection_stay_hiccups_when_the_sentence_is_ours(tmp_path):
     import socket
 
-    from core.provider.openai.errors import is_transient
+    from core.provider.errors import is_transient
 
     busy = failing(
         tmp_path,
@@ -585,16 +600,18 @@ def test_a_busy_server_and_a_dead_connection_stay_hiccups_when_the_sentence_is_o
             {"x-amzn-ErrorType": "ThrottlingException", "retry-after": "7"},
         ),
     )
-    assert busy.code == "api" and busy.retry_after == 7.0 and is_transient(busy)
+    assert busy.backend == "api" and busy.retry_after == 7.0 and is_transient(busy)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         # Reserve the port without listening so a parallel fake cannot accept this request.
         port = sock.getsockname()[1]
         store = store_for(write_settings(tmp_path, entry(base=f"http://127.0.0.1:{port}")))
-        with pytest.raises(ChatGPTError) as dead:
+        with pytest.raises(WittyHarnessError) as dead:
             run(ask(ApiTransport(store), request_for(store)))
     assert (
-        "连不上" in dead.value.message and dead.value.transient is True and is_transient(dead.value)
+        "连不上" in dead.value.to_payload(localized)["ErrorMsg"]
+        and dead.value.transient is True
+        and is_transient(dead.value)
     )
     refused = failing(
         tmp_path, http_error(403, {"message": "no"}, {"x-amzn-ErrorType": "AccessDeniedException"})

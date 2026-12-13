@@ -47,7 +47,7 @@ async def compact_turn(
     nothing was changed (nothing to cut, a summary that would not do its job, or the turn is no longer this one's).
 
     ``must_fit``: the request cannot be sent as it is (the server refused it, or it is bigger than the window). Then a
-    compaction that cannot make it fit ends the turn here (``ChatGPTError``, code ``CONTEXT_FULL``, with the reason)
+    compaction that cannot make it fit ends the turn here (``WittyHarnessError`` with context size and model)
     rather than send what is known to be too big.
 
     ``manual``: the user asked for it (``start_compaction``): the whole conversation becomes the summary, and a summary

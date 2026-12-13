@@ -119,18 +119,24 @@ class ArchiveBinding:
             )
             ids.append(event["id"])
 
-    def prepare(self, history: Sequence[dict], start: int, synthetic: int) -> PendingSnapshot:
+    def prepare(
+        self, history: Sequence[dict], start: int, synthetic: int, *, provisional: bool = False
+    ) -> PendingSnapshot:
         ids = self._log_ids()
         if (
             self.instance is None
             or start < 0
             or not 0 <= synthetic <= len(history)
-            or len(ids) - start != len(history) - synthetic
+            or len(ids) - start != len(history) - synthetic - int(provisional)
         ):
             raise ArchiveError("The compaction view does not match the persisted source log.")
         candidates = tuple(ids[start:])
         records = [
-            ({"item": item} if i < synthetic else {"id": candidates[i - synthetic], "item": item})
+            (
+                {"item": item}
+                if i < synthetic or i >= synthetic + len(candidates)
+                else {"id": candidates[i - synthetic], "item": item}
+            )
             for i, item in enumerate(history)
         ]
         prepared = self.archive.prepare_dump(self.instance, records, evicted=candidates)

@@ -11,8 +11,6 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from core.provider.openai.errors import ChatGPTError
-from desktop.ui.service.errors import error_text
 from desktop.ui.service.platform import AppError
 from workspace.project import same_folder
 
@@ -90,10 +88,7 @@ class ProjectPanel:
         folder = str(self._workspace.cwd(explicit, inherited=origin.project if origin else None))
         admitted = self._workspace.admission(folder)
         request = await self._menu.start_request(params)
-        try:
-            session = await self._lifetime.start(folder, request, admission=admitted)
-        except ChatGPTError as error:
-            raise AppError(error_text(error)) from error
+        session = await self._lifetime.start(folder, request, admission=admitted)
         if self._workspace.remember(folder):
             self._save()
         return {"id": session.cid}

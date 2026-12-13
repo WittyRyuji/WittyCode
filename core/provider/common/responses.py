@@ -18,7 +18,7 @@ its ``encrypted_content`` (``include`` asks for it); another provider's signed t
 (flat or namespaced tools, ``include``, the reasoning summary): they are the first thing to change if a request is refused.
 
 The stream is read into neutral events (``TextDelta`` …) so the loop does not know server-sent events. A failed response
-(``response.failed`` / ``error``) raises ``ChatGPTError`` with the server's code, so the usage-limit codes reach the user.
+(``response.failed`` / ``error``) raises ``WittyHarnessError`` with the server's code, so the usage-limit codes reach the user.
 """
 
 from __future__ import annotations
@@ -38,7 +38,8 @@ from core.provider.inference import developer_message, forced_function
 
 from core.prompt.history import message_text, replayable, with_tool_picture_messages
 from core.provider.common.sse import sse_data
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
+from core.provider.common.http import response_failure
 from core.provider.inference import (
     CallBegun,
     CallDone,
@@ -137,7 +138,7 @@ def _summary_text(item: Mapping[str, Any]) -> str:
     )
 
 
-def failure(event: Mapping[str, Any]) -> ChatGPTError:
+def failure(event: Mapping[str, Any]) -> WittyHarnessError:
     response = event.get("response")
     error = response.get("error") if isinstance(response, Mapping) else None
     if not isinstance(error, Mapping):
@@ -149,11 +150,11 @@ def failure(event: Mapping[str, Any]) -> ChatGPTError:
     param = error.get("param")
     if isinstance(param, str) and param:
         message = f"{message} (param: {param})"
-    return ChatGPTError(message, code=code, body=dict(error))
+    return response_failure(message, code=code)
 
 
 async def read_stream(lines: AsyncIterator[str], origin: str = "") -> AsyncIterator[Event]:
-    """Server-sent events -> neutral events. Raises ``ChatGPTError`` for a failed response or a stream that ends early.
+    """Server-sent events -> neutral events. Raises ``WittyHarnessError`` for a failed response or a stream that ends early.
     ``origin``: the host that answers; its output items record it, so ``for_responses`` knows whose they are."""
     reasoning_parts: dict[str, dict[int, str]] = {}
     async for text in sse_data(lines):
@@ -171,8 +172,8 @@ async def read_stream(lines: AsyncIterator[str], origin: str = "") -> AsyncItera
                 yield item
                 if isinstance(item, Finished):
                     return  # A late transport reset cannot undo a protocol-confirmed end.
-    raise ChatGPTError(
-        "The stream ended before the response was complete.", code="stream", transient=False
+    raise WittyHarnessError(
+        "harness.stream.interrupted", sent="yes", provider_code="stream", transient=False
     )
 
 

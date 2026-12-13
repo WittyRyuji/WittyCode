@@ -13,7 +13,7 @@ import pytest
 
 from core.harness import compact
 from core.prompt.input import user_message
-from core.provider.errors import InferenceError
+from core.harness.errors import WittyHarnessError
 from core.session.record.saved import SavedSession
 from core.session.summary.commit import SummaryCommit
 
@@ -24,7 +24,9 @@ def setup_transaction():
     )
     history = list(saved.items)
     binding, writer = Mock(), Mock()
-    mirror = SimpleNamespace(binding=binding, broken=False, require_synced=lambda _: binding)
+    mirror = SimpleNamespace(
+        binding=binding, broken=False, require_synced=lambda: binding, provisional=lambda: False
+    )
     commit = SummaryCommit(saved, history, mirror=mirror, writer=writer, current=lambda: True)
     view = compact.view_of(saved.items, {"summary": "summary", "upto": 1})
     candidate = compact.Compacted(view, 1, "summary", 40, 12, False)
@@ -78,7 +80,7 @@ def test_flush_precedes_archive_lock_and_only_a_saved_result_changes_the_live_vi
 
     binding.publish.side_effect = archive
     if disk_failure:
-        with pytest.raises(InferenceError, match="归档提交失败"):
+        with pytest.raises(WittyHarnessError, match="harness.archive.commit"):
             publish()
         assert history == saved.items and saved.compaction is previous and saved.context_used == 40
     else:

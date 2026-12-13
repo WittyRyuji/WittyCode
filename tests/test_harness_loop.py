@@ -18,7 +18,8 @@ from typing import Any
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
+from core.provider.common.http import response_failure
 from core.provider.common.responses import read_stream as responses_read_stream
 from core.harness.command_call import (
     ALLOW,
@@ -353,9 +354,9 @@ def test_a_stream_that_fails_leaves_the_history_as_it_was():
     history = [{"type": "message", "role": "user", "content": []}]
     tools, observer = FakeTools(), Recorder()
     loop = AgentLoop(script, tools, observer, model="m", reasoning=None, instructions="")
-    with pytest.raises(ChatGPTError) as caught:
+    with pytest.raises(WittyHarnessError) as caught:
         asyncio.run(loop.run(history))
-    assert caught.value.code == "subscription_sharing_usage_limit_exceeded"
+    assert caught.value.provider_code == "subscription_sharing_usage_limit_exceeded"
     assert kinds(history) == ["message:user"]
 
 
@@ -520,8 +521,8 @@ def run_flaky(
 def test_a_request_the_server_refused_as_busy_is_sent_again_after_a_pause_and_the_user_is_told():
     stream = Flaky(
         [
-            ChatGPTError("busy", status=503),
-            ChatGPTError("slow down", code="rate_limit_exceeded", status=429),
+            response_failure("busy", status=503),
+            response_failure("slow down", code="rate_limit_exceeded", status=429),
         ],
         Script(say("Hi!")),
     )
@@ -544,12 +545,12 @@ def test_a_request_the_server_refused_as_busy_is_sent_again_after_a_pause_and_th
 
 def test_bad_gateway_uses_a_fixed_30_second_pause_for_each_retry():
     errors = [
-        ChatGPTError("bad gateway", status=502, retry_after=asked)
+        response_failure("bad gateway", status=502, retry_after=asked)
         for asked in (60.0, None, 10.0, 120.0, None, None)
     ]
     stream = Flaky(errors, Script(say("never")))
     pauses, observer = Pauses(), Recorder()
-    with pytest.raises(ChatGPTError, match="bad gateway"):
+    with pytest.raises(WittyHarnessError, match="harness.request.unavailable"):
         run_flaky(stream, pauses, observer)
     assert stream.attempts == 6 and pauses.seconds == [30] * 5
     assert [entry[1] for entry in observer.log if entry[0] == "notice"] == [
@@ -561,39 +562,55 @@ def test_bad_gateway_uses_a_fixed_30_second_pause_for_each_retry():
 @pytest.mark.parametrize("limit", [0, 2])
 def test_reconnect_limit_and_interval_apply_only_to_bad_gateway(limit):
     pauses = Pauses()
-    gateway = ChatGPTError("bad gateway", status=502, retry_after=60)
+    gateway = response_failure("bad gateway", status=502, retry_after=60)
     stream = Flaky([gateway] * 5, Script(say("never")))
-    with pytest.raises(ChatGPTError, match="bad gateway"):
+    with pytest.raises(WittyHarnessError, match="harness.request.unavailable"):
         run_flaky(stream, pauses, reconnect_interval=7, reconnect_limit=limit)
     assert stream.attempts == 1 + limit and pauses.seconds == [7] * limit
 
     pauses = Pauses()
-    other = Flaky([ChatGPTError("busy", status=503, retry_after=60)], Script(say("ok")))
+    other = Flaky([response_failure("busy", status=503, retry_after=60)], Script(say("ok")))
     end, _, _ = run_flaky(other, pauses, reconnect_interval=7, reconnect_limit=limit)
     assert end.reason == "done" and other.attempts == 2 and pauses.seconds == [60]
 
 
 def test_only_a_pre_send_connection_failure_is_retried_without_a_response():
-    stream = Flaky([ChatGPTError("reset", code="network", transient=True)], Script(say("ok")))
+    stream = Flaky(
+        [
+            WittyHarnessError(
+                "harness.request.network", provider_code="network", sent="no", transient=True
+            )
+        ],
+        Script(say("ok")),
+    )
     pauses = Pauses()
     end, _history, observer = run_flaky(stream, pauses)
     assert end.reason == "done" and stream.attempts == 2
     notices = [entry[1] for entry in observer.log if entry[0] == "notice"]
     assert len(notices) == 1 and notices[0].startswith("连接中断了，")
     truncated = Flaky(
-        [ChatGPTError("cut off", code="stream", transient=True)], Script(say("never"))
+        [
+            WittyHarnessError(
+                "harness.stream.interrupted", provider_code="stream", sent="unknown", transient=True
+            )
+        ],
+        Script(say("never")),
     )
-    with pytest.raises(ChatGPTError, match="cut off"):
+    with pytest.raises(WittyHarnessError, match="harness.stream.interrupted"):
         run_flaky(truncated)
     assert truncated.attempts == 1
 
 
 def test_what_will_not_pass_is_not_sent_again():
+    from core.provider.chatgpt.errors import classify
+
     for error in (
-        ChatGPTError("quota", code="insufficient_quota", status=429),
-        ChatGPTError("limit", code="subscription_sharing_usage_limit_exceeded", status=429),
-        ChatGPTError("bad key", status=401),
-        ChatGPTError("bad request", status=400, code="invalid_request_error"),
+        response_failure("quota", code="insufficient_quota", status=429),
+        classify(
+            response_failure("limit", code="subscription_sharing_usage_limit_exceeded", status=429)
+        ),
+        response_failure("bad key", status=401),
+        response_failure("bad request", status=400, code="invalid_request_error"),
         ValueError("a bug"),
     ):
         stream = Flaky([error], Script(say("never")))
@@ -603,9 +620,9 @@ def test_what_will_not_pass_is_not_sent_again():
 
 
 def test_after_the_last_repeat_the_error_is_the_error():
-    stream = Flaky([ChatGPTError("busy", status=503)] * 6, Script(say("never")))
+    stream = Flaky([response_failure("busy", status=503)] * 6, Script(say("never")))
     pauses = Pauses()
-    with pytest.raises(ChatGPTError, match="busy"):
+    with pytest.raises(WittyHarnessError, match="harness.request.unavailable"):
         run_flaky(stream, pauses, retry_delays=(1.0, 2.0))
     assert stream.attempts == 3 and pauses.seconds == [1.25, 2.5]
 
@@ -616,7 +633,7 @@ def test_the_servers_own_wait_is_obeyed_within_limits():
         (0.2, 1.5),
         (500.0, 60.0),
     ):  # (a wait shorter than our own is not shorter than ours)
-        error = ChatGPTError("slow down", status=429, retry_after=asked)
+        error = response_failure("slow down", status=429, retry_after=asked)
         pauses = Pauses()
         run_flaky(Flaky([error], Script(say("ok"))), pauses)
         assert pauses.seconds == [expected]
@@ -629,7 +646,7 @@ def test_an_answer_that_had_begun_is_not_repeated():
     loop = AgentLoop(
         stream, FakeTools(), Recorder(), model="m", reasoning=None, instructions="", pause=Pauses()
     )
-    with pytest.raises(ChatGPTError):
+    with pytest.raises(WittyHarnessError):
         asyncio.run(loop.run(history))
     assert len(stream.requests) == 1 and kinds(history) == ["message:user", "message:assistant"]
     assert history[-1]["content"][0]["text"] == "par", (
@@ -647,7 +664,7 @@ def test_a_stop_during_the_pause_leaves_the_history_as_it_was():
             await asyncio.sleep(3600)
 
         loop = AgentLoop(
-            Flaky([ChatGPTError("busy", status=503)], Script(say("never"))),
+            Flaky([response_failure("busy", status=503)], Script(say("never"))),
             FakeTools(),
             Recorder(),
             model="m",
@@ -680,24 +697,24 @@ def test_a_history_that_is_refused_as_too_big_is_shortened_once_and_then_it_is_t
     loop = AgentLoop(
         script, FakeTools(), observer, model="m", reasoning=None, instructions="", pause=Pauses()
     )
-    with pytest.raises(ChatGPTError) as caught:
+    with pytest.raises(WittyHarnessError) as caught:
         asyncio.run(loop.run([{"type": "message", "role": "user", "content": []}]))
     assert (
-        caught.value.code == "context_length_exceeded"
+        caught.value.provider_code == "context_length_exceeded"
         and observer.shortened == 1
         and len(script.requests) == 2
     )
 
 
 def test_an_error_is_transient_when_asking_again_may_help():
-    from core.provider.openai.errors import is_transient
+    from core.provider.errors import is_transient
 
     assert all(
-        is_transient(ChatGPTError("x", status=status))
+        is_transient(response_failure("x", status=status))
         for status in (408, 429, 500, 502, 503, 504, 529)
     )
     assert all(
-        is_transient(ChatGPTError("x", code=code))
+        is_transient(response_failure("x", code=code))
         for code in (
             "network",
             "stream",
@@ -708,7 +725,7 @@ def test_an_error_is_transient_when_asking_again_may_help():
         )
     )
     assert not any(
-        is_transient(ChatGPTError("x", **fields))
+        is_transient(response_failure("x", **fields))
         for fields in (
             {"status": 400},
             {"status": 401},
@@ -718,9 +735,14 @@ def test_an_error_is_transient_when_asking_again_may_help():
             {},
         )
     )
-    assert not is_transient(
-        ChatGPTError("x", code="subscription_sharing_usage_limit_exceeded", transient=True)
-    ), "a quota is not a hiccup, whatever else is said"
+    from core.provider.chatgpt.errors import classify
+
+    quota = WittyHarnessError(
+        "harness.request.failed",
+        provider_code="subscription_sharing_usage_limit_exceeded",
+        transient=True,
+    )
+    assert not is_transient(classify(quota)), "a quota is not a hiccup, whatever else is said"
     assert is_transient(
-        ChatGPTError("x", code="api", status=None, transient=True)
+        WittyHarnessError("harness.request.failed", provider_code="api", transient=True)
     ) and not is_transient(RuntimeError("x"))

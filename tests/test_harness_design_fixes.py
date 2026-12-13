@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.tool.builtin_tools import builtin_registry
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.provider.inference import Finished, ItemDone, Started
 from core.provider.common.responses import for_responses
 from core.prompt.input import user_message
@@ -66,7 +66,12 @@ def test_loop_does_not_keep_orphan_reasoning(ending):
         if len(requests) == 1:
             yield ItemDone(thought())
             if ending == "error":
-                raise ChatGPTError("reset", code="stream")
+                raise WittyHarnessError(
+                    "harness.stream.interrupted",
+                    provider_code="stream",
+                    sent="unknown",
+                    transient=None,
+                )
             if ending == "cancel":
                 raise asyncio.CancelledError
             yield Finished(None)
@@ -83,7 +88,7 @@ def test_loop_does_not_keep_orphan_reasoning(ending):
         assert asyncio.run(loop.run(history)).reason == "done"
         assert not any(i.get("type") == "reasoning" for i in requests[1]["input"])
     else:
-        with pytest.raises(asyncio.CancelledError if ending == "cancel" else ChatGPTError):
+        with pytest.raises(asyncio.CancelledError if ending == "cancel" else WittyHarnessError):
             asyncio.run(loop.run(history))
         assert history == [user_message("go")]
 
@@ -240,7 +245,12 @@ def test_controller_continues_partial_network_answer_with_a_new_request(tmp_path
             yield Started()
             if len(requests) == 1:
                 yield TextDelta("partial", "Already checked the files.")
-                raise ChatGPTError("reset", code="stream")
+                raise WittyHarnessError(
+                    "harness.stream.interrupted",
+                    provider_code="stream",
+                    sent="unknown",
+                    transient=None,
+                )
             yield TextDone("done", "Finished.")
             yield ItemDone(answer())
             yield Finished(None)

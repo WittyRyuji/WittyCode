@@ -30,7 +30,8 @@ import re
 from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any
 
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
+from core.provider.common.http import response_failure
 from core.provider.inference import (
     CallBegun,
     CallDone,
@@ -233,18 +234,14 @@ def thinking_fields(
             )
         )
         if always:
-            raise ChatGPTError(
-                "当前模型不能关闭 thinking；请改用 low 推理强度，或换一个支持关闭思考的模型。",
-                code="api",
-            )
+            raise WittyHarnessError("harness.thinking.required", sent="no")
         return {"thinking": {"type": "disabled"}}
     if adaptive and (effort or budget):
         fields: dict[str, Any] = {"thinking": {"type": "adaptive"}}
         if effort:
             if effort == "minimal" or (effort == "xhigh" and (number == (4, 6) or preview)):
-                raise ChatGPTError(
-                    f"当前模型不支持 {effort} 推理强度；请明确选择它支持的 low、medium、high 或 max，不会自动改档。",
-                    code="api",
+                raise WittyHarnessError(
+                    "harness.thinking.effort", sent="no", params={"effort": effort}
                 )
             fields["output_config"] = {"effort": effort}
         return fields
@@ -324,13 +321,13 @@ def _to_usage(raw: Mapping[str, Any]) -> Usage:
     )
 
 
-def failure(payload: Mapping[str, Any]) -> ChatGPTError:
+def failure(payload: Mapping[str, Any]) -> WittyHarnessError:
     error = payload.get("error") if isinstance(payload.get("error"), Mapping) else {}
     message = (
         error.get("message") if isinstance(error.get("message"), str) else "The response failed."
     )
     code = error.get("type") if isinstance(error.get("type"), str) else None
-    return ChatGPTError(message, code=code, body=dict(error) or dict(payload))
+    return response_failure(message, code=code)
 
 
 class _Block:
@@ -342,7 +339,7 @@ class _Block:
 
 
 async def read_stream(lines: AsyncIterator[str], origin: str = "") -> AsyncIterator[Event]:
-    """The stream of a message as events. Raises ``ChatGPTError`` for an ``error`` event and for a stream that ends early."""
+    """The stream of a message as events. Raises ``WittyHarnessError`` for an ``error`` event and for a stream that ends early."""
     blocks: dict[int, _Block] = {}
     usage: dict[str, Any] = {}
     response_id = ""
@@ -351,7 +348,7 @@ async def read_stream(lines: AsyncIterator[str], origin: str = "") -> AsyncItera
     async for data in sse_data(lines):
         payload = load_json(data)
         if payload is None:
-            log.warning("a stream event was not JSON: %.200s", data)
+            log.warning("ignoring malformed Messages stream event")
             continue
         kind = payload.get("type")
         if kind == "error":
@@ -457,5 +454,7 @@ async def read_stream(lines: AsyncIterator[str], origin: str = "") -> AsyncItera
             stopped = True
             break
     if not stopped:
-        raise ChatGPTError("The stream ended before the response was complete.", code="stream")
+        raise WittyHarnessError(
+            "harness.stream.interrupted", sent="yes", provider_code="stream", transient=False
+        )
     yield Finished(_to_usage(usage) if usage else None, response_id, _STOPS.get(stop, ""))

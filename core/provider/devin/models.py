@@ -30,6 +30,7 @@ from core.provider.acp.options import SessionProfile, model_entries, thought_lev
 from core.provider.acp.errors import ACPError, ACPRpcError
 from core.provider.acp.ordered import OrderedRpcClient
 from core.provider.devin.locate import DevinCli
+from core.session.side_policy import cheapness
 
 SUPPORTS_IMAGES = "cognition.ai/supportsImages"
 FUSION_PREFIX = "fusion-"
@@ -203,6 +204,16 @@ class DevinModels:
         self._models = None
         if clear_windows:
             self._windows.clear()
+
+    def side_model(self, offered: Sequence[str]) -> str | None:
+        """Prefer free models, then SWE-2; otherwise leave the session default alone."""
+        free = [
+            model
+            for model in offered
+            if (info := self.model_info(model)) is not None and info.note == "Free"
+        ]
+        pool = free or [model for model in offered if model.startswith("swe-2")]
+        return min(pool, key=cheapness, default=None)
 
     def entries(self, options: Any) -> list[tuple[str, str, bool]]:
         return model_entries(

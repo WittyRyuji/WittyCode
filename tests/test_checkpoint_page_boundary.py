@@ -24,7 +24,12 @@ def exercise():
     class Isolate:
         def find_spec(self, fullname, path, target=None):
             if fullname.partition(".")[0] in {"tests", "desktop"} or fullname.startswith(
-                ("core.fusion", "core.provider.openai", "core.provider.acp", "core.harness.runtime")
+                (
+                    "core.fusion",
+                    "core.provider.chatgpt",
+                    "core.provider.acp",
+                    "core.harness.runtime",
+                )
             ):
                 raise AssertionError(fullname)
 

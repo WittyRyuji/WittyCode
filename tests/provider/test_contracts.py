@@ -33,7 +33,6 @@ from core.provider.contracts import (
     Transport,
 )
 from core.provider.sources import SOURCES
-from core.harness.side_stream import request as side_request
 from core.provider.grok import account as grok
 from core.provider.grok.transport import GrokTransport
 from core.provider.antigravity.locate import locate as locate_agy
@@ -153,10 +152,10 @@ async def exercise_transport(source, engine, project, model, transport, peer):
     assert "".join(e.text for e in events if isinstance(e, TextDelta)) == "hello"
     assert isinstance(events[-1], Finished) and events[-1].usage.input_tokens == 12
     with pytest.raises(WittyError) as caught:
-        await side_request(transport.stream, request)
+        await ask(transport, request)
     error = caught.value
     assert error.detail == {"status": 403} and "denied" not in error.to_payload()["ErrorDetail"]
-    assert error.sent != "no" and len(peer.requests) == 2
+    assert error.sent == "yes" and error.backend == source.id and len(peer.requests) == 2
     (project / "proof.txt").write_text("contract read", encoding="utf-8")
     peer.script(
         [("hold", "busy"), *call("read_file", {"file_path": "proof.txt"}, call_id="read")],
@@ -174,6 +173,34 @@ async def exercise_transport(source, engine, project, model, transport, peer):
     assert "contract read" in last and "contract followup" in last
     assert (await session.steer("late")).over
     await session.close()
+
+
+@pytest.mark.parametrize("source", SOURCES, ids=lambda source: source.id)
+def test_backend_failure_classification_distinguishes_inference_from_sign_in(source):
+    from core.provider.acp import errors as acp_errors
+    from core.provider.api import errors as api_errors
+    from core.provider.chatgpt import errors as plan_errors
+    from core.provider.grok import errors as grok_errors
+    from core.provider.common.http import response_failure
+    from tests.test_llm_backend import spec_of
+
+    marker = "private upstream response"
+    if source.guarded:
+        error = acp_errors.classify(TimeoutError(marker), backend=source.id)
+        assert isinstance(error, acp_errors.ACPError) and error.sent == "unknown"
+    else:
+        wire = response_failure(marker, code="timeout", status=504)
+        if source.id == "api":
+            error = api_errors.classify(wire, spec_of("openai"))
+        elif source.id == "chatgpt":
+            error = plan_errors.classify(wire)
+        else:
+            error = grok_errors.classify(wire)
+        assert error.sent == "yes" and error.reason == "harness.request.timeout"
+    assert isinstance(error, WittyError) and error.backend == source.id
+    payload = error.to_payload()
+    assert payload["ErrorCode"] == 504 and "sign-in" not in payload["ErrorMsg"]
+    assert marker not in str(payload) + str(error)
 
 
 @pytest.mark.parametrize("source", SOURCES, ids=lambda source: source.id)

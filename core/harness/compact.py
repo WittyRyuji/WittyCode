@@ -64,7 +64,7 @@ from core.prompt.input import user_message
 from core.prompt.history import tool_images_of
 from core.prompt.instructions import context_refresh, context_update
 
-log = logging.getLogger("desktop.harness.compact")
+log = logging.getLogger(__name__)
 
 AFTER_SHARE = 0.10
 """What a compacted request is aimed at, its instructions and tools included: this share of the window. The summary is
@@ -657,7 +657,7 @@ async def ask(
                 not retry
                 or (
                     acknowledged
-                    and getattr(error, "code", None)
+                    and getattr(error, "provider_code", None)
                     in ("network", "stream", "stream_idle", "timeout")
                 )
                 or finished
@@ -951,10 +951,10 @@ _OVERFLOW_CODES = frozenset(
 
 def is_overflow(error: BaseException) -> bool:
     """Whether the server refused a request because the conversation is too big for the model."""
-    code = str(getattr(error, "code", "") or "")
+    code = str(getattr(error, "provider_code", "") or "")
     if code.startswith("subscription_sharing"):
         return False
     if code in _OVERFLOW_CODES:
         return True
-    message = str(getattr(error, "message", "") or error)
+    message = str(getattr(error, "provider_message", "") or error)
     return bool(_OVERFLOW_TEXT.search(message))

@@ -32,7 +32,7 @@ from typing import Any
 
 from core.winproc import CREATE_NO_WINDOW
 
-log = logging.getLogger("desktop.harness.mcp")
+log = logging.getLogger(__name__)
 
 PROTOCOL_VERSION = "2025-06-18"
 START_SECONDS = 30.0

@@ -18,6 +18,8 @@ from dataclasses import replace
 import pytest
 
 from desktop.ui.service.platform import AppError
+from core.provider.chatgpt.errors import GPTPlanError
+from desktop.ui.service.errors import error_payload
 from desktop.ui.page.cache import Cache
 from desktop.setting.catalog import Catalog
 from core.provider.chatgpt.models import MODELS_FRESH_SECONDS
@@ -409,15 +411,13 @@ def test_a_sign_in_that_fails_is_a_sentence_for_the_user_not_a_crash(tmp_path):
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
 
             async def refused(**kwargs):
-                from core.provider.openai.errors import AuthError
-
-                raise AuthError("the user said no", code="access_denied")
+                raise GPTPlanError("gpt.auth.access_denied")
 
             engine.subscription.login = refused
             try:
                 await core.call("chatgpt.login", {})
-            except Exception as error:
-                assert "拒绝了授权" in str(error)
+            except GPTPlanError as error:
+                assert "拒绝了授权" in error_payload(error)["ErrorMsg"] and error.code == 403
             else:
                 raise AssertionError("a refused sign-in must reach the user")
             await core.shutdown()
@@ -707,8 +707,9 @@ def test_a_session_without_a_signed_in_account_says_so_instead_of_opening(tmp_pa
                     "session.new",
                     {"projectId": str(tmp_path / "proj"), "modelId": "chatgpt:gpt-6.1-sol"},
                 )
-            except Exception as error:
-                assert "重新登录" in str(error) or "登录" in str(error)
+            except GPTPlanError as error:
+                assert error.reason == "gpt.auth.signed_out"
+                assert "重新登录" in error_payload(error)["ErrorMsg"]
             else:
                 raise AssertionError("a conversation must not open without a sign-in")
             assert not core.order

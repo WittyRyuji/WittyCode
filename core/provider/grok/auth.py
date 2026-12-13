@@ -19,7 +19,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from core.provider.common.http import HttpClient
-from core.provider.errors import classify as inference_facts
+from core.harness.errors import WittyHarnessError
 from core.provider.grok.errors import GrokPlanError
 from core.provider.grok.models import _positive
 
@@ -84,9 +84,7 @@ async def _request(
         r = await http.request(
             "POST" if form is not None else "GET", url, form=form, headers=headers, timeout=12.0
         )
-    except Exception as error:
-        if inference_facts(error) is None:
-            raise
+    except WittyHarnessError:
         raise GrokPlanError("grok.network") from None
     try:
         data = r.json()

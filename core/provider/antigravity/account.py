@@ -62,7 +62,9 @@ class AntigravityAccount(AccountEvents):
         return self._publish(self.snapshot())
 
     def rpc_error(self, error) -> ACPError | None:
-        if error.rpc_code != -32000:
+        if error.rpc_code != -32000 or not error.message.strip().casefold().startswith(
+            "authentication required"
+        ):
             return None
         self.auth = "signed-out"
         self.error = ACPError("acp.auth.required", backend="antigravity", sent="no")

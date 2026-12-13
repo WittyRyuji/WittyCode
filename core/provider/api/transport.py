@@ -24,7 +24,8 @@ from contextlib import aclosing
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from core.provider.openai.errors import ChatGPTError, RequestNotSent
+from core.harness.errors import WittyHarnessError
+from core.provider.api.errors import classify, setup_failure
 from core.provider.common.http import HttpClient, StreamGroup, stream_events, stream_idle_timeout
 from core.provider.model import ModelInfo
 from core.provider.inference import Event
@@ -88,75 +89,6 @@ def route_of(spec: ApiModelSpec, key: str | None, headers: Mapping[str, str]) ->
     )
 
 
-def api_failure(error: ChatGPTError, spec: ApiModelSpec) -> ChatGPTError:
-    """The error for the user: which provider said what, and what to look at. Failures whose own words say it best (a 400 about the
-    request, a context that is too long) are left as they are."""
-    if error.code == "credential_echo":
-        return error.reworded("服务端响应包含 API Key，已停止接收。", "api")
-    who = spec.provider_name
-    status = error.status
-    detail = f"\n{error.message}" if error.message and error.code != "network" else ""
-    if spec.bedrock is not None:
-        return bedrock_failure(error, spec, detail)
-    if error.code == "network":
-        return RequestNotSent(
-            f"连不上 {who}：{error.message}", code="api", transient=error.transient
-        )
-    elif status in (401, 403):
-        text = f"{who} 没有接受这个密钥（HTTP {status}）：检查密钥是否有效，是否有权使用「{spec.display}」。{detail}"
-    elif status == 404:
-        text = f"{who} 找不到这个接口或模型「{spec.native}」（HTTP 404）：检查 Base URL 和模型 ID。{detail}"
-    elif status == 429:
-        text = f"{who} 说请求太频繁或额度用完了（HTTP 429）。{detail}"
-    elif status is not None and status >= 500:
-        text = f"{who} 暂时出错了（HTTP {status}）。{detail}"
-    else:
-        return error
-    return error.reworded(text, "api")
-
-
-_EXPIRED = (
-    "ExpiredToken",
-    "ExpiredTokenException",
-    "UnrecognizedClientException",
-    "InvalidSignatureException",
-    "InvalidClientTokenId",
-    "IncompleteSignature",
-    "MissingAuthenticationToken",
-)
-
-
-def bedrock_failure(error: ChatGPTError, spec: ApiModelSpec, detail: str) -> ChatGPTError:
-    """The error for a request to Bedrock: AWS names the error (``code``), and the usual causes have a usual cure."""
-    who, status, code = spec.provider_name, error.status, error.code or ""
-    text = error.message.lower()
-    if error.code == "network":
-        return RequestNotSent(
-            f"连不上 {who}：{error.message}", code="api", transient=error.transient
-        )
-    elif code in _EXPIRED or "security token" in text and "expired" in text:
-        message = f"AWS 没有接受这次请求的凭据（{code or 'HTTP ' + str(status)}）：凭据可能过期了，重新登录（例如 aws sso login），或检查密钥和区域。{detail}"
-    elif "api key" in text:
-        message = f"Bedrock 不认这个 API Key（HTTP {status}）：检查环境变量 {aws.BEARER_VARIABLE} 的值是不是完整的 Bedrock API Key，以及它是否过期、区域对不对。{detail}"
-    elif code == "AccessDeniedException" or status == 403:
-        message = f"AWS 拒绝了这次请求（HTTP {status}）：这个账号有没有权限调用「{spec.native}」？到 Bedrock 控制台的 Model access 开通它，并检查区域。{detail}"
-    elif "on-demand throughput" in text:
-        message = f"这个模型不能按需直接调用，要用推理配置文件（inference profile）的 ID：在模型 ID 前加地区前缀（us. / eu. / apac.）或 global.，或填配置文件的 ARN。{detail}"
-    elif status == 404 or code == "ResourceNotFoundException":
-        message = f"Bedrock 找不到模型「{spec.native}」（HTTP {status}）：检查模型 ID 和区域，这个区域有没有它。{detail}"
-    elif status == 429 or code in (
-        "ThrottlingException",
-        "throttlingException",
-        "ServiceQuotaExceededException",
-    ):
-        message = f"Bedrock 说请求太频繁或额度用完了（{code or 'HTTP 429'}）。{detail}"
-    elif status is not None and status >= 500:
-        message = f"Bedrock 暂时出错了（HTTP {status}）。{detail}"
-    else:
-        return error
-    return error.reworded(message, "api")
-
-
 class ApiTransport:
     def __init__(
         self,
@@ -191,7 +123,7 @@ class ApiTransport:
         try:
             return await asyncio.to_thread(build)
         except ProviderError as error:
-            raise RequestNotSent(str(error), code="api") from None
+            raise setup_failure(error) from None
 
     async def stream(self, request: dict[str, Any]) -> AsyncIterator[Event]:
         """Ask the model of the request: its body for the provider's wire format, and the events of the answer."""
@@ -199,15 +131,9 @@ class ApiTransport:
         model_id = str(request.get("model") or "")
         spec = self.spec(model_id)
         if spec is None:
-            raise RequestNotSent(
-                "这个模型已经不在 API Provider 的设置里了：在设置里把它加回去，或换一个模型。",
-                code="api",
-            )
+            raise WittyHarnessError("api.setup.removed", backend="api", sent="no")
         if spec.window is None:
-            raise RequestNotSent(
-                f"不知道「{spec.native}」的上下文上限：服务端数据和内置规格表都没有提供。请在设置 › 账号与模型中填写这个模型的上下文窗口后再发送。",
-                code="api",
-            )
+            raise WittyHarnessError("api.setup.window", backend="api", sent="no")
         if spec.bedrock is not None:
             async with aclosing(self._bedrock(spec, request, group)) as events:
                 async for event in events:
@@ -228,8 +154,11 @@ class ApiTransport:
             ) as events:
                 async for event in events:
                     yield event
-        except ChatGPTError as error:
-            raise api_failure(error, spec) from error
+        except WittyHarnessError as error:
+            failure = classify(error, spec)
+            if failure is error:
+                raise
+            raise failure from None
 
     async def _bedrock(
         self, spec: ApiModelSpec, request: dict[str, Any], group: StreamGroup
@@ -242,7 +171,7 @@ class ApiTransport:
             plan = await asyncio.to_thread(self.providers.bedrock_plan, spec)
             user_headers = await asyncio.to_thread(self.providers.api_headers, spec)
         except ProviderError as error:
-            raise RequestNotSent(str(error), code="api") from error
+            raise setup_failure(error) from None
         kind = spec.kind
         mantle = kind == "openai"
         base = (
@@ -300,7 +229,7 @@ class ApiTransport:
                 "POST", url, headers, data, plan.access.credentials, plan.region, service
             )
         else:
-            raise RequestNotSent("没有可用的 AWS 凭据。", code="api")
+            raise WittyHarnessError("api.setup.credentials", backend="api", sent="no")
         origin = urlsplit(base).netloc.lower()
         if kind == "openai":
             lines = self.http.stream_lines(
@@ -336,7 +265,10 @@ class ApiTransport:
         try:
             async for event in events:
                 yield event
-        except ChatGPTError as error:
-            raise api_failure(error, spec) from error
+        except WittyHarnessError as error:
+            failure = classify(error, spec)
+            if failure is error:
+                raise
+            raise failure from None
         finally:
             await closer.aclose()

@@ -16,7 +16,7 @@ import time
 import pytest
 
 from core.provider.chatgpt import jwt
-from core.provider.openai.errors import AuthError
+from core.provider.chatgpt.errors import GPTPlanError
 from tests.fake_openai_auth import (
     RsaKey,
     b64url,
@@ -90,10 +90,10 @@ def claims(**changes) -> dict:
 
 
 def refused(token: str, jwks: dict, **options) -> str:
-    with pytest.raises(AuthError) as caught:
+    with pytest.raises(GPTPlanError) as caught:
         jwt.verify_rs256(token, jwks, **options)
-    assert caught.value.code == jwt.CODE and caught.value.terminal is False
-    return caught.value.message
+    assert caught.value.reason == jwt.CODE and caught.value.terminal is False
+    return caught.value.check
 
 
 def test_the_rfc_7515_example_verifies():
@@ -116,19 +116,15 @@ def test_the_key_is_chosen_by_kid_among_several():
     token = sign_rs256(claims(), main)
     assert jwt.verify_rs256(token, keys(other, main))[1]["sub"] == "user-1"
     # the same signature presented as the other key's
-    assert "does not verify" in refused(
-        sign_rs256(claims(), main, kid=other.kid), keys(other, main)
-    )
-    assert "kid 'kid-nobody'" in refused(
-        sign_rs256(claims(), main, kid="kid-nobody"), keys(other, main)
-    )
+    assert "signature" == refused(sign_rs256(claims(), main, kid=other.kid), keys(other, main))
+    assert "key_missing" == refused(sign_rs256(claims(), main, kid="kid-nobody"), keys(other, main))
 
 
 def test_a_token_without_kid_needs_exactly_one_key():
     main = rsa_key()
     token = make_jwt({"alg": "RS256"}, claims(), main.sign)
     assert jwt.verify_rs256(token, keys(main))[1]["sub"] == "user-1"
-    assert "2 RS256 signing keys" in refused(token, keys(main, rsa_key("other")))
+    assert "key_count" == refused(token, keys(main, rsa_key("other")))
     # a set whose only key has no kid serves a token that names one
     bare = {key: value for key, value in main.public_jwk().items() if key != "kid"}
     assert jwt.verify_rs256(sign_rs256(claims(), main), {"keys": [bare]})[1]["sub"] == "user-1"
@@ -136,33 +132,34 @@ def test_a_token_without_kid_needs_exactly_one_key():
 
 def test_changed_claims_do_not_verify():
     token = sign_rs256(claims(), rsa_key())
-    assert "does not verify" in refused(
-        swap_payload(token, claims(sub="someone-else")), keys(rsa_key())
-    )
+    assert "signature" == refused(swap_payload(token, claims(sub="someone-else")), keys(rsa_key()))
     head, payload, signature = token.split(".")
     flipped = signature[:100] + ("A" if signature[100] != "A" else "B") + signature[101:]
-    assert "does not verify" in refused(f"{head}.{payload}.{flipped}", keys(rsa_key()))
+    assert "signature" == refused(f"{head}.{payload}.{flipped}", keys(rsa_key()))
 
 
 @pytest.mark.parametrize(
     "make, text",
     [
-        (lambda key: unsigned_jwt(claims(), kid=key.kid), "'none'"),
-        (lambda key: unsigned_jwt(claims(), kid=key.kid) + b64url(key.sign(b"x")), "'none'"),
+        (lambda key: unsigned_jwt(claims(), kid=key.kid), "algorithm"),
+        (lambda key: unsigned_jwt(claims(), kid=key.kid) + b64url(key.sign(b"x")), "algorithm"),
         # the public key as an HMAC secret (the classic confusion of RS256 and HS256)
-        (lambda key: sign_hs256(claims(), key.public_jwk()["n"].encode(), kid=key.kid), "'HS256'"),
-        (lambda key: make_jwt({"alg": "RS512", "kid": key.kid}, claims(), key.sign), "'RS512'"),
-        (lambda key: make_jwt({"kid": key.kid}, claims(), key.sign), "None"),
+        (
+            lambda key: sign_hs256(claims(), key.public_jwk()["n"].encode(), kid=key.kid),
+            "algorithm",
+        ),
+        (lambda key: make_jwt({"alg": "RS512", "kid": key.kid}, claims(), key.sign), "algorithm"),
+        (lambda key: make_jwt({"kid": key.kid}, claims(), key.sign), "algorithm"),
         (
             lambda key: make_jwt(
                 {"alg": "RS256", "kid": key.kid, "crit": ["exp"]}, claims(), key.sign
             ),
-            "crit",
+            "critical",
         ),
     ],
 )
 def test_other_algorithms_are_refused_before_any_key(make, text):
-    assert text in refused(make(rsa_key()), keys(rsa_key()))
+    assert text == refused(make(rsa_key()), keys(rsa_key()))
 
 
 def test_keys_that_are_not_rs256_signing_keys_are_not_used():
@@ -174,14 +171,14 @@ def test_keys_that_are_not_rs256_signing_keys_are_not_used():
         main.public_jwk(use="enc"),
         main.public_jwk(key_ops=["encrypt"]),
     ):
-        assert "no RS256 signing key" in refused(token, {"keys": [unusable]})
+        assert "key_missing" == refused(token, {"keys": [unusable]})
     assert jwt.verify_rs256(token, {"keys": [main.public_jwk(key_ops=["verify"])]})
 
 
 def test_a_key_under_2048_bits_is_refused():
     small = rsa_key("small", 1024)
     token = sign_rs256(claims(), small)
-    assert "1024 bits" in refused(token, keys(small))
+    assert "key_size" == refused(token, keys(small))
     assert jwt.verify_rs256(token, keys(small), min_bits=1024)[1]["sub"] == "user-1"
 
 
@@ -190,26 +187,26 @@ def test_the_signature_must_have_the_key_size_and_be_below_the_modulus():
     head, payload, signature = sign_rs256(claims(), main).split(".")
     raw = jwt.b64url_decode(signature)
     for wrong in (raw[1:], b"\x00" + raw, b"", main.n.to_bytes(256, "big")):
-        assert "does not verify" in refused(f"{head}.{payload}.{b64url(wrong)}", keys(main))
+        assert "signature" == refused(f"{head}.{payload}.{b64url(wrong)}", keys(main))
 
 
 @pytest.mark.parametrize(
     "token, text",
     [
         ("", "empty"),
-        ("a.b", "2 dot-separated parts"),
-        ("a.b.c.d.e", "5 dot-separated parts"),
-        ("e30=.e30.", "header is not base64url"),
-        ("e3+.e30.", "header is not base64url"),
-        (b64url(b"not json") + ".e30.", "header is not JSON"),
-        (b64url(b"[1]") + ".e30.", "header is not a JSON object"),
-        (b64url(b'{"alg":"RS256"}') + "." + b64url(b"\xff") + ".", "payload is not JSON"),
+        ("a.b", "segments"),
+        ("a.b.c.d.e", "segments"),
+        ("e30=.e30.", "header_encoding"),
+        ("e3+.e30.", "header_encoding"),
+        (b64url(b"not json") + ".e30.", "header_json"),
+        (b64url(b"[1]") + ".e30.", "header_object"),
+        (b64url(b'{"alg":"RS256"}') + "." + b64url(b"\xff") + ".", "payload_json"),
     ],
 )
 def test_malformed_tokens_are_named(token, text):
-    with pytest.raises(AuthError) as caught:
+    with pytest.raises(GPTPlanError) as caught:
         jwt.decode(token)
-    assert text in caught.value.message
+    assert text == caught.value.check
 
 
 def test_decode_reads_without_checking():
@@ -241,26 +238,26 @@ def validate(token_claims: dict, **options) -> None:
     [
         ({"iss": "https://elsewhere.test"}, "issuer"),
         ({"iss": None}, "issuer"),
-        ({"aud": "oaiapp_Other"}, "not for this client"),
-        ({"aud": ["oaiapp_Other", "resource"]}, "not for this client"),
-        ({"aud": None}, "not for this client"),
+        ({"aud": "oaiapp_Other"}, "audience"),
+        ({"aud": ["oaiapp_Other", "resource"]}, "audience"),
+        ({"aud": None}, "audience"),
         ({"aud": [CLIENT, "other"], "azp": "oaiapp_Other"}, "azp"),
         ({"exp": int(time.time()) - 120}, "expired"),
-        ({"exp": None}, "no valid expiry"),
-        ({"exp": "tomorrow"}, "no valid expiry"),
-        ({"exp": True}, "no valid expiry"),
-        ({"exp": float("nan")}, "no valid expiry"),
-        ({"nbf": int(time.time()) + 600}, "not valid yet"),
+        ({"exp": None}, "expiry"),
+        ({"exp": "tomorrow"}, "expiry"),
+        ({"exp": True}, "expiry"),
+        ({"exp": float("nan")}, "expiry"),
+        ({"nbf": int(time.time()) + 600}, "nbf"),
         ({"nonce": "another-nonce"}, "nonce"),
         ({"nonce": None}, "nonce"),
-        ({"sub": ""}, "no subject"),
-        ({"sub": None}, "no subject"),
+        ({"sub": ""}, "subject"),
+        ({"sub": None}, "subject"),
     ],
 )
 def test_id_token_claims_are_checked(changes, text):
-    with pytest.raises(AuthError) as caught:
+    with pytest.raises(GPTPlanError) as caught:
         validate(claims(**changes))
-    assert text in caught.value.message and caught.value.code == jwt.CODE
+    assert text == caught.value.check and caught.value.reason == jwt.CODE
 
 
 def test_good_claims_pass_and_the_audience_may_be_a_list():
@@ -272,7 +269,7 @@ def test_good_claims_pass_and_the_audience_may_be_a_list():
 def test_expiry_has_sixty_seconds_of_grace():
     now = time.time()
     validate(claims(exp=int(now) - 30), now=now)
-    with pytest.raises(AuthError):
+    with pytest.raises(GPTPlanError):
         validate(claims(exp=int(now) - 90), now=now)
     validate(claims(exp=int(now) - 90), now=now, skew=120)
 
@@ -282,5 +279,6 @@ def test_verify_id_token_checks_signature_and_claims():
     token = sign_rs256(claims(), main)
     arguments = {"issuer": ISSUER, "client_id": CLIENT, "nonce": NONCE, "now": time.time()}
     assert jwt.verify_id_token(token, keys(main), **arguments)["email"] == "a@b.c"
-    with pytest.raises(AuthError, match="nonce"):
+    with pytest.raises(GPTPlanError) as caught:
         jwt.verify_id_token(token, keys(main), **{**arguments, "nonce": "other"})
+    assert caught.value.check == "nonce"

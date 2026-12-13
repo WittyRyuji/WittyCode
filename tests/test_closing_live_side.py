@@ -366,12 +366,15 @@ def test_resumed_turn_failure_stops_and_reports_saved_error(
     assert [e["text"] for e in resumed if e["event"] == "user_message"] == [case.RESUME_INPUT]
     session = work / "engine" / "chatgpt" / "sessions" / result["artifacts"]["session_file"]
     saved_turn = json.loads(session.read_text(encoding="utf-8"))["turns"][-1]
+    from desktop.localization.messages import message
+
+    expected = message("error.harness.request.invalid")
+    assert result["turn_errors"] == [expected[:400]]
+    assert "Fake resume failure" not in str(result) + str(saved_turn)
     if has_partial_output:
-        assert saved_turn["status"] == "failed" and len(saved_turn["error"]) > 400
-        assert result["turn_errors"] == [saved_turn["error"][:400]]
+        assert saved_turn["status"] == "failed" and saved_turn["error"] == expected
     else:
         assert saved_turn["status"] == "interrupted"
-        assert result["turn_errors"] == [("Fake resume failure: " + "x" * 450)[:400]]
     assert [(e["turn_status"], e["turn_error"]) for e in resumed if e["event"] == "turn_end"] == [
         ("failed", next(iter(result["turn_errors"]), "")),
     ]

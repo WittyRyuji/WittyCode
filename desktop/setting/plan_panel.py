@@ -12,7 +12,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
-from core.provider.openai.errors import ChatGPTError, friendly_failure
+from core.harness.errors import WittyHarnessError
 from core.provider.chatgpt.account import ChatGPTAccount
 from desktop.setting.profile import AppSettings
 from desktop.ui.service.platform import AppError
@@ -87,9 +87,9 @@ class PlanPanel:
     async def _change(self, request: Awaitable[dict]) -> dict:
         try:
             await request
-        except ChatGPTError as error:
+        except WittyHarnessError:
             self._emit(await self.account({}))
-            raise AppError(friendly_failure(error)) from error
+            raise
         result = await self.account({})
         self._emit(result)
         self._catalog()

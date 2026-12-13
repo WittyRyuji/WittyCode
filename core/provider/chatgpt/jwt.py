@@ -17,7 +17,7 @@ OpenAI signs ID tokens with RS256 only (its discovery document says so) and publ
 by ``kid``. Any other ``alg`` (``none``; ``HS256``, which would make the public key an HMAC secret; another RSA hash) is
 refused before a key is looked at, and keys under 2048 bits are refused (RFC 7518 section 3.3 requires 2048 or more).
 
-Every failure is an ``AuthError`` (not terminal: stored tokens are not affected) whose message says what was wrong.
+Every failure is an ``GPTPlanError`` with a local check identifier, never untrusted token claims.
 """
 
 from __future__ import annotations
@@ -32,13 +32,13 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from core.provider.openai.errors import AuthError
+from core.provider.chatgpt.errors import GPTPlanError
 
 MIN_RSA_BITS = 2048
 CLOCK_SKEW = 60.0
 """Seconds by which our clock and the issuer's may disagree when ``exp`` and ``nbf`` are checked."""
 
-CODE = "invalid_id_token"
+CODE = "gpt.auth.invalid_id_token"
 """The ``code`` of every error raised here."""
 
 _SHA256_DIGEST_INFO = bytes.fromhex("3031300d060960864801650304020105000420")
@@ -61,10 +61,10 @@ def b64url_decode(text: str) -> bytes:
 
 def _parts(token: Any) -> list[str]:
     if not isinstance(token, str) or not token:
-        raise AuthError("not a JWT: the token is empty", code=CODE)
+        raise GPTPlanError(CODE, check="empty")
     parts = token.split(".")
     if len(parts) != 3:
-        raise AuthError(f"not a JWT: {len(parts)} dot-separated parts instead of 3", code=CODE)
+        raise GPTPlanError(CODE, check="segments")
     return parts
 
 
@@ -72,13 +72,13 @@ def _segment(part: str, what: str) -> dict[str, Any]:
     try:
         raw = b64url_decode(part)
     except (ValueError, binascii.Error):
-        raise AuthError(f"not a JWT: the {what} is not base64url", code=CODE) from None
+        raise GPTPlanError(CODE, check=f"{what}_encoding") from None
     try:
         value = json.loads(raw.decode("utf-8"))
     except ValueError:  # (UnicodeDecodeError is one)
-        raise AuthError(f"not a JWT: the {what} is not JSON", code=CODE) from None
+        raise GPTPlanError(CODE, check=f"{what}_json") from None
     if not isinstance(value, dict):
-        raise AuthError(f"not a JWT: the {what} is not a JSON object", code=CODE)
+        raise GPTPlanError(CODE, check=f"{what}_object")
     return value
 
 
@@ -98,23 +98,19 @@ def verify_rs256(
     header = _segment(header_part, "header")
     algorithm = header.get("alg")
     if algorithm != "RS256":
-        raise AuthError(
-            f"unsupported JWT algorithm {algorithm!r}: only RS256 is accepted", code=CODE
-        )
+        raise GPTPlanError(CODE, check="algorithm")
     if "crit" in header:
-        raise AuthError(
-            "the JWT header lists critical extensions (crit), which are not supported", code=CODE
-        )
+        raise GPTPlanError(CODE, check="critical")
     modulus, exponent = _public_key(header.get("kid"), jwks, min_bits)
     try:
         signature = b64url_decode(signature_part)
     except (ValueError, binascii.Error):
-        raise AuthError("the JWT signature is not base64url", code=CODE) from None
+        raise GPTPlanError(CODE, check="signature_encoding") from None
     # (the parts passed the base64url check, so they are ASCII)
     if not _pkcs1_sha256_holds(
         f"{header_part}.{payload_part}".encode("ascii"), signature, modulus, exponent
     ):
-        raise AuthError("the JWT signature does not verify", code=CODE)
+        raise GPTPlanError(CODE, check="signature")
     return header, _segment(payload_part, "payload")
 
 
@@ -152,35 +148,29 @@ def _unsigned_int(value: Any) -> int:
 def _public_key(kid: Any, jwks: Mapping[str, Any], min_bits: int) -> tuple[int, int]:
     keys = jwks.get("keys") if isinstance(jwks, Mapping) else None
     if not isinstance(keys, list):
-        raise AuthError("the JWKS has no list of keys", code=CODE)
+        raise GPTPlanError(CODE, check="keys")
     usable = [key for key in keys if _signs_rs256(key)]
     if kid is None:
         if len(usable) != 1:
-            raise AuthError(
-                f"the token names no key (kid) and the JWKS has {len(usable)} RS256 signing keys",
-                code=CODE,
-            )
+            raise GPTPlanError(CODE, check="key_count")
         chosen = usable
     else:
         chosen = [key for key in usable if key.get("kid") == kid]
         if not chosen and len(usable) == 1 and "kid" not in usable[0]:
             chosen = usable
         if not chosen:
-            raise AuthError(f"no RS256 signing key in the JWKS has kid {kid!r}", code=CODE)
+            raise GPTPlanError(CODE, check="key_missing")
         if len(chosen) > 1:
-            raise AuthError(f"the JWKS has {len(chosen)} keys with kid {kid!r}", code=CODE)
+            raise GPTPlanError(CODE, check="key_duplicate")
     try:
         modulus = _unsigned_int(chosen[0].get("n"))
         exponent = _unsigned_int(chosen[0].get("e"))
     except (ValueError, binascii.Error):
-        raise AuthError(f"the JWKS key {kid!r} is malformed", code=CODE) from None
+        raise GPTPlanError(CODE, check="key_malformed") from None
     if modulus.bit_length() < min_bits:
-        raise AuthError(
-            f"the signing key has {modulus.bit_length()} bits; at least {min_bits} are required",
-            code=CODE,
-        )
+        raise GPTPlanError(CODE, check="key_size")
     if exponent < 3 or exponent % 2 == 0 or exponent >= modulus:
-        raise AuthError("the signing key's public exponent is not valid", code=CODE)
+        raise GPTPlanError(CODE, check="exponent")
     return modulus, exponent
 
 
@@ -201,39 +191,32 @@ def validate_id_token_claims(
     is (or includes) ``client_id`` (and ``azp``, when present, is it), the token has not expired (``skew`` seconds of
     grace) and is valid already (``nbf``), the ``nonce`` is the one of this sign-in, and there is a subject."""
     if claims.get("iss") != issuer:
-        raise AuthError(
-            f"the ID token's issuer is {claims.get('iss')!r}, expected {issuer!r}", code=CODE
-        )
+        raise GPTPlanError(CODE, check="issuer")
     audience = claims.get("aud")
     audiences = (
         [audience] if isinstance(audience, str) else audience if isinstance(audience, list) else []
     )
     if client_id not in audiences:
-        raise AuthError(
-            f"the ID token is for {audience!r}, not for this client ({client_id})", code=CODE
-        )
+        raise GPTPlanError(CODE, check="audience")
     party = claims.get("azp")
     if party is not None and party != client_id:
-        raise AuthError(
-            f"the ID token was issued to {party!r} (azp), not to this client ({client_id})",
-            code=CODE,
-        )
+        raise GPTPlanError(CODE, check="azp")
     expiry = claims.get("exp")
     if not _number(expiry):
-        raise AuthError("the ID token has no valid expiry (exp)", code=CODE)
+        raise GPTPlanError(CODE, check="expiry")
     if now > expiry + skew:
-        raise AuthError(f"the ID token expired {now - expiry:.0f} s ago", code=CODE)
+        raise GPTPlanError(CODE, check="expired")
     not_before = claims.get("nbf")
     if not_before is not None and (not _number(not_before) or not_before > now + skew):
-        raise AuthError("the ID token is not valid yet (nbf)", code=CODE)
+        raise GPTPlanError(CODE, check="nbf")
     token_nonce = claims.get("nonce")
     if not isinstance(token_nonce, str) or not hmac.compare_digest(
         token_nonce.encode("utf-8"), nonce.encode("utf-8")
     ):
-        raise AuthError("the ID token's nonce does not match this sign-in", code=CODE)
+        raise GPTPlanError(CODE, check="nonce")
     subject = claims.get("sub")
     if not isinstance(subject, str) or not subject:
-        raise AuthError("the ID token has no subject (sub)", code=CODE)
+        raise GPTPlanError(CODE, check="subject")
 
 
 def verify_id_token(

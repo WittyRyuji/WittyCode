@@ -16,6 +16,7 @@ import json
 
 import pytest
 
+from core.harness.errors import WittyHarnessError
 from core.provider.common import anthropic_messages, bedrock_converse, chat_completions, responses
 from core.provider.common.route import Route
 from core.provider.inference import Finished, TextDelta, Usage
@@ -84,6 +85,23 @@ async def chunks(pieces):
 @pytest.mark.parametrize(
     "protocol", PROTOCOLS, ids=lambda module: module.__name__.rsplit(".", 1)[1]
 )
+def test_malformed_protocol_packets_do_not_log_the_wire_text(protocol, caplog):
+    async def run():
+        marker = "private malformed packet"
+        corrupt = (
+            event_frame("contentBlockDelta", marker) if protocol is bedrock_converse else marker
+        )
+        pieces = [corrupt, *packets(protocol)]
+        stream = chunks(pieces) if protocol is bedrock_converse else lines_of(pieces)
+        events = [event async for event in protocol.read_stream(stream, "codec.invalid")]
+        assert isinstance(events[-1], Finished) and marker not in caplog.text
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "protocol", PROTOCOLS, ids=lambda module: module.__name__.rsplit(".", 1)[1]
+)
 def test_shared_operations_build_and_read_without_changing_the_neutral_request(protocol):
     request = {
         "model": "local-id",
@@ -129,10 +147,11 @@ def test_shared_reader_keeps_a_delta_but_never_completes_an_unconfirmed_stream(p
         pieces = packets(protocol)[:3] if protocol is anthropic_messages else packets(protocol)[:1]
         stream = chunks(pieces) if protocol is bedrock_converse else lines_of(pieces)
         seen = []
-        with pytest.raises(type(responses.failure({}))) as caught:
+        with pytest.raises(WittyHarnessError, match="harness.stream.interrupted") as caught:
             async for event in protocol.read_stream(stream, "codec.invalid"):
                 seen.append(event)
-        assert caught.value.code == "stream"
+        assert caught.value.code == 502 and caught.value.provider_code == "stream"
+        assert caught.value.sent == "yes" and caught.value.transient is False
         assert any(isinstance(event, TextDelta) for event in seen)
         assert not any(isinstance(event, Finished) for event in seen)
 
@@ -157,13 +176,20 @@ def test_shared_failure_maps_the_wire_fact_used_by_its_reader(protocol):
         )
         expected = protocol.failure(packet)
         source = lines_of([packet])
-    assert isinstance(expected, Exception) and expected.message == "try later"
+    assert isinstance(expected, WittyHarnessError) and expected.provider_message == "try later"
+    assert expected.provider_code == (
+        "throttlingException" if protocol is bedrock_converse else "rate_limit"
+    )
 
     async def run():
-        with pytest.raises(type(expected)) as caught:
+        with pytest.raises(WittyHarnessError) as caught:
             async for _ in protocol.read_stream(source):
                 pytest.fail("an error packet produced a success event")
-        assert caught.value.message == expected.message and caught.value.code == expected.code
-        assert caught.value.body == expected.body
+        failure = caught.value
+        assert failure.sent == "yes" and failure.reason == expected.reason
+        assert failure.provider_message == expected.provider_message
+        assert failure.provider_code == expected.provider_code
+        assert failure.to_payload() == expected.to_payload()
+        assert "try later" not in str(failure.to_payload())
 
     asyncio.run(run())

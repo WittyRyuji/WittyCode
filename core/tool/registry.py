@@ -48,7 +48,7 @@ if TYPE_CHECKING:
     from core.extension.skill_sources import SkillSources
     from core.tool.shell_watch import ShellWatch
 
-log = logging.getLogger("desktop.harness.tools")
+log = logging.getLogger(__name__)
 
 THREAD_WAIT_SECONDS = 5.0
 

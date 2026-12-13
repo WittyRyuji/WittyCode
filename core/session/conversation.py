@@ -38,7 +38,7 @@ from core.prompt.handoff import Handoff
 from core.prompt.interaction import QuestionView
 from core.provider.api.models import economic_window
 from core.provider.inference import Usage
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.provider.common.responses import user_item
 from core.session.archive.binding import ArchiveBinding
 from core.session.archive.mirror import ArchiveMirror, archive_segment
@@ -165,6 +165,7 @@ class HarnessSession(SessionHandle):
             create=lambda: ArchiveBinding.create(self.manager, self.session_id),
             restore=lambda sid: ArchiveBinding.restore(self.manager, sid, self.session_id),
             segment=self._archive_segment,
+            provisional=self.slot.provisional_input,
             adopt_outputs=self._adopt_outputs,
             notice=self._storage_notice,
         )
@@ -267,8 +268,8 @@ class HarnessSession(SessionHandle):
     def stop_hook_blocked(self):
         return self.slot.blocked
 
-    def _storage_notice(self, message):
-        self.transcript.add_notice(message)
+    def _storage_notice(self, error: WittyHarnessError):
+        self.transcript.add_notice(self.manager.failure_message(error))
         self.changed()
 
     def _adopt_outputs(self, outputs):
@@ -364,7 +365,7 @@ class HarnessSession(SessionHandle):
         else:
             try:
                 self.team.resume.advance(self.saved, self.send_prompt)
-            except ChatGPTError:
+            except WittyHarnessError:
                 self.team.resume.clear()
                 self.transcript.add_notice("Fusion：续作未能启动，已保留原任务。")
         self.changed()

@@ -23,7 +23,7 @@ from core.prompt.handoff import (
     resolve_carry,
 )
 from core.prompt.input import InvalidInput
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.session.record.history import HistoryUnavailable
 from core.session.state import SessionState
 from core.provider.sources import SOURCE_BY_ENGINE, runtime_engine
@@ -139,12 +139,10 @@ class ModelHandoff:
                 summary = await source.summarize_binding(window, current=current)
             except asyncio.CancelledError:
                 raise AppError("模型切换已停止，原模型和历史保留。") from None
+            except WittyHarnessError:
+                raise
             except Exception as error:
-                detail = (
-                    str(error)
-                    if isinstance(error, (ChatGPTError, SwitchError))
-                    else error_text(error)
-                )
+                detail = str(error) if isinstance(error, SwitchError) else error_text(error)
                 raise AppError(f"切换前压缩未完成，仍使用原模型：{detail}") from error
             if not current():
                 raise AppError("会话已关闭或更换，未切换模型。")
@@ -267,7 +265,7 @@ class ModelHandoff:
             )
         except (SwitchError, HistoryUnavailable) as error:
             raise AppError(str(error)) from error
-        except (AppError, WittyFusionError):
+        except (AppError, WittyFusionError, WittyHarnessError):
             raise
         except Exception as error:
             raise AppError(f"没有切换成功：{error_text(error)}") from error

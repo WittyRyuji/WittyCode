@@ -27,8 +27,7 @@ from copy import deepcopy
 from core.provider.sources import IMPORT_LABELS, OWN_ENGINE, native_model
 from core.harness.attempt import RunHandle
 from core.harness.permissions import normalize_level
-from core.provider.openai.errors import ChatGPTError
-from core.provider.openai.errors import friendly_failure
+from core.harness.errors import WittyHarnessError
 from core.session.record import replay as saved_history
 from core.session.checkpoint.repair import recover
 from core.session.meter.context import ContextState
@@ -239,14 +238,14 @@ class SessionLifecycle:
         )  # announce the opening tab so its cached history can be shown before reading the archive
         saved = await asyncio.to_thread(host.manager.sessions.load, host.session_id)
         if saved is None:
-            raise ChatGPTError("这个会话的存档找不到了。", code="missing_session")
+            raise WittyHarnessError("harness.session.missing", sent="no")
         if worker_checkpoint is None:
             require_public(host.project, saved.project, saved.origin)
         elif host.fusion_parent is None or not worker_checkpoint(saved):
-            raise ChatGPTError("工单检查点已变更，不能继续。", code="missing_checkpoint")
+            raise WittyHarnessError("harness.checkpoint.changed", sent="no")
         recovered = await asyncio.to_thread(recover, saved)
         if worker_checkpoint is not None and recovered:
-            raise ChatGPTError("工单检查点有未结算的动作，不能继续。", code="missing_checkpoint")
+            raise WittyHarnessError("harness.checkpoint.unsettled", sent="no")
         if saved.origin.pop(FIRST_PROMPT, None) is True:
             # The process died before it could tell whether the first dispatch reached the model. Preserve it.
             recovered = True
@@ -349,8 +348,8 @@ class SessionLifecycle:
     def abandon(self, error: BaseException) -> None:
         host = self.host
         self.states.abandoned(
-            friendly_failure(error)
-            if isinstance(error, ChatGPTError)
+            host.manager.failure_message(error)
+            if isinstance(error, WittyHarnessError)
             else f"{type(error).__name__}: {error}",
             before=host.checkpoints.release,
             release=lambda: host.manager.owned.release(host),

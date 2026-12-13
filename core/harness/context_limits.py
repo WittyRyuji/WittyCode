@@ -10,12 +10,10 @@
 
 from __future__ import annotations
 
-from core.provider.errors import InferenceError
+from core.harness.errors import WittyHarnessError
 from core.session.meter.context import format_tokens
 from core.harness import compact
 
-CONTEXT_FULL = "context_full"
-"""The code of the failure that ends a turn whose next request cannot be made to fit the model's window."""
 MANUAL_WINDOW = 128_000
 """The window a compaction the user asked for is measured against when the model's is not known."""
 
@@ -66,15 +64,15 @@ def too_big(
     estimate: int,
     fixed: int,
     overflow: bool,
-) -> InferenceError:
+) -> WittyHarnessError:
     """Why the turn ends: even compacted, its next request would not fit (the log keeps everything)."""
     need = result.after + fixed if result is not None else estimate
-    where = f"「{name}」的窗口（{format_tokens(window)}）" if window else f"「{name}」能读的长度"
-    if result is None:
-        text = f"下一次请求约 {format_tokens(need)}，超出了{where}，也没有可以压缩成摘要的更早部分"
-    else:
-        text = f"即使把更早的部分压缩成摘要，下一次请求仍约 {format_tokens(need)}，超出了{where}"
-    if overflow:
-        text = "服务器说对话太长。" + text
-    text += "，所以没有发出。上面的完整记录还在；可以把消息缩短或分几次发、换一个窗口更大的模型，或开一个新会话。"
-    return InferenceError(text, code=CONTEXT_FULL)
+    return WittyHarnessError(
+        "harness.context.refused" if overflow else "harness.context.full",
+        sent="no",
+        params={
+            "model": name,
+            "need": format_tokens(need),
+            "window": format_tokens(window) if window else "—",
+        },
+    )

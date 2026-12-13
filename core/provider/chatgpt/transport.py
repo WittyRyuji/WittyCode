@@ -17,7 +17,8 @@ from collections.abc import AsyncIterator
 from dataclasses import fields
 
 from core.provider.inference import Event, Shape, forced_function
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
+from core.provider.chatgpt.errors import classify
 from core.provider.common.http import stream_idle_timeout
 from core.provider.model import ModelInfo
 from core.provider.chatgpt.models import FALLBACK_MODELS, models_from_result
@@ -95,9 +96,12 @@ class ChatGPTTransport:
                 async for event in read_stream(lines):
                     begun = True
                     yield event
-            except ChatGPTError as error:
+            except WittyHarnessError as error:
                 if error.status != 401 or attempt or begun or forced_function(request):
-                    raise
+                    failure = classify(error)
+                    if failure is error:
+                        raise
+                    raise failure from None
                 retry = True
             finally:
                 await lines.aclose()
@@ -116,13 +120,11 @@ class ChatGPTTransport:
                 headers={"Authorization": f"Bearer {token}"},
                 timeout=20.0,
             )
-        except ChatGPTError as error:
+        except WittyHarnessError as error:
             log.warning("the ChatGPT model list could not be read: %s", error)
             return list(FALLBACK_MODELS)
         if response.status != 200:
-            log.warning(
-                "the ChatGPT model list answered HTTP %s: %.200s", response.status, response.text()
-            )
+            log.warning("the ChatGPT model list answered HTTP %s", response.status)
             return list(FALLBACK_MODELS)
         try:
             models = models_from_result(response.json())

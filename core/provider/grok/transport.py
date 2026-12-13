@@ -12,6 +12,7 @@ import contextlib
 from collections.abc import AsyncIterator, Mapping
 from typing import Any
 
+from core.harness.errors import WittyHarnessError
 from core.provider.common import responses
 from core.provider.common.http import stream_events
 from core.provider.common.route import RESPONSES, Route
@@ -90,7 +91,8 @@ class GrokTransport:
             ) as events:
                 async for event in events:
                     yield event
-        except Exception as error:
-            if (failure := classify(error)) is not None:
-                raise failure from None
-            raise
+        except WittyHarnessError as error:
+            failure = classify(error)
+            if failure is error:
+                raise
+            raise failure from None

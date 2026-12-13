@@ -1,26 +1,15 @@
 # --------------------------------------------------------------------------
-# Info      :   One small question to the Devin account outside every conversation: the memory…
+# Info      :   An isolated side question on an existing ACP connection.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-11
 # Guide     :   See the module docstring for its contract and its callers.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""One small question to the Devin account outside every conversation: the memory curator asks what a turn holds that is
-worth keeping (``core/memory/curator``; ``codex/side`` is the same for Codex, and lends this module its helpers).
+"""Run a tool-free side question on an existing ACP connection.
 
-Nothing of it is left in the user's lists: the session is made in the scratch folder the engine reads its model list in
-(``DevinEngine.scratch``) and deleted at the end (``session/delete``, as that model list's session is), also after a
-failure, a timeout or a cancellation; a session still being made then is deleted once it is, and a prompt still running
-is stopped (``session/cancel``) and given a moment to end first.
-
-It is no ``AcpSession``: no transcript, no listener of the application hears of it, no MCP server (``mcpServers`` is
-empty, so the shared memory's server is not started), no application hook. It runs on a free model when the account
-has one (the engine's model list says which), else on one of the SWE-2 family, else on Devin's default, the cheapest
-kind first (``codex.side.CHEAP``), at the lowest thought level that model offers, in Devin's ``ask`` mode ("answer
-questions without code changes"), and every permission Devin asks for is refused.
-
-The engine's ``devin acp`` is used only when it already runs: a side question never starts Devin and never signs anyone in.
+The engine supplies the scratch directory, model selection, and native mode. A side
+session has no transcript or MCP servers. Cancel pending work before deleting it.
 """
 
 from __future__ import annotations
@@ -28,10 +17,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from core.session.side_policy import cheapness, finish, lowest_effort, reason, settle
+from core.session.side_policy import finish, lowest_effort, reason, settle
 from core.provider.acp.options import CONFIG_SECONDS
 from core.provider.acp.connection import NEW_SESSION_SECONDS
 from core.provider.acp.errors import ACPError, ACPRpcError
@@ -44,32 +33,15 @@ if TYPE_CHECKING:
     from core.provider.acp.connection import SessionManager
     from core.provider.acp.ordered import OrderedRpcClient
 
-log = logging.getLogger("desktop.devin.side")
+log = logging.getLogger(__name__)
 
 SECONDS = 90.0
-FREE = "Free"
-"""``DevinModel.note`` of the models that cost nothing on the account (from ``devin models list``)."""
-FAMILY = "swe-2"
-"""Cognition's own models (free on the account seen): the choice when the engine knows of no free model (it has not read
-its model list yet, or the list marks none)."""
 METHOD_NOT_FOUND = -32601
 SETTLE_SECONDS = 5.0
 """How long the clean-up waits for a session still being made."""
 CANCEL_SECONDS = 3.0
 """How long a stopped prompt gets to end before its session is deleted all the same."""
 DELETE_SECONDS = 10.0
-
-
-def side_model(offered: Sequence[str], engine: SessionManager) -> str | None:
-    """The model of ``offered`` (the session's ``model`` select) a side question runs on: a free one, else one of the
-    SWE-2 family, the cheapest kind first in either; ``None``: the session's default stays."""
-    free = [
-        model
-        for model in offered
-        if (info := engine.model_info(model)) is not None and getattr(info, "note", "") == FREE
-    ]
-    pool = free or [model for model in offered if model.startswith(FAMILY)]
-    return min(pool, key=cheapness) if pool else None
 
 
 def _text(value: Any) -> str:
@@ -112,7 +84,7 @@ class _Question:
             raise ACPError("acp.session.missing_id", backend=profile.source.id, sent="no")
         engine.endpoints.attach(self)
         options = created.get("configOptions")
-        model = side_model([entry[0] for entry in engine.models.entries(options)], engine)
+        model = engine.models.side_model([entry[0] for entry in engine.models.entries(options)])
         if model and model != current_value(options, profile.model_option):
             try:
                 options = await self._set(profile.model_option, model, options)
@@ -185,7 +157,7 @@ class _Question:
             raise ACPRpcError(
                 METHOD_NOT_FOUND, "Method not found", backend=self.engine.session_profile.source.id
             )
-        log.info("Devin asked the side question for a permission: refused")
+        log.info("refused a permission request in the side session")
         return outcome_for(
             "cancel",
             [option for option in params.get("options") or () if isinstance(option, Mapping)],
@@ -221,7 +193,7 @@ async def ask(
     timeout: float = SECONDS,
     allowed: Callable[[], bool] = lambda: True,
 ) -> str | None:
-    """The model's answer to ``prompt``, or ``None`` when Devin cannot be asked now: switched off, ``devin acp`` not
+    """The model's answer to ``prompt``, or ``None`` when the backend is switched off, its ACP process not
     running, signed out, an error, a turn that was stopped or refused, no answer within ``timeout`` seconds (the reason
     is only logged: it is not the user's turn that failed). ``project`` is the conversation's folder; the question does
     not run there (see the module's docstring). Never raises but ``asyncio.CancelledError``."""
@@ -238,7 +210,11 @@ async def ask(
         except asyncio.CancelledError:
             raise
         except Exception as error:
-            log.info("the Devin side question was not answered: %s", reason(error, timeout))
+            log.info(
+                "the %s side question was not answered: %s",
+                engine.session_profile.name,
+                reason(error, timeout),
+            )
             return None
         finally:
             await finish(engine, question.clean_up())
@@ -270,4 +246,4 @@ def draft_request(controller) -> session_title.TitleRequest:
     return session_title.TitleRequest(current, question)
 
 
-__all__ = ["ask", "side_model", "draft_request"]
+__all__ = ["ask", "draft_request"]

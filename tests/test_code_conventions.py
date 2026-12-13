@@ -29,7 +29,7 @@ CORE_FORBIDDEN = re.compile(
 NEW_CORE_FORBIDDEN = re.compile(r"(desktop|PySide[26]|PyQt[56]|qasync|pytest|tests)(\.|$)")
 MODEL_PROTOCOL_FORBIDDEN = re.compile(r"core\.(harness|fusion|tool)(\.|$)")
 HARNESS_FORBIDDEN = re.compile(
-    r"(?:desktop\.)?core\.(provider\.(openai|api|acp|factory|grok)|llm|devin|factory|chatgpt)(\.|$)"
+    r"(?:desktop\.)?core\.(provider\.(chatgpt|api|acp|factory|grok)|llm|devin|factory|chatgpt)(\.|$)"
 )
 
 
@@ -146,9 +146,11 @@ def test_model_wire_protocols_cannot_start_a_loop_dispatch_work_or_execute_a_too
     wrong = [
         f"{path}:{line} {name}"
         for path in _sources()
-        if path.startswith(("core/provider/openai/", "core/provider/api/"))
+        if path.startswith(
+            ("core/provider/chatgpt/", "core/provider/common/", "core/provider/api/")
+        )
         for line, name in _imports(path)
-        if MODEL_PROTOCOL_FORBIDDEN.match(name)
+        if MODEL_PROTOCOL_FORBIDDEN.match(name) and name != "core.harness.errors.WittyHarnessError"
     ]
     assert not wrong, wrong
 

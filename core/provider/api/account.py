@@ -86,7 +86,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from core.provider.common.aws_sigv4 import AwsError, BedrockSettings, Resolver
+from core.provider.common.aws_sigv4 import BEARER_VARIABLE, AwsError, BedrockSettings, Resolver
 from core.provider.common.http import StreamGroup
 from core.provider.contracts import AccountEvents
 from core.provider.api import is_api_model
@@ -454,7 +454,7 @@ class ApiAccount(AccountEvents):
         key = spec.key
         if key.mode == "protected":
             if conflict := _protected_header_conflict(name for name, _ in spec.headers):
-                raise ProviderError(conflict)
+                raise ProviderError(conflict, reason="api.setup.header")
             blob = (
                 key.protected[_key_index(spec.selected_key_index, len(key.protected))][1]
                 if key.protected
@@ -495,9 +495,16 @@ class ApiAccount(AccountEvents):
         resolver = self._aws
         try:
             region = resolver.region(settings)
+        except AwsError as error:
+            raise ProviderError(str(error), reason="api.setup.region") from None
+        try:
             access = resolver.access(settings)
         except AwsError as error:
-            raise ProviderError(str(error)) from None
+            if settings.method == "environment-api-key":
+                raise ProviderError(
+                    str(error), reason="api.setup.variable", name=BEARER_VARIABLE
+                ) from None
+            raise ProviderError(str(error), reason="api.setup.credentials") from None
         return BedrockPlan(region, settings.base_url, access, dict(metadata))
 
     def api_headers(self, spec: ApiModelSpec) -> dict[str, str]:
@@ -514,7 +521,11 @@ class ApiAccount(AccountEvents):
         value = _lookup(self._environ, name) or _lookup(self._registry(), name)
         if value:
             return value
-        raise ProviderError(f"环境变量 {name} 没有设置：设置它之后再发送（不需要重启 WittyCode）。")
+        raise ProviderError(
+            f"环境变量 {name} 没有设置：设置它之后再发送（不需要重启 WittyCode）。",
+            reason="api.setup.variable",
+            name=name,
+        )
 
     # ----------------------------------------------------------------------------------------------- public writes
 

@@ -21,10 +21,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from desktop.core.provider.openai.engine import ChatGPTEngine  # noqa: E402
+from core.session.harness_engine import ModelSessionEngine as ChatGPTEngine  # noqa: E402
 from core.fusion.drive.retention import Retention  # noqa: E402
 from core.fusion.drive.store import Drive  # noqa: E402
-from desktop.core.fusion.runtime import FusionRuntime  # noqa: E402
+from core.fusion import FusionTeam as FusionRuntime  # noqa: E402
 from core.session.record.store import SessionStore  # noqa: E402
 from core.session.state import SessionState  # noqa: E402
 from desktop.setting.profile import AppSettings, default_settings_path  # noqa: E402
@@ -131,7 +131,7 @@ async def main() -> None:
     engine.sessions = SessionStore(WORK / "sessions")
     settings = AppSettings(max_open_sessions=8, think_chinese=False, fusion_max_seconds=900)
     if "--off" in ARGS:  # (the comparison: the same tasks with every gate off, i.e. Fusion as it was before the fixed route)
-        from desktop.core.fusion.gates import GATES
+        from core.fusion import GATES
         settings.fusion_gates = {name: False for name in GATES}
     print("gates:", "all off" if "--off" in ARGS else "all on", flush=True)
     core, _factory, events, _platform, _ = make_core(WORK, chatgpt_engine=engine, settings=settings)

@@ -54,7 +54,8 @@ from core.limits import DEFAULT_MAX_STEPS, DEFAULT_RECONNECT_INTERVAL, DEFAULT_R
 from core.prompt.history import replayable
 from core.prompt.input import user_message
 from core.provider.contracts import Stream
-from core.provider.errors import InferenceError, is_transient
+from core.harness.errors import WittyHarnessError
+from core.provider.errors import is_transient
 from core.provider.inference import (
     CallBegun,
     CallDone,
@@ -75,7 +76,7 @@ from core.provider.inference import (
 )
 from core.session.input.steering import Steer
 
-log = logging.getLogger("desktop.harness")
+log = logging.getLogger(__name__)
 
 NOTICE_TOOL = "work_order_notice"
 """The name a delivered work-order notification takes in the history: the result of a wait."""
@@ -413,7 +414,7 @@ class AgentLoop(ToolDispatcher):
                 defer_retry = getattr(self.observer, "defer_retry", None)
                 if defer_retry is not None and defer_retry(error):
                     raise  # Fusion persists this wait outside the active execution budget.
-                network = getattr(error, "code", None) in (
+                network = getattr(error, "provider_code", None) in (
                     "network",
                     "stream",
                     "stream_idle",
@@ -458,9 +459,12 @@ class AgentLoop(ToolDispatcher):
                     if shortened or not await self._prepare(history, overflow=True):
                         raise
                     shortened = True
-                elif (network and (self._acknowledged or error.code != "network")) or getattr(
-                    error, "status", None
-                ) in (408, 504):
+                elif (
+                    network
+                    and (
+                        self._acknowledged or error.sent != "no" or error.provider_code != "network"
+                    )
+                ) or getattr(error, "status", None) in (408, 504):
                     raise  # Only a known pre-send connection failure is safe to retry without a reply.
                 else:
                     reconnect = getattr(error, "status", None) == 502
@@ -493,7 +497,7 @@ class AgentLoop(ToolDispatcher):
     @staticmethod
     def _why(error: BaseException) -> str:
         status = getattr(error, "status", None)
-        code = str(getattr(error, "code", "") or "")
+        code = str(getattr(error, "provider_code", "") or "")
         if status == 429 or "rate" in code.lower() or "throttl" in code.lower():
             return "请求太频繁" + (f"（HTTP {status}）" if status else "")
         if code in ("network", "stream"):
@@ -565,7 +569,9 @@ class AgentLoop(ToolDispatcher):
                         self.observer.usage(event.usage)
                     break
             if finished is None:
-                raise InferenceError("响应流未确认完成。", code="stream")
+                raise WittyHarnessError(
+                    "harness.stream.interrupted", provider_code="stream", transient=False
+                )
             self._visible_text = any(text.strip() for text in texts.values())
             failed = False
         finally:

@@ -19,7 +19,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError, error_from_body, friendly_failure
+from core.harness.errors import WittyHarnessError
+from desktop.localization.messages import message as localized
+from core.provider.common.http import error_from_body
+from core.provider.chatgpt.errors import classify
 from core.provider.common.http import HttpClient
 
 
@@ -108,6 +111,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(f"{len(chunk):x}\r\n".encode() + chunk + b"\r\n")
             self.wfile.flush()
             self._watch()
+        elif self.path == "/disconnect":
+            self.close_connection = True
         elif self.path == "/slow-headers":
             type(self).arrived.set()
             type(self).release.wait(10)
@@ -192,9 +197,27 @@ def test_an_http_error_is_a_response_not_an_exception(server, client):
 
 
 def test_a_connection_that_cannot_be_made_is_a_network_error(client):
-    with pytest.raises(ChatGPTError) as caught:
+    with pytest.raises(WittyHarnessError) as caught:
         asyncio.run(client.request("GET", "http://127.0.0.1:9/", timeout=3))
-    assert caught.value.code == "network"
+    assert caught.value.provider_code == "network" and caught.value.sent == "no"
+
+
+@pytest.mark.parametrize("path, sent", [("/disconnect", "unknown"), ("/error-cut", "yes")])
+@pytest.mark.parametrize("stream", [False, True])
+def test_post_without_a_complete_reply_is_not_a_pre_send_failure(
+    server, client, path, sent, stream
+):
+    async def run():
+        if stream:
+            async for _ in client.stream_lines("POST", server + path, json_body={}):
+                pass
+        else:
+            await client.request("POST", server + path, json_body={})
+
+    with pytest.raises(WittyHarnessError) as caught:
+        asyncio.run(run())
+    assert [request["path"] for request in _Handler.seen] == [path]
+    assert caught.value.sent == sent and not caught.value.transient
 
 
 def test_stream_yields_lines_without_their_ends(server, client):
@@ -211,15 +234,15 @@ def test_stream_raises_the_error_of_a_failed_request_with_its_facts(server, clie
         async for _ in client.stream_lines("POST", server + "/limit", json_body={}):
             pass
 
-    with pytest.raises(ChatGPTError) as caught:
+    with pytest.raises(WittyHarnessError) as caught:
         asyncio.run(read())
     error = caught.value
-    assert (error.status, error.code, error.request_id) == (
+    assert (error.status, error.provider_code, error.request_id) == (
         429,
         "subscription_sharing_usage_limit_exceeded",
         "req_1",
     )
-    assert "用量" in friendly_failure(error)
+    assert "用量" in classify(error).to_payload(localized)["ErrorMsg"]
 
 
 def test_a_detail_body_is_kept_as_the_message(server, client):
@@ -227,12 +250,12 @@ def test_a_detail_body_is_kept_as_the_message(server, client):
         async for _ in client.stream_lines("POST", server + "/detail", json_body={}):
             pass
 
-    with pytest.raises(ChatGPTError) as caught:
+    with pytest.raises(WittyHarnessError) as caught:
         asyncio.run(read())
     assert (
-        caught.value.message == "region"
+        caught.value.provider_message == "region"
         and caught.value.status == 403
-        and caught.value.code is None
+        and caught.value.provider_code is None
     )
 
 
@@ -250,12 +273,12 @@ def test_closing_a_stream_drops_the_connection_while_the_server_is_silent(server
 
 def test_error_from_body_reads_the_oauth_shape_and_plain_text():
     oauth = error_from_body(400, b'{"error": "invalid_grant", "error_description": "gone"}', {})
-    assert (oauth.code, oauth.message) == ("invalid_grant", "gone")
+    assert (oauth.provider_code, oauth.provider_message) == ("invalid_grant", "gone")
     plain = error_from_body(502, b"bad gateway", {})
-    assert (plain.code, plain.message, plain.status) == (None, "bad gateway", 502)
+    assert (plain.provider_code, plain.provider_message, plain.status) == (None, "bad gateway", 502)
     param = error_from_body(
         400,
         b'{"error": {"code": "subscription_sharing_unsupported_capability", "message": "no", "param": "tools[0]"}}',
         {},
     )
-    assert "tools[0]" in param.message
+    assert "tools[0]" in param.provider_message

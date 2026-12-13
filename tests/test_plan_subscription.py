@@ -14,7 +14,7 @@ import threading
 import pytest
 
 from core.provider.chatgpt.account import AccountStore, TokenProvider
-from core.provider.openai.errors import AuthError, ChatGPTError
+from core.provider.chatgpt.errors import GPTPlanError
 from core.provider.common.http import HttpClient
 from core.provider.chatgpt.auth import Endpoints
 from core.provider.chatgpt.account import ChatGPTAccount
@@ -50,15 +50,15 @@ def test_cancel_during_host_preparation_preserves_the_selected_account(tmp_path,
             await asyncio.wait_for(entered.wait(), 5)
             assert views[-1]["signingIn"] and plan.snapshot()["accounts"] == []
             for change in (plan.login, plan.sign_out):
-                with pytest.raises(ChatGPTError) as error:
+                with pytest.raises(GPTPlanError) as error:
                     await change()
-                assert error.value.code == "busy"
+                assert error.value.reason == "gpt.auth.busy"
             await plan.cancel_login()
         finally:
             resume.set()
-        with pytest.raises(AuthError) as error:
+        with pytest.raises(GPTPlanError) as error:
             await login
-        assert error.value.code == "cancelled"
+        assert error.value.reason == "gpt.auth.cancelled"
         assert "signingIn" not in views[-1] and views[-1] == plan.snapshot()
         assert not opened and not changed and not store.root.exists()
 

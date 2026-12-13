@@ -50,9 +50,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
+from core.provider.chatgpt.errors import GPTPlanError
 from core.provider.common.http import HttpClient
-from core.provider.chatgpt.record import PLAN_SCOPE, AccountRecord
+from core.provider.chatgpt.record import AccountRecord
 from core.provider.chatgpt.auth import Endpoints, ChatGPTSignIn, refresh, revoke
 from core.file_lock import try_lock as _try_lock, unlock as _unlock
 
@@ -327,13 +327,11 @@ class TokenProvider:
     async def access_token(
         self, client_id: str | None = None, *, rejected: str | None = None
     ) -> str:
-        """The access token of ``client_id`` (None: the active account). Raises ``PlanNotEnabled`` when the sign-in
-        does not allow plan usage, ``AuthError(terminal=True)`` when the account is signed out or its refresh token is
-        dead (the tokens are cleared then), and the error of a renewal that failed otherwise (the tokens are kept)."""
+        """Get the selected or active account's token. Only terminal failures invalidate it."""
         key = client_id or self.store.active_id()
         if not key:
-            raise AuthError("no ChatGPT account is signed in", terminal=True, code="signed_out")
-        record = self._usable(key, self.store.get(key))
+            raise GPTPlanError("gpt.auth.signed_out")
+        record = self._usable(self.store.get(key))
         if self._fresh(record) and record.access_token != rejected:
             return record.access_token
         self._bind_loop()
@@ -357,23 +355,16 @@ class TokenProvider:
     async def _renewal(self, client_id: str, rejected: str | None = None) -> str:
         async with self._serialized(client_id):
             # (another task or process may have renewed it while this one waited)
-            record = self._usable(client_id, self.store.get(client_id))
+            record = self._usable(self.store.get(client_id))
             if self._fresh(record) and record.access_token != rejected:
                 return record.access_token
             return await self._renew(client_id, record)
 
-    def _usable(self, client_id: str, record: AccountRecord | None) -> AccountRecord:
+    def _usable(self, record: AccountRecord | None) -> AccountRecord:
         if record is None or not record.signed_in:
-            raise AuthError(
-                f"the ChatGPT account of client {client_id} is signed out",
-                terminal=True,
-                code="signed_out",
-            )
+            raise GPTPlanError("gpt.auth.signed_out")
         if not record.plan_enabled:
-            raise PlanNotEnabled(
-                f"the sign-in of client {client_id} does not allow using the ChatGPT plan ({PLAN_SCOPE} was not granted)",
-                code="plan_not_enabled",
-            )
+            raise GPTPlanError("gpt.plan.disabled")
         return record
 
     def _fresh(self, record: AccountRecord) -> bool:
@@ -382,7 +373,7 @@ class TokenProvider:
     async def _renew(self, client_id: str, record: AccountRecord) -> str:
         try:
             renewed = await refresh(self.http, self.endpoints, record, clock=self.clock)
-        except AuthError as error:
+        except GPTPlanError as error:
             if error.terminal:
                 # (only the tokens that failed: a sign-in may have stored new ones in the meantime)
                 current = self.store.get(client_id)
@@ -397,36 +388,22 @@ class TokenProvider:
                         )
             log.warning("renewing the ChatGPT sign-in of client %s failed: %s", client_id, error)
             raise
-        except ChatGPTError as error:
-            log.warning(
-                "renewing the ChatGPT sign-in of client %s failed (the tokens are kept): %s",
-                client_id,
-                error,
-            )
-            raise
         current = self.store.get(client_id)
         if current is None or current.refresh_token != record.refresh_token:
             # Replaced while the renewal ran (a new sign-in of this registration, or it was removed): what is stored
             # now wins, and the renewal is not written over it.
             if current is None or not current.signed_in:
-                raise AuthError(
-                    f"the ChatGPT account of client {client_id} is signed out",
-                    terminal=True,
-                    code="signed_out",
-                )
-            current = self._usable(client_id, current)
+                raise GPTPlanError("gpt.auth.signed_out")
+            current = self._usable(current)
             if not self._fresh(current):
-                raise AuthError(
-                    "The registration changed during renewal; check the current sign-in.",
-                    code="account_changed",
-                )
+                raise GPTPlanError("gpt.auth.account_changed")
             return current.access_token
         try:
             self.store.save(renewed)
         except OSError as error:
-            raise ChatGPTError(f"没能保存更新后的 ChatGPT 登录：{error}", code="storage") from error
+            raise GPTPlanError("gpt.auth.storage") from error
         log.info("renewed the ChatGPT tokens of client %s", client_id)
-        return self._usable(client_id, renewed).access_token
+        return self._usable(renewed).access_token
 
     def _bind_loop(self) -> None:
         loop = asyncio.get_running_loop()
@@ -454,9 +431,7 @@ async def _process_lock(path: Path, wait: float) -> AsyncIterator[None]:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         handle = open(path, "a+b")
     except OSError as error:
-        raise ChatGPTError(
-            "无法锁定登录记录，未发起令牌更新或注销。", code="lock_unavailable"
-        ) from error
+        raise GPTPlanError("gpt.auth.lock_unavailable") from error
     with handle:
         deadline = time.monotonic() + wait
         while True:
@@ -465,9 +440,7 @@ async def _process_lock(path: Path, wait: float) -> AsyncIterator[None]:
                 break
             except OSError:
                 if time.monotonic() > deadline:
-                    raise ChatGPTError(
-                        "另一个 WittyCode 窗口正在更新这个 ChatGPT 登录，稍后再试。", code="busy"
-                    ) from None
+                    raise GPTPlanError("gpt.auth.busy") from None
                 await asyncio.sleep(0.05)
         try:
             yield
@@ -574,14 +547,14 @@ class ChatGPTAccount:
     async def require_ready(self) -> None:
         view = await asyncio.to_thread(self.snapshot)
         if view["auth"] != "signed-in":
-            raise AuthError("not signed in to ChatGPT", terminal=True)
+            raise GPTPlanError("gpt.auth.signed_out")
         if not view["planEnabled"]:
-            raise PlanNotEnabled("the ChatGPT plan is not allowed for this app", terminal=False)
+            raise GPTPlanError("gpt.plan.disabled")
 
     @contextmanager
     def _change(self) -> Iterator[None]:
         if self._busy:
-            raise ChatGPTError("An account change is already in progress.", code="busy")
+            raise GPTPlanError("gpt.auth.busy")
         self._busy = True
         try:
             yield
@@ -596,7 +569,7 @@ class ChatGPTAccount:
                 current = None if add else self.accounts.get(self.accounts.active_id())
                 host = await asyncio.to_thread(self.accounts.host_id)
                 if attempt.cancelled:
-                    raise AuthError("Sign-in cancelled.", code="cancelled")
+                    raise GPTPlanError("gpt.auth.cancelled")
                 flow = attempt.flow = ChatGPTSignIn(
                     self.http,
                     self.endpoints,
@@ -611,11 +584,9 @@ class ChatGPTAccount:
                 flow.start(self.timeout)
                 record = await flow.result()
                 if attempt.cancelled:
-                    raise AuthError("Sign-in cancelled.", code="cancelled")
+                    raise GPTPlanError("gpt.auth.cancelled")
                 if current and current.subject and record.subject != current.subject:
-                    raise AuthError(
-                        "Reauthorization returned another account.", code="account_mismatch"
-                    )
+                    raise GPTPlanError("gpt.auth.account_mismatch")
                 # Keep the receipt and active selection together on this event loop. Cancellation
                 # cannot arrive between publication and a detached background write.
                 self._keep(record)
@@ -643,7 +614,7 @@ class ChatGPTAccount:
     async def use_account(self, client_id: str) -> dict[str, Any]:
         with self._change():
             if self.accounts.get(client_id) is None:
-                raise ChatGPTError("That account is not saved.", code="unknown_account")
+                raise GPTPlanError("gpt.auth.unknown_account")
             self.accounts.set_active(client_id)
             self._changed()
             self.publish()

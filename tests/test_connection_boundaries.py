@@ -46,7 +46,7 @@ def test_extension_entry_points_run_without_a_desktop_memory_or_model_adapter(tm
         command, = store.mcp_commands(root)
         assert command.args[:2] == ('-m', plugin_server.__name__)
         assert not command.trusted_annotations
-        forbidden = ('desktop', 'core.memory', 'core.provider.openai', 'core.provider.acp')
+        forbidden = ('desktop', 'core.memory', 'core.provider.chatgpt', 'core.provider.acp')
         assert not any(name == p or name.startswith(p + '.') for name in sys.modules for p in forbidden)
     """)
     root = Path(__file__).resolve().parents[1]

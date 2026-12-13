@@ -179,9 +179,11 @@ def test_profile_model_and_thought_keys_drive_configure_change_and_restore():
 @pytest.mark.parametrize("backend", ["devin", "factory", "antigravity"])
 def test_shared_failure_wording_uses_the_supplied_backend_name(backend, tmp_path):
     from core.error.log import ErrorLog
-    from core.provider.acp.errors import friendly_failure
+    from core.provider.acp.errors import classify, friendly_failure
     from desktop.localization.messages import message
 
+    timeout = classify(TimeoutError(), backend=backend)
+    assert (timeout.backend, timeout.code, timeout.sent) == (backend, 504, "unknown")
     rpc = ACPRpcError(-32000, "wire detail", {"raw": "private body"}, backend=backend)
     assert (rpc.sent, rpc.code, rpc.backend) == ("unknown", 502, backend)
     english = friendly_failure(rpc, backend="Native test agent")

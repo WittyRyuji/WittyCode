@@ -15,7 +15,7 @@ import asyncio
 import pytest
 
 from desktop.ui.service.platform import AppError
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.fake_responses import call, say
@@ -281,10 +281,10 @@ def test_approval_and_revision_do_not_run_when_checkpoint_fails(tmp_path, monkey
                 raise OSError("demo checkpoint failure")
 
             monkeypatch.setattr(ctl.manager.sessions, "save", fail)
-            with pytest.raises(ChatGPTError):
+            with pytest.raises(WittyHarnessError):
                 await core.call("session.approvePlan", {"id": cid, "planId": plan["id"]})
             assert ctl.mode == "spec" and ctl.saved.plan == plan and len(model.requests) == 1
-            with pytest.raises(ChatGPTError):
+            with pytest.raises(WittyHarnessError):
                 await core.call("session.send", {"id": cid, "text": "Revise this"})
             assert ctl.mode == "spec" and ctl.saved.plan == plan and len(model.requests) == 1
             monkeypatch.setattr(ctl.manager.sessions, "save", original)

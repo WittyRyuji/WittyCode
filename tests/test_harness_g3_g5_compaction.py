@@ -34,7 +34,7 @@ from typing import Any
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError
+from core.provider.common.http import response_failure
 from core.provider.inference import call_output, history_item
 from core.provider.common.responses import read_stream as responses_read_stream
 from core.prompt.input import user_message
@@ -153,11 +153,11 @@ class Strict:
         problem = pairing_problem(request["input"])
         if problem:
             self.refused.append(("malformed", request))
-            raise ChatGPTError(problem, code="invalid_request_error", status=400)
+            raise response_failure(problem, code="invalid_request_error", status=400)
         size = request_size(request)
         if size > budget_of(self.window) or (self.limit is not None and size > self.limit):
             self.refused.append(("too long", request))
-            raise ChatGPTError(
+            raise response_failure(
                 "Your input exceeds the context window of this model.",
                 code="context_length_exceeded",
                 status=400,
@@ -553,6 +553,9 @@ def test_a_request_that_cannot_be_made_to_fit_ends_the_turn_with_the_reason_and_
         assert controller.saved.items == before and controller.saved.compaction == {}, (
             "the log is as it was"
         )
+        mirror = controller.archive_mirror
+        assert not mirror.broken
+        assert len(mirror.binding.archive.source_events(controller.session_id)) == len(before)
         await engine.close_all()
 
     run(go())

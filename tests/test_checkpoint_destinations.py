@@ -12,7 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.session.archive.mirror import ArchiveMirror
 from core.session.checkpoint.writer import CheckpointWriter, WriteState
 from core.session.record.saved import SavedSession
@@ -25,6 +25,7 @@ def owners(tmp_path):
     notice = Mock()
     view = WriteState(saved, False, False, False, False)
     mirror = ArchiveMirror(
+        provisional=lambda: False,
         record=lambda: saved,
         create=Mock(),
         restore=Mock(),
@@ -100,7 +101,7 @@ def test_failed_replacement_reports_failure_without_creating_or_publishing_an_ar
     saved, store, mirror, writer, notice = owners(tmp_path)
     mirror.pending = True
     monkeypatch.setattr(store, "save", Mock(side_effect=OSError("disk unavailable")))
-    with pytest.raises(ChatGPTError, match="保存失败"):
+    with pytest.raises(WittyHarnessError, match="harness.checkpoint.write_failed"):
         asyncio.run(writer.replacement())
     assert writer.failed and not writer.written and not writer.writing
     assert store.load(saved.id) is None and mirror.pending and mirror.binding is None

@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from core.session.conversation import PLAN
-from core.provider.openai.errors import AuthError, PlanNotEnabled
+from core.provider.chatgpt.errors import GPTPlanError
 from core.memory.launch import MemoryLaunch
 from core.memory.store import MemoryStore
 from core.session.state import SessionState
@@ -168,7 +168,7 @@ def test_advisory_rating_never_blocks_or_replaces_the_finished_answer(tmp_path, 
 def test_nobody_signed_in_means_no_conversation(tmp_path):
     async def go() -> None:
         engine = make_engine(tmp_path, None, signed_in=False)
-        with pytest.raises(AuthError) as caught:
+        with pytest.raises(GPTPlanError) as caught:
             await engine.open_new(project(tmp_path))
         assert caught.value.terminal
         assert engine.subscription.snapshot()["auth"] == "signed-out"
@@ -182,7 +182,7 @@ def test_a_sign_in_without_the_permission_to_use_the_plan_opens_nothing(tmp_path
         engine = make_engine(tmp_path, None, plan=False)
         view = engine.subscription.snapshot()
         assert (view["auth"], view["planEnabled"]) == ("signed-in", False)
-        with pytest.raises(PlanNotEnabled):
+        with pytest.raises(GPTPlanError, match="gpt.plan.disabled"):
             await engine.open_new(project(tmp_path))
 
     run(go())
@@ -542,9 +542,13 @@ def test_a_usage_limit_error_is_shown_in_words_and_leaves_no_trace_in_the_histor
             assert controller.saved.items == [] and controller.saved.turns == []
             checkpoint = engine.sessions.load(controller.session_id)
             assert checkpoint is None, "a confirmed rejection leaves no first-turn archive"
+            archive = controller.archive_mirror.binding.archive
+            assert list(archive.source_events(controller.session_id)) == []
             controller.send_prompt("second try")
             await finish_turn(controller)
             assert len([i for i in fake.requests[1]["input"] if i["type"] == "message"]) == 1
+            assert not controller.archive_mirror.broken
+            assert len(archive.source_events(controller.session_id)) == len(controller.saved.items)
             await engine.close_all()
 
     run(go())
@@ -556,7 +560,7 @@ def test_a_bad_token_is_reported_as_a_refusal_not_a_crash(tmp_path, monkeypatch)
             engine, controller = await opened(tmp_path, fake)
 
             async def refused_refresh(client_id, record):
-                raise AuthError("refresh refused", code="invalid_grant", terminal=True)
+                raise GPTPlanError("gpt.auth.expired", provider_code="invalid_grant")
 
             monkeypatch.setattr(engine.tokens, "_renew", refused_refresh)
             controller.send_prompt("hi")

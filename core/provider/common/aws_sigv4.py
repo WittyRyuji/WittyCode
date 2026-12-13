@@ -46,7 +46,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-log = logging.getLogger("desktop.aws")
+log = logging.getLogger(__name__)
 
 ALGORITHM = "AWS4-HMAC-SHA256"
 BEARER_VARIABLE = "AWS_BEARER_TOKEN_BEDROCK"

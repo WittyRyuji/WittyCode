@@ -471,10 +471,13 @@ def test_a_summary_that_cannot_be_written_pauses_and_keeps_the_execution_record(
             assert len(controller.saved.items) == 12 and "question 0" in str(
                 controller.saved.items[0]
             )
-            assert any(
-                "overloaded" in getattr(block, "message", "")
-                for block in controller.transcript.turns[-1].blocks
-            )
+            from desktop.localization.messages import message
+
+            errors = [
+                b.message for b in controller.transcript.turns[-1].blocks if b.kind == "error"
+            ]
+            assert errors == [message("error.harness.request.invalid")]
+            assert "overloaded" not in str(errors)
             await engine.close_all()
 
     run(go())

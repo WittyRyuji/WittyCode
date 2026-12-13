@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.provider.inference import (
     CallBegun,
     CallDone,
@@ -522,15 +522,16 @@ def test_an_answer_in_parts_is_joined():
 
 def test_done_without_a_finish_reason_still_ends_the_answer_but_a_cut_stream_is_an_error():
     assert isinstance(read([chunk({"content": "ok"}), "[DONE]"])[-1], Finished)
-    with pytest.raises(ChatGPTError) as cut:
+    with pytest.raises(WittyHarnessError) as cut:
         read([chunk({"content": "ok"})])
-    assert cut.value.code == "stream"
+    assert cut.value.provider_code == "stream"
 
 
-def test_an_error_in_the_stream_is_raised_with_the_servers_words():
-    with pytest.raises(ChatGPTError, match="rate limited") as error:
+def test_an_in_stream_rate_limit_keeps_the_wire_code_without_exposing_server_text():
+    with pytest.raises(WittyHarnessError, match="harness.request.limit") as error:
         read([chunk({"content": "a"}), {"error": {"message": "rate limited", "code": 429}}])
-    assert error.value.code == "429"
+    assert error.value.provider_code == "429" and error.value.code == 429
+    assert error.value.sent == "yes" and "rate limited" not in str(error.value.to_payload())
 
 
 def test_a_server_that_sends_no_usage_ends_with_none():

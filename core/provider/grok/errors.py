@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from core.error.base import Sent
 from core.harness.errors import WittyHarnessError
-from core.provider.errors import classify as inference_facts
 
 
 class GrokPlanError(WittyHarnessError):
@@ -18,22 +17,19 @@ class GrokPlanError(WittyHarnessError):
         super().__init__(reason, detail={"status": status}, sent=sent, backend="grok")
 
 
-def classify(error: BaseException) -> GrokPlanError | None:
+def classify(error: WittyHarnessError) -> WittyHarnessError:
     if isinstance(error, GrokPlanError):
         return error
-    facts = inference_facts(error)
-    if facts is None:
-        return None
-    sent, detail = facts
-    status = detail.get("status")
+    status = error.status
     reason = {
         401: "grok.plan.rejected",
         403: "grok.plan.denied",
         426: "grok.plan.update",
         429: "grok.plan.limit",
     }.get(status)
-    if reason is None and getattr(error, "code", None) == "credential_echo":
+    if reason is None and error.reason == "harness.stream.echo":
         reason = "grok.plan.echo"
     if reason is None:
-        return None
-    return GrokPlanError(reason, status=status, sent="yes" if status is not None else sent)
+        error.backend = "grok"
+        return error
+    return GrokPlanError(reason, status=status, sent=error.sent)

@@ -17,7 +17,7 @@ import re
 from collections.abc import Coroutine, Sequence
 from typing import Any
 
-log = logging.getLogger("desktop.side")
+log = logging.getLogger(__name__)
 
 
 CHEAP = ("nano", "mini", "luna", "lite", "flash")

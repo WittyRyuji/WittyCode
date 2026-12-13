@@ -24,7 +24,7 @@ import pytest
 from core.provider.acp import side
 from core.provider.acp.errors import ACPRpcError
 from core.provider.devin.locate import DevinBinary
-from core.provider.devin.models import DevinModel
+from core.provider.devin.models import DevinModel, DevinModels
 from core.memory.launch import MemoryLaunch
 from core.session.state import SessionState
 from desktop.setting.profile import AppSettings
@@ -238,7 +238,7 @@ def test_the_answer_is_what_was_said_after_the_last_tool_call():
 # ---------------------------------------------------------------------------------------------- the model
 
 
-class _Engine:
+class _Models(DevinModels):
     def __init__(self, *free):
         self.free = free
 
@@ -260,22 +260,21 @@ def test_a_free_model_is_chosen_else_the_swe_2_family_else_the_default():
         "gpt-6-luna-medium",
     ]
     assert (
-        side.side_model(offered, _Engine("swe-2-high", "swe-2-flash-medium"))
-        == "swe-2-flash-medium"
+        _Models("swe-2-high", "swe-2-flash-medium").side_model(offered) == "swe-2-flash-medium"
     ), "free, and the cheaper kind"
-    assert side.side_model(offered, _Engine("swe-2-high")) == "swe-2-high"
-    assert side.side_model(offered, _Engine("glm-5-2")) == "glm-5-2", "free comes before the family"
-    assert (
-        side.side_model(offered, _Engine("gpt-6-luna-medium", "glm-5-2")) == "gpt-6-luna-medium"
-    ), "the cheapest kind of the free ones"
-    assert side.side_model(offered, _Engine()) == "swe-2-flash-medium", (
+    assert _Models("swe-2-high").side_model(offered) == "swe-2-high"
+    assert _Models("glm-5-2").side_model(offered) == "glm-5-2", "free comes before the family"
+    assert _Models("gpt-6-luna-medium", "glm-5-2").side_model(offered) == "gpt-6-luna-medium", (
+        "the cheapest kind of the free ones"
+    )
+    assert _Models().side_model(offered) == "swe-2-flash-medium", (
         "nothing known to be free: the SWE-2 family"
     )
-    assert side.side_model(["swe-2-high", "swe-1-7-medium"], _Engine()) == "swe-2-high"
-    assert side.side_model(["adaptive", "claude-opus-5-5-medium", "swe-1-6"], _Engine()) is None, (
+    assert _Models().side_model(["swe-2-high", "swe-1-7-medium"]) == "swe-2-high"
+    assert _Models().side_model(["adaptive", "claude-opus-5-5-medium", "swe-1-6"]) is None, (
         "the session's default stays"
     )
-    assert side.side_model([], _Engine()) is None
+    assert _Models().side_model([]) is None
 
 
 def test_with_the_model_list_a_free_model_of_another_family_is_chosen(tmp_path):

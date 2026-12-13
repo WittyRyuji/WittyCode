@@ -28,7 +28,7 @@ from typing import Any
 
 from core.provider.model import ModelInfo
 from core.provider.sources import SERVICE_TIER_LABELS, split_speed_model
-from core.provider.openai.errors import ChatGPTError
+from core.provider.chatgpt.errors import GPTPlanError
 
 
 def _service_tiers(value: Any) -> tuple[str, ...]:
@@ -210,9 +210,7 @@ class ChatGPTModels:
             scope = self.service_tier_scope()
             if self.supports_service_tier(model, scope, tier) and self._models_for:
                 return TurnServiceTier(model, tier, self._models_for)
-        raise ChatGPTError(
-            "当前 ChatGPT 账号不支持所选速度档，请重新选择模型。", code="service_tier_unavailable"
-        )
+        raise GPTPlanError("gpt.plan.speed")
 
     async def list_models(self, *, refresh: bool = False) -> list[ModelInfo]:
         """The models the account can run (the documented list; the fallback when it cannot be read)."""

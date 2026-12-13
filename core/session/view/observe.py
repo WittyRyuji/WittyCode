@@ -18,7 +18,7 @@ import contextlib
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Protocol
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.provider.inference import Finished, Usage
 from core.extension.customization import global_instructions
 from core.extension import skills
@@ -302,10 +302,7 @@ class TurnObserver(Observer):
                 outcome.reference = await work
             raise
         except (OSError, ToolError) as error:
-            raise ChatGPTError(
-                "工具已结束，但完整输出未能保存，已暂停以免丢失执行证据。请检查空间、权限或缩小输出范围。",
-                code="output_storage",
-            ) from error
+            raise WittyHarnessError("harness.output.storage") from error
 
     def call_done(self, call: Call, outcome: Outcome) -> None:
         if not self.current:
@@ -540,7 +537,7 @@ class TurnObserver(Observer):
     def defer_retry(self, error: BaseException) -> bool:
         return (
             self.current
-            and isinstance(error, ChatGPTError)
+            and isinstance(error, WittyHarnessError)
             and error.retry_after is not None
             and self.tools.recovery_pause is not None
         )

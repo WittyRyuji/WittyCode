@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.session.archive.binding import ARCHIVE_ORIGIN, ArchiveBinding
 from core.session.record.saved import SavedSession
 
@@ -23,11 +23,20 @@ class ArchiveMirror:
     """Legacy sessions stay unarchived. New and restored sessions never compact past missing evidence."""
 
     def __init__(
-        self, *, record: Callable[[], SavedSession], create, restore, segment, adopt_outputs, notice
+        self,
+        *,
+        record: Callable[[], SavedSession],
+        create,
+        restore,
+        segment,
+        adopt_outputs,
+        notice,
+        provisional,
     ):
         self._record, self._create, self._restore = record, create, restore
         self._segment, self._outputs, self._notice = segment, adopt_outputs, notice
         self.binding: ArchiveBinding | None = None
+        self.provisional = provisional
         self.pending = self.broken = False
 
     def adopt(self, binding: ArchiveBinding) -> None:
@@ -39,9 +48,7 @@ class ArchiveMirror:
         first, self.broken = not self.broken, True
         log.warning("session archive unavailable", exc_info=True)
         if first:
-            self._notice(
-                "会话归档写入失败：原文证据未继续归档，压缩已被阻止；请检查存储设置与磁盘空间。"
-            )
+            self._notice(WittyHarnessError("harness.archive.write_failed"))
 
     def reopen(self):
         sid = self._record().origin.get(ARCHIVE_ORIGIN)
@@ -65,11 +72,13 @@ class ArchiveMirror:
         if segment is None:
             return None
         backend, connection, native = segment
+        # A checkpoint can retract its last prompt. The append-only archive cannot.
+        items = snapshot.items[:-1] if self.provisional() else snapshot.items
 
         def publish():
             try:
                 binding.ensure_instance(backend, native, connection)
-                binding.sync(snapshot.items, snapshot.turns)
+                binding.sync(items, snapshot.turns)
             except Exception:
                 if self.binding is binding:
                     self._fail()
@@ -86,16 +95,13 @@ class ArchiveMirror:
         if publish is not None:
             publish()
 
-    def require_synced(self, action: str) -> ArchiveBinding | None:
+    def require_synced(self) -> ArchiveBinding | None:
         """Before handoff or compaction a legacy session may proceed, but a broken archive may not."""
         self.begin()
         if self.binding is not None and not self.broken:
             self.sync()
         if self.broken or self.pending:
-            raise ChatGPTError(
-                f"会话归档不可用，未进行{action}；原始历史完整保留。请检查归档目录或存储设置后重试。",
-                code="archive",
-            )
+            raise WittyHarnessError("harness.archive.unavailable")
         return self.binding
 
 

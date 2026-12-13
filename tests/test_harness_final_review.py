@@ -21,7 +21,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.tool.builtin_tools import builtin_registry
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.provider.common.http import HttpClient, _StreamHTTPSHandler
 from core.prompt.input import user_message
 from core.harness.diagnostics import fingerprint
@@ -72,7 +72,7 @@ def test_authenticated_http_does_not_follow_a_cross_origin_redirect(streamed):
         args = {"headers": {"Authorization": "Bearer demo-value"}, "json_body": {"text": "demo"}}
         url = f"http://127.0.0.1:{source.server_address[1]}/responses"
         if streamed:
-            with pytest.raises(ChatGPTError) as error:
+            with pytest.raises(WittyHarnessError) as error:
                 _ = [line async for line in client.stream_lines("POST", url, **args)]
             assert error.value.status == 302
         else:
