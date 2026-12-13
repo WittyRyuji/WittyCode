@@ -81,7 +81,7 @@ class SessionServices(ModelDirectory, Protocol):
     def plan_directory(self) -> ModelDirectory: ...
     def model_window(self, model_id: str) -> int | None: ...
     def protected_tool_paths(self) -> tuple[Path, ...]: ...
-    def _notify(self, controller: HarnessSession, kind: str) -> None: ...
+    def notify_session(self, controller: HarnessSession, kind: str) -> None: ...
 
 
 log = logging.getLogger(__name__)
@@ -125,30 +125,29 @@ class HarnessSession(SessionHandle):
     recalled: set[str] = field(default_factory=set)
     saved: SavedSession = field(init=False)
     meter: TurnMeter = field(default_factory=TurnMeter)
-    _trace: RequestTrace = field(default_factory=RequestTrace)
-    _hook_context: SessionHooks = field(default_factory=SessionHooks)
+    request_trace: RequestTrace = field(default_factory=RequestTrace)
+    hook_context: SessionHooks = field(default_factory=SessionHooks)
     slot: ExecutionSlot = field(init=False)
-    _proposed_plan: str = ""
+    proposed_plan: str = ""
     """A plan submitted in the current turn; durable only after its call is paired and the turn ends."""
-    _prompt_notes: tuple[str, ...] = ()
+    prompt_notes: tuple[str, ...] = ()
     """What the conversation last told the user about the instruction files (told again only when it changes)."""
     input_receipt: InputReceipt = field(default_factory=InputReceipt)
     steering: LiveSteers = field(default_factory=LiveSteers)
     servers: McpHost = field(init=False)
-    _tools: HarnessTools | None = None
-    _context: ToolContext | None = None
+    tools: HarnessTools | None = None
+    tool_context: ToolContext | None = None
     approvals: ToolApprovals = field(init=False)
     questions: TurnQuestions = field(init=False)
     _listeners: list[Callable[[HarnessSession, str], None]] = field(default_factory=list)
     _background: set[asyncio.Task[Any]] = field(default_factory=set)
     _rating_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
-    _close_requested: bool = False
-    _close_task: asyncio.Task[None] | None = None
+    close_requested: bool = False
     team: AgentTeam = field(init=False)
-    _fusion_parent: Any = None
-    _fusion_identity: Identity | None = None
+    fusion_parent: HarnessSession | None = None
+    fusion_identity: Identity | None = None
     native_seat: NativeSeat = field(default_factory=NativeSeat, init=False)
-    _unsent_prompt: str = ""
+    unsent_prompt: str = ""
     archive_mirror: ArchiveMirror = field(init=False)
     checkpoints: CheckpointWriter = field(init=False)
 
@@ -158,9 +157,9 @@ class HarnessSession(SessionHandle):
         self.team = AgentTeam(self, partial(FusionTeam, transcript_factory=Transcript))
         self.lifecycle = SessionLifecycle(self)
         self.plan_mode = PlanMode(self)
-        self.approvals = ToolApprovals(self.transcript, self._live, self._changed)
-        self.questions = TurnQuestions(self.transcript, self._live, self._changed)
-        self._outputs = self.manager.sessions.outputs(self.session_id)
+        self.approvals = ToolApprovals(self.transcript, self.live_turn, self.changed)
+        self.questions = TurnQuestions(self.transcript, self.live_turn, self.changed)
+        self.outputs = self.manager.sessions.outputs(self.session_id)
         self.archive_mirror = ArchiveMirror(
             record=lambda: self.saved,
             create=lambda: ArchiveBinding.create(self.manager, self.session_id),
@@ -176,9 +175,14 @@ class HarnessSession(SessionHandle):
             snapshot=self._snapshot,
             archive=self.archive_mirror,
             notice=self._storage_notice,
-            spawn=self._spawn,
+            spawn=self.spawn,
         )
-        self.servers = McpHost(self.project, self.transcript.add_notice, self._changed)
+        self.servers = McpHost(self.project, self.transcript.add_notice, self.changed)
+
+    def spawn_rating(self, coroutine: Any) -> None:
+        task = self.spawn(coroutine)
+        self._rating_tasks.add(task)
+        task.add_done_callback(self._rating_tasks.discard)
 
     def send_prompt(self, text, attachments=(), **options):
         return turn_flow.submit(self, text, attachments, **options)
@@ -208,7 +212,7 @@ class HarnessSession(SessionHandle):
             attachments,
             transcript=self.transcript,
             encode=user_item,
-            changed=self._changed,
+            changed=self.changed,
         )
 
     async def retract_input(self, input_id):
@@ -265,15 +269,15 @@ class HarnessSession(SessionHandle):
 
     def _storage_notice(self, message):
         self.transcript.add_notice(message)
-        self._changed()
+        self.changed()
 
     def _adopt_outputs(self, outputs):
-        self._outputs = outputs
-        if self._context is not None:
-            self._context.outputs = outputs
+        self.outputs = outputs
+        if self.tool_context is not None:
+            self.tool_context.outputs = outputs
 
     def _archive_segment(self, binding):
-        if self.slot.turn and self._unsent_prompt == self.slot.turn.id:
+        if self.slot.turn and self.unsent_prompt == self.slot.turn.id:
             return None
         origin = self.saved.origin.get("fusionAcp")
         saved_native = origin.get("session") if isinstance(origin, dict) else None
@@ -293,7 +297,7 @@ class HarnessSession(SessionHandle):
             self.saved,
             self.slot.turn is not None,
             bool(self.transcript.turns),
-            self._close_requested,
+            self.close_requested,
             self.state is SessionState.CLOSED,
         )
 
@@ -312,16 +316,16 @@ class HarnessSession(SessionHandle):
 
     # ------------------------------------------------------------------ plumbing
 
-    def _notify(self, kind: str) -> None:
-        self._tell_listeners(kind)
-        if self._fusion_parent is not None:
-            self._fusion_parent._notify("changed")
+    def notify(self, kind: str) -> None:
+        if self.fusion_parent is None:
+            super().notify(kind)
         else:
-            self.manager._notify(self, kind)
+            self._tell_listeners(kind)
+            self.fusion_parent.notify("changed")
 
-    def _changed(self) -> None:
+    def changed(self) -> None:
         self.transcript.set_recovery_prompts(self.team.resume.prompts())
-        self._notify("changed")
+        self.notify("changed")
 
     @property
     def active_team(self):
@@ -348,15 +352,11 @@ class HarnessSession(SessionHandle):
     def fusion_resume_waiting(self) -> bool:
         return self.team.resume.waiting(self.state is SessionState.READY)
 
-    def _schedule_fusion_recovery(self) -> None:
+    def schedule_fusion_recovery(self) -> None:
         self.team.resume.schedule(self._service_fusion_recovery)
 
     def _service_fusion_recovery(self) -> None:
-        if (
-            self.active_team is None
-            or self.state is not SessionState.READY
-            or self._close_requested
-        ):
+        if self.active_team is None or self.state is not SessionState.READY or self.close_requested:
             return
         if self.mode == PLAN or self.slot.blocked:
             self.team.resume.clear()
@@ -367,7 +367,7 @@ class HarnessSession(SessionHandle):
             except ChatGPTError:
                 self.team.resume.clear()
                 self.transcript.add_notice("Fusion：续作未能启动，已保留原任务。")
-        self._changed()
+        self.changed()
 
     def cancel_waiting_fusion(self) -> bool:
         if (
@@ -376,10 +376,10 @@ class HarnessSession(SessionHandle):
             or not self.team.resume.clear()
         ):
             return False
-        self._changed()
+        self.changed()
         return True
 
-    def _model_progress(self):
+    def model_progress(self):
         if self.slot.dispatch is not None:
             self.slot.dispatch.keep()
         fusion = self.active_team
@@ -387,13 +387,13 @@ class HarnessSession(SessionHandle):
             self.team.title.pending is not None
             and fusion is not None
             and self.history_ready
-            and not self._close_requested
+            and not self.close_requested
             and self.slot.turn is not None
             and not self.slot.turn.stopping
         ):
             self.team.title.start(self.slot.turn, self.running_model)
 
-    def _check_fusion_title_source(self, *, native_account=None):
+    def check_fusion_title_source(self, *, native_account=None):
         if self.team.title.pending is not None:
             from core.harness.title import verify
 
@@ -446,20 +446,20 @@ class HarnessSession(SessionHandle):
 
     def report_native_context(self, used: int, window: int) -> None:
         self.context = ContextState(used=used, window=window, model=self.model)
-        self._notify("context")
+        self.notify("context")
 
     def refresh_context(self) -> None:
         model = self.running_model
         window = self.context_window(model)
         if window != self.context.window or model != self.context.model:
-            self._publish_context(replace(self.context, window=window, model=model))
+            self.publish_context(replace(self.context, window=window, model=model))
 
-    def _publish_context(self, state: ContextState) -> None:
+    def publish_context(self, state: ContextState) -> None:
         if state != self.context:
             self.context = state
-            self._notify("context")
+            self.notify("context")
 
-    def _add_usage(
+    def add_usage(
         self,
         usage: Usage,
         *,
@@ -476,22 +476,22 @@ class HarnessSession(SessionHandle):
         if (
             not measures_context
         ):  # Summary and title requests say nothing about the conversation's context size.
-            self._changed()
+            self.changed()
             return
         self.saved.context_used = usage.context
         model = self.running_model
         window = self.context_window(model)
-        self._publish_context(
+        self.publish_context(
             replace(self.context, used=usage.context, window=window, model=model, compacted=False)
         )
-        self._changed()
+        self.changed()
 
-    def _economic_window(self, window):
+    def economic_window(self, window):
         registry = getattr(self.manager, "api", None)
         spec = getattr(registry, "spec", lambda _: None)(self.running_model)
         return economic_window(spec, window)
 
-    def _summary_effort(self):
+    def summary_effort(self):
         return summary_effort(self.manager.model_info(self.running_model))
 
     async def summarize_binding(self, window, *, current):
@@ -503,7 +503,7 @@ class HarnessSession(SessionHandle):
     def start_compaction(self, *, for_switch=False, window=0):
         return summary_commands.start_compaction(self, for_switch=for_switch, window=window)
 
-    def _output_so_far(self) -> int:
+    def output_so_far(self) -> int:
         return self.meter.speed_output
 
     def live_settings(self) -> LiveSettings | None:
@@ -523,68 +523,68 @@ class HarnessSession(SessionHandle):
     def _ready(self) -> None:
         return self.lifecycle.ready()
 
-    async def _ensure_tools(self) -> HarnessTools:
+    async def ensure_tools(self) -> HarnessTools:
         await self.servers.prepare()
         providers = getattr(getattr(self.manager, "api", None), "providers", None)
-        self._context = self._context or ToolContext(
+        self.tool_context = self.tool_context or ToolContext(
             self.project,
             threading.Event(),
             protected=self.manager.protected_tool_paths(),
-            outputs=self._outputs,
+            outputs=self.outputs,
             connections=getattr(self.manager, "connections", None),
         )
         if (
-            self._fusion_parent is None
-            and self._fusion_identity is None
-            or self._fusion_identity is not None
-            and "all" in self._fusion_identity.tools
+            self.fusion_parent is None
+            and self.fusion_identity is None
+            or self.fusion_identity is not None
+            and "all" in self.fusion_identity.tools
         ):
             # Record the recall contract before preparing the first request, not at the archive checkpoint.
-            recall_tool.bind_history(self._context, self)
+            recall_tool.bind_history(self.tool_context, self)
         info = self.manager.model_info(self.running_model)
-        self._context.supports_images = info is not None and info.supports_images
+        self.tool_context.supports_images = info is not None and info.supports_images
         names = getattr(providers, "secret_environment_names", None)
         if names is not None:
             from core.provider.api.models import ProviderError
 
             try:
-                self._context.secret_env = await asyncio.to_thread(names)
+                self.tool_context.secret_env = await asyncio.to_thread(names)
             except (ProviderError, OSError):
                 from core.child_env import environment
 
                 # Broken unrelated provider metadata must not poison Plan sessions or leak an unknown variable name.
-                self._context.secret_env = tuple(
+                self.tool_context.secret_env = tuple(
                     set(environment()) - set(environment(minimal=True))
                 )
                 self.transcript.add_notice(
                     "模型配置无法读取；本轮命令仅继承基础环境。会话仍可继续，请检查 API Provider 配置。"
                 )
-        if self._tools is None:
+        if self.tools is None:
             if self.servers.missing_contracts:
                 self.transcript.add_notice(
                     "部分 MCP 工具仍在启动；本次工具清单已固定。待服务器就绪后，重新打开会话可使用新工具。"
                 )
-            self._tools = HarnessTools(
+            self.tools = HarnessTools(
                 self.manager.registry,
-                self._context,
+                self.tool_context,
                 self.autonomy,
                 self.servers.clients,
-                asker=self._ask_questions,
+                asker=self.ask_questions,
             )
-            self._tools.shell_progress = self._shell_progress
-            self._tools.plan_submitter = self._submit_plan
-            if self._fusion_identity is not None:
-                self._tools.identity_tools = self._fusion_identity.tools
+            self.tools.shell_progress = self._shell_progress
+            self.tools.plan_submitter = self._submit_plan
+            if self.fusion_identity is not None:
+                self.tools.identity_tools = self.fusion_identity.tools
         # The offered manifest is fixed for this open session. A first-time server that misses startup can be used
         # after reopening (its contract is cached), rather than invalidating every previous request's cache prefix.
-        self._tools.level = self.autonomy
-        self._tools.strict_context = self.active_team is not None or self._fusion_parent is not None
-        self._tools.turn_operations = (
+        self.tools.level = self.autonomy
+        self.tools.strict_context = self.active_team is not None or self.fusion_parent is not None
+        self.tools.turn_operations = (
             self.active_team.orders.tools_for(self.slot.turn.id if self.slot.turn else "idle")
-            if self.active_team is not None and self._fusion_parent is None
+            if self.active_team is not None and self.fusion_parent is None
             else TurnOperations()
         )
-        return self._tools
+        return self.tools
 
     def _shell_progress(self, call: Call, status: ShellStatus) -> None:
         turn = self.slot.turn
@@ -599,7 +599,7 @@ class HarnessSession(SessionHandle):
         self.transcript.tool_running(
             turn, item, f"命令仍在运行：已用 {int(status.elapsed)} 秒；{output}。"
         )
-        self._changed()
+        self.changed()
 
     # ------------------------------------------------------------------ settings
 
@@ -615,7 +615,7 @@ class HarnessSession(SessionHandle):
             return False
         if self.active_team is not None and model and str(model) != self.model:
             self.transcript.add_notice("Fusion 主模型只能通过「更换主模型」明确确认。")
-            self._changed()
+            self.changed()
             return False
         if autonomy is not None:
             level = normalize_level(autonomy)
@@ -623,27 +623,27 @@ class HarnessSession(SessionHandle):
                 self.transcript.add_notice(
                     f"设置更新失败：没有「{getattr(autonomy, 'value', autonomy)}」这个权限档位。"
                 )
-                self._changed()
+                self.changed()
                 return False
             if level != self.autonomy:
                 if self.active_team is not None:
                     for view in self.agents.values():
-                        if view.controller is not None and view.controller._tools is not None:
-                            view.controller._tools.remembered.clear()
-                if self._fusion_parent is not None and self._tools is not None:
-                    self._tools.remembered.clear()
+                        if view.controller is not None and view.controller.tools is not None:
+                            view.controller.tools.remembered.clear()
+                if self.fusion_parent is not None and self.tools is not None:
+                    self.tools.remembered.clear()
             self.autonomy = level
-            if self._tools is not None:
-                self._tools.level = level
+            if self.tools is not None:
+                self.tools.level = level
         if mode is not None:
             chosen = str(getattr(mode, "value", mode))
             if chosen not in MODES:
                 self.transcript.add_notice(f"设置更新失败：没有「{chosen}」这个模式。")
-                self._changed()
+                self.changed()
                 return False
             self.mode = chosen
-            if self._tools is not None:
-                self._tools.plan = self.slot.mode == PLAN or self.mode == PLAN
+            if self.tools is not None:
+                self.tools.plan = self.slot.mode == PLAN or self.mode == PLAN
         if model:
             if str(model) != self.model:
                 self.speed = None
@@ -652,8 +652,8 @@ class HarnessSession(SessionHandle):
         if reasoning:
             self.reasoning = str(getattr(reasoning, "value", reasoning))
         self._explain_pending()
-        self._changed()
-        self._notify("settings")
+        self.changed()
+        self.notify("settings")
         self.refresh_context()
         self.checkpoints.schedule()
         return True
@@ -679,7 +679,7 @@ class HarnessSession(SessionHandle):
                 return f"WittyHarness 未能从 PDF「{item.name}」中提取文字，请换成图片或文本文件再发送。"
         return None
 
-    def _live(self) -> Turn | None:
+    def live_turn(self) -> Turn | None:
         turn = self.slot.turn
         return turn if turn is not None and turn.status is TurnStatus.RUNNING else None
 
@@ -691,7 +691,7 @@ class HarnessSession(SessionHandle):
             source = SOURCE_BY_ID["chatgpt"]
         return source.id if source else "unknown"
 
-    async def _ask_questions(self, call: Call, views: tuple[QuestionView, ...]):
+    async def ask_questions(self, call: Call, views: tuple[QuestionView, ...]):
         return await self.questions.question(call, views, self.running_source)
 
     def answer_permission(self, prompt_id: str, value: str) -> bool:
@@ -707,13 +707,13 @@ class HarnessSession(SessionHandle):
                 self.active_team is None
                 or self.state is not SessionState.READY
                 or self.mode == PLAN
-                or self._close_requested
+                or self.close_requested
             ):
                 return False
             accepted = self.team.resume.answer(
-                prompt_id, answers, send=self.send_prompt, schedule=self._schedule_fusion_recovery
+                prompt_id, answers, send=self.send_prompt, schedule=self.schedule_fusion_recovery
             )
-            self._changed()
+            self.changed()
             return accepted
         return self.questions.answer_question(prompt_id, answers)
 

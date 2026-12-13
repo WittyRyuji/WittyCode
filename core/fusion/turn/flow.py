@@ -27,7 +27,7 @@ class TurnFlow:
         self.restored = False
 
     def state(self, *, include_failed=False):
-        turn = self.main._turn
+        turn = self.main.current_turn
         if (
             self.api.stopped
             or self.main.active_team is not self.team

@@ -62,18 +62,18 @@ async def rate_answer(
     def account(usage: Usage) -> None:
         """Charge the source model without changing a newer turn's context or speed."""
 
-        if not session._close_requested:
-            session._add_usage(usage, measures_context=False, counts_speed=False, model=model)
+        if not session.close_requested:
+            session.add_usage(usage, measures_context=False, counts_speed=False, model=model)
 
     result = await rating.evaluate_stream(
         session.manager.stream, model=model, delivery=delivery, on_usage=account
     )
-    if session._close_requested or not any(entry is record for entry in session.saved.turns):
+    if session.close_requested or not any(entry is record for entry in session.saved.turns):
         return
     note = rating.render_note(result)
     record.note += ("\n" if record.note else "") + note
     session.transcript.add_turn_notice(turn, note)
-    session._changed()
+    session.changed()
     await session.checkpoints.durable()
 
 
@@ -128,21 +128,21 @@ class SubmittedTurn:
                     if session.speed == speed_choice:
                         session.speed = None
                     session.transcript.add_notice("所选 ChatGPT 速度档已不可用；本轮使用普通速度。")
-                    session._changed()
-            tools = await session._ensure_tools()
+                    session.changed()
+            tools = await session.ensure_tools()
             receipt.ensure_current()
             tools.plan = plan
             tools.connections = getattr(session.manager, "connections", None)
-            assert session._context is not None
-            session._context.abort = threading.Event()
+            assert session.tool_context is not None
+            session.tool_context.abort = threading.Event()
             # (read again every turn: a skill made during the conversation is there for the next message)
             found = await asyncio.to_thread(
-                skills.discover, session.project, connections=session._context.connections
+                skills.discover, session.project, connections=session.tool_context.connections
             )
             receipt.ensure_current()
-            session._context.readable = skills.read_roots(found)
+            session.tool_context.readable = skills.read_roots(found)
             if not packed_connections:
-                sent += await session._hook_context.prompt(
+                sent += await session.hook_context.prompt(
                     tools.connections,
                     session.project,
                     session.session_id,
@@ -166,7 +166,7 @@ class SubmittedTurn:
                 think_chinese=session.manager.settings.think_chinese,
                 answer_language=session.manager.settings.answer_language,
                 thinking_language=session.manager.settings.thinking_language,
-                include_project_rules=session._fusion_parent is None,
+                include_project_rules=session.fusion_parent is None,
                 global_rules=global_instructions(session.manager.profile_root),
             )
             self.record.append(
@@ -193,8 +193,8 @@ class SubmittedTurn:
             if session.active_team is not None:
                 await session.active_team.metrics.sample(turn, start=True)
             receipt.ensure_current()
-            if pack.notes != session._prompt_notes:
-                session._prompt_notes = pack.notes
+            if pack.notes != session.prompt_notes:
+                session.prompt_notes = pack.notes
                 for note in pack.notes:
                     session.transcript.add_notice(note)
             stream = partial(
@@ -202,7 +202,7 @@ class SubmittedTurn:
                 open_stream=session.manager.stream
                 if turn_speed is None
                 else partial(session.manager.stream, speed=turn_speed),
-                before_send=session._check_fusion_title_source,
+                before_send=session.check_fusion_title_source,
                 refused=request_refused,
             )
             watch = TurnObserver(
@@ -212,12 +212,12 @@ class SubmittedTurn:
                 instructions=pack.cached,
                 candidate=session.active_team is not None,
             )
-            if session._fusion_parent is not None and (team := session._fusion_parent.active_team):
+            if session.fusion_parent is not None and (team := session.fusion_parent.active_team):
                 watch.expert_watch = team.watch_for(session)
             native_run = session.native_seat.bind(
                 model,
                 session,
-                active=session.active_team is not None or session._fusion_parent is not None,
+                active=session.active_team is not None or session.fusion_parent is not None,
             )
 
             pending_notice = tools.turn_operations.next_notice
@@ -342,7 +342,7 @@ class SubmittedTurn:
             session.mode = PLAN  # A mode change made during planning cannot approve or hide the submitted plan.
             session.saved.plan = {
                 "id": uuid.uuid4().hex,
-                "text": session._proposed_plan,
+                "text": session.proposed_plan,
                 "status": "pending",
             }
             record = session.saved.turns[-1] if session.saved.turns else None
@@ -387,7 +387,7 @@ class SubmittedTurn:
             end.reason == "done"
             and not pending
             and session.active_team is None
-            and session._fusion_parent is None
+            and session.fusion_parent is None
             and turn.user_block is not None
             and rating.requested(turn.user_block.text, approved_design=bool(approved_design))
         )
@@ -407,25 +407,23 @@ class SubmittedTurn:
                 and session.active_team is not None
                 and end.reason in ("done", "plan")
             ):
-                session._model_progress()  # A successful prompt need not emit a progress event.
+                session.model_progress()  # A successful prompt need not emit a progress event.
         finally:
             await settle(session, turn)
             session.refresh_context()
-        session._spawn(mask_after_turn(session))
-        if record is not None and turn.user_block is not None and not session._close_requested:
+        session.spawn(mask_after_turn(session))
+        if record is not None and turn.user_block is not None and not session.close_requested:
             # The completed response is already visible and durable before the advisory starts.
             if answer := rating.text_of(turn):
                 delivery = rating.Deliverable(
                     approved_design or turn.user_block.text, answer, evidence
                 )
-                task = session._spawn(rate_answer(session, turn, record, model, delivery))
-                session._rating_tasks.add(task)
-                task.add_done_callback(session._rating_tasks.discard)
+                session.spawn_rating(rate_answer(session, turn, record, model, delivery))
 
     async def fail(self, session, error: BaseException) -> None:
         turn = self.turn
         self.receipt.ensure_current()
-        if session._fusion_parent is not None:
+        if session.fusion_parent is not None:
             if isinstance(error, TimeoutError):
                 session.slot.retry_reason = "timeout"
             elif isinstance(error, WittyError) and error.reason == "acp.prompt.no_report":

@@ -50,7 +50,7 @@ def reads_file(tools: list[str]) -> bool:
 
 async def finish(session, seconds: float = 300) -> None:
     async with asyncio.timeout(seconds):
-        while session.busy or session._turn is not None:
+        while session.busy or session.current_turn is not None:
             await asyncio.sleep(0.25)
 
 

@@ -53,7 +53,7 @@ def test_guarded_steer_joins_current_handle_rejects_without_loss_and_settles_all
                     expert="steering-expert",
                     requested_model=models[backend],
                     autonomy=main.autonomy,
-                    _fusion_identity=identity,
+                    fusion_identity=identity,
                 )
             events = []
             emit = core.composer._emit
@@ -66,7 +66,12 @@ def test_guarded_steer_joins_current_handle_rejects_without_loss_and_settles_all
             assert main.send_prompt("[fusion-steer][lag] wait for follow-up")
             await until(lambda: main.native_seat.acp is not None and main.native_seat.acp.active)
             actor = main.native_seat.acp
-            native, client, handle, turn = actor.session, actor.client, main.execution, main._turn
+            native, client, handle, turn = (
+                actor.session,
+                actor.client,
+                main.execution,
+                main.current_turn,
+            )
             assert main.can_steer is declared, (
                 actor.capabilities,
                 actor.extensions,
@@ -144,7 +149,7 @@ def test_guarded_completed_prompt_routes_a_racing_steer_to_one_following_turn(
                     and actor.runner is not None
                     and actor.runner.prompt_turn is not None
                     and actor.runner.prompt_turn.closed
-                    and main._turn is not None
+                    and main.current_turn is not None
                 ):
                     settled.set()
                     await release.wait()

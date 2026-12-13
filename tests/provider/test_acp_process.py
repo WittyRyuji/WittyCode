@@ -26,7 +26,7 @@ class ProcessOwner(AcpProcess):
         self.open_url = None
         self.create_client = create
 
-    def _spawn(self, coroutine):
+    def spawn(self, coroutine):
         task = asyncio.create_task(coroutine)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)

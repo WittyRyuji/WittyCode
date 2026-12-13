@@ -21,11 +21,63 @@ def test_layer_debt_does_not_grow():
     baseline = json.loads((HERE / "baseline.json").read_text(encoding="utf-8"))
     findings = snapshot(ROOT)["layers"]
     assert compare({"layers": findings}, baseline) == []
-    assert not [
-        row
-        for row in findings
-        if row.startswith(("L1|", "L2|", "L3|", "L4|", "L5|", "L5.package|", "L7|"))
+    assert findings == []
+
+
+def test_private_instances_include_import_aliases_reflection_and_dynamic_receivers():
+    texts = {
+        "core/source/engine.py": "class Engine: pass\n",
+        "core/source/local.py": "from .engine import Engine\nEngine()._local()\n",
+        "desktop/page.py": """from core.source.engine import Engine as E
+from core.source import engine
+async def run(host: E, other):
+    alias = host
+    alias._read()
+    client = E()
+    client._write = 1
+    getattr(engine.Engine(), '_inspect')()
+    setattr(host, '_state', None)
+    delattr(host, '_expired')
+    hasattr(host, '__class__')
+    return other.child._cache
+
+def separate(host):
+    return getattr(host, '_unknown', None)
+""",
+    }
+    unresolved = []
+    assert layers(texts, instances=unresolved) == {
+        f"L6|desktop/page.py|core/source/engine.py:{name}"
+        for name in ("_read", "_write", "_inspect", "_state", "_expired")
+    }
+    assert unresolved == [
+        "desktop/page.py:12 other.child._cache",
+        "desktop/page.py:15 host._unknown",
     ]
+
+
+def test_instance_owners_follow_injected_fields_without_leaking_between_classes():
+    texts = {
+        "core/source/engine.py": "class Engine: pass\n",
+        "desktop/page.py": """from core.source.engine import Engine
+class Page:
+    selected: Engine
+    def __init__(self, engine: Engine):
+        self.engine = engine
+    def display(self):
+        self.engine._open()
+        self.selected._refresh()
+class Other:
+    def display(self):
+        self.engine._private()
+""",
+    }
+    unresolved = []
+    assert layers(texts, instances=unresolved) == {
+        "L6|desktop/page.py|core/source/engine.py:_open",
+        "L6|desktop/page.py|core/source/engine.py:_refresh",
+    }
+    assert unresolved == ["desktop/page.py:11 self.engine._private"]
 
 
 def test_package_cycles_include_type_only_imports_between_different_modules():

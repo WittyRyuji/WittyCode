@@ -49,7 +49,7 @@ def test_recall_is_offered_but_refused_before_the_archive_is_ready(tmp_path):
         with FakeResponses() as fake:
             engine, ctl = await opened(tmp_path, fake)
             try:
-                tools = await ctl._ensure_tools()
+                tools = await ctl.ensure_tools()
                 assert ctl.archive_mirror.pending and ctl.archive_mirror.binding is None
                 assert tools.known(recall_tool.NAME)
                 assert recall_tool.NAME in {tool["name"] for tool in tools.declarations()}

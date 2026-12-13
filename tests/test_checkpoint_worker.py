@@ -23,7 +23,9 @@ from core.session.state import SessionState
 
 
 def controller(tmp_path):
-    manager = SimpleNamespace(sessions=SessionStore(tmp_path / "archive"), _notify=lambda *_: None)
+    manager = SimpleNamespace(
+        sessions=SessionStore(tmp_path / "archive"), notify_session=lambda *_: None
+    )
     ctl = HarnessSession(manager, tmp_path / "project", state=SessionState.READY, session_id="demo")
     ctl.saved.turns = [SavedTurn(start=0, at=1, finished=2)]
     ctl.saved.items = [user_item("before", ())]

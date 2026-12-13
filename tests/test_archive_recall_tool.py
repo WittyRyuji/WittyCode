@@ -90,7 +90,7 @@ def controller(
         turn = SimpleNamespace(id="t-1", user_block=SimpleNamespace(text=user_text))
     ctl = SimpleNamespace(
         archive_mirror=SimpleNamespace(pending=False, broken=False, binding=None),
-        _turn=turn,
+        current_turn=turn,
         saved=SimpleNamespace(items=items or [], compaction=None, prompt={}),
         session_id="s-1",
         running_model="model-x",

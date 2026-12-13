@@ -227,14 +227,14 @@ class SessionLifecycle:
         host.preface = memory.brief_for(OWN_ENGINE, host.project) if memory is not None else ""
         # An engine with a session root archives; one without (a bare fake manager) is never even asked to.
         host.archive_mirror.pending = (
-            host._fusion_parent is None or "all" in getattr(host._fusion_identity, "tools", ())
+            host.fusion_parent is None or "all" in getattr(host.fusion_identity, "tools", ())
         ) and isinstance(getattr(host.manager, "root", None), Path)
         self.ready()
 
     async def open_saved(self, *, worker_checkpoint=None) -> None:
         host = self.host
         host.checkpoints.claim()
-        host._notify(
+        host.notify(
             "state"
         )  # announce the opening tab so its cached history can be shown before reading the archive
         saved = await asyncio.to_thread(host.manager.sessions.load, host.session_id)
@@ -242,7 +242,7 @@ class SessionLifecycle:
             raise ChatGPTError("这个会话的存档找不到了。", code="missing_session")
         if worker_checkpoint is None:
             require_public(host.project, saved.project, saved.origin)
-        elif host._fusion_parent is None or not worker_checkpoint(saved):
+        elif host.fusion_parent is None or not worker_checkpoint(saved):
             raise ChatGPTError("工单检查点已变更，不能继续。", code="missing_checkpoint")
         recovered = await asyncio.to_thread(recover, saved)
         if worker_checkpoint is not None and recovered:
@@ -262,7 +262,7 @@ class SessionLifecycle:
             }
             saved.mode = PLAN
         host.saved = saved
-        if worker_checkpoint is None or "all" in getattr(host._fusion_identity, "tools", ()):
+        if worker_checkpoint is None or "all" in getattr(host.fusion_identity, "tools", ()):
             host.archive_mirror.reopen()
         host.checkpoints.written = True
         host.requested_model = (
@@ -277,7 +277,7 @@ class SessionLifecycle:
         host.transcript.model = host.requested_model or None
         builder, outputs, registry = (
             host.transcript.history_builder(),
-            host._outputs,
+            host.outputs,
             host.manager.registry,
         )
 
@@ -342,9 +342,9 @@ class SessionLifecycle:
         )
         host.state = SessionState.READY
         host.refresh_context()
-        host._notify("state")
-        host._changed()
-        host._schedule_fusion_recovery()
+        host.notify("state")
+        host.changed()
+        host.schedule_fusion_recovery()
 
     def abandon(self, error: BaseException) -> None:
         host = self.host
@@ -388,7 +388,7 @@ class SessionLifecycle:
         await host.native_seat.close()
         await host.servers.close()
         with contextlib.suppress(Exception):
-            await host._hook_context.end(
+            await host.hook_context.end(
                 getattr(host.manager, "connections", None), host.project, host.session_id
             )
         try:

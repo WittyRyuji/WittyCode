@@ -77,7 +77,7 @@ def _frozen(main, *, incomplete):
             "report": {
                 "tool": "submit_report",
                 "status": "done",
-                "report": main._outputs.put(ledger.page(proof)),
+                "report": main.outputs.put(ledger.page(proof)),
                 "artifacts": {path: digest},
             },
         },

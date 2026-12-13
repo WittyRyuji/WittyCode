@@ -58,7 +58,7 @@ async def roomy(controller: Any, room: int = 3000) -> int:
     """A window ``room`` tokens bigger than what every request of ``controller`` holds besides the conversation (its
     instructions and tools, which count since the whole request has to fit): too small for the long conversation, big
     enough for its summary, however long the instructions and the tools become."""
-    tools = await controller._ensure_tools()
+    tools = await controller.ensure_tools()
     instructions = build_instructions(
         controller.project,
         model=controller.model,

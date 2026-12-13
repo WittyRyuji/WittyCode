@@ -58,13 +58,13 @@ class ObservedSession(Protocol):
     saved: SavedSession
     slot: ExecutionSlot
     transcript: Transcript
-    _context: ToolContext | None
-    _outputs: OutputStore
-    _trace: RequestTrace
-    _prompt_notes: tuple[str, ...]
-    _proposed_plan: str
-    _fusion_identity: Any
-    _fusion_parent: ObservedSession | None
+    tool_context: ToolContext | None
+    outputs: OutputStore
+    request_trace: RequestTrace
+    prompt_notes: tuple[str, ...]
+    proposed_plan: str
+    fusion_identity: Any
+    fusion_parent: ObservedSession | None
 
     @property
     def running_model(self) -> str: ...
@@ -73,12 +73,12 @@ class ObservedSession(Protocol):
     @property
     def execution(self) -> RunHandle[None] | None: ...
     @property
-    def _turn(self) -> Turn | None: ...
-    def _live(self) -> Turn | None: ...
-    def _model_progress(self) -> None: ...
-    def _changed(self) -> None: ...
-    def _add_usage(self, usage: Usage) -> None: ...
-    def _economic_window(self, window: int) -> int | None: ...
+    def current_turn(self) -> Turn | None: ...
+    def live_turn(self) -> Turn | None: ...
+    def model_progress(self) -> None: ...
+    def changed(self) -> None: ...
+    def add_usage(self, usage: Usage) -> None: ...
+    def economic_window(self, window: int) -> int | None: ...
     def context_window(self) -> int | None: ...
 
 
@@ -116,11 +116,11 @@ class TurnObserver(Observer):
 
     @property
     def current(self) -> bool:
-        return self.ctl._turn is self.owner
+        return self.ctl.current_turn is self.owner
 
     @property
     def _turn(self) -> Turn | None:
-        return self.ctl._live() if self.current else None
+        return self.ctl.live_turn() if self.current else None
 
     def _emit(self, kind: str, value: object) -> None:
         """Report only to the execution that owns this observer."""
@@ -139,7 +139,7 @@ class TurnObserver(Observer):
         self.ctl.transcript.set_working_state(
             {"running_tool": "executing_tool"}.get(state or "", state)
         )
-        self.ctl._changed()
+        self.ctl.changed()
 
     def _release_staged(self) -> None:
         """Buffered answer text that turned out mid-turn: publish it now, in the order it was written."""
@@ -157,7 +157,7 @@ class TurnObserver(Observer):
             else:
                 self.ctl.transcript.append_text(turn, self._text_key(item_id), 0, text)
         if turn is not None:
-            self.ctl._changed()
+            self.ctl.changed()
             if unflag(self._flagged, published):
                 self.ctl.checkpoints.schedule()  # The CANDIDATE mark comes off with the same write the publication reaches.
 
@@ -188,18 +188,18 @@ class TurnObserver(Observer):
             if self._staging is None or not self._staging.delta(item_id, text):
                 self._emit("text_delta", (self._text_key(item_id), text))
                 self.ctl.transcript.append_text(self._turn, self._text_key(item_id), 0, text)
-                self.ctl._changed()
+                self.ctl.changed()
             if text.strip():
-                self.ctl._model_progress()
+                self.ctl.model_progress()
 
     def text_done(self, item_id: str, text: str) -> None:
         if self._turn is not None:
             if self._staging is None or not self._staging.done(item_id, text):
                 self._emit("text_done", (self._text_key(item_id), text))
                 self.ctl.transcript.end_text(self._turn, self._text_key(item_id), 0, text)
-                self.ctl._changed()
+                self.ctl.changed()
             if text.strip():
-                self.ctl._model_progress()
+                self.ctl.model_progress()
 
     def message_snapshot(self, item_id: str, kind: str, text: str, *, streaming=False) -> None:
         turn = self._turn
@@ -216,25 +216,25 @@ class TurnObserver(Observer):
                 self.ctl.transcript.snapshot_message(turn, key, kind, text, streaming=streaming)
                 if kind == "text":
                     self._emit("text_done", (key, text))
-                self.ctl._changed()
+                self.ctl.changed()
             if text.strip():
-                self.ctl._model_progress()
+                self.ctl.model_progress()
 
     def thinking_delta(self, item_id: str, text: str) -> None:
         if self._turn is not None:
             self._release_staged()  # Thinking comes after the answer text it follows: that text was progress.
             self.ctl.transcript.append_thinking(self._turn, item_id, 0, text)
             if text.strip():
-                self.ctl._model_progress()
-            self.ctl._changed()
+                self.ctl.model_progress()
+            self.ctl.changed()
 
     def thinking_done(self, item_id: str, text: str) -> None:
         if self._turn is not None:
             self._release_staged()
             self.ctl.transcript.end_thinking(self._turn, item_id, 0, text=text or None)
             if text.strip():
-                self.ctl._model_progress()
-            self.ctl._changed()
+                self.ctl.model_progress()
+            self.ctl.changed()
 
     def call_begun(self, item_id: str, call_id: str, name: str) -> None:
         if self._turn is not None:
@@ -244,8 +244,8 @@ class TurnObserver(Observer):
             ui_name, _ = self.tools.display(name, {})
             self.ctl.transcript.ensure_tool(self._turn, call_id, ui_name)
             self._emit("tool_started", (call_id, ui_name))
-            self.ctl._model_progress()
-            self.ctl._changed()
+            self.ctl.model_progress()
+            self.ctl.changed()
 
     def call_ready(self, call: Call) -> None:
         turn = self._turn
@@ -255,8 +255,8 @@ class TurnObserver(Observer):
         ui_name, data = self.tools.display(call.name, call.args)
         tool = self.ctl.transcript.ensure_tool(turn, call.call_id, ui_name)
         self.ctl.transcript.set_tool_input(turn, tool, data, final=True)
-        self.ctl._model_progress()
-        self.ctl._changed()
+        self.ctl.model_progress()
+        self.ctl.changed()
 
     async def ask(self, call: Call, verdict: Verdict, *, action: ActionView | None = None) -> str:
         if not self.current:
@@ -282,7 +282,7 @@ class TurnObserver(Observer):
         tool = turn.tools.get(call.call_id) if turn is not None else None
         if turn is not None and tool is not None:
             self.ctl.transcript.tool_running(turn, tool)
-            self.ctl._changed()
+            self.ctl.changed()
 
     async def retain_output(self, call: Call, outcome: Outcome) -> None:
         from core.session.record.output import UNRETAINED, retained
@@ -294,7 +294,7 @@ class TurnObserver(Observer):
             or not retained(outcome.output)
         ):
             return
-        work = asyncio.create_task(asyncio.to_thread(self.ctl._outputs.put, outcome.output))
+        work = asyncio.create_task(asyncio.to_thread(self.ctl.outputs.put, outcome.output))
         try:
             outcome.reference = await asyncio.shield(work)
         except asyncio.CancelledError:
@@ -333,18 +333,18 @@ class TurnObserver(Observer):
                 status, ToolStatus.DONE
             ),
         )
-        self.ctl._changed()
+        self.ctl.changed()
 
     def notice(self, text: str) -> None:
         if self.current:
             self._release_staged()
             self.ctl.transcript.add_notice(text)
-            self.ctl._changed()
+            self.ctl.changed()
 
     def usage(self, usage: Usage) -> None:
         if self.current:
             self._emit("usage", usage)
-            self.ctl._add_usage(usage)
+            self.ctl.add_usage(usage)
 
     def request_done(
         self, request: dict[str, Any], finished: Finished | None, seconds: float, failed: bool
@@ -360,7 +360,7 @@ class TurnObserver(Observer):
                 elif self._staging.calls:
                     # A request that made calls ends a step that continues: its text is progress, show it.
                     self._release_staged()
-            fusion = self.ctl.active_team or getattr(self.ctl._fusion_parent, "active_team", None)
+            fusion = self.ctl.active_team or getattr(self.ctl.fusion_parent, "active_team", None)
             if fusion is not None:
                 usage = finished.usage if finished is not None else None
                 if self.ctl.active_team is not None:
@@ -375,7 +375,7 @@ class TurnObserver(Observer):
                     usage.input_tokens if usage is not None else None,
                 )
             self.ctl.saved.requests.append(
-                self.ctl._trace.record(request, finished, seconds, failed)
+                self.ctl.request_trace.record(request, finished, seconds, failed)
             )
             del self.ctl.saved.requests[:-MAX_RECORDS]
             self.ctl.checkpoints.schedule()
@@ -413,14 +413,14 @@ class TurnObserver(Observer):
         """Where the user wants the conversation compacted: their percent of the window (read at every request)."""
         settings = self.ctl.manager.settings
         identity = (
-            self.ctl._fusion_identity
+            self.ctl.fusion_identity
         )  # (a Fusion identity file may set its own point: design section 7)
         percent = (
             identity.compact_at
             if identity is not None and identity.compact_at
             else settings.chatgpt_compact_at
         )
-        return int((self.ctl._economic_window(window) or window) * percent / 100)
+        return int((self.ctl.economic_window(window) or window) * percent / 100)
 
     def tool_room(self, estimate: int, step: int) -> int | None:
         if not self.current:
@@ -436,7 +436,7 @@ class TurnObserver(Observer):
         return max(
             0,
             self._compact_at(window) - 1 - estimate,
-            compact.step_tokens(self.ctl._economic_window(window) or window) - step,
+            compact.step_tokens(self.ctl.economic_window(window) or window) - step,
         )
 
     async def _fusion_context(self) -> tuple[str, dict[str, str], list[str], Any]:
@@ -460,7 +460,7 @@ class TurnObserver(Observer):
             answer_language=settings.answer_language,
             thinking_language=settings.thinking_language,
             sections=sections,
-            include_project_rules=ctl._fusion_parent is None,
+            include_project_rules=ctl.fusion_parent is None,
             global_rules=global_instructions(ctl.manager.profile_root),
         )
         for key, value in sections_for(ctl.active_team, self.tools).items():
@@ -469,7 +469,7 @@ class TurnObserver(Observer):
         return current, sections, notes, found
 
     async def before_tools(self) -> bool:
-        fusion = self.ctl.active_team or getattr(self.ctl._fusion_parent, "active_team", None)
+        fusion = self.ctl.active_team or getattr(self.ctl.fusion_parent, "active_team", None)
         if fusion is None:
             return True
         _, sections, _, _ = await self._fusion_context()
@@ -480,7 +480,7 @@ class TurnObserver(Observer):
             and changed_context(previous, sections) is None
         )
 
-    async def _refresh_fusion_context(self, history: list[dict[str, Any]]) -> int:
+    async def refresh_fusion_context(self, history: list[dict[str, Any]]) -> int:
         ctl = self.ctl
         current, sections, notes, found = await self._fusion_context()
         snapshot = ctl.saved.prompt
@@ -488,27 +488,27 @@ class TurnObserver(Observer):
         update = changed_context(previous, sections) if isinstance(previous, dict) else None
         if update is None or not self.current:
             return 0
-        if ctl._context is not None:
-            ctl._context.readable = skills.read_roots(found)
+        if ctl.tool_context is not None:
+            ctl.tool_context.readable = skills.read_roots(found)
         snapshot.update(current=current, sections=sections)
         history.append(update)
         ctl.saved.items.append(update)
         await ctl.checkpoints.durable(required=True)
-        if tuple(notes) != ctl._prompt_notes:
-            ctl._prompt_notes = tuple(notes)
+        if tuple(notes) != ctl.prompt_notes:
+            ctl.prompt_notes = tuple(notes)
             for note in notes:
                 ctl.transcript.add_notice(note)
-        ctl._changed()
+        ctl.changed()
         return compact.estimate_item(update)
 
     async def prepare(self, history: list[dict[str, Any]], estimate: int, overflow: bool) -> bool:
         if not self.current:
             return False
-        fusion = self.ctl.active_team or getattr(self.ctl._fusion_parent, "active_team", None)
+        fusion = self.ctl.active_team or getattr(self.ctl.fusion_parent, "active_team", None)
         if self.ctl.checkpoints.failed:
             await self.ctl.checkpoints.durable(required=True)
         if fusion is not None:
-            estimate += await self._refresh_fusion_context(history)
+            estimate += await self.refresh_fusion_context(history)
         window = self.ctl.context_window()
         over = False
         if not overflow:
@@ -562,7 +562,7 @@ class TurnObserver(Observer):
             return "observer"
         if self.execution is not None and self.execution.token_limit_reached:
             return "token_limit"
-        if self.ctl.slot.mode == PLAN and self.ctl._proposed_plan:
+        if self.ctl.slot.mode == PLAN and self.ctl.proposed_plan:
             return "plan"
         if self.tools.recovery_pause is not None and self.tools.recovery_pause():
             return "permission"
@@ -583,4 +583,4 @@ class TurnObserver(Observer):
         turn = self._turn
         if turn is not None:
             self.ctl.transcript.settle_steer(turn, steer.ref)
-            self.ctl._changed()
+            self.ctl.changed()

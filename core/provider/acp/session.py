@@ -114,7 +114,7 @@ class AcpSession(AcpEvents, SessionHandle):
     """The selected model of a live turn; unknown if it was changed mid-turn or is historical."""
     transport: WarmConnection = field(init=False)
     _wake_task: asyncio.Task[Any] | None = None
-    _unsent_prompt: str = ""
+    unsent_prompt: str = ""
     _turn: Turn | None = None
     _turn_done: asyncio.Event | None = None
     execution: RunHandle[None] | None = None
@@ -134,14 +134,14 @@ class AcpSession(AcpEvents, SessionHandle):
     interaction: AcpInteraction = field(init=False)
     _listeners: list[Callable[[AcpSession, str], None]] = field(default_factory=list)
     _background: set[asyncio.Task[Any]] = field(default_factory=set)
-    _close_requested: bool = False
-    _close_task: asyncio.Task[None] | None = None
+    close_requested: bool = False
+    summarizing_switch: bool = False
     _opening: asyncio.Future[None] | None = None
-    _archive: Any = None
+    archive: Any = None
     """The session archive this native session entered when an engine switch handed a logical-session sid over
     (``session_archive``): ``None`` until then — a Devin session never invents a sid of its own, and a failed bind
     leaves it unset so nothing unarchived is claimed."""
-    _archive_sid: str | None = None
+    archive_sid: str | None = None
     """The logical-session sid this native session was bound under, kept even when the archive itself failed to
     open — the next switch still carries the same identity."""
 
@@ -169,27 +169,27 @@ class AcpSession(AcpEvents, SessionHandle):
         self.interaction = AcpInteraction(
             lambda: self.transcript,
             live=self._live,
-            quiet=lambda: getattr(self, "_switch_summary", False),
+            quiet=lambda: self.summarizing_switch,
             open_url=self.manager.open_url,
-            changed=self._changed,
+            changed=self.changed,
             source_name=self.profile.name,
             extensions=self.profile.extensions,
             option_label=self.selection.profile.policy.option_label,
         )
         self.turns = NativeTurns(self)
         self.lifecycle = NativeLifecycle(self)
-        self.delivery = PromptDelivery(self.manager.set_new_draft, lambda: self._notify("history"))
+        self.delivery = PromptDelivery(self.manager.set_new_draft, lambda: self.notify("history"))
         self.transport = WarmConnection(
             quiet=self._idle_ready,
             session_id=lambda: self.session_id,
-            schedule=self.manager._spawn,
+            schedule=self.manager.spawn,
             detach=lambda: self.manager.endpoints.detach(self),
             release=self.manager.release_idle,
         )
 
     # ------------------------------------------------------------------ plumbing
 
-    def _notify(self, kind: str) -> None:
+    def notify(self, kind: str) -> None:
         if kind == "state" and self.execution is not None:
             self.execution.emit("state", self.state.value)
         if kind == "state":
@@ -197,8 +197,7 @@ class AcpSession(AcpEvents, SessionHandle):
                 self.transport.arm_idle()
             else:
                 self.transport.cancel_idle()
-        self._tell_listeners(kind)
-        self.manager.notify_session(self, kind)
+        super().notify(kind)
 
     def _background_done(self, task: asyncio.Task[Any]) -> None:
         self._background.discard(task)
@@ -217,7 +216,7 @@ class AcpSession(AcpEvents, SessionHandle):
         # A UI stop timeout can say READY while its original RPC still waits in _background.
         return (
             self.state is SessionState.READY
-            and not self._close_requested
+            and not self.close_requested
             and not self.manager.closing
             and not self._background
             and not self.interaction.waiting
@@ -409,14 +408,14 @@ class AcpSessions(AcpProcess):
 
     def notify_session(self, controller: AcpSession, kind: str) -> None:
         if kind == "state" and controller.state in (SessionState.CLOSED, SessionState.DEAD):
-            self._spawn(self.release_idle())
+            self.spawn(self.release_idle())
         for callback in list(self._listeners):
             try:
                 callback(controller, kind)
             except Exception:
                 log.exception("%s listener failed", self.session_profile.name)
 
-    def _spawn(self, coroutine: Any) -> asyncio.Task[Any]:
+    def spawn(self, coroutine: Any) -> asyncio.Task[Any]:
         task = asyncio.ensure_future(coroutine)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -458,7 +457,7 @@ class AcpSessions(AcpProcess):
 
     def find(self, session_id: str) -> AcpSession | None:
         return next(
-            (c for c in self.controllers if c.session_id == session_id and not c._close_requested),
+            (c for c in self.controllers if c.session_id == session_id and not c.close_requested),
             None,
         )
 
@@ -533,7 +532,7 @@ class AcpSessions(AcpProcess):
         try:
             await controller.open_new()
         except BaseException as error:
-            controller._abandon(error)
+            controller.lifecycle.abandon(error)
             raise
         if controller.state is SessionState.CLOSED:
             async with self.keep_connection():
@@ -552,7 +551,7 @@ class AcpSessions(AcpProcess):
         if existing is not None:
             return existing
         leaving = next(
-            (c for c in self.controllers if c.session_id == session_id and c._close_requested), None
+            (c for c in self.controllers if c.session_id == session_id and c.close_requested), None
         )
         if leaving is not None:
             await leaving.close()
@@ -569,7 +568,7 @@ class AcpSessions(AcpProcess):
         try:
             await controller.open_saved()
         except BaseException as error:
-            controller._abandon(error)
+            controller.lifecycle.abandon(error)
             raise
         return controller
 

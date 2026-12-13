@@ -58,15 +58,15 @@ class PreparedOrder:
                 and parent.project.resolve(strict=True) == project
             )
 
-        parent_tools = await parent._ensure_tools()
-        tools = await child._ensure_tools()
+        parent_tools = await parent.ensure_tools()
+        tools = await child.ensure_tools()
         if not current():
             raise StartRefused(409, "The expert's Main session changed during setup")
         proposed = resolve_write_paths(project, requested)
         paths = tuple(path.relative_to(project).as_posix() for path in proposed)
         packet = self.packet
         if runtime is not None:
-            packet = await runtime.packet.annotate(task, paths, packet, child._outputs)
+            packet = await runtime.packet.annotate(task, paths, packet, child.outputs)
         else:
             packet_limit(packet)
 
@@ -108,7 +108,7 @@ def _main_for(owner: str, work: PreparedOrder) -> TeamHost:
     """Reject stale or mismatched experts before opening the delivery fence."""
 
     child = work.session
-    parent = child._fusion_parent
+    parent = child.fusion_parent
     origin = child.saved.origin
     if (
         parent is None
@@ -119,8 +119,8 @@ def _main_for(owner: str, work: PreparedOrder) -> TeamHost:
         or parent.manager.owned.find(owner) is not parent
         or parent.manager.owned.find(child.session_id) is not child
         or child.state is not SessionState.READY
-        or parent._close_requested
-        or child._close_requested
+        or parent.close_requested
+        or child.close_requested
         or child.active_team is not None
         or (parent.slot.mode or parent.mode) == PLAN
         or child.mode != "auto"

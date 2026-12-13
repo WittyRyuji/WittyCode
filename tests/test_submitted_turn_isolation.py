@@ -69,7 +69,7 @@ def test_local_binding_veto_never_marks_the_first_message_as_submitted(tmp_path,
             def veto():
                 raise ValueError("binding changed before submission")
 
-            monkeypatch.setattr(session, "_check_fusion_title_source", veto)
+            monkeypatch.setattr(session, "check_fusion_title_source", veto)
             try:
                 assert session.send_prompt("inspect the sample")
                 await finish_turn(session)

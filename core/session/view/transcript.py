@@ -184,9 +184,13 @@ class Transcript:
     def _own(self, attachments: Iterable[Attachment]) -> tuple[Attachment, ...]:
         """The transcript's copies of attachments (slimmed, with ids the page can refer to)."""
         owned = tuple(replace(item.slim(), id=self.new_id("a")) for item in attachments)
-        for item in owned:
-            self._attachments[item.id] = item
+        self.index_attachments(owned)
         return owned
+
+    def index_attachments(self, attachments: Iterable[Attachment]) -> None:
+        """Make already identified attachments available to the page without changing their IDs."""
+        for item in attachments:
+            self._attachments[item.id] = item
 
     # ---------------------------------------------------------------- builder API (live + history)
 

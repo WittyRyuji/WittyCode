@@ -54,7 +54,7 @@ async def summarize(
             raise SwitchError("无法限制摘要请求的执行权限，未发送压缩请求。")
         require_source()
         before = controller.transcript.snapshot()
-        controller._switch_summary = True
+        controller.summarizing_switch = True
         accepted = controller.send_prompt(NATIVE_SUMMARY)
         if not accepted:
             raise SwitchError("原模型未接受压缩请求。")
@@ -79,7 +79,7 @@ async def summarize(
         raise
     finally:
         if before is not None:
-            controller._switch_summary = False
+            controller.summarizing_switch = False
         if current():
             if accepted:
                 controller.transcript.restore(before)

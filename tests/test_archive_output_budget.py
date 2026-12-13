@@ -63,7 +63,7 @@ def controller(
         turn = SimpleNamespace(id="t-1", user_block=SimpleNamespace(text=user_text))
     turns = [] if start is None else [SimpleNamespace(start=start, finished=None)]
     return SimpleNamespace(
-        _turn=turn,
+        current_turn=turn,
         saved=SimpleNamespace(items=list(items or []), compaction=None, prompt={}, turns=turns),
         session_id="s-1",
         running_model="model-x",

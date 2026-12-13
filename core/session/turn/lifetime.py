@@ -27,7 +27,7 @@ INTERRUPT_GRACE_SECONDS = 8.0
 
 def release_steers(session, turn) -> None:
     if session.steering.release(turn, session.transcript):
-        session._notify("steer")
+        session.notify("steer")
 
 
 async def settle(session, turn: Turn) -> None:
@@ -36,7 +36,7 @@ async def settle(session, turn: Turn) -> None:
     session.team.title.pending = None
     if session.slot.dispatch is not None:
         session.slot.dispatch.keep()
-    if not session.checkpoints.written or session._unsent_prompt == turn.id:
+    if not session.checkpoints.written or session.unsent_prompt == turn.id:
         session.slot.record.retract(written=session.checkpoints.written, unsent=True)
     if session.active_team is not None:
         session.active_team.metrics.settle(turn, session.usage)
@@ -50,8 +50,8 @@ async def settle(session, turn: Turn) -> None:
         recalled=session.recalled,
     )
     if turn.status is TurnStatus.DONE:
-        session._hook_context.consumed()
-    if session._fusion_parent is not None and (order := session.saved.origin.get("fusionOrder")):
+        session.hook_context.consumed()
+    if session.fusion_parent is not None and (order := session.saved.origin.get("fusionOrder")):
         handle = session.execution
         if handle is not None and session.slot.record.current:
             if session.slot.end and session.slot.end.reason in (
@@ -66,7 +66,7 @@ async def settle(session, turn: Turn) -> None:
                 tokensKnown=handle.usage_known,
             )
     signal = session.slot.release(turn)
-    session._proposed_plan = ""
+    session.proposed_plan = ""
     session.active_at = time.time()
     session.refresh_context()  # (a model chosen during the turn now gives its window)
     try:
@@ -78,9 +78,9 @@ async def settle(session, turn: Turn) -> None:
             signal.set()
         if session.active_team is not None:
             session.native_seat.arm_idle()
-        session._notify("state")
-        session._changed()
-        session._schedule_fusion_recovery()
+        session.notify("state")
+        session.changed()
+        session.schedule_fusion_recovery()
 
 
 async def interrupt(session) -> None:
@@ -90,11 +90,11 @@ async def interrupt(session) -> None:
     session.team.resume.clear()
     session.transcript.mark_stopping()
     session.team.title.cancel()
-    session._changed()
+    session.changed()
     session.approvals.expire()
     session.questions.expire()
-    if session._context is not None:
-        session._context.abort.set()  # (a running command is killed at once)
+    if session.tool_context is not None:
+        session.tool_context.abort.set()  # (a running command is killed at once)
     if task is not None and not task.done():
         task.cancel()
     if session.active_team is not None:

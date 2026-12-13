@@ -132,7 +132,7 @@ def test_a_prefix_summary_keeps_the_running_turns_empty_reasoning_choice(tmp_pat
                 ctl.send_prompt("Previous question")
                 await finish_turn(ctl)
                 history = compact.view_of(ctl.saved.items, ctl.saved.compaction)
-                await ctl._ensure_tools()
+                await ctl.ensure_tools()
                 ctl.saved.prompt = {"instructions": "stable", "current": "stable"}
                 owner = ctl.transcript.start_turn("summary")
                 ctl.slot.turn, ctl.slot.model, ctl.slot.reasoning = owner, ctl.model, ""

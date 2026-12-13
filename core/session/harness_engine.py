@@ -154,7 +154,6 @@ class ModelSessionEngine:
             timeout=login_timeout,
             changed=self.plan_directory.invalidate,
         )
-        self._tasks: set[asyncio.Task[Any]] = set()
 
     def record_side_usage(self, usage: Any, model: str) -> None:
         """Unowned side requests have a separate durable ledger, never a fake context-window measurement."""
@@ -181,18 +180,12 @@ class ModelSessionEngine:
         if callback in self._listeners:
             self._listeners.remove(callback)
 
-    def _notify(self, controller: HarnessSession, kind: str) -> None:
+    def notify_session(self, controller: HarnessSession, kind: str) -> None:
         for callback in list(self._listeners):
             try:
                 callback(controller, kind)
             except Exception:
                 log.exception("WittyHarness listener failed")
-
-    def _spawn(self, coroutine: Any) -> asyncio.Task[Any]:
-        task = asyncio.ensure_future(coroutine)
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
-        return task
 
     def failure_message(self, error: BaseException) -> str:
         if isinstance(error, WittyError):
@@ -397,10 +390,6 @@ class ModelSessionEngine:
                     timeout,
                 )
         self.subscription.cancel()
-        for task in list(self._tasks):
-            task.cancel()
-        if self._tasks:
-            await asyncio.gather(*list(self._tasks), return_exceptions=True)
 
 
 __all__ = ["APP_NAME", "ModelSessionEngine"]

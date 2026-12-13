@@ -175,7 +175,7 @@ def test_a_fusion_experts_send_is_marked_internal(tmp_path, home):
             engine.hooks.on_prompt(lambda e: seen.append(e) or None)
             controller.send_prompt("an ordinary user turn")
             await finish_turn(controller)
-            controller._fusion_parent = parent
+            controller.fusion_parent = parent
             controller.send_prompt("Your responsibility / deliverable: Coder-x.")
             await finish_turn(controller)
             assert [item.internal for item in seen] == [False, True]

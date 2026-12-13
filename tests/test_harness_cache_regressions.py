@@ -75,7 +75,7 @@ def test_changed_context_is_appended_without_rewriting_the_prefix(tmp_path, monk
                 if change == "rules":
                     assert "NEW convention" in text
                 elif change == "mode":
-                    assert "Plan mode is on" in text and ctl._tools.plan
+                    assert "Plan mode is on" in text and ctl.tools.plan
                 # An unchanged third turn must not append a redundant update.
                 ctl.send_prompt("three")
                 await finish_turn(ctl)

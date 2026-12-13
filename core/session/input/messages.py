@@ -161,7 +161,7 @@ class MessageQueue:
             source,
             self.failed_tail(state, source.transcript.turns),
             submitted=getattr(source, "prompt_submitted", None),
-            unsent_id=getattr(source, "_unsent_prompt", None),
+            unsent_id=getattr(source, "unsent_prompt", None),
         )
         disconnected = terminal and state is SessionState.DEAD
         ended = terminal and ran and state is SessionState.READY

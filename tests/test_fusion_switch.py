@@ -113,7 +113,7 @@ def test_archive_sid_lookup_only_recovers_native_devin_identities(tmp_path):
             assert await archive_sid_of(root, unknown) is None
         other = SimpleNamespace(engine="chatgpt", session_id="native-1")
         assert await archive_sid_of(root, other) is None
-        bound = SimpleNamespace(engine="devin", session_id="native-1", _archive_sid="kept")
+        bound = SimpleNamespace(engine="devin", session_id="native-1", archive_sid="kept")
         assert await archive_sid_of(root, bound) == "kept"
 
         (root / INDEX_NAME).write_bytes(b"not a SQLite database")

@@ -47,7 +47,7 @@ class BindingModels:
             or session.queue
             or session.goals.active is not None
             or source.state is not SessionState.READY
-            or getattr(source, "_turn", None) is not None
+            or getattr(source, "current_turn", None) is not None
             or self._prompts(session)
         ):
             raise AppError("本轮还在运行或仍有排队消息、目标任务；请先结束，再切换模型或 Fusion。")

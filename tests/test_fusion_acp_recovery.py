@@ -85,7 +85,7 @@ def test_missing_native_context_is_never_recreated_when_a_request_might_have_run
 
 def test_legacy_recovery_requires_exact_local_guard_failures_and_zero_checkpoint():
     good = SimpleNamespace(model=DEVIN, status="failed", error=OLD_GUARD_ERROR)
-    host = SimpleNamespace(saved=SimpleNamespace(turns=[good]), _turn=None)
+    host = SimpleNamespace(saved=SimpleNamespace(turns=[good]), current_turn=None)
     run = AcpRun(host)
     assert run._never_prompted({"upto": 0})
     assert not run._never_prompted({"upto": 1, "promptAttempted": False})

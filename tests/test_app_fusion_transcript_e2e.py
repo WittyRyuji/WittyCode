@@ -128,7 +128,7 @@ def test_fusion_activity_stays_above_opening_and_answer(tmp_path, monkeypatch, p
             turn = main.transcript.turns[-1]
             item = main.transcript.ensure_tool(turn, "late", "Read")
             main.transcript.finish_tool(turn, item, "4", status=ToolStatus.DONE)
-            main._changed()
+            main.changed()
             await rig.wait_text(GROUP + " .gtext", "36 步")
             await rig.wait_for(GROUP, 1)
             await rig.wait_for(GROUP + ' .gsum[aria-expanded="true"]', 1)

@@ -39,7 +39,7 @@ def test_native_source_rechecks_admission_before_the_internal_prompt(reason):
 
         async def settings(*, autonomy):
             nonlocal current
-            assert autonomy == "ask" and not getattr(source, "_switch_summary", False)
+            assert autonomy == "ask" and not getattr(source, "summarizing_switch", False)
             if reason == "unbound":
                 current = False
             else:

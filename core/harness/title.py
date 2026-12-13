@@ -93,7 +93,7 @@ def offer_unnamed(session, question, *, eligible):
 
 
 def prepare(controller, question, allowed):
-    turn, model = controller._live(), controller.running_model
+    turn, model = controller.live_turn(), controller.running_model
     if turn is None or controller.team.title.running or TITLE_ATTEMPT in controller.saved.origin:
         return
     try:
@@ -154,7 +154,7 @@ async def generate(
 
     def still_allowed() -> bool:
         return (
-            not controller._close_requested
+            not controller.close_requested
             and controller.active_team is fusion
             and controller.model == model
             and allowed()
@@ -174,7 +174,7 @@ async def generate(
         instructions=instructions,
         items=items,
         tools=[],
-        reasoning=controller._summary_effort(),
+        reasoning=controller.summary_effort(),
         shape=controller.manager.shape,
     )
     stream = seat_stream(controller, model, before_prompt=still_allowed, native=native_stream)
@@ -225,9 +225,7 @@ async def generate(
             if usage is not None:
                 if controller.active_team is not None:
                     controller.active_team.metrics.exclude_side_usage(tokens)
-                controller._add_usage(
-                    usage, measures_context=False, counts_speed=False, model=model
-                )
+                controller.add_usage(usage, measures_context=False, counts_speed=False, model=model)
             controller.saved.requests.append(
                 {
                     "kind": "title",
@@ -242,7 +240,7 @@ async def generate(
                 controller.saved.title = title
             if controller.checkpoints.now(title_only=True):
                 if controller.saved.title != before:
-                    controller._notify("fusion_title")
+                    controller.notify("fusion_title")
             else:
                 controller.saved.title = before
     return title if title and not session_title.is_default(title) else None

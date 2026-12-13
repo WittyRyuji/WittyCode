@@ -65,7 +65,7 @@ async def finish(engine: Any, cleanup: Coroutine[Any, Any, None]) -> None:
     """Run ``cleanup`` to its end, also when the question is cancelled again meanwhile (it then goes on as one of the
     engine's tasks); only the engine closing stops it early, and its process is going then anyway. Never raises but
     the question's own cancellation."""
-    task = engine._spawn(cleanup)
+    task = engine.spawn(cleanup)
     try:
         await asyncio.shield(task)
     except asyncio.CancelledError:

@@ -65,7 +65,7 @@ def wire_page(app: Any) -> None:
             and (read := getattr(app.engines.get(source.engine), "list_sessions", None)) is not None
         },
         own=getattr(app.chatgpt, "list_sessions", None),
-        has_api=app._has_api_models,
+        has_api=app.has_api_models,
         model=lambda engine, model: app.catalog.page_id(engine, model),
         include_devin=app.rows.include_native,
         cache=display.index.remember_rows,
@@ -127,7 +127,7 @@ def wire_page(app: Any) -> None:
         app.tabs,
         app.session.run_control,
         app.goal_execution,
-        find=app._conversation,
+        find=app.conversation,
         close=app.lifetime.close,
         prepare_expert=app.history_panel.prepare_expert,
         inspect=None if offline else app.saved_execution.inspect,
@@ -184,7 +184,7 @@ def wire_page(app: Any) -> None:
         app.grok.add_listener(lambda _: app.menu.schedule())
 
     def preview_scope(cid: str) -> PreviewScope:
-        conv = app._conversation(cid)
+        conv = app.conversation(cid)
         return PreviewScope(
             conv.project,
             lambda: not app.service_lifetime.closing and app.sessions.get(cid) is conv,

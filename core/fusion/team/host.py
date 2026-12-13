@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
+from core.fusion.catalog.identity import Identity
 from core.harness.attempt import RunHandle
 from core.harness.command_call import Call
 from core.harness.result import ExecutionFacts
@@ -50,6 +51,11 @@ class VisibleTurn(Protocol):
     def running(self) -> bool: ...
 
 
+class SessionOutputs(Protocol):
+    def put(self, text: str) -> str: ...
+    def read(self, reference: str) -> str: ...
+
+
 class TeamHost(Protocol):
     session_id: str
     project: Path
@@ -62,11 +68,13 @@ class TeamHost(Protocol):
     saved: Any
     checkpoints: Any
     transcript: Any
-    _fusion_parent: TeamHost | None
-    _close_requested: bool
-    _fusion_debate: dict[str, Any]
-    _outputs: Any
+    fusion_parent: TeamHost | None
+    close_requested: bool
+    fusion_identity: Identity | None
+    unsent_prompt: str
 
+    @property
+    def outputs(self) -> SessionOutputs: ...
     @property
     def active_team(self) -> Any: ...
     @property
@@ -76,13 +84,19 @@ class TeamHost(Protocol):
     @property
     def execution(self) -> RunHandle[None] | None: ...
     @property
-    def _turn(self) -> Any: ...
-    def _changed(self) -> None: ...
-    def _add_usage(
-        self, usage: Usage, *, measures_context: bool, counts_speed: bool, model: str
+    def current_turn(self) -> Any: ...
+    def changed(self) -> None: ...
+    def notify(self, kind: str) -> None: ...
+    def add_usage(
+        self,
+        usage: Usage,
+        *,
+        measures_context: bool = True,
+        counts_speed: bool = True,
+        model: str = "",
     ) -> None: ...
-    async def _ensure_tools(self) -> Any: ...
-    async def _ask_questions(self, call: Call, views: tuple[QuestionView, ...]) -> Any: ...
+    async def ensure_tools(self) -> Any: ...
+    async def ask_questions(self, call: Call, views: tuple[QuestionView, ...]) -> Any: ...
     def send_prompt(self, text: str, **options: Any) -> bool: ...
     def execution_facts(self, handle: RunHandle[None]) -> ExecutionFacts: ...
     async def close(self) -> None: ...

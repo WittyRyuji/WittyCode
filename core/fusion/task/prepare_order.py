@@ -61,7 +61,7 @@ def _formal(
         runtime,
         child.saved,
         child.execution_log_start,
-        child._tools.registry,
+        child.tools.registry,
         code=code,
         reason=reason,
         committed=facts.committed,
@@ -168,7 +168,7 @@ def publish_result(runtime, expert, outcome, finished):
     }[outcome]
     expert.finished_at = finished
     runtime.checkpoint()
-    runtime.parent._changed()
+    runtime.parent.changed()
 
 
 def check_for(task, model):
@@ -243,7 +243,7 @@ async def prepare_order(
             view.controller = shown
             await child.close()
         runtime.checkpoint()
-        parent._changed()
+        parent.changed()
 
     expert.display_name = (
         label if len(label) <= MAX_NAME_CHARS else label[: MAX_NAME_CHARS - 1] + "…"
@@ -270,17 +270,17 @@ async def prepare_order(
             reasoning=effort or "",
             speed=model if split_speed_model(model) else None,
             autonomy=parent.autonomy,
-            _fusion_identity=identity,
+            fusion_identity=identity,
             expert_usage=runtime.budget.record_expert_usage,
         )
     except BaseException as error:
         expert.status = "interrupted" if isinstance(error, asyncio.CancelledError) else "failed"
         expert.finished_at = time.time()
         runtime.checkpoint()
-        parent._changed()
+        parent.changed()
         raise
     view.controller = child
-    parent._changed()
+    parent.changed()
     spent = child.usage.total if child.usage is not None else 0
     if "generation" in task:
         child.saved.origin["fusionOrder"] = {
@@ -290,7 +290,7 @@ async def prepare_order(
             "spent": spent,
         }
     try:
-        packet = await task_packet(task, previous, identity.instructions, child._outputs)
+        packet = await task_packet(task, previous, identity.instructions, child.outputs)
     except BaseException:
         await release()
         raise

@@ -125,7 +125,7 @@ def test_economic_window_only_applies_to_known_direct_api_pricing(tmp_path, host
     engine.api = SimpleNamespace(
         spec=lambda _: SimpleNamespace(base_url="https://" + host, native=model)
     )
-    assert ctl._economic_window(1050000) == expected
+    assert ctl.economic_window(1050000) == expected
     watch = _Watch(ctl, SimpleNamespace(), None)
     assert watch._compact_at(1050000) == int(expected * 0.85)
 
@@ -215,7 +215,7 @@ def test_models_connections_and_profile_are_protected_even_at_full_access(tmp_pa
         engine = make_engine(tmp_path, None)
         ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol", autonomy="full")
         try:
-            tools = await ctl._ensure_tools()
+            tools = await ctl.ensure_tools()
             for name in ("models.json", "connections.json", "settings.json", "providers.json"):
                 target = engine.root.parent / name
                 assert (

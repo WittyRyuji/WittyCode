@@ -46,13 +46,13 @@ def test_factory_title_discards_result_if_credential_changes(monkeypatch, change
             ),
             model=model,
             saved=saved,
-            _close_requested=False,
+            close_requested=False,
             active_team=SimpleNamespace(),
             paused_team=None,
             history_ready=True,
-            _summary_effort=lambda: None,
+            summary_effort=lambda: None,
             checkpoints=SimpleNamespace(now=lambda **_: writes.append(saved.title) or True),
-            _notify=notices.append,
+            notify=notices.append,
         )
         initial = "fixture-" + "first"
         monkeypatch.setenv("FACTORY_API_KEY", initial)

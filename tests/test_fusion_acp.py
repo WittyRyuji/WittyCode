@@ -149,7 +149,7 @@ def test_acp_main_preserves_full_evidence_and_context_across_runner_changes(tmp_
             reference = next(
                 item["wc_output_ref"] for item in main.saved.items if item.get("wc_output_ref")
             )
-            retained = main._outputs.read(reference)
+            retained = main.outputs.read(reference)
             assert len(retained) > 40_000 and "row 0: " in retained and "row 200: " in retained
             assert (
                 "Call read_file again with offset=" in retained
@@ -171,12 +171,12 @@ def test_acp_main_preserves_full_evidence_and_context_across_runner_changes(tmp_
             assert any(item["session"] == native for item in main.saved.origin["fusionAcpHistory"])
             refreshed_native = main.saved.origin["fusionAcp"]["session"]
             assert (
-                main._outputs.read(reference) == retained and main.saved.turns[-1].status == "done"
+                main.outputs.read(reference) == retained and main.saved.turns[-1].status == "done"
             )
             saved = main.session_id
             await main.close()
             reopened = await main.manager.open_saved(tmp_path / "proj", saved)
-            assert reopened._outputs.read(reference) == retained
+            assert reopened.outputs.read(reference) == retained
             assert reopened.saved.origin["fusionAcp"]["session"] == refreshed_native
             assert any(
                 item["session"] == native for item in reopened.saved.origin["fusionAcpHistory"]

@@ -127,12 +127,12 @@ def test_a_new_all_worker_can_ask_main_write_and_use_its_own_recall_contract(tmp
             child = main.agents[agent].controller
             assert "Keep" in _output(child, "question")
             assert (main.project / "scope/delivery.txt").read_text() == "kept"
-            recall = child._context.history_recall
+            recall = child.tool_context.history_recall
             assert (
                 recall.enabled
                 and recall.controller is child
                 and recall.mirror is child.archive_mirror
             )
-            assert "recall_history" in {d["name"] for d in child._tools.declarations()}
+            assert "recall_history" in {d["name"] for d in child.tools.declarations()}
 
     asyncio.run(run())

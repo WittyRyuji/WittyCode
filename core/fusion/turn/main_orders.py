@@ -62,7 +62,7 @@ class MainOrders:
 
         def record_request(request, finished, seconds, failed) -> None:
             if finished is not None and finished.usage is not None:
-                parent._add_usage(
+                parent.add_usage(
                     finished.usage,
                     measures_context=False,
                     counts_speed=False,
@@ -152,7 +152,7 @@ class MainOrders:
             logging.getLogger(__name__).warning("Could not refresh work-order usage", exc_info=True)
             return
         if task_id is not None:
-            self._main._changed()
+            self._main.changed()
 
     def identity_versions(self) -> dict[str, int]:
         return {

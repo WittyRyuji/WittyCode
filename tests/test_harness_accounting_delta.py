@@ -93,14 +93,14 @@ def test_serial_compaction_still_counts_towards_turn_speed(tmp_path):
         engine = make_engine(tmp_path, None)
         ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
         try:
-            ctl._add_usage(Usage(input_tokens=100, output_tokens=20), measures_context=False)
-            ctl._add_usage(
+            ctl.add_usage(Usage(input_tokens=100, output_tokens=20), measures_context=False)
+            ctl.add_usage(
                 Usage(input_tokens=100, output_tokens=400),
                 measures_context=False,
                 counts_speed=False,
             )
-            ctl._add_usage(Usage(input_tokens=100, output_tokens=10))
-            assert ctl._output_so_far() == 30 and ctl.usage.output_tokens == 430
+            ctl.add_usage(Usage(input_tokens=100, output_tokens=10))
+            assert ctl.output_so_far() == 30 and ctl.usage.output_tokens == 430
             assert ctl.context.used == 110
         finally:
             await engine.close_all()

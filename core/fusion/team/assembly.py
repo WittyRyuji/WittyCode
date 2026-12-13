@@ -25,6 +25,7 @@ from collections.abc import Callable
 from functools import cached_property
 
 from core.fusion.team.agent_team import TeamSettings
+from core.fusion.discussion.debate import DebateResult
 from core.fusion.drive.drive_io import TeamDrive
 from core.fusion.drive.store import Drive, DriveError
 from core.fusion.team.expert import Expert, ExpertDirectory
@@ -63,6 +64,7 @@ class FusionTeam:
         self.parent = parent
         self._transcript_factory = transcript_factory
         self.registry = registry
+        self.debate_cache: tuple[str | None, dict[str, DebateResult]] = (None, {})
         self.owner = (
             owner
             if owner is not None
@@ -151,7 +153,7 @@ class FusionTeam:
 
     def _notice(self, text: str) -> None:
         self.parent.transcript.add_notice(text)
-        self.parent._changed()
+        self.parent.changed()
 
     def _capture(self) -> None:
         self.parent.saved.fusion = self.registry.to_json()
@@ -180,7 +182,7 @@ class FusionTeam:
                     ]
                 }
             )
-            answers = await self.parent._ask_questions(call, questions)
+            answers = await self.parent.ask_questions(call, questions)
             return bool(answers and answer_text(answers[0]) == _MAP_PROJECT)
 
         return ProjectMaps(
@@ -194,7 +196,7 @@ class FusionTeam:
     def maps_available(self) -> bool:
         return (
             self.parent.active_team is self
-            and not self.parent._close_requested
+            and not self.parent.close_requested
             and self.drive_io.enabled
             and self.gates.on("map")
             and bool(self.parent.project)

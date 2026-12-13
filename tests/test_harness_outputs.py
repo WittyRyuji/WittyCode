@@ -170,19 +170,19 @@ def test_long_result_survives_model_preview_and_reopening(tmp_path):
             ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
             from core.harness.command_call import Verdict
 
-            tools = await ctl._ensure_tools()
+            tools = await ctl.ensure_tools()
             tools.check = lambda call: Verdict("allow")
             ctl.send_prompt("Inspect demo output")
             await finish_turn(ctl)
             item = next(i for i in ctl.saved.items if i.get("type") == "function_call_output")
             ref = item["wc_output_ref"]
-            assert ctl._outputs.read(ref) == full and len(item["output"]) < len(full)
+            assert ctl.outputs.read(ref) == full and len(item["output"]) < len(full)
             assert "read_output" in item["output"]
             assert "wc_output_ref" not in str(fake.requests)
             sid = ctl.session_id
             await ctl.close()
             reopened = await engine.open_saved(tmp_path / "project", sid)
-            assert reopened._outputs.read(ref) == full
+            assert reopened.outputs.read(ref) == full
             assert any(
                 "MIDDLE EVIDENCE" in (tool.result or "")
                 for turn in reopened.transcript.turns
@@ -362,7 +362,7 @@ def test_retention_failure_does_not_repeat_a_completed_write(tmp_path, monkeypat
                 ui_input=dict,
             )
             ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
-            tools = await ctl._ensure_tools()
+            tools = await ctl.ensure_tools()
             tools.check = lambda call: Verdict("allow")
             original_put = OutputStore.put
 
@@ -425,7 +425,7 @@ def test_cancel_during_retention_keeps_the_completed_reference(tmp_path, monkeyp
                 result = next(
                     item for item in ctl.saved.items if item.get("type") == "function_call_output"
                 )
-                assert "EVIDENCE" in ctl._outputs.read(result["wc_output_ref"])
+                assert "EVIDENCE" in ctl.outputs.read(result["wc_output_ref"])
                 assert "read_output" in result["output"]
             finally:
                 release.set()

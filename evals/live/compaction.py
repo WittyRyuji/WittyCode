@@ -128,7 +128,7 @@ async def run(engine, project: Path) -> dict:
     if info is None or EFFORT not in tuple(info.efforts or ()) or not window:
         return {**row, "status": "skipped", "error": "Astra Low or its window is unavailable"}
     session = await engine.open_new(project, model=MODEL, reasoning=EFFORT)
-    tools = await session._ensure_tools()
+    tools = await session.ensure_tools()
     instructions = build_instructions(
         session.project, model=MODEL, level=session.autonomy, servers=tools.servers()
     )

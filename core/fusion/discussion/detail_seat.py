@@ -40,7 +40,7 @@ async def investigate(main, level, question, dependencies, *, queries=None):
     def unknown(reason):
         return {"question_id": qid, "status": "unknown", "facts": [], "unknown": [reason]}
 
-    team, turn = main.active_team, main._turn
+    team, turn = main.active_team, main.current_turn
     if level not in ("L2", "L3") or not team or not main.project:
         return unknown("No eligible investigation context")
     policy = team.registry.policy
@@ -78,14 +78,14 @@ async def investigate(main, level, question, dependencies, *, queries=None):
     def live():
         return (
             main.active_team is team
-            and main._turn is turn
-            and not main._close_requested
+            and main.current_turn is turn
+            and not main.close_requested
             and not getattr(turn, "stopping", False)
         )
 
     def charged(request, response, seconds, failed):
         if response and response.usage is not None:
-            main._add_usage(response.usage, measures_context=False, counts_speed=False, model=model)
+            main.add_usage(response.usage, measures_context=False, counts_speed=False, model=model)
         main.checkpoints.schedule()
 
     def correction(error):

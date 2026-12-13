@@ -160,7 +160,7 @@ async def archive_sid_of(root: Path, controller: Any) -> str | None:
     binding = getattr(getattr(controller, "archive_mirror", None), "binding", None)
     if binding is not None:
         return binding.archive.sid
-    sid = getattr(controller, "_archive_sid", None)
+    sid = getattr(controller, "archive_sid", None)
     if isinstance(sid, str) and sid:
         return sid
     origin = getattr(getattr(controller, "saved", None), "origin", None)
@@ -195,7 +195,7 @@ def adopt_archive(
             raise ArchiveError("Native handoff does not match the proposed session")
         archive = SessionArchive.open(meter.root, sid, meter=meter)
         archive.enter("devin", "devin", new.session_id, handoff=handoff.receipt)
-        new._archive, new._archive_sid = archive, sid
+        new.archive, new.archive_sid = archive, sid
         return
     if runtime_engine(new.engine) != OWN_ENGINE:
         return

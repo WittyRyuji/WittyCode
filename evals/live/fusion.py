@@ -526,7 +526,7 @@ async def run_group(
         if not host.send_prompt(text or prompt(group)):
             raise ValueError("The prompt was refused")
         async with asyncio.timeout(seconds):
-            while host.busy or host._turn is not None:
+            while host.busy or host.current_turn is not None:
                 if watchdog is not None:
                     watchdog()
                 decline_prompts(engine, declined)

@@ -203,7 +203,7 @@ def notices(controller: Any) -> list[str]:
 
 async def fixed_of(controller: Any) -> int:
     """What every request of ``controller`` holds besides the conversation: its instructions and its tools."""
-    tools = await controller._ensure_tools()
+    tools = await controller.ensure_tools()
     instructions = build_instructions(
         controller.project,
         model=controller.model,

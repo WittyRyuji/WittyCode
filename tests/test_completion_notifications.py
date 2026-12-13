@@ -45,13 +45,13 @@ def test_tools_and_completed_plan_substeps_remain_silent_until_the_final_answer(
             await core.call("session.send", {"id": cid, "text": "Read and summarize the file."})
             await until(lambda: len(plan.requests) == 3)
             for _ in range(3):
-                core.sessions[cid].controller._changed()
+                core.sessions[cid].controller.changed()
                 await asyncio.sleep(0)
             assert played(platform) == []
             plan.release("final-answer")
             await idle(core, cid)
             await until(lambda: played(platform) == ["complete"])
-            core.sessions[cid].controller._changed()
+            core.sessions[cid].controller.changed()
             await core.call("app.init")
             await asyncio.sleep(0)
             assert played(platform) == ["complete"]

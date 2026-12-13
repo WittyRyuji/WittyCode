@@ -29,12 +29,11 @@ def host(state=SessionState.READY):
         state=state,
         last_error="",
         transcript=Transcript(),
-        _close_task=None,
-        _close_requested=False,
+        close_requested=False,
         seen=seen,
     )
-    found._notify = lambda kind: seen.append(("notify", kind, found.state))
-    found._changed = lambda: seen.append(("changed",))
+    found.notify = lambda kind: seen.append(("notify", kind, found.state))
+    found.changed = lambda: seen.append(("changed",))
     return found
 
 
@@ -57,7 +56,7 @@ def test_close_runs_once_for_every_caller_and_orders_the_release_steps():
             life.close(run, first=lambda: runs.append("first")),
             life.close(run, first=lambda: runs.append("first")),
         )
-        assert runs == ["first", "run"] and session._close_requested
+        assert runs == ["first", "run"] and session.close_requested
         assert session.seen == [
             ("before", SessionState.READY),
             ("release", SessionState.CLOSED),
@@ -92,7 +91,7 @@ def test_reconnect_restores_once_and_a_failure_stays_dead_with_a_way_back(outcom
             if outcome == "cancelled":
                 raise asyncio.CancelledError
             if outcome == "closing":
-                session._close_requested = True
+                session.close_requested = True
 
         if outcome == "cancelled":
             with pytest.raises(asyncio.CancelledError):

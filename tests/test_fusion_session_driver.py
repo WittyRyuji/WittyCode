@@ -137,7 +137,7 @@ def test_work_order_accepts_and_commits_a_real_harness_attempt_through_the_ledge
                 main.manager,
                 main.project,
                 requested_model="gpt-6.1-sol",
-                _fusion_parent=main,
+                fusion_parent=main,
             )
             child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
             main.manager.owned.register(child)
@@ -284,7 +284,7 @@ def test_work_order_packets_use_exact_drive_keys_and_project_paths(
             ) -> PreparedOrder:
                 professor = "expert-" + task["paths"][0]
                 child = HarnessSession(
-                    main.manager, main.project, requested_model="gpt-6.1-sol", _fusion_parent=main
+                    main.manager, main.project, requested_model="gpt-6.1-sol", fusion_parent=main
                 )
                 child.saved.origin = {
                     "app": "fusion",
@@ -348,7 +348,7 @@ def test_work_order_packets_use_exact_drive_keys_and_project_paths(
                 prompt = str(fake.requests[-1]["input"])
                 match = re.search(r"o-[0-9a-f]{64}", prompt)
                 assert match is not None
-                evidence = json.loads(children[task]._outputs.read(match[0]))
+                evidence = json.loads(children[task].outputs.read(match[0]))
                 assert evidence == [{"id": record.id, "summary": "Scoped evidence"}]
             assert len(fake.requests) == len(set(wanted)) == 2
 
@@ -386,7 +386,7 @@ def test_resume_uses_a_real_checkpoint_and_keeps_both_results(tmp_path: Path) ->
                 main.manager,
                 main.project,
                 requested_model="gpt-6.1-sol",
-                _fusion_parent=main,
+                fusion_parent=main,
             )
             child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
             main.manager.owned.register(child)
@@ -474,7 +474,7 @@ def test_work_order_steps_bind_only_the_accepted_attempt(tmp_path: Path) -> None
             main.manager.settings.max_steps = 4
             professor = "inventory-expert"
             child = HarnessSession(
-                main.manager, main.project, requested_model="gpt-6.1-sol", _fusion_parent=main
+                main.manager, main.project, requested_model="gpt-6.1-sol", fusion_parent=main
             )
             child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
             main.manager.owned.register(child)

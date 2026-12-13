@@ -172,13 +172,132 @@ def components(graph: Mapping[str, set[str]]) -> list[tuple[str, ...]]:
     return sorted(result)
 
 
-def layers(texts: Mapping[str, str]) -> set[str]:
+def private_access(node: ast.AST) -> tuple[ast.expr, str] | None:
+    """Include writes and literal reflection; an arbitrary computed name needs runtime evidence."""
+    if isinstance(node, ast.Attribute):
+        receiver, name = node.value, node.attr
+    elif (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in {"getattr", "setattr", "hasattr", "delattr"}
+        and len(node.args) >= 2
+        and isinstance(node.args[1], ast.Constant)
+    ):
+        receiver, name = node.args[0], node.args[1].value
+    else:
+        return None
+    if isinstance(name, str) and name.startswith("_") and not name.startswith("__"):
+        return receiver, name
+    return None
+
+
+class PrivateAccesses(ast.NodeVisitor):
+    """Resolve imported owners. Leave untyped receivers visible for review, not guessed by spelling."""
+
+    def __init__(self, aliases: dict[str, str], classes: Mapping[str, set[str]]) -> None:
+        self.bindings = aliases.copy()
+        self.classes = classes
+        self.constructors = {
+            f"{alias}.{name}": path for alias, path in aliases.items() for name in classes[path]
+        }
+        self.accesses: list[tuple[int, str, str, str | None]] = []
+
+    def owner(self, expression: ast.expr) -> str | None:
+        if isinstance(expression, ast.Call):
+            name = ast.unparse(expression.func)
+            if (target := self.constructors.get(name)) and self.bindings.get(
+                name.rsplit(".", 1)[0]
+            ) == target:
+                return target
+        if isinstance(expression, ast.Name):
+            return self.bindings.get(expression.id)
+        if isinstance(expression, ast.Attribute):
+            name = ast.unparse(expression)
+            return self.bindings.get(name) or self.constructors.get(name)
+        return None
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        outer = self.bindings
+        self.bindings = outer.copy()
+        for item in node.body:
+            if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
+                if target := self.owner(item.annotation):
+                    self.bindings[f"self.{item.target.id}"] = target
+        self.generic_visit(node)
+        self.bindings = outer
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        for item in node.names:
+            alias = item.asname or item.name
+            target = self.bindings.get(alias)
+            if target and item.name in self.classes[target]:
+                self.constructors[alias] = target
+
+    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        outer = self.bindings
+        self.bindings = outer.copy()
+        args = node.args
+        for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs):
+            self.bindings.pop(arg.arg, None)
+            if arg.annotation is not None and (target := self.owner(arg.annotation)):
+                self.bindings[arg.arg] = target
+        self.generic_visit(node)
+        if node.name == "__init__":
+            outer.update(
+                (key, value) for key, value in self.bindings.items() if key.startswith("self.")
+            )
+        self.bindings = outer
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def bind(self, expression: ast.expr, target: str | None) -> None:
+        if isinstance(expression, ast.Name):
+            name = expression.id
+        elif (
+            isinstance(expression, ast.Attribute)
+            and isinstance(expression.value, ast.Name)
+            and expression.value.id == "self"
+        ):
+            name = f"self.{expression.attr}"
+        else:
+            return
+        self.bindings.pop(name, None)
+        if target:
+            self.bindings[name] = target
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        self.generic_visit(node)
+        target = self.owner(node.value)
+        for name in node.targets:
+            self.bind(name, target)
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        self.generic_visit(node)
+        target = self.owner(node.annotation)
+        if not target and node.value is not None:
+            target = self.owner(node.value)
+        self.bind(node.target, target)
+
+    def generic_visit(self, node: ast.AST) -> None:
+        if access := private_access(node):
+            receiver, name = access
+            label = ast.unparse(receiver)
+            if label not in ("self", "cls"):
+                self.accesses.append((node.lineno, label, name, self.owner(receiver)))
+        super().generic_visit(node)
+
+
+def layers(texts: Mapping[str, str], *, instances: list[str] | None = None) -> set[str]:
     """Return stable rule/source/target identities without line-number churn."""
 
     trees = {
         path: ast.parse(text, filename=path) for path, text in texts.items() if path.endswith(".py")
     }
     modules = {module_of(path): path for path in trees}
+    classes = {
+        path: {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
+        for path, tree in trees.items()
+    }
     graph: dict[str, set[str]] = defaultdict(set)
     result = set()
     for path, tree in trees.items():
@@ -188,17 +307,13 @@ def layers(texts: Mapping[str, str]) -> set[str]:
         for target in set(aliases.values()) - {path}:
             graph[path].add(target)
             result.update(f"{rule}|{path}|{target}" for rule in layer_rules(path, target))
-        for node in ast.walk(tree):
-            if (
-                not isinstance(node, ast.Attribute)
-                or not node.attr.startswith("_")
-                or node.attr.startswith("__")
-            ):
-                continue
-            receiver = ast.unparse(node.value)
-            target = aliases.get(receiver)
+        scan = PrivateAccesses(aliases, classes)
+        scan.visit(tree)
+        for line, receiver, name, target in scan.accesses:
             if target and PurePosixPath(path).parent != PurePosixPath(target).parent:
-                result.add(f"L6|{path}|{target}:{node.attr}")
+                result.add(f"L6|{path}|{target}:{name}")
+            elif target is None and instances is not None:
+                instances.append(f"{path}:{line} {receiver}.{name}")
         for node in ast.walk(tree):
             if not isinstance(node, ast.ImportFrom):
                 continue
@@ -289,7 +404,9 @@ def naming(texts: Mapping[str, str]) -> set[str]:
     return result
 
 
-def snapshot(root: Path, paths: list[str] | None = None) -> dict[str, list[str]]:
+def snapshot(
+    root: Path, paths: list[str] | None = None, *, instances: list[str] | None = None
+) -> dict[str, list[str]]:
     """Collect a deterministic snapshot of current migration debt."""
 
     paths = source_files(root) if paths is None else paths
@@ -301,7 +418,7 @@ def snapshot(root: Path, paths: list[str] | None = None) -> dict[str, list[str]]
         and path != "dev-tool/architecture/baseline.json"
     }
     return {
-        "layers": sorted(layers(texts)),
+        "layers": sorted(layers(texts, instances=instances)),
         "residue": sorted(residue(texts, paths)),
         "naming": sorted(naming(texts)),
     }
@@ -333,6 +450,9 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--package", action="store_true")
     parser.add_argument("--strict", action="store_true")
+    parser.add_argument(
+        "--instances", action="store_true", help="List unresolved private receivers for L6 review"
+    )
     args = parser.parse_args()
     paths = None
     if args.package:
@@ -342,7 +462,10 @@ def main() -> int:
             for p in (args.root / name).rglob("*")
             if p.is_file() and p.suffix in (".py", ".ts")
         )
-    current = snapshot(args.root, paths)
+    instances = [] if args.instances else None
+    current = snapshot(args.root, paths, instances=instances)
+    for access in instances or ():
+        print(access)
     baseline = (
         {} if args.strict else json.loads((HERE / "baseline.json").read_text(encoding="utf-8"))
     )

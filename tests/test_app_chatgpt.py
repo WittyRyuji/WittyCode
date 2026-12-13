@@ -610,7 +610,9 @@ def test_the_speed_of_the_last_turn_is_in_the_session_and_comes_back_from_the_ca
             assert meta(events, cid).get("speed") is None, "nothing measured yet"
             controller = core.sessions[cid].controller
             await core.call("session.send", {"id": cid, "text": "write"})
-            await until(lambda: controller.state is SessionState.READY and controller._turn is None)
+            await until(
+                lambda: controller.state is SessionState.READY and controller.current_turn is None
+            )
             await until(lambda: (meta(events, cid).get("speed") or {}).get("tokens") == 120)
             speed = meta(events, cid)["speed"]
             assert speed["tps"] > 0 and 0.8 <= speed["first"] < 5 and speed["seconds"] >= 0.8
@@ -661,7 +663,8 @@ def test_the_total_goes_on_across_a_restart_and_nothing_is_counted_twice(tmp_pat
             for text in ("a", "b"):
                 await core.call("session.send", {"id": cid, "text": text})
                 await until(
-                    lambda: controller.state is SessionState.READY and controller._turn is None
+                    lambda: controller.state is SessionState.READY
+                    and controller.current_turn is None
                 )
             await until(lambda: (meta(events, cid).get("usage") or {}).get("input") == 1200)
             total = meta(events, cid)["usage"]
@@ -764,7 +767,7 @@ def test_the_shared_memory_reaches_a_chatgpt_plan_conversation_when_the_engine_i
             controller = core.sessions[cid].controller
             await until(
                 lambda: controller.state is SessionState.READY
-                and controller._turn is None
+                and controller.current_turn is None
                 and answer_of(events, cid) == "noted"
             )
             (note,) = memory.store.entries(project=None)

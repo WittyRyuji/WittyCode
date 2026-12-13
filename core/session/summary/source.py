@@ -52,13 +52,13 @@ async def compact_turn(
 
     ``manual``: the user asked for it (``start_compaction``): the whole conversation becomes the summary, and a summary
     that cannot be written raises instead of being replaced by the digest."""
-    if source._turn is not owner:
+    if source.current_turn is not owner:
         return False
     model = source.running_model
     window = source.context_window(model)
-    if not for_switch and source._tools is not None and source.saved.prompt.get("current"):
+    if not for_switch and source.tools is not None and source.saved.prompt.get("current"):
         fixed = compact.fixed_tokens(
-            source.saved.prompt["current"], source._tools.declarations(), source.manager.shape
+            source.saved.prompt["current"], source.tools.declarations(), source.manager.shape
         )
     # (refused although the estimate said it fits: aim well below what was refused; no window known: below the estimate)
     target = (
@@ -68,13 +68,13 @@ async def compact_turn(
         target = window or MANUAL_WINDOW
     if for_switch and switch_window:
         target = min(target, switch_window)
-    target = source._economic_window(target) or target
+    target = source.economic_window(target) or target
     source.transcript.set_working_state("compacting_conversation")
-    source._changed()
+    source.changed()
     prefix = None
     if (
         not for_switch
-        and source._tools is not None
+        and source.tools is not None
         and source.saved.prompt.get("instructions")
         and not model.startswith(("api:", *GUARDED))
     ):
@@ -82,20 +82,20 @@ async def compact_turn(
             model=model,
             instructions=source.saved.prompt["instructions"],
             items=[],
-            tools=source._tools.declarations(),
+            tools=source.tools.declarations(),
             reasoning=(source.slot.reasoning if source.slot.model else source.reasoning) or None,
             shape=source.manager.shape,
             conversation=source.session_id,
         )
 
     def used(usage: Usage) -> None:
-        if source._turn is owner:
-            source._add_usage(usage, measures_context=False)
+        if source.current_turn is owner:
+            source.add_usage(usage, measures_context=False)
 
-    fusion = source.active_team or getattr(source._fusion_parent, "active_team", None)
+    fusion = source.active_team or getattr(source.fusion_parent, "active_team", None)
     continuity = (
         fusion.packet.context_snapshot(
-            expert_id=source.session_id if source._fusion_parent is not None else ""
+            expert_id=source.session_id if source.fusion_parent is not None else ""
         )
         if fusion is not None
         else ""
@@ -108,7 +108,7 @@ async def compact_turn(
     def requested(
         request: dict[str, Any], response: Finished | None, seconds: float, failed: bool
     ) -> None:
-        if source._turn is owner:
+        if source.current_turn is owner:
             execution = source.execution
             if execution is not None and not execution.done():
                 usage = response.usage if response is not None else None
@@ -117,7 +117,7 @@ async def compact_turn(
                 fusion.metrics.summary_request(
                     source.session_id, response is not None and response.usage is not None
                 )
-            entry = source._trace.record(request, response, seconds, failed)
+            entry = source.request_trace.record(request, response, seconds, failed)
             entry["kind"] = "summary"
             source.saved.requests.append(entry)
             del source.saved.requests[:-MAX_RECORDS]
@@ -129,7 +129,7 @@ async def compact_turn(
 
     def thinking():
         source.transcript.set_working_state("thinking")
-        source._changed()
+        source.changed()
 
     info = source.manager.model_info(model)
     name = info.display_name if info is not None else model
@@ -138,7 +138,7 @@ async def compact_turn(
         history,
         mirror=source.archive_mirror,
         writer=source.checkpoints,
-        current=lambda: source._turn is owner,
+        current=lambda: source.current_turn is owner,
         thinking=thinking,
         model=model,
         stream=stream,
@@ -153,20 +153,20 @@ async def compact_turn(
         prefix=prefix,
         on_usage=used,
         on_request=requested,
-        output_reader=lambda ref: asyncio.to_thread(source._outputs.read, ref),
+        output_reader=lambda ref: asyncio.to_thread(source.outputs.read, ref),
         too_big=lambda result: too_big(name, window, result, estimate, fixed, overflow),
     )
     if result is None:
         return False
-    fusion = source.active_team or getattr(source._fusion_parent, "active_team", None)
+    fusion = source.active_team or getattr(source.fusion_parent, "active_team", None)
     if fusion is not None:
         fusion.metrics.compaction(source.session_id)
-    source._publish_context(replace(source.context, used=None, compacted=True))
+    source.publish_context(replace(source.context, used=None, compacted=True))
     notice = (
         "已为模型切换压缩上下文；完整历史和执行证据仍保留。"
         if for_switch
         else compaction_notice(
-            name, source._economic_window(window), result, window, overflow, manual
+            name, source.economic_window(window), result, window, overflow, manual
         )
     )
     source.transcript.add_notice(notice)
@@ -179,5 +179,5 @@ async def compact_turn(
     )
     if not for_switch:
         source.checkpoints.schedule()
-    source._changed()
+    source.changed()
     return True

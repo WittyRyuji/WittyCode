@@ -136,7 +136,7 @@ def test_local_preparation_failure_does_not_create_an_archive_after_close_or_res
                 patch.setattr(type(controller), "send_prompt", lambda *args: False)
                 with pytest.raises(AppError, match="没有就绪"):
                     await core.call("session.send", {"id": cid, "text": "not queued"})
-            monkeypatch.setattr(type(controller), "_ensure_tools", unavailable)
+            monkeypatch.setattr(type(controller), "ensure_tools", unavailable)
             await core.call("session.send", {"id": cid, "text": "cannot start"})
             await idle(core, cid)
             await until(lambda: events.last("restore")["text"] == "cannot start")

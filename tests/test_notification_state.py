@@ -113,9 +113,9 @@ def test_transient_substep_prompts_do_not_ring_while_the_published_dot_keeps_run
                     (QuestionView(1, "Layout", "Which layout?", ("Compact", "Wide"), False),),
                 )
                 assert prompt is not None
-                controller._changed()
+                controller.changed()
                 controller.transcript.answer_question(prompt.id, ["Compact"])
-                controller._changed()
+                controller.changed()
                 core.updates.flush(conv)
                 assert sessions_of(events)[cid]["mark"] == "running"
                 assert platform.played_sounds == [], (
@@ -152,7 +152,7 @@ def test_a_published_question_and_final_completion_are_each_notified_once_despit
             assert sessions_of(events)[cid]["mark"] == "attention"
             for _ in range(3):
                 await core.call("app.init")
-                controller._changed()
+                controller.changed()
                 core.updates.flush(conv)
             assert [Path(path).stem for path in platform.played_sounds] == ["question"]
             assert controller.answer_question(prompt.id, ["Compact"])
@@ -164,7 +164,7 @@ def test_a_published_question_and_final_completion_are_each_notified_once_despit
             await until(lambda: len(platform.played_sounds) == 2)
             for _ in range(3):
                 await core.call("app.init")
-                controller._changed()
+                controller.changed()
                 core.updates.flush(conv)
             assert [Path(path).stem for path in platform.played_sounds] == ["question", "complete"]
             assert sessions_of(events)[cid]["mark"] == "ready"

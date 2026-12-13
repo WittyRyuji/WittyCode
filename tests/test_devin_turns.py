@@ -653,7 +653,7 @@ def test_reserved_steer_keeps_the_turn_alive_before_its_task_starts(tmp_path):
         harness = make_engine(tmp_path)
         controller = await opened(harness, tmp_path)
         release = asyncio.Event()
-        spawn = controller._spawn
+        spawn = controller.spawn
 
         def delayed(request):
             async def deliver():
@@ -663,11 +663,11 @@ def test_reserved_steer_keeps_the_turn_alive_before_its_task_starts(tmp_path):
             return spawn(deliver())
 
         assert controller.send_prompt("first reserved prompt")
-        controller._spawn = delayed
+        controller.spawn = delayed
         try:
             assert (await controller.steer("reserved follow-up")).ok
         finally:
-            controller._spawn = spawn
+            controller.spawn = spawn
         turn = controller.transcript.turns[-1]
         await until(lambda: controller.prompt_turn.pending == 1)
         assert controller.state is SessionState.RUNNING
@@ -687,7 +687,7 @@ def test_late_unsent_steer_returns_its_input_without_settling_the_new_turn(tmp_p
         harness = make_engine(tmp_path)
         controller = await opened(harness, tmp_path)
         release = asyncio.Event()
-        spawn = controller._spawn
+        spawn = controller.spawn
         delayed_task = None
 
         def delayed(request):
@@ -701,11 +701,11 @@ def test_late_unsent_steer_returns_its_input_without_settling_the_new_turn(tmp_p
             return delayed_task
 
         assert controller.send_prompt("first reserved prompt")
-        controller._spawn = delayed
+        controller.spawn = delayed
         try:
             assert (await controller.steer("unsent old follow-up")).ok
         finally:
-            controller._spawn = spawn
+            controller.spawn = spawn
         await until(lambda: controller.prompt_turn.pending == 1)
         previous, turn = controller.prompt_turn, controller._turn
         controller.transcript.abort_turn("Stopped before the follow-up was sent.")

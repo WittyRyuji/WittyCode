@@ -80,7 +80,7 @@ def bind_main(main, protocol) -> TurnOperations:
     runtime = main.active_team
     operations = TurnOperations()
     flow = None
-    if main._fusion_identity is None and runtime.gates.on("v3"):
+    if main.fusion_identity is None and runtime.gates.on("v3"):
         from core.fusion.discussion.detail_dispatch import GET_DETAIL_DECLARATION
         from core.fusion.turn.flow import TurnFlow
 
@@ -121,7 +121,7 @@ def bind_main(main, protocol) -> TurnOperations:
     operations.guard = (
         flow.guard
         if flow
-        else partial(intent_guard, lambda: runtime.declarations.state(main._turn))
+        else partial(intent_guard, lambda: runtime.declarations.state(main.current_turn))
     )
 
     if runtime.drive_io.enabled:
@@ -141,7 +141,7 @@ def bind_main(main, protocol) -> TurnOperations:
         operations.add(tools.READ_MAP_DECLARATION, arguments(maps.read))
         operations.add(tools.CHOOSE_MAP_DECLARATION, maps.choose, allow_plan=False)
         operations.add(tools.UPDATE_MAP_DECLARATION, arguments(maps.update), allow_plan=False)
-    if main._fusion_identity is None and runtime.gates.on("v3"):
+    if main.fusion_identity is None and runtime.gates.on("v3"):
 
         async def declare(call):
             values, problem = debate_bridge.parse_topic(call.args)

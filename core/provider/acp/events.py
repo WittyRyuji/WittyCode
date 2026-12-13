@@ -50,7 +50,7 @@ class AcpEvents:
     def _publish_context(self, state: ContextState) -> None:
         if state != self.context:
             self.context = state
-            self._notify("context")
+            self.notify("context")
 
     def _on_notification(self, method: str, params: Mapping[str, Any]) -> None:
         replay = self._replay
@@ -107,10 +107,10 @@ class AcpEvents:
                 self.delivery.keep_possible_delivery()
                 if self.execution is not None and kind == "agent_message":
                     self.execution.emit("text_done", (update["messageId"], text))
-                self._changed()
+                self.changed()
         elif kind == "notice":
             self.transcript.add_notice(items.notice_text(update))
-            self._changed()
+            self.changed()
         elif kind == "agent_message_chunk":
             self._on_words("text", update)
         elif kind == "agent_thought_chunk":
@@ -122,12 +122,12 @@ class AcpEvents:
         elif kind == "plan":
             turn = self._live()
             if turn is not None and self.transcript.set_plan(turn, update.get("entries")):
-                self._changed()
+                self.changed()
         elif kind == "session_info_update":
             title = _text(update.get("title")).strip()
             if title and title != self.transcript.title:
                 self.transcript.title = title
-                self._changed()
+                self.changed()
         elif kind == "usage_update":
             self._on_usage(update)
         elif kind == "config_option_update":
@@ -135,14 +135,14 @@ class AcpEvents:
             self._learn(update.get("configOptions"))
             if (self.selection.model, self.reasoning, self.autonomy, self.selection.mode) != before:
                 self.transcript.model = self.selection.model or self.transcript.model
-                self._changed()
-                self._notify("settings")
+                self.changed()
+                self.notify("settings")
         elif kind == "current_mode_update":
             before = (self.autonomy, self.selection.mode)
             self.selection.observe_mode(update.get("currentModeId"))
             if (self.autonomy, self.selection.mode) != before:
-                self._changed()
-                self._notify("settings")
+                self.changed()
+                self.notify("settings")
 
     def _switch(self, turn: Turn, to: str) -> None:
         """What the turn writes next is of another kind than the last: the last block is complete."""
@@ -173,7 +173,7 @@ class AcpEvents:
         else:
             self.transcript.append_thinking(turn, key, 0, text)
             self.transcript.set_working_state("thinking")
-        self._changed()
+        self.changed()
 
     def _on_thinking_complete(self, params: Mapping[str, Any]) -> None:
         turn = self._live()
@@ -189,7 +189,7 @@ class AcpEvents:
             turn, f"{self.engine}-thinking-{self._blocks}", 0, duration=duration
         )
         self._block = ""
-        self._changed()
+        self.changed()
 
     def _prompting(self, turn: Turn, call_id: str) -> bool:
         return any(
@@ -218,7 +218,7 @@ class AcpEvents:
         elif not self._prompting(turn, call_id):
             self.transcript.tool_running(turn, tool)
         self.transcript.set_working_state("executing_tool")
-        self._changed()
+        self.changed()
 
     def _on_tool_update(self, update: Mapping[str, Any]) -> None:
         turn, call_id = self._live(), _text(update.get("toolCallId"))
@@ -255,7 +255,7 @@ class AcpEvents:
             self.transcript.set_working_state("thinking")
         elif update.get("status") == "in_progress" and not self._prompting(turn, call_id):
             self.transcript.tool_running(turn, tool)
-        self._changed()
+        self.changed()
 
     def _on_usage(self, update: Mapping[str, Any]) -> None:
         if items.wire_present(update, self.profile.extensions.subagent):
@@ -275,7 +275,7 @@ class AcpEvents:
                 compacted=False,
             )
         )
-        self._changed()
+        self.changed()
 
     def _on_stats(self, params: Mapping[str, Any]) -> None:
         message_id = _text(items.wire_value(params, self.profile.extensions.stats_message))
@@ -295,4 +295,4 @@ class AcpEvents:
             self._turn_usage[message_id] = tokens
             if self._turn is not None and self._usage_model and message_id not in self._turn_models:
                 self._turn_models[message_id] = self._usage_model
-            self._changed()
+            self.changed()

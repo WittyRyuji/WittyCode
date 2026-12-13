@@ -158,7 +158,7 @@ def test_disconnect_settles_unsent_and_waiting_inputs_once_in_order_only_for_the
     session.queue, session.switching = MessageQueue(session.cid), False
     session.preparation = SimpleNamespace(task=None)
     turn = Turn("t1", status=TurnStatus.FAILED)
-    source.state, source.transcript, source._unsent_prompt = (
+    source.state, source.transcript, source.unsent_prompt = (
         SessionState.DEAD,
         SimpleNamespace(turns=[turn]),
         turn.id,

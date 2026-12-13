@@ -332,13 +332,13 @@ def test_a_turn_that_failed_or_was_restored_is_not_asked_about(
             core, events, cid, _ = await started(tmp_path, fake)
             if startup_delay:
                 controller = core.sessions[cid].controller
-                ensure_tools = controller._ensure_tools
+                ensure_tools = controller.ensure_tools
 
                 async def slow_tools():
                     await asyncio.sleep(startup_delay)
                     return await ensure_tools()
 
-                monkeypatch.setattr(controller, "_ensure_tools", slow_tools)
+                monkeypatch.setattr(controller, "ensure_tools", slow_tools)
             try:
                 await talk(core, events, cid, "好")
                 await asyncio.sleep(0.3)

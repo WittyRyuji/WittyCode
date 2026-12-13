@@ -51,7 +51,7 @@ def test_a_stopped_turn_still_closes_its_record(tmp_path):
                 assert main.send_prompt("Inspect")
                 await until(lambda: len(fake.requests) == 1)
                 await main.interrupt()
-                await until(lambda: main._turn is None)
+                await until(lambda: main.current_turn is None)
                 (task,) = _tasks(main)
                 assert (
                     task["main"]["runs"] == 1

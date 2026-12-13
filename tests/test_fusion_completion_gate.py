@@ -23,7 +23,7 @@ def test_complex_settlement_needs_exact_read_and_current_versioned_write(tmp_pat
         (tmp_path / "design.txt").write_text("inventory = 4", encoding="utf-8")
         turn = SimpleNamespace(id=api.user_turn)
         team = SimpleNamespace(declarations=SimpleNamespace(state=lambda t: {"intent": "execute"}))
-        flow = TurnFlow(SimpleNamespace(active_team=team, _turn=turn), api)
+        flow = TurnFlow(SimpleNamespace(active_team=team, current_turn=turn), api)
         code, plan = await api.plan_init("Report", proposal(5))
         assert code == 0 and plan["complexity"]["complex"]
         flow.accepted(SimpleNamespace(name="plan_init", args={}), [code, plan])

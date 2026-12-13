@@ -196,7 +196,6 @@ def prepend(transcript: Transcript, turns: list[tr.Turn], namespace: str) -> Non
                     dataclasses.replace(a, id=prefix + a.id) if not a.id.startswith(prefix) else a
                     for a in block.attachments
                 )
-                for attachment in block.attachments:
-                    transcript._attachments[attachment.id] = attachment
+                transcript.index_attachments(block.attachments)
     transcript.turns[:0] = turns
     transcript.version += 1

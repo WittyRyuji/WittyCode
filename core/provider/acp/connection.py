@@ -135,7 +135,7 @@ class SessionManager(Protocol):
     def model_window(self, model: str) -> int | None: ...
     def memory_servers(self, controller: Any) -> list[dict[str, Any]]: ...
     def scratch(self) -> str: ...
-    def _spawn(self, coroutine: Any) -> asyncio.Task[Any]: ...
+    def spawn(self, coroutine: Any) -> asyncio.Task[Any]: ...
     def notify_session(self, controller: Any, kind: str) -> None: ...
     def _forget(self, controller: Any) -> None: ...
     def set_new_draft(self, session_id: str, draft: bool) -> None: ...
@@ -193,7 +193,7 @@ class NativeLifecycle:
 
     async def restore(self, *, show_history: bool = False) -> None:
         host = self.host
-        if host._close_requested:
+        if host.close_requested:
             raise ACPError("acp.connection.closed", backend=host.profile.source.id, sent="no")
         kept = replace(host.selection)
         async with host.manager.keep_connection():
@@ -211,7 +211,7 @@ class NativeLifecycle:
                     # The saved session never loaded before: its native selection is authoritative.
                     kept = replace(host.selection)
                 await kept.restore(client, host.session_id, loaded.get("configOptions"))
-                if not client.running or host._close_requested:
+                if not client.running or host.close_requested:
                     raise ACPError(
                         "acp.connection.failed", backend=host.profile.source.id, sent="no"
                     )
@@ -242,7 +242,7 @@ class NativeLifecycle:
         host = self.host
         host.state = SessionState.OPENING
         host._opening = asyncio.get_running_loop().create_future()
-        host._notify("state")
+        host.notify("state")
         try:
             await opening
         finally:
@@ -275,21 +275,21 @@ class NativeLifecycle:
         except asyncio.CancelledError:
             raise
         except Exception as error:
-            if host._close_requested:
+            if host.close_requested:
                 if client is not None and session_id:
                     await close_native(client, session_id)
                 return
             host.state = SessionState.CLOSED
             host.last_error = host.describe_error(error)
             host.transcript.add_error(host.last_error)
-            host._notify("state")
+            host.notify("state")
             return
-        if host._close_requested:
+        if host.close_requested:
             await close_native(client, session_id)
             return
         host.refresh_context()
         host.state = SessionState.READY
-        host._notify("state")
+        host.notify("state")
 
     async def resume_saved(self) -> None:
         host = self.host
@@ -300,18 +300,18 @@ class NativeLifecycle:
         except asyncio.CancelledError:
             raise
         except Exception as error:
-            if not host._close_requested:
+            if not host.close_requested:
                 self.give_up(host.describe_error(error))
             return
         result = await self.load(client, show=True)
         if result is None:
             return
-        if host._close_requested:
+        if host.close_requested:
             if host.session_id:
                 await close_native(client, host.session_id)
             return
         host.state = SessionState.READY
-        host._notify("state")
+        host.notify("state")
 
     async def load(
         self, client: Any, *, show: bool, strict: bool = False
@@ -340,7 +340,7 @@ class NativeLifecycle:
         except Exception as error:
             if strict:
                 raise
-            if not host._close_requested:
+            if not host.close_requested:
                 self.give_up(host.describe_error(error))
             return None
         finally:
@@ -368,7 +368,7 @@ class NativeLifecycle:
                     )
                 )
         host.refresh_context()
-        host._changed()
+        host.changed()
         return result
 
     def give_up(self, message: str) -> None:
@@ -377,7 +377,7 @@ class NativeLifecycle:
     def abandon(self, error: BaseException) -> None:
         """Opening raised before a session existed (e.g. no Devin CLI): there is nothing to close."""
         host = self.host
-        host._close_requested = True
+        host.close_requested = True
 
         def forget() -> None:
             host.manager.endpoints.detach(host)
@@ -428,7 +428,7 @@ class NativeLifecycle:
         """The ``devin acp`` process is gone: DEAD, with a way back (``reconnect``)."""
         host = self.host
         if (
-            host._close_requested
+            host.close_requested
             or host.transport.parked
             or host.state in (SessionState.CLOSED, SessionState.DEAD)
         ):
@@ -475,7 +475,7 @@ class NativeLifecycle:
                 )
         except ACPError as error:
             host.transcript.add_notice(f"设置更新失败：{host.describe_error(error)}")
-            host._changed()
+            host.changed()
             return False
         finally:
             host.transport.arm_idle()
@@ -503,13 +503,13 @@ class NativeLifecycle:
             )
         except ValueError as error:
             host.transcript.add_notice(f"设置更新失败：{error}")
-            host._changed()
+            host.changed()
             return False
         except ACPProcessError as error:
             self.lost(error)
             return False
-        host._changed()
-        host._notify("settings")
+        host.changed()
+        host.notify("settings")
         host.refresh_context()
         return True
 
@@ -701,7 +701,7 @@ class AcpProcess:
                 controller._connection_lost(error)
         if client is not None:
             self._retired.append(client)
-            self._spawn(client.close())  # releases the dead process's pipes and tasks
+            self.spawn(client.close())  # releases the dead process's pipes and tasks
 
     async def close_processes(self) -> None:
         """Drain engine background work, then reap active and retired transports."""

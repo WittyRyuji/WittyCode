@@ -103,7 +103,7 @@ class Desktop:
     def busy(self) -> list[SessionTab]:
         return self.session.busy()
 
-    def _conversation(self, cid: str) -> SessionTab:
+    def conversation(self, cid: str) -> SessionTab:
         conv = self.sessions.get(cid)
         if conv is None:
             raise AppError("这个会话已经关闭。")
@@ -123,7 +123,7 @@ class Desktop:
         for folder in self.workspace.projects:
             self.service_lifetime.spawn(self.listings.reload(folder), quiet=True)
 
-    def _has_api_models(self) -> bool:
+    def has_api_models(self) -> bool:
         """Whether the model list holds a model of an API provider: it runs in the same engine as the ChatGPT plan's models, so
         that engine's saved conversations are listed for it even when the plan is switched off."""
         return self.catalog is not None and any(
@@ -387,7 +387,7 @@ def assemble_desktop(
             ConnectorStore(root),
             SkillMarketplace(connections),
             hooks,
-            session_project=lambda cid: core._conversation(cid).project,
+            session_project=lambda cid: core.conversation(cid).project,
         ),
         history=history,
         display=display,

@@ -33,15 +33,15 @@ def _nothing() -> None:
 class HandleLifecycle:
     def __init__(self, host: Any) -> None:
         self.host = host
+        self._close_task: asyncio.Future[None] | None = None
 
     async def close(self, run: Callable[[], Awaitable[None]], *, first: Step = _nothing) -> None:
         """Close once: later callers wait for the same close; ``first`` runs before it is scheduled."""
-        host = self.host
-        if host._close_task is None:
-            host._close_requested = True
+        if self._close_task is None:
+            self.host.close_requested = True
             first()
-            host._close_task = asyncio.ensure_future(run())
-        await asyncio.shield(host._close_task)
+            self._close_task = asyncio.ensure_future(run())
+        await asyncio.shield(self._close_task)
 
     def closed(
         self, *, before: Step = _nothing, release: Step = _nothing, after: Step = _nothing
@@ -52,7 +52,7 @@ class HandleLifecycle:
         before()
         host.state = SessionState.CLOSED
         release()
-        host._notify("state")
+        host.notify("state")
         after()
 
     def abandoned(
@@ -74,8 +74,8 @@ class HandleLifecycle:
         host.state = SessionState.DEAD
         host.last_error = message
         host.transcript.add_error(message, recoverable=True)
-        host._notify("state")
-        host._changed()
+        host.notify("state")
+        host.changed()
 
     def lost(self, error_text: str, turn: Any, *, end_turn: Callable[[Any], None]) -> None:
         """The connection is gone: fail the turn it was running (or note it) and offer reconnecting."""
@@ -89,8 +89,8 @@ class HandleLifecycle:
             host.transcript.add_error(message, recoverable=True)
         if turn is not None:
             end_turn(turn)
-        host._notify("state")
-        host._changed()
+        host.notify("state")
+        host.changed()
 
     async def reconnect(
         self,
@@ -100,31 +100,31 @@ class HandleLifecycle:
     ) -> None:
         """``DEAD`` back to ``READY``. Without ``restore`` there is no process to start again."""
         host = self.host
-        if host.state is not SessionState.DEAD or host._close_requested:
+        if host.state is not SessionState.DEAD or host.close_requested:
             return
         if restore is None:
             host.state = SessionState.READY
-            host._notify("state")
-            host._changed()
+            host.notify("state")
+            host.changed()
             return
         host.transcript.resolve_recoverable_errors()
         host.transcript.add_notice("正在重新连接…")
         host.state = SessionState.OPENING
-        host._notify("state")
-        host._changed()
+        host.notify("state")
+        host.changed()
         try:
             await restore()
         except asyncio.CancelledError:
-            if not host._close_requested:
+            if not host.close_requested:
                 self.give_up("已取消重新连接。")
             raise
         except Exception as error:
-            if not host._close_requested:
+            if not host.close_requested:
                 self.give_up(f"重新连接失败：{describe(error)}")
             return
-        if host._close_requested:
+        if host.close_requested:
             return
         host.state = SessionState.READY
         host.transcript.add_notice("已重新连接，可以继续对话。")
-        host._notify("state")
-        host._changed()
+        host.notify("state")
+        host.changed()

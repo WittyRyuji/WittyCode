@@ -126,7 +126,7 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
         await core.handoff.change(conv, "devin:swe-2-high")
         devin = conv.controller
         assert devin is not gpt_first and devin.engine == "devin"
-        assert devin._archive_sid == sid and devin._archive.sid == sid, (
+        assert devin.archive_sid == sid and devin.archive.sid == sid, (
             "the same sid follows into the Devin segment"
         )
         manifest = manifest_of(tmp_path, sid)
@@ -137,8 +137,8 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
         ), "the Devin segment binds the native id its endpoint actually returned"
 
         # A reopened native controller has only the native id, not its in-memory archive binding.
-        devin._archive = None
-        devin._archive_sid = None
+        devin.archive = None
+        devin.archive_sid = None
         (archive_root(tmp_path) / archive_io.INDEX_NAME).unlink()
         await core.handoff.change(conv, "chatgpt:gpt-6-luna")
         gpt_second = conv.controller
@@ -151,7 +151,7 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
             and gpt_second.archive_mirror.binding.archive.sid == sid
         )
         assert not gpt_second.archive_mirror.pending
-        assert gpt_second._outputs.root == archive_root(tmp_path) / sid / "output", (
+        assert gpt_second.outputs.root == archive_root(tmp_path) / sid / "output", (
             "one output store per logical session"
         )
 
@@ -198,7 +198,7 @@ def test_closing_during_native_archive_lookup_cannot_open_a_replacement(
             cid = await new_session(core, events, tmp_path / "proj")
             conv = core.sessions[cid]
             await core.handoff.change(conv, "devin:swe-2-high")
-            assert conv.controller.engine == "devin" and not conv.controller._archive_sid
+            assert conv.controller.engine == "devin" and not conv.controller.archive_sid
             existing = {id(ctl) for ctl in engine.controllers}
             switch = asyncio.create_task(core.handoff.change(conv, "chatgpt:gpt-6-luna"))
             try:

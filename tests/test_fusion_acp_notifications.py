@@ -65,7 +65,7 @@ def test_usage_updates_reach_only_the_bound_session_context():
 
     events = []
     run = make_run()
-    host = SimpleNamespace(model="native", _notify=events.append, context=ContextState())
+    host = SimpleNamespace(model="native", notify=events.append, context=ContextState())
     host.report_native_context = HarnessSession.report_native_context.__get__(host)
     run.host = host
     notify(run, "usage_update", used=23, size=4000)

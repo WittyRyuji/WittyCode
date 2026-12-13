@@ -70,7 +70,7 @@ def start_expert_shell(model, main, worker):
 
 async def settle_command(main, *, expert=False, approval=None):
     prompts = main.agent_prompts if expert else main.transcript.pending_prompts
-    await until(lambda: bool(prompts()) or main._turn is None, timeout=30)
+    await until(lambda: bool(prompts()) or main.current_turn is None, timeout=30)
     pending = prompts()
     if approval is None:
         assert not pending, "The inherited permission should not require another approval."

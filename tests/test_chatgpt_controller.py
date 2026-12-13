@@ -101,7 +101,7 @@ def test_question_captures_the_running_source_not_the_next_selection(tmp_path, r
                 controller.slot.turn = controller.transcript.start_turn("question")
                 views = (QuestionView(0, "Choice", "Which?", ("A", "B"), False),)
                 asking = asyncio.create_task(
-                    controller._ask_questions(SimpleNamespace(call_id="ask"), views)
+                    controller.ask_questions(SimpleNamespace(call_id="ask"), views)
                 )
                 await until(lambda: controller.transcript.pending_prompts())
                 (prompt,) = controller.transcript.pending_prompts()

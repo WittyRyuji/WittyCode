@@ -110,7 +110,7 @@ class AcpRun(GuardedState):
         )
 
     def steer(self, text, attachments=(), *, encode):
-        turn, watcher = self.host._turn, self.watcher
+        turn, watcher = self.host.current_turn, self.watcher
         if not self.active or watcher is None or not watcher.current:
             return SteerOutcome(False, over=True)
         if not self.can_steer:
@@ -121,7 +121,7 @@ class AcpRun(GuardedState):
             attachments,
             transcript=self.host.transcript,
             encode=encode,
-            changed=self.host._changed,
+            changed=self.host.changed,
             retractable=self.runner.can_retract_inputs,
         )
         if not outcome.ok:
@@ -150,11 +150,11 @@ class AcpRun(GuardedState):
             self.host.transcript.add_notice(
                 "引导已撤回，内容已放回输入框。" if message is None else "引导未被采纳：" + message
             )
-            self.host._notify("steer")
+            self.host.notify("steer")
 
         def retracting():
             self.host.transcript.mark_steer_retracting(turn, steer.ref)
-            self.host._changed()
+            self.host.changed()
 
         request = self.runner.steer(
             sent=steer.text,
@@ -167,7 +167,7 @@ class AcpRun(GuardedState):
         )
         if request is None:
             self.host.transcript.remove_steer(turn, steer.ref)
-            self.host._changed()
+            self.host.changed()
             return SteerOutcome(False, over=True)
 
         async def deliver():
@@ -182,9 +182,9 @@ class AcpRun(GuardedState):
                     self.host.manager.translate_error
                 )
                 self.host.transcript.add_notice(str(message["ErrorMsg"]))
-                self.host._changed()
+                self.host.changed()
 
-        task = self.host._spawn(deliver())
+        task = self.host.spawn(deliver())
         self._steering_tasks.add(task)
         task.add_done_callback(self._steering_tasks.discard)
         return outcome
@@ -251,7 +251,7 @@ class AcpRun(GuardedState):
                 raise ValueError("The turn reached its step limit.")
             self.steps += 1
             if not await self.watcher.before_tools():
-                await self.watcher._refresh_fusion_context(self.history)
+                await self.watcher.refresh_fusion_context(self.history)
                 await self.host.checkpoints.durable(required=True)
                 return {
                     "isError": True,
@@ -602,11 +602,7 @@ class AcpRun(GuardedState):
             return saved["promptAttempted"] is False
         # Older failed guard handshakes predate the durable prompt-attempt marker.
         turns = getattr(self.host.saved, "turns", [])
-        if (
-            getattr(self.host, "_turn", None) is not None
-            and turns
-            and turns[-1].status == "running"
-        ):
+        if self.host.current_turn is not None and turns and turns[-1].status == "running":
             turns = turns[:-1]  # This call has not reached session/prompt yet.
         if any(not turn.model for turn in turns):
             return False
@@ -627,7 +623,7 @@ class AcpRun(GuardedState):
             and self.client is not None
             and self.client.running
             and not self.active
-            and not self.host._close_requested
+            and not self.host.close_requested
         ):
             self._idle_timer = asyncio.get_running_loop().call_later(
                 ACP_WARM_SECONDS, self._idle_due
@@ -640,7 +636,7 @@ class AcpRun(GuardedState):
 
     def _idle_due(self) -> None:
         self._idle_timer = None
-        if not self.active and not self.host.busy and not self.host._close_requested:
+        if not self.active and not self.host.busy and not self.host.close_requested:
             self._start_close()
 
     def _exited(self, client: Any, error: BaseException) -> None:
@@ -783,7 +779,7 @@ class AcpRun(GuardedState):
         self._native_finished.clear()
         self._native_messages.clear()
         requested = False
-        turn = self.host._turn
+        turn = self.host.current_turn
         handle = self.host.execution
         receipt = self.host.slot.dispatch
         previous = self.host.saved.origin.get("fusionAcp", {})
@@ -797,7 +793,7 @@ class AcpRun(GuardedState):
                 and not self._closing_task.done()
             )
         )
-        fusion = self.host.active_team or getattr(self.host._fusion_parent, "active_team", None)
+        fusion = self.host.active_team or getattr(self.host.fusion_parent, "active_team", None)
         selected = self.host.slot.model or self.host.model
         source = source_for(selected)
         model = selected.removeprefix(source.prefix) if source is not None else selected
@@ -836,7 +832,7 @@ class AcpRun(GuardedState):
                 references = []
                 try:
                     for piece in compact.pieces(carried, 200_000):
-                        references.append(await asyncio.to_thread(self.host._outputs.put, piece))
+                        references.append(await asyncio.to_thread(self.host.outputs.put, piece))
                 except OSError as error:
                     raise WittyFusionError("fusion.native.handoff", sent="no") from error
                 carried = (
@@ -856,8 +852,8 @@ class AcpRun(GuardedState):
                 saved["promptAttempted"] = True
                 await self.host.checkpoints.durable(required=True)
                 receipt.enter()
-                self.host._unsent_prompt = ""
-                self.host._check_fusion_title_source(native_account=self.account)
+                self.host.unsent_prompt = ""
+                self.host.check_fusion_title_source(native_account=self.account)
                 self.active = True
                 self._execution = handle
                 if handle is not None:
@@ -865,7 +861,7 @@ class AcpRun(GuardedState):
                 requested = True
                 if turn is not None:
                     self._prompt_turn_id = turn.id
-                self.host._changed()
+                self.host.changed()
 
             try:
                 async with asyncio.timeout(None) as self._prompt_timeout:
@@ -926,7 +922,7 @@ class AcpRun(GuardedState):
             return TurnEnd(self.boundary or "done", steps=self.steps)
         except BaseException:
             if resuming and not requested and turn is not None and self._prompt_turn_id != turn.id:
-                self.host._unsent_prompt = turn.id
+                self.host.unsent_prompt = turn.id
             await self.close()
             raise
         finally:
@@ -944,7 +940,7 @@ class AcpRun(GuardedState):
             if requested and fusion is not None:
                 fusion.metrics.request(self.host.session_id, usage is not None)
             if usage is not None:
-                self.host._add_usage(usage, measures_context=False)
+                self.host.add_usage(usage, measures_context=False)
             self.watcher = None
 
     def _start_close(self) -> asyncio.Task[None]:

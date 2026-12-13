@@ -90,7 +90,7 @@ def test_native_operations_execute_under_main_policy(tmp_path, monkeypatch, back
             assert json.loads(call["arguments"])[
                 "command" if action == "native-shell" else "file_path"
             ] == (arguments["command"] if action == "native-shell" else str(target))
-            assert str(target) not in main._context.read_files
+            assert str(target) not in main.tool_context.read_files
             assert not main.transcript.pending_prompts()
 
     asyncio.run(scenario())

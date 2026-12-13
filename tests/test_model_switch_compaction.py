@@ -280,7 +280,7 @@ def test_native_source_summary_restores_permissions_and_does_not_run_prompt_hook
             if outcome == "cancel":
                 await until(
                     lambda: source.state is SessionState.RUNNING
-                    and getattr(source, "_switch_summary", False)
+                    and getattr(source, "summarizing_switch", False)
                 )
                 await asyncio.sleep(0.1)
                 await core.call("session.stop", {"id": cid})
@@ -299,7 +299,7 @@ def test_native_source_summary_restores_permissions_and_does_not_run_prompt_hook
             assert seen == ["Inspect inventory constraints"], (
                 "compaction is not a new user-intent or memory-capture hook"
             )
-            assert source.autonomy == autonomy and not getattr(source, "_switch_summary", False)
+            assert source.autonomy == autonomy and not getattr(source, "summarizing_switch", False)
             assert source.transcript.turns[: len(before)] == before
             assert not source.transcript.pending_prompts()
             assert not core.sessions[cid].switching
@@ -398,14 +398,14 @@ def test_acp_handoff_never_retains_image_payloads_and_respects_summary_boundary(
             if payload == "text" and not summarised:
                 references = re.findall(r"o-[a-f0-9]{64}", text)
                 assert len(references) > 1 and len(text) < 60_000
-                carried = "".join(main._outputs.read(reference) for reference in references)
+                carried = "".join(main.outputs.read(reference) for reference in references)
                 assert (
                     "ORIGINAL_IMAGE_CONTEXT" in carried and carried.count("A") >= 17 * 1024 * 1024
                 )
             else:
                 assert ("ORIGINAL_IMAGE_CONTEXT" in text) is not summarised
             assert all(
-                path.stat().st_size < 16 * 1024 * 1024 for path in main._outputs.root.glob("*.txt")
+                path.stat().st_size < 16 * 1024 * 1024 for path in main.outputs.root.glob("*.txt")
             )
         finally:
             await core.shutdown()

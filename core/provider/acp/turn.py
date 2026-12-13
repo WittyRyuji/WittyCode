@@ -216,19 +216,19 @@ class NativeTurns:
             or host.state is not SessionState.READY
             or not host.session_id
             or (host.transport.client is None and not host.transport.parked)
-            or host._close_requested
+            or host.close_requested
         ):
             return False
         if host.delivery.pending:
             # ACP notifications carry the native session ID, not the originating prompt. A late
             # update from an unconfirmed stop must never be recorded against a new writable turn.
             host.transcript.add_notice(f"{host.profile.name} 尚未确认上一轮结束；新消息没有发出。")
-            host._changed()
+            host.changed()
             return False
         host.transport.cancel_idle()
         host.used_at = host.active_at = time.time()
         host.state = SessionState.RUNNING
-        summary = getattr(host, "_switch_summary", False)
+        summary = host.summarizing_switch
         host._approved_design = ""
         if not summary and rating.confirms_design(text) and host.transcript.turns:
             prior = host.transcript.turns[-1]
@@ -272,14 +272,14 @@ class NativeTurns:
         host.transcript.set_working_state("thinking")
         done, prompts = host._turn_done, host.prompt_turn
         host.execution = start_turn(
-            host._spawn,
+            host.spawn,
             lambda: self.drive(turn, payload.text, payload.attachments, done, prompts),
             status=turn.result_status,
             cancel=lambda: self.request_stop(turn),
             discard=lambda: self.discard_unstarted(turn),
         )
-        host._notify("state")
-        host._changed()
+        host.notify("state")
+        host.changed()
         return True
 
     async def drive(
@@ -301,7 +301,7 @@ class NativeTurns:
         host = self.host
 
         if host._turn is turn and not turn.stopping:
-            host._spawn(host.interrupt())
+            host.spawn(host.interrupt())
 
     async def discard_unstarted(self, turn: Turn) -> None:
         """Return to ready without sending an ACP stop or prompt."""
@@ -326,13 +326,13 @@ class NativeTurns:
         host = self.host
         if steer is not None:
             await prompts.first.wait()
-        if host._turn is not turn or host._close_requested:
+        if host._turn is not turn or host.close_requested:
             prompts.settle()
             if steer is not None:
                 host.transcript.remove_steer(turn, steer)
                 host._unadopted.append((steer.text, tuple(steer.attachments)))
-                host._notify("steer")
-                host._changed()
+                host.notify("steer")
+                host.changed()
             return
         if host.transport.parked:
             host._wake_task = asyncio.current_task()
@@ -341,8 +341,8 @@ class NativeTurns:
                     raise asyncio.CancelledError
                 await host.transport.wake(host._restore_native)
             except (Exception, asyncio.CancelledError) as error:
-                if host._turn is turn and not host._close_requested:
-                    host._unsent_prompt = turn.id
+                if host._turn is turn and not host.close_requested:
+                    host.unsent_prompt = turn.id
                     if isinstance(error, asyncio.CancelledError):
                         host.transcript.abort_turn("已停止恢复，消息没有发出。")
                     else:
@@ -356,7 +356,7 @@ class NativeTurns:
                 return
             finally:
                 host._wake_task = None
-        if host._turn is not turn or host._close_requested:
+        if host._turn is not turn or host.close_requested:
             prompts.settle()
             return
         try:
@@ -403,8 +403,8 @@ class NativeTurns:
                 if request is not None and request.was_withdrawn(error)
                 else f"引导没有送达：{host.describe_error(error)}"
             )
-            host._notify("steer")
-            host._changed()
+            host.notify("steer")
+            host.changed()
             if host.prompt_turn.closed:
                 self.complete(turn)
             return
@@ -434,9 +434,9 @@ class NativeTurns:
         model, design = host._usage_model, host._approved_design
         self.end_turn(turn, consumed=reason != "cancelled")
         host.refresh_context()
-        if reason == "end_turn" and model and not host._close_requested:
+        if reason == "end_turn" and model and not host.close_requested:
             if delivery := rating.native_deliverable(turn, approved_design=design):
-                host._spawn(self.rate_answer(turn, model, delivery))
+                host.spawn(self.rate_answer(turn, model, delivery))
 
     async def rate_answer(self, turn: Turn, model: str, delivery: rating.Deliverable) -> None:
         """Keep the original ACP session idle or available while a guarded review runs."""
@@ -461,9 +461,9 @@ class NativeTurns:
             if stream is not None
             else None
         )
-        if not host._close_requested:
+        if not host.close_requested:
             host.transcript.add_turn_notice(turn, rating.render_note(result))
-            host._changed()
+            host.changed()
 
     def end_turn(self, turn: Turn, *, quiet: bool = False, consumed: bool = False) -> None:
         """The running turn is over (finished, failed, stopped or abandoned): back to READY."""
@@ -492,8 +492,8 @@ class NativeTurns:
         if host.state is SessionState.RUNNING:
             host.state = SessionState.READY
         if not quiet:
-            host._notify("state")
-            host._changed()
+            host.notify("state")
+            host.changed()
 
     async def steer(self, text: str, attachments: Sequence[Attachment] = ()) -> SteerOutcome:
         """Say something to the turn that is running, now: a prompt sent mid-turn is merged into that turn and the model
@@ -543,18 +543,18 @@ class NativeTurns:
             def admitted(message_id):
                 block.message_id = message_id
                 host.transcript.settle_steer(turn, block)
-                host._changed()
+                host.changed()
 
             def retracting():
                 host.transcript.mark_steer_retracting(turn, block)
-                host._changed()
+                host.changed()
 
             request = self.inputs[block.id] = PromptRequest(
                 host.transport.client, on_admitted=admitted, on_retracting=retracting
             )
         if context.notice:
             host.transcript.add_notice(context.notice)
-        host._changed()
+        host.changed()
         prompts = host.prompt_turn
 
         async def deliver():
@@ -565,7 +565,7 @@ class NativeTurns:
                     request.finish()
                     self.inputs.pop(block.id, None)
 
-        host._spawn(deliver())
+        host.spawn(deliver())
         return SteerOutcome(True)
 
     def take_unadopted(self) -> list[tuple[str, tuple[Attachment, ...]]]:
@@ -584,7 +584,7 @@ class NativeTurns:
             await host.execution.wait()
             return
         host.transcript.mark_stopping()
-        host._changed()
+        host.changed()
         if host.transport.parked:
             if (wake := host._wake_task) is not None:
                 wake.cancel()
@@ -600,7 +600,7 @@ class NativeTurns:
             except ACPError as error:
                 host.transcript.clear_stopping()
                 host.transcript.add_notice(f"停止失败：{host.describe_error(error)}")
-                host._changed()
+                host.changed()
                 return
         done = host._turn_done
         if done is not None and host._turn is turn:

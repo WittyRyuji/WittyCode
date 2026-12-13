@@ -96,7 +96,7 @@ def unconfirmed_writes(runtime, saved, start, ticket, baselines):
             before = baselines.get(relative)
             observed = observe_file(
                 parent.project,
-                parent._outputs,
+                parent.outputs,
                 runtime.drive_io,
                 relative,
                 before,

@@ -105,7 +105,7 @@ def _ledger(controller: TeamHost) -> dict[str, dict[str, Any]]:
 
 def _request_key(controller: TeamHost) -> str | None:
     """The trusted ledger key: a fingerprint of this turn's real user request — not of any model-chosen string."""
-    block = getattr(getattr(controller, "_turn", None), "user_block", None)
+    block = getattr(controller.current_turn, "user_block", None)
     text = getattr(block, "text", None)
     if not isinstance(text, str) or not text.strip():
         return None
@@ -118,19 +118,6 @@ def _pending_key(entries: dict[str, dict[str, Any]]) -> str | None:
         if not entries[key].get("hypothesis"):
             return key
     return None
-
-
-def _turn_cache(controller: TeamHost) -> dict[str, DebateResult]:
-    """Repeat declares inside one turn get the stored result; only the turn's id is kept, never the Turn."""
-    state = getattr(controller, "_fusion_debate", None)
-    turn_id = getattr(getattr(controller, "_turn", None), "id", None)
-    if (
-        not isinstance(state, dict)
-        or state.get("turn") != turn_id
-        or not isinstance(state.get("results"), dict)
-    ):
-        state = controller._fusion_debate = {"turn": turn_id, "results": {}}
-    return state["results"]
 
 
 def result_text(result: DebateResult) -> str:
@@ -359,13 +346,13 @@ async def discuss(controller: TeamHost, topic: str) -> DebateResult:
     from core.harness.side_stream import seat_stream
 
     policy = fusion.registry.policy
-    turn = controller._turn
+    turn = controller.current_turn
 
     def alive() -> bool:
         return (
-            not controller._close_requested
+            not controller.close_requested
             and controller.active_team is fusion
-            and controller._turn is turn
+            and controller.current_turn is turn
             and not getattr(turn, "stopping", False)
         )
 
@@ -379,7 +366,11 @@ async def discuss(controller: TeamHost, topic: str) -> DebateResult:
     entries[key] = entry  # A touched entry becomes the newest account.
     if not entry["topic"]:
         entry["topic"] = topic[:_LEDGER_TEXT]
-    cache = _turn_cache(controller)
+    turn_id = turn.id if turn is not None else None
+    cached_turn, cache = fusion.debate_cache
+    if cached_turn != turn_id:
+        cache = {}
+        fusion.debate_cache = turn_id, cache
     if key in cache:
         return cache[key]  # One declare per request per turn: repeated asks must not reopen rounds.
     if entry["hypothesis"]:
@@ -468,7 +459,7 @@ async def discuss(controller: TeamHost, topic: str) -> DebateResult:
             else:
                 usage = finished.usage if finished is not None else None
                 if usage is not None:
-                    controller._add_usage(
+                    controller.add_usage(
                         usage, measures_context=False, counts_speed=False, model=model
                     )
                 controller.saved.requests.append(

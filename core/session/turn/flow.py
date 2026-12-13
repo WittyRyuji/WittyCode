@@ -52,7 +52,7 @@ def submit(
         session.active_team is None or resume_target.kind != "simple"
     ):
         return False
-    if work_order_steps is not None and session._fusion_parent is None:
+    if work_order_steps is not None and session.fusion_parent is None:
         return False  # Only an expert dispatch can supply this extra budget.
     if not text or session.state is not SessionState.READY:
         return False
@@ -61,7 +61,7 @@ def submit(
             session.transcript.add_notice(
                 "计划仍待确认；请切回 Plan 并明确执行或修改，切换模式和普通回复不会批准计划。"
             )
-            session._changed()
+            session.changed()
             return False
         previous = session.saved.plan
         session.saved.plan = {}
@@ -75,7 +75,7 @@ def submit(
     rt = session.active_team
     if rt is not None:
         eligible = (
-            session._fusion_parent is None
+            session.fusion_parent is None
             and session.mode != PLAN
             and not approved_plan
             and (rt.registry.plans or rt.gates.on("v3") and rt.gates.on("inject"))
@@ -87,7 +87,7 @@ def submit(
             session.saved, text, enabled=eligible, attachments=attachments, target=resume_target
         )
         if handled is not None:
-            session._changed()
+            session.changed()
             return handled
     # A Fusion pack already carries brief-based recall instead of the memory preface.
     preface = "" if packed_context else session.preface
@@ -98,7 +98,7 @@ def submit(
             text,
             frozenset(session.recalled),
             first=bool(preface),
-            internal=session._fusion_parent is not None,
+            internal=session.fusion_parent is not None,
         )
     )
     payload = assemble(
@@ -113,11 +113,11 @@ def submit(
     )
     if packed_hooks is not None and (payload.text != text or payload.attachments):
         return False  # Never send an unmetered suffix or attachment as part of a frozen dispatch.
-    session._proposed_plan = ""
+    session.proposed_plan = ""
     session.team.title.pending = None
     session.used_at = session.active_at = time.time()
     session.state = SessionState.RUNNING
-    session.transcript.output_probe = session._output_so_far
+    session.transcript.output_probe = session.output_so_far
     turn = session.transcript.start_turn(
         text,
         attachments,
@@ -134,7 +134,7 @@ def submit(
         session.checkpoints,
         current=lambda: session.slot.turn is turn,
         discard_first=session.manager.sessions.discard_first_prompt,
-        publish=lambda: session._notify("history"),
+        publish=lambda: session.notify("history"),
     )
     if rt is not None:
         rt.declarations.begin(
@@ -146,7 +146,7 @@ def submit(
             session.transcript.add_notice(saved_history.FUSION_RESUMING)
         session.active_team.metrics.begin(turn, session.session_id, session.usage)
         session.active_team.ratings.start()
-        RecoveryDecisions.release(session._tools)
+        RecoveryDecisions.release(session.tools)
     session.transcript.set_working_state("thinking")
     request = SubmittedTurn(
         turn,
@@ -161,15 +161,15 @@ def submit(
         speed_choice(session),
     )
     session.slot.task = start_turn(
-        session._spawn,
+        session.spawn,
         lambda: request.run(session),
         status=turn.result_status,
         discard=lambda: discard_unstarted(session, turn),
         on_accept=on_provider_accept,
         step_ceiling=work_order_steps,
     )
-    session._notify("state")
-    session._changed()
+    session.notify("state")
+    session.changed()
     return True
 
 

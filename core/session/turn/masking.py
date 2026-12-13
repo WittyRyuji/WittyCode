@@ -45,7 +45,7 @@ async def _mask(session) -> bool:
     window = session.context_window()
     if not settings.chatgpt_mask or not window or session.slot.turn is not None:
         return False
-    window = session._economic_window(window) or window
+    window = session.economic_window(window) or window
     saved = session.saved
     before = _state(session)
     start = int((saved.compaction or {}).get("upto") or 0)
@@ -63,7 +63,7 @@ async def _mask(session) -> bool:
         found is None
         or _state(session) != before
         or session.slot.turn is not None
-        or session._close_requested
+        or session.close_requested
     ):
         return False
     for index, record in found.records.items():
@@ -72,9 +72,9 @@ async def _mask(session) -> bool:
     # The next request is smaller than the last one measured: neither that measure nor a floor from it holds.
     saved.context_used = 0
     session.meter.measure = None
-    session._publish_context(replace(session.context, used=None))
+    session.publish_context(replace(session.context, used=None))
     session.checkpoints.schedule()
-    session._changed()
+    session.changed()
     log.info(
         "masked %d old tool results of %s (~%d tokens)",
         len(found.records),

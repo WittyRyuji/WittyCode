@@ -32,7 +32,7 @@ text never enters the store at all.
 
 Wiring, in the controller before its first request::
 
-    recall_tool.bind_history(self._context, self)   # in _ensure_tools, after the ToolContext is made
+    recall_tool.bind_history(self.tool_context, self)   # in ensure_tools, after the ToolContext is made
 """
 
 from __future__ import annotations
@@ -140,7 +140,7 @@ class HistoryRecall:
     # ---- what only the runtime knows ----------------------------------------
 
     def _user_text(self) -> str:
-        turn = getattr(self.controller, "_turn", None)
+        turn = getattr(self.controller, "current_turn", None)
         block = getattr(turn, "user_block", None) if turn is not None else None
         text = getattr(block, "text", "")
         return text if isinstance(text, str) else ""
@@ -148,7 +148,7 @@ class HistoryRecall:
     def _turn_id(self) -> str:
         """The live turn's own id, or "" — no turn means the ledger has nothing real to bind to, and a
         detached book would silently uncap the delivery, so the caller refuses rather than opening one."""
-        turn = getattr(self.controller, "_turn", None)
+        turn = getattr(self.controller, "current_turn", None)
         ident = getattr(turn, "id", "") if turn is not None else ""
         return str(ident) if ident else ""
 
@@ -184,7 +184,7 @@ class HistoryRecall:
             instructions = (
                 str(prompt.get("instructions") or "") if isinstance(prompt, Mapping) else ""
             )
-            tools = getattr(self.controller, "_tools", None)
+            tools = getattr(self.controller, "tools", None)
             declared = tools.declarations() if tools is not None else ()
             shape = getattr(manager, "shape", None)
             fixed = (

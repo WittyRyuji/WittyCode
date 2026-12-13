@@ -48,7 +48,7 @@ class AgentTeam:
         host = self._host
         registry = FusionRegistry.from_json(host.project, saved.fusion)
         enabled = saved.fusion.get("enabled", True)
-        if not isinstance(enabled, bool) or host._fusion_parent is not None:
+        if not isinstance(enabled, bool) or host.fusion_parent is not None:
             raise WittyFusionRestoreError("fusion.restore.mode")
         if enabled and native_model(registry.policy.main) != host.model:
             raise WittyFusionRestoreError("fusion.restore.main_model")
@@ -72,7 +72,7 @@ class AgentTeam:
                 await reconcile(
                     lambda key=key: (key, registry.plans.get(key)),
                     project=host.project,
-                    store=host._outputs,
+                    store=host.outputs,
                     drive=runtime.drive_io,
                     expert_for=registry.agents.get,
                     commit=commit,
@@ -81,9 +81,9 @@ class AgentTeam:
 
     def _check_fusion_switch(self) -> None:
         if (
-            self._host._fusion_parent is not None
+            self._host.fusion_parent is not None
             or self._host.state is not SessionState.READY
-            or self._host._turn is not None
+            or self._host.current_turn is not None
             or self.active is not None
             and self.active.orders.driver.busy
         ):
@@ -240,8 +240,8 @@ class AgentTeam:
         if active is None:
             self.resume.clear()
         self._host.refresh_context()
-        self._host._notify("settings")
-        self._host._changed()
+        self._host.notify("settings")
+        self._host.changed()
 
     def snapshot(self, ledger) -> dict | None:
         runtime = self.active or self.paused
@@ -434,6 +434,6 @@ class TeamSettings:
             available=lambda model: team.parent.manager.model_info(native_model(model)) is not None,
             load_archive=partial(expert_context, team),
             checkpoint=team.checkpoint,
-            changed=team.parent._changed,
+            changed=team.parent.changed,
             added=added,
         )

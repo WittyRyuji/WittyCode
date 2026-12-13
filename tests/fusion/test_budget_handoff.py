@@ -641,7 +641,7 @@ def test_long_handoff_survives_settlement_and_is_readable_from_the_resumed_sessi
             reference = text.split(
                 'Previous formal result: Read in full with read_output(reference="'
             )[1].split('"')[0]
-            assert json.loads(child._outputs.read(reference)) == result
+            assert json.loads(child.outputs.read(reference)) == result
 
     asyncio.run(scenario())
 

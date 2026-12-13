@@ -63,9 +63,12 @@
       ]
     },
     "F9": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
-        "tests/architecture/test_layers.py"
+        "tests/architecture/test_layers.py",
+        "tests/test_fusion_observer_runtime.py",
+        "tests/test_fusion_session_driver.py",
+        "tests/provider/test_contracts.py"
       ]
     },
     "F10": {
@@ -523,9 +526,11 @@
     ],
     "tests/architecture/test_layers.py": [
       "test_breaking_a_large_cycle_can_leave_a_smaller_existing_component",
+      "test_instance_owners_follow_injected_fields_without_leaking_between_classes",
       "test_layer_debt_does_not_grow",
       "test_layer_scanner_resolves_relative_imports_and_three_file_cycles",
-      "test_package_cycles_include_type_only_imports_between_different_modules"
+      "test_package_cycles_include_type_only_imports_between_different_modules",
+      "test_private_instances_include_import_aliases_reflection_and_dynamic_receivers"
     ],
     "tests/architecture/test_migrate.py": [
       "test_dotted_references_in_code_and_strings_are_rewritten_whole_names_only",

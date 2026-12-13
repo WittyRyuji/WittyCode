@@ -39,7 +39,7 @@ class OwnedSessions:
 
     def find(self, key):
         ctl = self._live.get(key)
-        return ctl if ctl is not None and not ctl._close_requested else None
+        return ctl if ctl is not None and not ctl.close_requested else None
 
     def register(self, ctl):
         if ctl.session_id in self._live:
@@ -65,7 +65,7 @@ class OwnedSessions:
         try:
             await ctl.open_new()
         except BaseException as error:
-            ctl._abandon(error)
+            ctl.lifecycle.abandon(error)
             raise
         return ctl
 
@@ -85,15 +85,11 @@ class OwnedSessions:
             )
 
         if resume_check is not None and (live := self.find(session_id)) is not None:
-            if (
-                live._fusion_parent is parent
-                and not live._close_requested
-                and checkpoint(live.saved)
-            ):
+            if live.fusion_parent is parent and not live.close_requested and checkpoint(live.saved):
                 return live
             raise SessionScopeError("专家会话已换绑，不能继续工单。")
         ctl = self._create(
-            project=parent.project, session_id=session_id, _fusion_parent=parent, **options
+            project=parent.project, session_id=session_id, fusion_parent=parent, **options
         )
         ctl.saved.origin = {"app": "fusion", "parent": parent.session_id, "expert": expert}
         self.register(ctl)
@@ -110,7 +106,7 @@ class OwnedSessions:
             try:
                 await ctl.servers.close()
             finally:
-                ctl._abandon(error)
+                ctl.lifecycle.abandon(error)
             raise
         return ctl
 
@@ -120,7 +116,7 @@ class OwnedSessions:
             existing = self._live.get(key)
             if existing is not None:
                 require_public(project, existing.project, existing.saved.origin)
-                if not existing._close_requested:
+                if not existing.close_requested:
                     return existing
                 await existing.close()
             ctl = self._create(
@@ -132,6 +128,6 @@ class OwnedSessions:
             try:
                 await ctl.open_saved()
             except BaseException as error:
-                ctl._abandon(error)
+                ctl.lifecycle.abandon(error)
                 raise
             return ctl

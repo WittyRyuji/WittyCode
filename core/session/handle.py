@@ -24,6 +24,7 @@ from collections.abc import Callable
 from typing import Any
 
 from core.session.state import SessionState
+from core.session.turn.record import Turn
 
 log = logging.getLogger(__name__)
 
@@ -50,16 +51,16 @@ class SessionHandle:
             except Exception:
                 log.exception("session listener failed")
 
-    def _notify(self, kind: str) -> None:
+    def notify(self, kind: str) -> None:
         self._tell_listeners(kind)
-        self.manager._notify(self, kind)
+        self.manager.notify_session(self, kind)
 
-    def _changed(self) -> None:
-        self._notify("changed")
+    def changed(self) -> None:
+        self.notify("changed")
 
     # ------------------------------------------------------------------ background work
 
-    def _spawn(self, coroutine: Any) -> asyncio.Task[Any]:
+    def spawn(self, coroutine: Any) -> asyncio.Task[Any]:
         task = asyncio.ensure_future(coroutine)
         self._background.add(task)
         task.add_done_callback(self._background_done)
@@ -69,6 +70,11 @@ class SessionHandle:
         self._background.discard(task)
 
     # ------------------------------------------------------------------ what the application asks
+
+    @property
+    def current_turn(self) -> Turn | None:
+        """The turn that owns execution, including while stop or settlement is in progress."""
+        return self._turn
 
     @property
     def busy(self) -> bool:
@@ -102,15 +108,8 @@ class SessionHandle:
     async def open_saved(self, **options: Any) -> None:
         await self.lifecycle.open_saved(**options)
 
-    def _abandon(self, error: BaseException) -> None:
-        """Opening raised before there was anything to close."""
-        self.lifecycle.abandon(error)
-
     async def close(self) -> None:
         await self.lifecycle.close()
-
-    async def _do_close(self) -> None:
-        await self.lifecycle.do_close()
 
     async def reconnect(self) -> None:
         await self.lifecycle.reconnect()

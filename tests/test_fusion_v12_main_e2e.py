@@ -196,7 +196,7 @@ def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path, aut
                 c for c in main.manager.controllers if c.saved.origin.get("app") == "fusion"
             )
             # The expert's tool checks defer to Main's live permissions, including approvals Main grants later.
-            assert expert._tools.permission_parent is main._tools
+            assert expert.tools.permission_parent is main.tools
             assert expert.usage.total > 0 and main.active_team.registry.tokens == expert.usage.total
             assert (
                 main.manager.sessions.load(main.session_id).fusion["tokens"] == expert.usage.total

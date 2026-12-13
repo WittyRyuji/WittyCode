@@ -339,7 +339,7 @@ async def declare(
 ):
     from core.fusion.discussion.debate_bridge import discussion_choice
 
-    turn = main._turn
+    turn = main.current_turn
     enabled, reason = discussion_choice(turn, kind, discussion, discussion_reason)
 
     def commit(receipt):
@@ -357,24 +357,24 @@ async def declare(
         opened=lambda: _opening(main, turn, next_step),
         commit=commit,
         current=lambda: main.active_team is runtime
-        and main._turn is turn
-        and not main._close_requested
+        and main.current_turn is turn
+        and not main.close_requested
         and not getattr(turn, "stopping", False),
     )
 
 
 def record_cancellation(main, turn):
     record = _record(main, turn)
-    if not main._close_requested and record is not None and record.fusion_task:
+    if not main.close_requested and record is not None and record.fusion_task:
         turn.fusion_outcome = record.fusion_outcome = "cancelled"
 
 
 def _record(main, turn: VisibleTurn | None) -> TurnRecord | None:
     if (
         main.active_team is None
-        or main._fusion_identity is not None
+        or main.fusion_identity is not None
         or turn is None
-        or turn is not main._turn
+        or turn is not main.current_turn
         or not turn.running
         or not main.saved.turns
     ):
@@ -389,7 +389,7 @@ def _opening(main, turn: VisibleTurn | None, text: str) -> None:
         record.opening = text
         main.transcript.set_turn_opening(turn, text)
         main.checkpoints.schedule()
-        main._changed()
+        main.changed()
 
 
 def _commit(main, receipt: dict) -> Outcome:

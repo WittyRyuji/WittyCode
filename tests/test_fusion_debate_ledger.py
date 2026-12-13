@@ -147,11 +147,14 @@ def _controller(
     )
     return SimpleNamespace(
         active_team=SimpleNamespace(
+            debate_cache=(None, {}),
             registry=SimpleNamespace(policy=policy, calls=0),
             experts=SimpleNamespace(reasoning_for=lambda *a, **k: None),
         ),
-        _turn=SimpleNamespace(id=turn_id, user_block=SimpleNamespace(text=text), stopping=False),
-        _close_requested=False,
+        current_turn=SimpleNamespace(
+            id=turn_id, user_block=SimpleNamespace(text=text), stopping=False
+        ),
+        close_requested=False,
         manager=SimpleNamespace(
             stream=None,
             shape=Shape(),
@@ -160,7 +163,7 @@ def _controller(
             profile_root=tmp_path,
         ),
         saved=SimpleNamespace(origin={} if origin is None else origin, requests=[]),
-        _add_usage=lambda *a, **k: None,
+        add_usage=lambda *a, **k: None,
         checkpoints=SimpleNamespace(now=lambda **k: True),
     )
 
@@ -213,7 +216,7 @@ def test_a_rename_on_a_new_turn_reads_the_same_account(tmp_path):
         _script(controller, "c1", _verdict(issue="q1"), "c2", _verdict(issue="q1"))
         first = await debate_bridge.discuss(controller, "Shard the store?")
         assert first.status == "unresolved" and first.total_rounds == 2
-        controller._turn = SimpleNamespace(
+        controller.current_turn = SimpleNamespace(
             id="t2", user_block=SimpleNamespace(text="Is the cache design safe?"), stopping=False
         )
         calls = _script(controller, "c3", _verdict(issue="q2"), "unused", "unused")
@@ -223,7 +226,7 @@ def test_a_rename_on_a_new_turn_reads_the_same_account(tmp_path):
         )
         ((key, entry),) = _entries(controller).items()
         assert key.startswith("u:") and entry["rounds"] == 3
-        controller._turn = SimpleNamespace(
+        controller.current_turn = SimpleNamespace(
             id="t3", user_block=SimpleNamespace(text="Is the cache design safe?"), stopping=False
         )
         again = await debate_bridge.discuss(controller, "yet another name")
@@ -246,7 +249,7 @@ def test_a_genuinely_new_request_gets_its_own_account(tmp_path):
         )
         spent = await debate_bridge.discuss(controller, "Topic one")
         assert spent.total_rounds == 3
-        controller._turn = SimpleNamespace(
+        controller.current_turn = SimpleNamespace(
             id="t2", user_block=SimpleNamespace(text="A different question?"), stopping=False
         )
         _script(controller, "n1", _verdict(hypothesis="Fresh answer."))
@@ -265,7 +268,7 @@ def test_a_turn_without_a_user_request_charges_the_pending_entry(tmp_path):
         _script(controller, "c1", _verdict(issue="q1"), "c2", _verdict(issue="q1"))
         await debate_bridge.discuss(controller, "Shard the store?")
         # A subtask-style turn has no user_block of its own: it must not mint a fresh account.
-        controller._turn = SimpleNamespace(id="t9", user_block=None, stopping=False)
+        controller.current_turn = SimpleNamespace(id="t9", user_block=None, stopping=False)
         _script(controller, "c3", _verdict(hypothesis="Done."))
         result = await debate_bridge.discuss(controller, "any topic name")
         ((key, entry),) = _entries(controller).items()
@@ -290,7 +293,7 @@ def test_the_ledger_survives_a_reload_and_still_enforces_the_cap(tmp_path):
         assert spent.total_rounds == 3
         # The session comes back from disk: origin is JSON again, the controller and its caches are new.
         restored = _controller(tmp_path, origin=json.loads(json.dumps(controller.saved.origin)))
-        restored._turn = SimpleNamespace(
+        restored.current_turn = SimpleNamespace(
             id="t2", user_block=SimpleNamespace(text="Is the cache design safe?"), stopping=False
         )
         calls = _script(restored, "unused")

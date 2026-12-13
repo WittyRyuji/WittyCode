@@ -43,8 +43,8 @@ def manifest_of(tmp_path: Path, sid: str) -> dict[str, Any]:
 
 
 def declared(controller: Any) -> list[str]:
-    assert controller._tools is not None
-    return [item["name"] for item in controller._tools.declarations()]
+    assert controller.tools is not None
+    return [item["name"] for item in controller.tools.declarations()]
 
 
 def failed_error(turn: Turn) -> str:
@@ -84,7 +84,7 @@ def test_a_new_conversation_archives_its_log_and_moves_its_output_store(tmp_path
                 .splitlines()
             )
             assert len(events) == len(controller.saved.items), "the whole durable log is mirrored"
-            assert controller._outputs.root == archive_root(tmp_path) / sid / "output", (
+            assert controller.outputs.root == archive_root(tmp_path) / sid / "output", (
                 "the session's output store lives in the archive"
             )
             await engine.close_all()
@@ -110,9 +110,9 @@ def test_a_reopened_session_rebinds_and_an_old_one_is_never_migrated(tmp_path):
                 reopened.archive_mirror.binding is not None
                 and reopened.archive_mirror.binding.archive.sid == sid
             )
-            assert reopened._outputs.root == archive_root(tmp_path) / sid / "output"
-            tools = await reopened._ensure_tools()
-            assert tools.context.outputs is reopened._outputs, (
+            assert reopened.outputs.root == archive_root(tmp_path) / sid / "output"
+            tools = await reopened.ensure_tools()
+            assert tools.context.outputs is reopened.outputs, (
                 "the bound tools write outputs into the archive"
             )
             await engine.close(reopened)
@@ -123,7 +123,7 @@ def test_a_reopened_session_rebinds_and_an_old_one_is_never_migrated(tmp_path):
             engine.sessions.save(saved)
             legacy = await engine.open_saved(folder, session_id)
             assert legacy.archive_mirror.binding is None and not legacy.archive_mirror.pending
-            await legacy._ensure_tools()
+            await legacy.ensure_tools()
             assert "recall_history" not in declared(legacy)
             await engine.close_all()
 
@@ -261,7 +261,7 @@ def test_recall_declaration_does_not_follow_archive_availability(tmp_path):
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(say("the answer"))
             engine, controller = await opened(tmp_path, fake)
-            tools = await controller._ensure_tools()
+            tools = await controller.ensure_tools()
             offered = tools.declarations()
             assert "recall_history" in declared(controller), "the pending archive declares the tool"
             bound = tools.context.history_recall
@@ -312,7 +312,7 @@ def test_the_acp_handoff_binds_the_real_native_session_and_moves_the_store(tmp_p
             )
             native = main.saved.origin["fusionAcp"]["session"]
             assert native and native != main.session_id
-            assert main._outputs.root == binding.archive.dir / "output"
+            assert main.outputs.root == binding.archive.dir / "output"
             manifest = manifest_of(tmp_path, binding.archive.sid)
             identity = next(item for item in manifest["identities"] if item["backend"] == "fusion")
             assert identity["connection"] == "devin" and identity["native"] == native, (
@@ -529,9 +529,9 @@ def test_a_reopened_session_whose_archive_cannot_be_restored_refuses_to_compact(
                 "a failed restore does not remove the declared tool"
             )
             recall = Call("i1", "c1", "recall_history", "", {"question": "zebra0"})
-            outcome = await reopened._tools.run(recall)
+            outcome = await reopened.tools.run(recall)
             assert outcome.is_error and recall_tool.UNAVAILABLE in outcome.output
-            assert reopened._outputs.root != archive_root(tmp_path) / sid / "output", (
+            assert reopened.outputs.root != archive_root(tmp_path) / sid / "output", (
                 "the archive's store was never adopted"
             )
             await engine.close_all()

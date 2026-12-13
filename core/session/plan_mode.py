@@ -52,9 +52,9 @@ class PlanMode:
 
     def submit(self, text: str) -> None:
         host = self.host
-        if host._proposed_plan:
+        if host.proposed_plan:
             raise ValueError("This turn already submitted a plan.")
-        host._proposed_plan = text
+        host.proposed_plan = text
 
     def approve(self, plan_id: str) -> bool:
         host = self.host
@@ -77,7 +77,7 @@ class PlanMode:
             host.transcript.add_notice(
                 "旧版冻结计划仅供查阅，不能授权新工单。请修改方案或新建计划。"
             )
-            host._changed()
+            host.changed()
             return False
         host.saved.plan = {
             "id": plan["id"],
@@ -115,5 +115,5 @@ class PlanMode:
         host.mode = PLAN
         host.saved.plan = plan
         host.checkpoints.now(required=True)
-        host._notify("state")
-        host._changed()
+        host.notify("state")
+        host.changed()

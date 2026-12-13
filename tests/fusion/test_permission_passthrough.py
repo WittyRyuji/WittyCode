@@ -171,7 +171,7 @@ def test_expert_full_runs_shell_and_records_in_scope_and_extra_writes(tmp_path, 
             ]
             assert (main.project / "scope/check.txt").read_text().strip() == "checked"
             child = next(view.controller for view in main.agents.values())
-            assert child._tools.permission_parent is main._tools and child._tools.runner_shell
+            assert child.tools.permission_parent is main.tools and child.tools.runner_shell
             with api.store.transaction() as db:
                 paths = {
                     Path(row[0])
@@ -215,11 +215,11 @@ def test_check_seats_use_their_identity_and_run_acceptance_commands(tmp_path, ki
             check = next(
                 view.controller
                 for view in main.agents.values()
-                if view.controller._fusion_identity.name == identity
+                if view.controller.fusion_identity.name == identity
             )
-            names = {item["name"] for item in check._tools.declarations()}
+            names = {item["name"] for item in check.tools.declarations()}
             assert {"read_file", "shell"} <= names
-            assert check._tools.runner_shell and check._tools.permission_parent is main._tools
+            assert check.tools.runner_shell and check.tools.permission_parent is main.tools
 
     asyncio.run(run())
 
@@ -248,7 +248,7 @@ def test_expert_approval_wait_does_not_spend_its_time_allowance_or_grant_main(tm
             assert result["usage"]["approval_seconds"] >= 3
             assert result["usage"]["seconds"] <= 3
             assert (main.project / "scope/two").read_text() == "two"
-            assert "edit" in child._tools.remembered and "edit" not in main._tools.remembered
+            assert "edit" in child.tools.remembered and "edit" not in main.tools.remembered
             with api.store.transaction() as db:
                 row = db.execute(
                     "SELECT seconds,approval_seconds FROM usage_ledger WHERE task=?", (task,)
@@ -300,22 +300,22 @@ def test_running_expert_uses_live_main_permissions_and_inherited_grants(tmp_path
             )
             try:
                 assert await main.update_settings(autonomy="ask")
-                assert child._tools.check(call_).verdict == ASK
-                main._tools.remember(call_)
-                assert child._tools.check(call_).verdict == ALLOW
-                child._tools.remember(call_)
+                assert child.tools.check(call_).verdict == ASK
+                main.tools.remember(call_)
+                assert child.tools.check(call_).verdict == ALLOW
+                child.tools.remember(call_)
                 assert await main.update_settings(autonomy="full")
-                assert not child._tools.remembered and child._tools.check(call_).verdict == ALLOW
+                assert not child.tools.remembered and child.tools.check(call_).verdict == ALLOW
                 assert await main.update_settings(mode=PLAN)
                 read = Call("read", "read", "list_dir", "{}", {"directory_path": "."})
-                assert child._tools.check(read).verdict == ALLOW
+                assert child.tools.check(read).verdict == ALLOW
                 command = Call("list", "list", "shell", "{}", {"command": "Get-ChildItem"})
-                assert child._tools.check(command).verdict == ALLOW
+                assert child.tools.check(command).verdict == ALLOW
                 change = Call("write", "write", "shell", "{}", {"command": "Set-Content file x"})
-                assert child._tools.check(change).verdict == DENY
-                assert child._tools.check(call_).verdict == DENY
+                assert child.tools.check(change).verdict == DENY
+                assert child.tools.check(call_).verdict == DENY
                 assert await main.update_settings(mode="auto")
-                assert child._tools.check(call_).verdict == ALLOW
+                assert child.tools.check(call_).verdict == ALLOW
             finally:
                 fake.release("change-level")
             assert (await api.next_notice())["status"] == "completed"

@@ -67,7 +67,7 @@ async def compact_for_switch(source, window: int = 0) -> str:
             if source.handoff is not None and not source.handoff.empty
             else ""
         )
-    if source.state is not SessionState.READY or source._turn is not None:
+    if source.state is not SessionState.READY or source.current_turn is not None:
         raise ChatGPTError("会话尚未就绪，未切换模型。", code="compaction")
     record = source.saved.compaction
     if (
@@ -133,13 +133,13 @@ async def run_manual(source, turn: Turn, *, for_switch: bool = False, window: in
             switch_window=window,
         )
     except asyncio.CancelledError:
-        if source._turn is turn:
+        if source.current_turn is turn:
             source.transcript.abort_turn("压缩已停止，对话没有改动。")
             await settle(source, turn)
         raise
     except Exception as error:
         failure = error
-    if source._turn is not turn:
+    if source.current_turn is not turn:
         return
     if failure is not None:
         log.warning("a compaction the user asked for failed: %s", failure)
@@ -171,7 +171,7 @@ def switch_turn(source):
     )
     source.slot.task = asyncio.current_task()
     source.state = SessionState.RUNNING
-    source._notify("state")
+    source.notify("state")
     try:
         yield turn
     finally:
@@ -180,21 +180,21 @@ def switch_turn(source):
         if source.state is SessionState.RUNNING:
             source.state = SessionState.READY
         source.transcript.set_working_state(None)
-        source._notify("state")
-        source._changed()
+        source.notify("state")
+        source.changed()
 
 
 def start_summary_turn(source, for_switch, window):
     source.used_at = time.time()
     source.state = SessionState.RUNNING
-    source.transcript.output_probe = source._output_so_far
+    source.transcript.output_probe = source.output_so_far
     turn = source.transcript.start_turn("/compact")
     source.slot.begin(
         turn, source.saved, model=source.model, reasoning=source.reasoning, mode=source.mode
     )
     source.transcript.set_working_state("compacting_conversation")
     source.slot.compacting = True
-    source.slot.task = source._spawn(run_manual(source, turn, for_switch=for_switch, window=window))
-    source._notify("state")
-    source._changed()
+    source.slot.task = source.spawn(run_manual(source, turn, for_switch=for_switch, window=window))
+    source.notify("state")
+    source.changed()
     return None

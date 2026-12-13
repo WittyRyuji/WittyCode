@@ -103,7 +103,7 @@ async def until(predicate: Any, *, timeout: float = 30.0, message: str = "the co
 async def finish_turn(controller: Any, *, timeout: float = 30.0) -> None:
     """Wait until the running turn is over (the controller is READY again)."""
     await until(
-        lambda: controller.state is SessionState.READY and controller._turn is None,
+        lambda: controller.state is SessionState.READY and controller.current_turn is None,
         timeout=timeout,
         message="the turn to end",
     )
