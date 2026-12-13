@@ -67,9 +67,10 @@ def _find_factory_cli(name):
     return None
 
 
-def binary(configured: str, locate=None) -> str | None:
+def locate(configured: str = "", finder=None) -> Path | None:
     path = configured.strip()
     if path:
         chosen = Path(path)
-        return str(chosen.resolve()) if chosen.is_file() else None
-    return (locate or _find_factory_cli)("droid")
+        return chosen.resolve() if chosen.is_file() else None
+    found = (finder or _find_factory_cli)("droid")
+    return Path(found) if found else None

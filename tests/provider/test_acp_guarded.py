@@ -55,6 +55,7 @@ def test_shared_guarded_runner_reuses_then_loads_native_session_and_instruction_
         engine = SimpleNamespace(
             session_profile=session_profile,
             client=client,
+            guarded_client=client,
             closing=False,
             cli=SimpleNamespace(
                 env=fake_env(home, FAKE_DEVIN_ACCOUNT="signed-in"),

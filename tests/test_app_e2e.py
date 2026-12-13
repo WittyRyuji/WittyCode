@@ -1960,8 +1960,10 @@ def test_factory_program_path_matches_devin_and_is_separate_from_models(tmp_path
         manual.touch()
         engine = FactoryEngine(None, tmp_path / "factory", locate=lambda _: detected)
 
-        async def list_models():
-            return [{"id": "demo-model", "displayName": "Factory Demo"}] if engine.binary() else []
+        async def list_models(*, refresh=False):
+            from core.provider.model import ModelInfo
+
+            return [ModelInfo("demo-model", "Factory Demo")] if engine.binary() else []
 
         engine.list_models = list_models
         rig = await open_rig(tmp_path, factory_engine=engine)
@@ -2036,8 +2038,10 @@ def test_factory_redetect_puts_newly_discovered_models_in_the_menu(tmp_path, mon
         binary = r"C:\Demo\Factory\resources\bin\droid.exe"
         engine = FactoryEngine(None, tmp_path / "factory", locate=lambda _: detected)
 
-        async def list_models():
-            return [{"id": "demo-model", "displayName": "Factory Demo"}] if engine.binary() else []
+        async def list_models(*, refresh=False):
+            from core.provider.model import ModelInfo
+
+            return [ModelInfo("demo-model", "Factory Demo")] if engine.binary() else []
 
         monkeypatch.setattr(engine, "list_models", list_models)
         rig = await open_rig(tmp_path, factory_engine=engine)
@@ -2048,6 +2052,16 @@ def test_factory_redetect_puts_newly_discovered_models_in_the_menu(tmp_path, mon
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "账号与模型")
             await rig.wait_text(".factory-card .pstate", "尚未检测到 droid")
+            for selector, expected, name in (
+                (".providers > .pcard:last-child", "断开本地连接不会撤销密钥", "api"),
+                (".factory-card", "断开连接不会退出 CLI 账号", "factory"),
+            ):
+                await rig.wait_text(selector, expected)
+                if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                    await rig.js(
+                        f"document.querySelector('{selector}').scrollIntoView({{block:'center'}})"
+                    )
+                    await rig.shot(selector, Path(evidence) / f"{name}-credentials.png")
             detected = binary
             await rig.click_text(".factory-card button", "重新检测")
             await rig.wait_text(".factory-card .pstate", "已检测到 CLI")

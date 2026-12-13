@@ -199,6 +199,8 @@ def test_redetect_refreshes_the_catalog_only_when_enabled(tmp_path, monkeypatch,
             assert await core.call("factory.account", {"refresh": True}) == {
                 "cli": "found",
                 "cliPath": str(binary.resolve()),
+                "auth": "external",
+                "externallyManaged": True,
                 "enabled": enabled,
                 "path": str(binary),
             }
@@ -246,7 +248,7 @@ def test_cold_sidebar_lists_all_factory_rows_without_starting_the_cli(tmp_path):
 def test_native_wire_streams_and_restores_after_an_application_restart(tmp_path):
     async def scenario():
         engine, settings, project = engine_for(tmp_path)
-        assert (await engine.list_models())[0]["id"] == "demo-model"
+        assert (await engine.list_models())[0].id == "demo-model"
         controller = await engine.open_new(project, model="demo-model", autonomy="off")
         try:
             assert controller.state is SessionState.READY

@@ -23,6 +23,10 @@ LEVEL_OF_MODE = {mode: level for level, mode in MODE_OF_LEVEL.items()}
 DEFAULT_LEVEL = SOURCE_BY_ID["factory"].default_permission
 
 
+def levels() -> tuple[str, ...]:
+    return SOURCE_BY_ID["factory"].permissions
+
+
 def normalize_level(value: Any) -> str | None:
     if not isinstance(value, str):
         return None

@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 from core.provider.acp.guarded import AcpGuardedRunner
-from core.provider.acp.errors import ACPError
 from core.provider.contracts import GuardedState
 
 
@@ -52,6 +51,4 @@ class FactoryGuardedProfile:
         **handlers: Any,
     ):
         root.mkdir(parents=True, exist_ok=True)
-        if self.engine.closing:
-            raise ACPError("acp.session.closing", backend=self.session_profile.source.id, sent="no")
-        return self.engine.client(str(cwd or root), env=environment, **handlers)
+        return self.engine.guarded_client(str(cwd or root), env=environment, **handlers)

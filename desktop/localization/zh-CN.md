@@ -25,6 +25,11 @@ question.api: "API 模型"
 import.session_help: "会话将导入 WittyHarness。仅保留你的消息、回答和每次工具调用的一行摘要，可以接着聊。"
 import.session_done: "从侧栏打开导入的会话，即可在 WittyHarness 中继续。"
 
+# External accounts
+api.credentials: "密钥由接口提供方管理。断开本地连接不会撤销密钥，也不会删除已保存的配置。"
+factory.credentials: "登录由 Factory CLI 管理。请在终端运行 droid 登录。WittyCode 通过 ACP 连接，不读取或复制令牌，断开连接不会退出 CLI 账号。"
+factory.sessions: "会话由 Factory CLI 执行，权限遵循 CLI 的设置。这里只列出从 WittyCode 打开的会话。能否在运行中引导取决于当前 CLI 声明的能力。"
+
 # Antigravity
 antigravity.title: "Antigravity CLI（可选）"
 antigravity.detecting: "正在检测…"
@@ -34,7 +39,7 @@ antigravity.missing: "尚未检测到 agy · 不影响 WittyHarness 使用"
 antigravity.auth_required: "请先在终端登录，再重试"
 antigravity.description: "通过 ACP 连接未经修改的 Antigravity 运行时。模型与思考档位以原生会话当前配置为准。"
 antigravity.login: "需要登录时，请在自己的终端运行："
-antigravity.credentials: "WittyCode 不读取、保存或转发 Antigravity 凭据；运行时可使用用户环境中已有的 GEMINI_API_KEY。"
+antigravity.credentials: "登录由 Antigravity 管理，断开本地连接不会退出账号。WittyCode 不读取、保存或转发凭据；运行时可使用环境中已有的 GEMINI_API_KEY。"
 antigravity.path: "agy 程序路径"
 antigravity.auto_detect: "自动检测 PATH 与官方安装目录"
 antigravity.save: "保存路径"

@@ -31,7 +31,8 @@ async def exercise():
     sys.meta_path.insert(0, Isolate())
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from core.provider.api.transport import ApiTransport
-    from core.provider.api.models import ApiModelSpec
+    from core.provider.api.models import ApiModels, ApiModelSpec
+    from core.provider.common.http import StreamGroup
     from core.provider.inference import Finished, TextDelta
     from core.provider.openai.errors import ChatGPTError
 
@@ -56,7 +57,8 @@ async def exercise():
     closed = []
     end = True
 
-    async def stream_lines(method, url, *, headers, json_body, timeout):
+    async def stream_lines(method, url, *, headers, json_body, timeout, group):
+        assert group is store.streams
         taken.append((method, url, json_body["messages"]))
         try:
             yield 'data: {"choices":[{"delta":{"content":"hello"}}]}'
@@ -72,6 +74,8 @@ async def exercise():
         api_key=lambda _: None,
         api_headers=lambda _: {},
     )
+    store.directory = ApiModels(store)
+    store.streams = StreamGroup()
     backend = ApiTransport(store, SimpleNamespace(stream_lines=stream_lines))
     assert [model.id for model in backend.models()] == [spec.id] and not taken
     codecs = {

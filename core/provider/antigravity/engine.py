@@ -41,7 +41,7 @@ class AntigravityEngine(AcpSessions):
             env=cli_env,
             client_factory=client_factory,
         )
-        self.account_service = AntigravityAccount(self.cli, lambda: self.enabled)
+        self.account_service = AntigravityAccount(self.cli, lambda: self.enabled, self.disconnect)
         self.guarded_profile = AntigravityGuardedProfile(self)
         self.models = AntigravityModels(
             self.session_profile, self.metadata_connection, project, self.set_new_draft

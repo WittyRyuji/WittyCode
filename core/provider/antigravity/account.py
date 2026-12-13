@@ -11,16 +11,17 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from core.provider.acp.errors import ACPError
+from core.provider.contracts import AccountEvents
 
 
-class AntigravityAccount:
-    def __init__(self, cli, enabled) -> None:
-        self.cli, self._enabled = cli, enabled
+class AntigravityAccount(AccountEvents):
+    def __init__(self, cli, enabled, disconnect) -> None:
+        super().__init__()
+        self.cli, self._enabled, self._disconnect = cli, enabled, disconnect
         self.version = ""
         self.acp: bool | None = None
         self.auth = "unknown"
         self.error: ACPError | None = None
-        self._listeners = []
         self._revision = 0
 
     async def refresh_cli(self) -> bool:
@@ -30,7 +31,7 @@ class AntigravityAccount:
         if revision != self._revision:
             return False
         self.version, self.acp = result.version, result.acp
-        self._publish()
+        self._publish(self.snapshot())
         return True
 
     def snapshot(self) -> dict:
@@ -42,33 +43,30 @@ class AntigravityAccount:
             "version": self.version,
             "acp": self.acp,
             "auth": self.auth,
+            "externallyManaged": True,
             "loginCommand": "agy acp --login",
             **({"error": self.error.reason, "errorCode": self.error.code} if self.error else {}),
         }
 
-    def add_listener(self, callback) -> None:
-        self._listeners.append(callback)
+    async def sign_out(self, account_id: str | None = None) -> dict:
+        self._revision += 1
+        try:
+            await self.cli.cancel_probes()
+        finally:
+            await self._disconnect()
+        return self.reset()
 
-    def remove_listener(self, callback) -> None:
-        if callback in self._listeners:
-            self._listeners.remove(callback)
-
-    def _publish(self) -> None:
-        view = self.snapshot()
-        for callback in tuple(self._listeners):
-            callback(view)
-
-    def reset(self) -> None:
+    def reset(self) -> dict:
         self._revision += 1
         self.version, self.acp, self.auth, self.error = "", None, "unknown", None
-        self._publish()
+        return self._publish(self.snapshot())
 
     def rpc_error(self, error) -> ACPError | None:
         if error.rpc_code != -32000:
             return None
         self.auth = "signed-out"
         self.error = ACPError("acp.auth.required", backend="antigravity", sent="no")
-        self._publish()
+        self._publish(self.snapshot())
         return self.error
 
     def observe(self, method: str, result) -> None:
@@ -79,10 +77,10 @@ class AntigravityAccount:
             version = info.get("version") if isinstance(info, Mapping) else None
             if isinstance(version, str):
                 self.version = version
-                self._publish()
+                self._publish(self.snapshot())
         elif method in ("session/new", "session/load", "session/resume") and self.error:
             self.auth, self.error = "unknown", None
-            self._publish()
+            self._publish(self.snapshot())
         elif method == "session/prompt":
             self.auth, self.error = "available", None
-            self._publish()
+            self._publish(self.snapshot())

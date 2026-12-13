@@ -505,20 +505,31 @@ def test_a_credentials_command_that_prints_json_signs_the_request(tmp_path, monk
         {"Credentials": {"AccessKeyId": "AKIDCMD", "SecretAccessKey": "S", "SessionToken": "T"}}
     )
     with FakeApi() as api:
-        api.script(answer("ok"))
+        api.script(answer("ok"), answer("cached"), answer("reconnected"))
         record = entry(
             base=api.base_url.removesuffix("/v1"),
             authMethod="credentials-command",
             awsCredentialExport="print-creds",
         )
         store = store_for(write_settings(tmp_path, record), {})
-        monkeypatch.setattr(
-            store,
-            "_run_aws_command",
-            lambda command, *_: output if command == "print-creds" else "",
-        )
-        run(ask(ApiTransport(store), request_for(store)))
-    assert api.posts[0][1]["authorization"].startswith("AWS4-HMAC-SHA256 Credential=AKIDCMD/")
+        commands = []
+
+        def export(command, *_):
+            commands.append(command)
+            return output
+
+        monkeypatch.setattr(store, "_run_aws_command", export)
+        transport = ApiTransport(store)
+        for _ in range(2):
+            run(ask(transport, request_for(store)))
+        assert commands == ["print-creds"]
+        run(store.sign_out())
+        run(ask(transport, request_for(store)))
+        assert commands == ["print-creds", "print-creds"]
+    assert all(
+        headers["authorization"].startswith("AWS4-HMAC-SHA256 Credential=AKIDCMD/")
+        for _, headers, _ in api.posts
+    )
 
 
 def test_a_model_that_was_taken_out_of_the_settings_is_told_to_the_user(tmp_path):
@@ -533,7 +544,9 @@ def test_the_openai_wire_without_an_endpoint_goes_to_mantle_and_is_signed_for_it
     seen: dict[str, Any] = {}
 
     class Recorder:
-        def stream_lines(self, method, url, *, headers=None, json_body=None, body=None, timeout=0):
+        def stream_lines(
+            self, method, url, *, headers=None, json_body=None, body=None, timeout=0, group=None
+        ):
             seen.update(method=method, url=url, headers=dict(headers or {}))
 
             async def nothing():

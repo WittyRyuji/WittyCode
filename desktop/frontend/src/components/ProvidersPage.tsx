@@ -5,6 +5,7 @@ import { bridge } from "../bridge-instance";
 import { KIND_INFO, PRESETS } from "../lib/vocab";
 import { envNamesOf, envVarText } from "../lib/models";
 import { messageOf } from "../lib/errors";
+import { t } from "../lib/locale";
 import { CHATGPT_USAGE_URL, chatgptState } from "../lib/chatgpt";
 import type { ApiProvider, DevinAccount, EnvState } from "../../types";
 import { Switch } from "./formkit";
@@ -285,6 +286,7 @@ export function ProvidersPage() {
           </div>
         </header>
         <p className="pcard-note">用你自己的 API Key，或本机、公司网关上的模型。<b>WittyCode 自己的代理循环直接请求你的接口</b>。配置保存在 WittyCode 自己的 <code>models.json</code> 里（<code>customModels</code> 格式）。<b>默认推荐环境变量</b>；也可以直接输入（不推荐），保存时用当前 Windows 用户加密。</p>
+        <p className="pcard-note faint">{t("api.credentials")}</p>
         {providers.length === 0 ? (
           <div className="prov-empty">
             <p>常用的可以直接开始：</p>

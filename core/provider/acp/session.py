@@ -44,6 +44,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from weakref import WeakSet
 
 from core.harness import rating
 from core.harness.attempt import RunHandle
@@ -51,7 +52,7 @@ from core.memory.launch import new_run
 from core.prompt.attachment import Attachment
 from core.prompt.handoff import Handoff
 from core.provider.acp import items
-from core.provider.acp.errors import friendly_failure
+from core.provider.acp.errors import ACPError, friendly_failure
 from core.provider.acp.events import AcpEvents
 from core.provider.acp.history import Replay
 from core.provider.acp.interaction import AcpInteraction
@@ -393,6 +394,7 @@ class AcpSessions(AcpProcess):
     def __init__(self, *, authorize=None) -> None:
         self.authorize = authorize
         self.controllers: list[AcpSession] = []
+        self._guarded_clients = WeakSet()
         self.memory = None
         self.hooks = Hooks()
         self._listeners: list[Callable[[AcpSession, str], None]] = []
@@ -462,6 +464,32 @@ class AcpSessions(AcpProcess):
 
     def open_controllers(self) -> list[AcpSession]:
         return [c for c in self.controllers if c.is_open]
+
+    def guarded_client(self, project, **handlers):
+        if self.closing or self._disconnect_lock.locked():
+            raise ACPError("acp.session.closing", backend=self.session_profile.source.id, sent="no")
+        client = self.client(project, **handlers)
+        self._guarded_clients.add(client)
+        return client
+
+    async def disconnect(self) -> None:
+        """Release this backend's sessions and processes without ending the engine's lifetime."""
+        async with self._disconnect_lock:
+            self.models.invalidate()
+            try:
+                await asyncio.gather(
+                    *(controller.close() for controller in tuple(self.controllers))
+                )
+            finally:
+                self.endpoints.clear()
+                try:
+                    await asyncio.gather(
+                        self.close_processes(),
+                        *(client.close() for client in tuple(self._guarded_clients)),
+                    )
+                finally:
+                    self.can_park, self.capabilities = False, {}
+                    self.models.invalidate()
 
     async def retire_after_path_change(self) -> bool:
         if self.open_controllers():

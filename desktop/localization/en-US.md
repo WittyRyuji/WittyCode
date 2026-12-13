@@ -25,6 +25,11 @@ question.api: "API model"
 import.session_help: "Import conversations into WittyHarness to continue them. Only your messages, replies and a one-line summary of each tool call are kept."
 import.session_done: "Open an imported conversation from the sidebar to continue in WittyHarness."
 
+# External accounts
+api.credentials: "Your API provider manages the keys. Disconnecting locally does not revoke keys or remove saved settings."
+factory.credentials: "Factory CLI manages sign-in. Run droid in a terminal to sign in. WittyCode connects over ACP without reading or copying tokens. Disconnecting does not sign you out of the CLI."
+factory.sessions: "Factory CLI runs sessions with its own permissions. Only sessions opened from WittyCode are listed here. Steering during a turn depends on the capabilities advertised by the CLI."
+
 # Antigravity
 antigravity.title: "Antigravity CLI (optional)"
 antigravity.detecting: "Checking…"
@@ -34,7 +39,7 @@ antigravity.missing: "agy not found · WittyHarness is unaffected"
 antigravity.auth_required: "Sign in in your terminal, then retry"
 antigravity.description: "Connect to the unmodified Antigravity runtime over ACP. Models and thinking levels come from its current session configuration."
 antigravity.login: "To sign in, run this in your own terminal:"
-antigravity.credentials: "WittyCode does not read, save or forward Antigravity credentials. The runtime may use GEMINI_API_KEY already present in your environment."
+antigravity.credentials: "Antigravity manages sign-in. Disconnecting locally does not sign you out. WittyCode does not read, save or forward credentials. The runtime may use GEMINI_API_KEY already present in your environment."
 antigravity.path: "agy executable path"
 antigravity.auto_detect: "Auto-detect from PATH or the official installation directory"
 antigravity.save: "Save path"

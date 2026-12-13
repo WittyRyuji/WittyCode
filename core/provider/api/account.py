@@ -82,10 +82,15 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from core.provider.common.aws_sigv4 import AwsError, BedrockSettings, Resolver
+from core.provider.common.http import StreamGroup
+from core.provider.contracts import AccountEvents
+from core.provider.api import is_api_model
+from core.provider.sources import SOURCES
 from core.provider.api.discovery import (
     BEDROCK_TEST_NOTE,
     _fail,
@@ -103,6 +108,7 @@ from core.provider.api.models import (
     BEDROCK,
     DEFAULT_THINKING,
     EFFORTS,
+    ApiModels,
     ApiModelSpec,
     BedrockPlan,
     ProviderError,
@@ -165,7 +171,7 @@ class _State:
     groups: list[_Group]
 
 
-class ApiAccount:
+class ApiAccount(AccountEvents):
     def __init__(
         self,
         models_file: Path | None = None,
@@ -190,15 +196,37 @@ class ApiAccount:
         self.sidecar = Path(sidecar) if sidecar is not None else profile_root / "providers.json"
         self._registry_env = registry_env or _registry_environment
         self._opener = opener or urllib.request.build_opener(_NoRedirect()).open
-        self._aws = Resolver(
+        super().__init__()
+        self._lock = threading.RLock()
+        self._aws_home = aws_home
+        self._aws = self._resolver()
+        self.streams = StreamGroup()
+        self.directory = ApiModels(
+            self,
+            excluded_prefixes=tuple(
+                s.prefix for s in SOURCES if is_api_model(s.prefix) and s.billing != "api"
+            ),
+        )
+
+    def _resolver(self) -> Resolver:
+        return Resolver(
             self._variable_or_none,
             lambda command: self._run_aws_command(command, AWS_COMMAND_TIMEOUT, "AWS 凭据命令"),
             lambda command: self._run_aws_command(
                 command, AWS_LOGIN_TIMEOUT, "awsAuthRefresh 命令", need_output=False
             ),
-            home=aws_home,
+            home=self._aws_home,
         )
-        self._lock = threading.RLock()
+
+    def snapshot(self) -> dict[str, Any]:
+        return {"auth": "external", "externallyManaged": True}
+
+    async def sign_out(self, account_id: str | None = None) -> dict[str, Any]:
+        self.streams.disconnect()
+        self.streams = StreamGroup()
+        self.directory.invalidate()
+        self._aws = self._resolver()
+        return self._publish(self.snapshot())
 
     def _run_aws_command(
         self, command: str, timeout: float, what: str, *, need_output: bool = True
@@ -464,9 +492,10 @@ class ApiAccount:
             credential_export=raw.credential_export,
             metadata=metadata,
         )
+        resolver = self._aws
         try:
-            region = self._aws.region(settings)
-            access = self._aws.access(settings)
+            region = resolver.region(settings)
+            access = resolver.access(settings)
         except AwsError as error:
             raise ProviderError(str(error)) from None
         return BedrockPlan(region, settings.base_url, access, dict(metadata))
@@ -589,16 +618,28 @@ class ApiAccount:
 
     # -------------------------------------------------------------------------------------- connection test / models
 
+    async def _discover(self, draft: dict, *, for_models: bool) -> dict:
+        group = self.streams
+        result = await asyncio.to_thread(
+            self._probe,
+            draft,
+            opener=partial(group.open_probe, self._opener),
+            for_models=for_models,
+        )
+        if group.closed:
+            raise asyncio.CancelledError
+        return result
+
     async def test(self, draft: dict) -> dict:
-        return await asyncio.to_thread(self._probe, draft)
+        return await self._discover(draft, for_models=False)
 
     async def list_models(self, draft: dict) -> list[str]:
-        result = await asyncio.to_thread(self._probe, draft, for_models=True)
+        result = await self._discover(draft, for_models=True)
         return list(result.get("models") or [])
 
     async def model_details(self, draft: dict) -> list[dict[str, Any]]:
         """The server's model ids and figures, with exact documented windows as a fallback and their source marked."""
-        result = await asyncio.to_thread(self._probe, draft, for_models=True)
+        result = await self._discover(draft, for_models=True)
         figures = {entry["id"]: entry for entry in result.get("details") or ()}
         models = []
         for model_id in result.get("models") or ():
@@ -610,12 +651,12 @@ class ApiAccount:
             models.append(entry)
         return models
 
-    def _probe(self, draft: Any, *, for_models: bool = False) -> dict[str, Any]:
+    def _probe(self, draft: Any, *, opener: Callable, for_models: bool) -> dict[str, Any]:
         try:
             spec = _parse_draft(draft, connection_only=True)
             conflict = spec.header_conflict()
             if not conflict:
-                return self._probe_unchecked(spec)
+                return self._probe_unchecked(spec, opener)
         except ProviderError as error:
             return _fail(str(error))
         except Exception as error:  # a test must never take the page down
@@ -625,7 +666,7 @@ class ApiAccount:
             raise ProviderError(conflict)  # an invalid draft is not an empty model list
         return _fail(conflict)
 
-    def _probe_unchecked(self, spec: _Draft) -> dict[str, Any]:
+    def _probe_unchecked(self, spec: _Draft, opener: Callable) -> dict[str, Any]:
         if spec.kind == BEDROCK:
             return {"ok": False, "text": BEDROCK_TEST_NOTE, "ms": None, "models": None}
         members = []
@@ -641,7 +682,7 @@ class ApiAccount:
         overrides = self._draft_headers(spec, members)
         key = self._credential(spec, members)
 
-        return discover_models(spec, key, overrides, expand=self._expand, opener=self._opener)
+        return discover_models(spec, key, overrides, expand=self._expand, opener=opener)
 
     @staticmethod
     def _same_endpoint(spec: _Draft, members: Sequence[dict]) -> bool:

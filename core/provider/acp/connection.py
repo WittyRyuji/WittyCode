@@ -596,6 +596,7 @@ class AcpProcess:
         self._retired: list[OrderedRpcClient] = []
         """Processes that were let go (the path changed, they died): ``close_all`` sees to it that each is really gone."""
         self._client_lock = asyncio.Lock()
+        self._disconnect_lock = asyncio.Lock()
         self._connection_users = 0
         self.capabilities: Mapping[str, Any] = {}
         self.can_park = False
@@ -609,7 +610,7 @@ class AcpProcess:
     async def connection(self, *, project: Path | None = None) -> OrderedRpcClient:
         """Start and initialize one shared ACP process, including after a previous process exited."""
         async with self._client_lock:
-            if self.closing:
+            if self.closing or self._disconnect_lock.locked():
                 raise ACPProcessError(
                     backend=self.session_profile.source.id, closed=True, sent="no"
                 )
@@ -646,7 +647,7 @@ class AcpProcess:
                 with contextlib.suppress(Exception):
                     await client.close()
                 raise
-            if self.closing:
+            if self.closing or self._disconnect_lock.locked():
                 await client.close()
                 raise ACPProcessError(
                     backend=self.session_profile.source.id, closed=True, sent="no"

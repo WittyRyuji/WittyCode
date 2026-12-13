@@ -39,7 +39,7 @@ class FactoryEngine(AcpSessions):
         self.index = FactoryIndex(self.root)
         self.models = FactoryModels(self.metadata_connection)
         self.account_service = FactoryAccount(
-            self.binary, lambda: self.enabled, self.metadata_connection
+            self.binary, lambda: self.enabled, self.metadata_connection, self.disconnect
         )
         super().__init__(authorize=lambda: self.account_service.ensure_signed_in())
 
@@ -52,10 +52,11 @@ class FactoryEngine(AcpSessions):
         return getattr(self.settings, "factory_autonomy", self.session_profile.policy.DEFAULT_LEVEL)
 
     def binary(self):
-        return factory_locate.binary(getattr(self.settings, "factory_path", ""), self._locate)
+        binary = factory_locate.locate(getattr(self.settings, "factory_path", ""), self._locate)
+        return str(binary) if binary else None
 
     async def account(self):
-        return await self.account_service.account()
+        return await asyncio.to_thread(self.account_service.snapshot)
 
     async def create_client(self, *, project=None, **handlers):
         self.root.mkdir(parents=True, exist_ok=True)

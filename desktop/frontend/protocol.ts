@@ -351,8 +351,9 @@ export interface MarketSkill { source: SkillSource; name: string; commit: string
 export interface SkillInstallPreview { preview: string; source: SkillSource; name: string; skillName?: string; userInvocable?: boolean; modelInvocable?: boolean; existing?: boolean; commit: string; url: string; description: string; license: string; licenseText: string; files: number }
 export interface RulesDocument { path: string; text: string; revision: string; exists: boolean }
 
-export interface FactoryState { cli: "found" | "missing"; cliPath: string; path: string; enabled: boolean }
-export interface AntigravityState extends FactoryState { version: string; acp: boolean | null; auth: "unknown" | "signed-out" | "available"; loginCommand: string; error?: string; errorCode?: number }
+interface ExternalCliState { cli: "found" | "missing"; cliPath: string; path: string; enabled: boolean; externallyManaged?: true }
+export interface FactoryState extends ExternalCliState { auth?: "external" }
+export interface AntigravityState extends ExternalCliState { version: string; acp: boolean | null; auth: "unknown" | "signed-out" | "available"; loginCommand: string; error?: string; errorCode?: number }
 
 export interface InlineImageInfo { url: string; animation?: string }
 export type VideoCommand = { id: string; token: string } & (

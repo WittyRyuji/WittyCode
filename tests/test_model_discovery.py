@@ -17,6 +17,7 @@ import pytest
 from core.provider.sources import GROK_PREFIX, speed_model_id
 from desktop.ui.service.platform import AppError
 from core.provider.discovery import ModelSources
+from core.provider.model import ModelInfo
 from desktop.setting.model_menu import ModelMenu
 from desktop.setting.profile import AppSettings
 
@@ -68,12 +69,12 @@ def test_older_catalog_cannot_replace_newer_and_startup_obligations_are_kept():
     async def scenario():
         entered, release = asyncio.Event(), asyncio.Event()
 
-        async def read():
+        async def read(*, refresh=False):
             if not entered.is_set():
                 entered.set()
                 await release.wait()
-                return [{"id": "old"}]
-            return [{"id": "new"}]
+                return [ModelInfo("old", "Old")]
+            return [ModelInfo("new", "New")]
 
         menu = menu_for(
             ModelSources(SimpleNamespace(list_models=read), None, None, None, None), AsyncMock()
@@ -121,9 +122,9 @@ def test_plan_rows_cannot_cross_accounts_while_another_source_is_delayed():
             rows_read.set()
             return [SimpleNamespace(id="account-only")]
 
-        async def factory_rows():
+        async def factory_rows(*, refresh=False):
             await release.wait()
-            return [{"id": "native"}]
+            return [ModelInfo("native", "Native")]
 
         menu = menu_for(
             ModelSources(

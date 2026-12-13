@@ -11,7 +11,6 @@ from __future__ import annotations
 import os
 
 from core.provider.acp.guarded import AcpGuardedRunner
-from core.provider.acp.errors import ACPError
 
 
 class AntigravityGuardedProfile:
@@ -41,8 +40,6 @@ class AntigravityGuardedProfile:
     async def create_client(
         self, root, environment, configuration, *, cwd=None, acp_args=(), **handlers
     ):
-        if self.engine.closing:
-            raise ACPError("acp.session.closing", backend=self.session_profile.source.id, sent="no")
-        return self.engine.client(
+        return self.engine.guarded_client(
             cwd or root, environment=environment, acp_args=acp_args, **handlers
         )

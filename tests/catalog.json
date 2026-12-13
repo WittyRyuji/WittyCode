@@ -725,7 +725,11 @@
     ],
     "tests/provider/test_contracts.py": [
       "test_api_models_contract_owns_cache_refresh_and_neutral_capabilities",
+      "test_api_sign_out_cancels_only_api_streams_on_a_shared_http_client",
+      "test_api_sign_out_discards_late_credentials_and_model_probes",
+      "test_backend_contracts",
       "test_contracts_import_without_a_backend_or_execution_runtime",
+      "test_external_sign_out_closes_only_its_own_native_processes_and_preserves_history",
       "test_models_and_stream_contracts_use_the_production_plan_directory_and_transport",
       "test_plan_account_and_sign_in_execute_the_shared_contracts",
       "test_transport_contract_executes_api_responses_without_a_plan_account"

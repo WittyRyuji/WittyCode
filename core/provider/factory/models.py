@@ -18,7 +18,7 @@ from core.provider.model import ModelInfo
 class FactoryModels:
     def __init__(self, connect) -> None:
         self._connect = connect
-        self._models: list[dict] | None = None
+        self._models: dict[str, ModelInfo] | None = None
         self._windows: dict[str, int] = {}
         self._version = 0
         self._lock = asyncio.Lock()
@@ -28,35 +28,37 @@ class FactoryModels:
         self._models = None
         self._windows.clear()
 
-    async def list_models(self, *, refresh: bool = False) -> list[dict]:
+    async def list_models(self, *, refresh: bool = False) -> list[ModelInfo]:
         async with self._lock:
-            if self._models is not None and not refresh:
-                return list(self._models)
-            version = self._version
-            async with self._connect() as client:
-                result = await client.request("_factory/models/list", {}, timeout=30)
-            rows = result.get("models") if isinstance(result, Mapping) else None
-            if version == self._version:
-                self._models = [
-                    dict(row)
+            if self._models is None or refresh:
+                version = self._version
+                async with self._connect() as client:
+                    result = await client.request("_factory/models/list", {}, timeout=30)
+                if version != self._version:
+                    return []
+                rows = result.get("models") if isinstance(result, Mapping) else None
+                self._models = {
+                    row["id"]: ModelInfo(
+                        id=row["id"],
+                        display_name=row.get("displayName") or row["id"],
+                        efforts=tuple(row.get("supportedReasoningEfforts") or ()),
+                        default_effort=row.get("defaultReasoningEffort") or "",
+                        context_window=row.get("contextWindow"),
+                        supports_images=not row.get("noImageSupport", False),
+                    )
                     for row in rows or ()
                     if isinstance(row, Mapping) and row.get("id") and not row.get("disabled")
-                ]
-            return list(self._models or ())
+                }
+            return [self._with_window(info) for info in self._models.values()]
+
+    def _with_window(self, info: ModelInfo) -> ModelInfo:
+        if info.id in self._windows:
+            return replace(info, context_window=self._windows[info.id])
+        return info
 
     def model_info(self, model: str) -> ModelInfo | None:
-        raw = next((row for row in self._models or () if row["id"] == model), None)
-        if raw is None:
-            return None
-        info = ModelInfo(
-            id=model,
-            display_name=raw.get("displayName") or model,
-            efforts=tuple(raw.get("supportedReasoningEfforts") or ()),
-            default_effort=raw.get("defaultReasoningEffort") or "",
-            context_window=raw.get("contextWindow"),
-            supports_images=not raw.get("noImageSupport", False),
-        )
-        return replace(info, context_window=self._windows.get(model, info.context_window))
+        info = (self._models or {}).get(model)
+        return self._with_window(info) if info is not None else None
 
     def model_window(self, model: str) -> int | None:
         info = self.model_info(model)

@@ -25,12 +25,11 @@ from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from core.provider.openai.errors import ChatGPTError, RequestNotSent
-from core.provider.common.http import HttpClient, stream_events, stream_idle_timeout
+from core.provider.common.http import HttpClient, StreamGroup, stream_events, stream_idle_timeout
 from core.provider.model import ModelInfo
 from core.provider.inference import Event
 from core.provider.common import aws_sigv4 as aws
 from core.provider.api import is_api_model
-from core.provider.sources import SOURCES
 from core.provider.common.route import ANTHROPIC, CHAT, RESPONSES, Route
 from core.provider.api.models import (
     BEDROCK,
@@ -47,8 +46,9 @@ KIND_OF = {"anthropic": ANTHROPIC, "openai": RESPONSES, "generic-chat-completion
 
 
 class Providers(Protocol):
-    def api_models(self) -> list[ApiModelSpec]: ...
-    def api_stamp(self) -> tuple[int, int]: ...
+    directory: ApiModels
+    streams: StreamGroup
+
     def api_key(self, spec: ApiModelSpec) -> str | None: ...
     def api_headers(self, spec: ApiModelSpec) -> dict[str, str]: ...
     def bedrock_plan(self, spec: ApiModelSpec) -> BedrockPlan: ...
@@ -165,12 +165,7 @@ class ApiTransport:
     ) -> None:
         self.providers = providers
         self.http = http or HttpClient()
-        self.directory = ApiModels(
-            providers,
-            excluded_prefixes=tuple(
-                s.prefix for s in SOURCES if is_api_model(s.prefix) and s.billing != "api"
-            ),
-        )
+        self.directory = providers.directory
 
     def specs(self) -> list[ApiModelSpec]:
         return self.directory.specs()
@@ -200,6 +195,7 @@ class ApiTransport:
 
     async def stream(self, request: dict[str, Any]) -> AsyncIterator[Event]:
         """Ask the model of the request: its body for the provider's wire format, and the events of the answer."""
+        group = self.providers.streams
         model_id = str(request.get("model") or "")
         spec = self.spec(model_id)
         if spec is None:
@@ -213,8 +209,9 @@ class ApiTransport:
                 code="api",
             )
         if spec.bedrock is not None:
-            async for event in self._bedrock(spec, request):
-                yield event
+            async with aclosing(self._bedrock(spec, request, group)) as events:
+                async for event in events:
+                    yield event
             return
         route, key = await self._route_and_protected_key(spec)
         if route.kind == CHAT:
@@ -227,14 +224,16 @@ class ApiTransport:
         body = protocol.build_body(request, route)
         try:
             async with aclosing(
-                stream_events(self.http, protocol, route, body, request, key)
+                stream_events(self.http, protocol, route, body, request, key, group=group)
             ) as events:
                 async for event in events:
                     yield event
         except ChatGPTError as error:
             raise api_failure(error, spec) from error
 
-    async def _bedrock(self, spec: ApiModelSpec, request: dict[str, Any]) -> AsyncIterator[Event]:
+    async def _bedrock(
+        self, spec: ApiModelSpec, request: dict[str, Any], group: StreamGroup
+    ) -> AsyncIterator[Event]:
         """A request to a model on Amazon Bedrock: the region, endpoint and credentials looked up now, the body for the API the entry's
         ``provider`` names, signed (or sent with the Bedrock API key), and the answer's event stream read."""
         from core.provider.common import bedrock_converse as bedrock
@@ -305,7 +304,12 @@ class ApiTransport:
         origin = urlsplit(base).netloc.lower()
         if kind == "openai":
             lines = self.http.stream_lines(
-                "POST", url, headers=sent, body=data, timeout=stream_idle_timeout(request)
+                "POST",
+                url,
+                headers=sent,
+                body=data,
+                timeout=stream_idle_timeout(request),
+                group=group,
             )
             from core.provider.common.responses import read_stream as responses_read_stream
 
@@ -313,7 +317,12 @@ class ApiTransport:
             closer = lines
         else:
             chunks = self.http.stream_chunks(
-                "POST", url, headers=sent, body=data, timeout=stream_idle_timeout(request)
+                "POST",
+                url,
+                headers=sent,
+                body=data,
+                timeout=stream_idle_timeout(request),
+                group=group,
             )
             if kind == BEDROCK:
                 events = bedrock.read_stream(chunks, origin)

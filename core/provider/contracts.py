@@ -71,6 +71,23 @@ class Account(Protocol):
     def remove_listener(self, callback: Callable[[dict[str, Any]], None]) -> None: ...
 
 
+class AccountEvents:
+    def __init__(self) -> None:
+        self._listeners: list[Callable[[dict[str, Any]], None]] = []
+
+    def add_listener(self, callback: Callable[[dict[str, Any]], None]) -> None:
+        self._listeners.append(callback)
+
+    def remove_listener(self, callback: Callable[[dict[str, Any]], None]) -> None:
+        if callback in self._listeners:
+            self._listeners.remove(callback)
+
+    def _publish(self, view: dict[str, Any]) -> dict[str, Any]:
+        for callback in tuple(self._listeners):
+            callback(view)
+        return view
+
+
 @runtime_checkable
 class SignIn(Protocol[Result]):
     def start(self) -> None: ...

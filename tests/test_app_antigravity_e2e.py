@@ -34,6 +34,9 @@ def test_antigravity_settings_and_native_permission_roundtrip(tmp_path):
             await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "账号与模型")
             await rig.wait_text(".antigravity-card", "agy acp --login")
+            await rig.wait_text(
+                ".antigravity-card", "登录由 Antigravity 管理，断开本地连接不会退出账号"
+            )
             await rig.js(
                 "document.querySelector('.antigravity-card').scrollIntoView({block:'center'})"
             )
@@ -53,10 +56,12 @@ def test_antigravity_settings_and_native_permission_roundtrip(tmp_path):
             await rig.js(
                 "document.querySelector('.antigravity-card').scrollIntoView({block:'center'})"
             )
-            await rig.js("""document.querySelectorAll('.antigravity-card input, .antigravity-card .field-hint').forEach(node => {
-                if (node.tagName === 'INPUT') node.value = '%WittyCodeHome%/python.exe';
-                else if (node.textContent.includes('python.exe')) node.textContent = '%WittyCodeHome%/python.exe';
-            });""")
+            await rig.js("""(() => {
+                const style = document.createElement('style');
+                style.textContent = '.antigravity-card input, .antigravity-card .field-hint { color: transparent !important; }';
+                document.head.appendChild(style);
+                return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))));
+            })()""")
             await rig.shot(
                 ".antigravity-card",
                 Path(os.environ["WITTYCODE_TEST_EVIDENCE"]) / "antigravity-settings.png",

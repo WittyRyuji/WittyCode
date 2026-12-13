@@ -386,7 +386,15 @@ class WireTap:
         self.sent: list[tuple[str, str, dict[str, str], Any]] = []
 
     async def stream_lines(
-        self, method: str, url: str, *, headers=None, json_body=None, body=None, timeout=0.0
+        self,
+        method: str,
+        url: str,
+        *,
+        headers=None,
+        json_body=None,
+        body=None,
+        timeout=0.0,
+        group=None,
     ):
         self.sent.append(
             (method, url, dict(headers or {}), json_body if json_body is not None else body)

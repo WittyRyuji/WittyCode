@@ -46,7 +46,6 @@ def speed_choice_id(model: str, speed: tuple[str, str]) -> str:
     return f"{SPEED_PREFIX}{scope}:{tier}:{model}"
 
 
-DEVIN_PREFIX = SOURCE_BY_ID["devin"].prefix
 CHATGPT_PREFIX = SOURCE_BY_ID["chatgpt"].prefix
 API_PREFIX = SOURCE_BY_ID["api"].prefix
 
@@ -218,9 +217,9 @@ def _efforts(values: Iterable[Any] | None) -> list[str]:
 
 def build_catalog(
     *,
-    factory_models: Sequence[Any] = (),
+    factory_models: Sequence[ModelInfo] = (),
     devin_models: Sequence[Any] = (),
-    antigravity_models: Sequence[Any] = (),
+    antigravity_models: Sequence[ModelInfo] = (),
     chatgpt_models: Sequence[Any] = (),
     speed_scope: str = "",
     speed_available: Callable[[str, str, str], bool] | None = None,
@@ -237,50 +236,29 @@ def build_catalog(
         catalog._targets[item["id"]] = target
         catalog._page_ids[(target.engine, native)] = item["id"]
 
-    for model in factory_models:
-        native = model["id"]
-        item = {
-            "id": "factory:" + native,
-            "label": model.get("displayName") or native,
-            "source": "factory",
-            "efforts": model.get("supportedReasoningEfforts") or [],
-            "defaultEffort": model.get("defaultReasoningEffort") or "",
-            "window": model.get("contextWindow") or 0,
-        }
-        if model.get("noImageSupport"):
-            item["noImages"] = True
-        add(item, Target("factory", native), native)
-
-    for model in devin_models:
-        item = {
-            "id": DEVIN_PREFIX + model.id,
-            "label": model.display_name or model.id,
-            "source": "devin",
-            "efforts": list(model.efforts),
-            "defaultEffort": model.default_effort or "",
-            "window": model.context_window or 0,
-        }
-        if model.group:
-            item["group"] = model.group
-        if model.note:
-            item["note"] = model.note
-        if not model.supports_images:
-            item["noImages"] = True
-        add(item, Target("devin", model.id), model.id)
-
-    source = SOURCE_BY_ID["antigravity"]
-    for model in antigravity_models:
-        item = {
-            "id": source.prefix + model.id,
-            "label": model.display_name or model.id,
-            "source": source.id,
-            "efforts": list(model.efforts),
-            "defaultEffort": model.default_effort,
-            "window": model.context_window or 0,
-        }
-        if not model.supports_images:
-            item["noImages"] = True
-        add(item, Target(source.engine, model.id), model.id)
+    for backend, models in (
+        ("factory", factory_models),
+        ("devin", devin_models),
+        ("antigravity", antigravity_models),
+    ):
+        source = SOURCE_BY_ID[backend]
+        for model in models:
+            item = {
+                "id": source.prefix + model.id,
+                "label": model.display_name or model.id,
+                "source": source.id,
+                "efforts": list(model.efforts),
+                "defaultEffort": model.default_effort or "",
+                "window": model.context_window or 0,
+            }
+            if backend == "devin":
+                if model.group:
+                    item["group"] = model.group
+                if model.note:
+                    item["note"] = model.note
+            if not model.supports_images:
+                item["noImages"] = True
+            add(item, Target(source.engine, model.id), model.id)
 
     for model in chatgpt_models:
         item = {

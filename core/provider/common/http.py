@@ -370,6 +370,41 @@ def stream_idle_timeout(request: Mapping[str, Any]) -> float:
     )
 
 
+class StreamGroup:
+    """Own one account's stream calls, even when several accounts share an HTTP client."""
+
+    def __init__(self) -> None:
+        self.closed = False
+        self.calls: dict[_StreamCall, asyncio.Event] = {}
+        self._lock = threading.Lock()
+        self._probes: dict[int, Any] = {}
+
+    @contextlib.contextmanager
+    def open_probe(self, opener, request, *, timeout):
+        if self.closed:
+            raise asyncio.CancelledError
+        with opener(request, timeout=timeout) as response:
+            with self._lock:
+                if self.closed:
+                    raise asyncio.CancelledError
+                self._probes[id(response)] = response
+            try:
+                yield response
+            finally:
+                with self._lock:
+                    self._probes.pop(id(response), None)
+
+    def disconnect(self) -> None:
+        with self._lock:
+            self.closed = True
+            for response in self._probes.values():
+                _drop_connection(response)
+        for call, wake in self.calls.items():
+            call.cancel()
+            wake.set()
+        self.calls.clear()
+
+
 class HttpClient:
     """Requests with a fixed opener (the default one honours the proxy settings)."""
 
@@ -427,10 +462,11 @@ class HttpClient:
         json_body: Any = None,
         body: bytes | None = None,
         timeout: float = STREAM_IDLE_SECONDS,
+        group: StreamGroup | None = None,
     ) -> AsyncIterator[str]:
         """The lines of the response body, without their line ends. ``timeout`` is how long a read may wait."""
         async with contextlib.aclosing(
-            self._stream(method, url, headers, json_body, body, timeout, 0)
+            self._stream(method, url, headers, json_body, body, timeout, 0, group)
         ) as stream:
             async for line in stream:
                 yield line
@@ -443,10 +479,11 @@ class HttpClient:
         headers: Mapping[str, str] | None = None,
         body: bytes | None = None,
         timeout: float = STREAM_IDLE_SECONDS,
+        group: StreamGroup | None = None,
     ) -> AsyncIterator[bytes]:
         """The response body as the pieces of bytes that arrive (at most 64 KiB each)."""
         async with contextlib.aclosing(
-            self._stream(method, url, headers, None, body, timeout, 65536)
+            self._stream(method, url, headers, None, body, timeout, 65536, group)
         ) as stream:
             async for piece in stream:
                 yield piece
@@ -460,13 +497,20 @@ class HttpClient:
         body: bytes | None,
         timeout: float,
         chunk: int,
+        group: StreamGroup | None,
     ) -> AsyncIterator[Any]:
         request = await asyncio.to_thread(_prepare, method, url, headers, None, json_body, body)
         wake = asyncio.Event()
         call = _StreamCall(self._opener, request, timeout, asyncio.get_running_loop(), wake, chunk)
-        call.start()
+        if group is not None:
+            if group.closed:
+                raise asyncio.CancelledError
+            group.calls[call] = wake
         try:
+            call.start()
             while True:
+                if call.cancelled.is_set():
+                    raise asyncio.CancelledError
                 try:
                     kind, value = call.take()
                 except queue.Empty:
@@ -481,6 +525,8 @@ class HttpClient:
                 else:
                     raise value
         finally:
+            if group is not None:
+                group.calls.pop(call, None)
             call.cancel()
 
 
@@ -598,6 +644,8 @@ async def stream_events(
     body: dict,
     request: Mapping[str, Any],
     key: str | None,
+    *,
+    group: StreamGroup | None = None,
 ) -> AsyncIterator[Event]:
     """Read a routed SSE reply and remove protected credentials before reporting any failure."""
     lines = http.stream_lines(
@@ -606,6 +654,7 @@ async def stream_events(
         headers=route.headers,
         json_body=body,
         timeout=stream_idle_timeout(request),
+        group=group,
     )
     guard = _KeyEchoGuard(key) if key else None
     checked = _quiet_sse(lines, guard, route.kind) if guard is not None else None

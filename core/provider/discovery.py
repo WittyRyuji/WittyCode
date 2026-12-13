@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class DiscoveredModels:
-    factory: list[Any]
+    factory: list[ModelInfo]
     devin: list[Any]
     plan: list[Any]
     speed_scope: str
@@ -63,7 +63,7 @@ class ModelSources:
     ) -> DiscoveredModels:
         async def factory():
             if self.factory is not None and use_factory:
-                return list(await self.factory.list_models())
+                return list(await self.factory.list_models(refresh=refresh_native))
             return []
 
         async def devin():
