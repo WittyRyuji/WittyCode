@@ -33,6 +33,9 @@ from core.fusion.catalog.identity import load
 from core.fusion.budget.metrics import RETAINED_TASKS, retained_tasks
 
 _IDENTITIES = load(None).names
+_FINISHED = ("done", "failed", "interrupted")
+_REPLACEABLE = ("idle", *_FINISHED)
+_STATUSES = (*_REPLACEABLE, "running", "retired")
 _MAX_ALLOCATIONS = 1024
 """Total frozen work items a session may carry; it also bounds dependency checks."""
 
@@ -616,11 +619,7 @@ class FusionRegistry:
 
     def finish(self, agent_id: str, *, status: str, tokens: int | None) -> None:
         expert = self.agents.get(agent_id)
-        if (
-            expert is None
-            or expert.status != "running"
-            or status not in ("done", "failed", "interrupted")
-        ):
+        if expert is None or expert.status != "running" or status not in _FINISHED:
             raise FusionError("The expert has no matching running task.")
         if tokens is not None:
             if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
@@ -744,7 +743,7 @@ class FusionRegistry:
                             stage,
                         )
                     )
-                    or status not in ("idle", "running", "done", "failed", "interrupted", "retired")
+                    or status not in _STATUSES
                 ):
                     raise FusionError("The expert record is invalid.")
                 workstream = item.get("workstream", "")
@@ -761,13 +760,16 @@ class FusionRegistry:
                 ):
                     raise FusionError("The expert display name is invalid.")
                 if plan:
-                    frozen = result.plans[plan]
-                    unit = frozen["spec"]["units"][workstream]
-                    bound = (
-                        unit["roster"][stage]
-                        if status == "retired"
-                        else result.binding(plan, workstream, stage)
-                    )
+                    try:
+                        frozen = result.plans[plan]
+                        unit = frozen["spec"]["units"][workstream]
+                        bound = (
+                            unit["roster"][stage]
+                            if status == "retired"
+                            else result.binding(plan, workstream, stage)
+                        )
+                    except (KeyError, TypeError) as error:
+                        raise FusionError("Unknown frozen unit or stage.") from error
                     historical_models = {bound["model"]}
                     if status == "retired":
                         historical_models.update(
@@ -872,9 +874,7 @@ class FusionRegistry:
                 )
                 handoff = item.get("handoffComplete", False)
                 replaced = item.get("replacedStatus", "")
-                if replaced not in ("", "idle", "done", "interrupted", "failed") or (
-                    replaced and status != "retired"
-                ):
+                if replaced not in ("", *_REPLACEABLE) or (replaced and status != "retired"):
                     raise FusionError("The retired expert checkpoint is invalid.")
                 if (
                     not isinstance(handoff, bool)

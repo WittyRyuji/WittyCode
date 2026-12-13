@@ -12,6 +12,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from core.harness.diagnostics import MAX_RECORDS
 from core.session.record.saved import SavedSession, SavedTurn
 from core.prompt.history import bounded_tool_images, prune_tool_images
 
@@ -125,7 +126,7 @@ def encode_session(session: SavedSession) -> dict[str, Any]:
     if session.prompt:
         data["prompt"] = session.prompt
     if session.requests:
-        data["requests"] = session.requests[-128:]
+        data["requests"] = session.requests[-MAX_RECORDS:]
     if session.usage_models:
         data["usage_models"] = session.usage_models
     if session.origin:
@@ -232,7 +233,7 @@ def decode_session(raw: Any) -> SavedSession | None:
             else {},
             requests=[
                 dict(entry)
-                for entry in raw.get("requests", [])[-128:]
+                for entry in raw.get("requests", [])[-MAX_RECORDS:]
                 if isinstance(entry, Mapping)
             ]
             if isinstance(raw.get("requests"), list)

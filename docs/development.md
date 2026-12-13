@@ -1,6 +1,6 @@
 # 开发命令与环境
 
-代理的硬约束在 `AGENTS.md`；项目概况和模块图在 `docs/project.md`；事实、决定和坑在 `docs/knowledge.md`。
+代理的硬约束在 `AGENTS.md`；项目概况和模块图在 `docs/project.md`；事实、决定和坑在 `docs/knowledge.md`。修改存档或工单库前，先查[持久化读写配对与回归入口](persistence-pairs.md)。
 
 ## 命令
 

@@ -25,7 +25,7 @@ from core.fusion.routing.affinity import affinity_json
 from core.fusion.routing.router import expert_context
 from core.fusion.team.team_edits import TeamEdits
 from core.fusion.errors import WittyFusionRestoreError
-from core.harness.title import TITLE_ATTEMPT
+from core.harness.title import TITLE_ATTEMPT, TITLE_ATTEMPTED, TITLE_PENDING
 from core.fusion.recovery.manual import ManualResume
 from core.fusion.team.title_job import TitleJob
 from core.fusion.team.continuity import RetainedTeam, snapshot as team_snapshot
@@ -52,8 +52,8 @@ class AgentTeam:
             raise WittyFusionRestoreError("fusion.restore.mode")
         if enabled and native_model(registry.policy.main) != host.model:
             raise WittyFusionRestoreError("fusion.restore.main_model")
-        if saved.origin.get(TITLE_ATTEMPT) == "pending":
-            saved.origin[TITLE_ATTEMPT] = "attempted"
+        if saved.origin.get(TITLE_ATTEMPT) == TITLE_PENDING:
+            saved.origin[TITLE_ATTEMPT] = TITLE_ATTEMPTED
         try:
             runtime = self._create(host, registry)
         except FusionError as error:

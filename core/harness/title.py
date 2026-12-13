@@ -31,6 +31,8 @@ from core.harness.diagnostics import MAX_RECORDS
 log = logging.getLogger(__name__)
 LEGACY_TIMEOUT = 12.0
 TITLE_ATTEMPT = "fusionTitleAttempt"
+TITLE_PENDING = "pending"
+TITLE_ATTEMPTED = "attempted"
 
 
 class _FactoryCredentialSnapshot:
@@ -179,7 +181,7 @@ async def generate(
 
     if not draft:
         # Existing sessions checkpoint the attempt; a draft must not become an archive just for naming.
-        origin[TITLE_ATTEMPT] = "pending"
+        origin[TITLE_ATTEMPT] = TITLE_PENDING
         if not controller.checkpoints.now(title_only=True):
             origin.pop(TITLE_ATTEMPT)
             return None
@@ -216,7 +218,7 @@ async def generate(
         log.info("Fusion title request did not complete: %s", type(error).__name__)
     finally:
         if not draft:
-            origin[TITLE_ATTEMPT] = "attempted"
+            origin[TITLE_ATTEMPT] = TITLE_ATTEMPTED
         usage = finished.usage if finished is not None else None
         tokens = usage.tokens() if usage is not None else None
         if requested:

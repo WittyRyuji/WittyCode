@@ -137,7 +137,7 @@ def test_optional_title_respects_names_without_failing_the_main_turn(tmp_path, o
             saved = engine.sessions.load(ctl.session_id)
             assert saved.turns[-1].status == "done" and len(ctl.transcript.turns) == 2
             assert len(plan.fake.title_requests) == 1
-            assert ATTEMPT in saved.origin and not saved.title
+            assert saved.origin[ATTEMPT] == "attempted" and not saved.title
             expected = "用户指定的名字" if outcome == "manual" else "新会话"
             assert core.rows.title(conv) == expected
             if outcome in ("invalid", "manual"):
@@ -183,6 +183,42 @@ def test_slow_title_does_not_block_a_second_turn_or_overwrite_a_later_choice(tmp
                 not engine.sessions.load(ctl.session_id).title
                 and len(plan.fake.title_requests) == 1
             )
+        finally:
+            plan.release("title")
+            await core.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_interrupted_title_checkpoint_is_not_requested_again_on_reopen(tmp_path):
+    async def scenario():
+        core, plan, events, _, engine = await ready_core(tmp_path)
+        try:
+            configure(core)
+            project = tmp_path / "proj"
+            cid = await new_session(core, events, project, fusion=True)
+            ctl = core.sessions[cid].controller
+            row = core.sessions[cid].row
+            plan.script(say("Earlier answer."))
+            assert ctl.send_prompt("An unnamed conversation.")
+            await idle(core, cid)
+            assert ATTEMPT not in engine.sessions.load(ctl.session_id).origin
+            plan.fake.title_turn = [("hold", "title"), *say("Inventory")]
+            await talk(core, plan, cid, "Inventory totals")
+            await until(lambda: bool(plan.fake.title_requests))
+            pending = engine.sessions.load(ctl.session_id)
+            assert pending.origin[ATTEMPT] == "pending" and not pending.title
+            await core.call("session.close", {"id": cid})
+            await until(lambda: ctl.state.value == "closed")
+            # Restore exactly the checkpoint published before the title stream finished.
+            engine.sessions.save(pending)
+            opened = await core.call("session.openSaved", {"id": row, "projectId": str(project)})
+            await idle(core, opened["id"])
+            assert engine.sessions.load(pending.id).origin[ATTEMPT] == "pending"
+            await talk(core, plan, opened["id"], "Compare with yesterday")
+            assert core.sessions[opened["id"]].controller.saved.origin[ATTEMPT] == "attempted"
+            assert engine.sessions.load(pending.id).origin[ATTEMPT] == "attempted"
+            assert len(plan.fake.title_requests) == 1
         finally:
             plan.release("title")
             await core.shutdown()

@@ -57,6 +57,10 @@ class TaskMetrics:
     accepted: bool | None = None
 
 
+def _task_id(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _count(value: Any) -> bool:
     return type(value) is int and value >= 0
 
@@ -137,7 +141,7 @@ class Recorder:
     def begin(self, task_id: str) -> None:
         if self._task is not None:
             raise ValueError("Finish the current metrics task first.")
-        if not isinstance(task_id, str) or not task_id.strip():
+        if not _task_id(task_id):
             raise ValueError("A task ID is required.")
         self._id, self._task = task_id, TaskMetrics()
 
@@ -269,7 +273,7 @@ def retained_tasks(raw: Any) -> list[dict]:
     for item in raw[-RETAINED_TASKS:] if isinstance(raw, list) else ():
         if (task := load(item)) is not None:
             ident = item.get("task_id")
-            if isinstance(ident, str) and 0 < len(ident) <= 128:
+            if _task_id(ident):
                 entries.append({**asdict(task), "task_id": ident})
     return entries
 
