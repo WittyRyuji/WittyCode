@@ -193,7 +193,7 @@ async def prepare_order(
     from core.provider.sources import native_model, split_speed_model
     from core.fusion.catalog.expert_catalog import MAX_NAME_CHARS
     from core.fusion.team import SEAT_ROLES
-    from core.fusion.team.policy import FusionError
+    from core.fusion.errors import WittyFusionError
     from core.fusion.task.task_push import StartRefused
 
     parent = runtime.parent
@@ -202,16 +202,16 @@ async def prepare_order(
         raise StartRefused(409, "This work order has no frozen seat; create a new plan")
     seat, model, effort = placement["seat"], placement["model"], placement["effort"]
     role = SEAT_ROLES.get(seat, "")
-    if (
-        not runtime.registry.policy.allows_order(model, role, seat)
-        or parent.manager.model_info(native_model(model)) is None
-        or runtime.experts.reasoning_for(model, role) != effort
-    ):
-        raise StartRefused(
-            409, "The frozen work-order model or reasoning level is no longer available"
-        )
-    stable_id = task.get("identity", default_identity(task))
     try:
+        if (
+            not runtime.registry.policy.allows_order(model, role, seat)
+            or parent.manager.model_info(native_model(model)) is None
+            or runtime.experts.reasoning_for(model, role) != effort
+        ):
+            raise StartRefused(
+                409, "The frozen work-order model or reasoning level is no longer available"
+            )
+        stable_id = task.get("identity", default_identity(task))
         expert = runtime.registry.assign_workstream(
             task["task_id"],
             tuple(task.get("paths") or ()),
@@ -222,8 +222,8 @@ async def prepare_order(
             stage="work_order",
             reuse=True,
         )
-    except FusionError as error:
-        raise StartRefused(409, str(error)) from error
+    except WittyFusionError as error:
+        raise StartRefused(409, str(error.to_payload()["ErrorMsg"]), reason=error.reason) from error
     resume_check = None
     if previous is not None:
         if not order_checkpoint.valid(runtime, previous):

@@ -16,7 +16,8 @@ import json
 import pytest
 
 from desktop.ui.service.platform import AppError
-from core.fusion.team.policy import FusionError, Policy
+from core.fusion.errors import WittyFusionError
+from core.fusion.team.policy import Policy
 from desktop.setting.profile import load_settings, settings_from_dict, settings_to_dict
 from tests.app_support import MODEL, OTHER_MODEL, ready_core
 from tests.fake_responses import call
@@ -86,8 +87,9 @@ def test_settings_and_policy_copy_and_round_trip_per_model_efforts():
 @pytest.mark.parametrize("value", INVALID_MAPS)
 def test_invalid_saved_efforts_do_not_reach_a_policy(value):
     assert settings_from_dict({"fusion_reasoning": value}).fusion_reasoning == {}
-    with pytest.raises(FusionError):
+    with pytest.raises(WittyFusionError) as refusal:
         Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, reasoning=value)
+    assert refusal.value.reason == "fusion.policy.invalid"
 
 
 def test_setting_validates_supported_levels_before_saving_and_can_clear(tmp_path, monkeypatch):

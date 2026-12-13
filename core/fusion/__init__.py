@@ -33,7 +33,7 @@ from core.fusion.team.agent_team import AgentTeam
 from core.fusion.team.assembly import FusionTeam
 from core.fusion.team.continuity import RetainedTeam
 from core.fusion.team.gates import GATES
-from core.fusion.team.policy import FusionError, Policy
+from core.fusion.team.policy import Policy
 from core.fusion.team.preferences import FUSION_SEAT_MODEL_LIMIT, fusion_light_pool
 from core.fusion.team.reasoning import configured_effort, reasoning_map, reasoning_model
 from core.fusion.turn.candidate import Staging, mark_candidates, unflag
@@ -48,7 +48,7 @@ __all__ = [
     "ExpertStorageError",
     "ExpertSummary",
     "FUSION_SEAT_MODEL_LIMIT",
-    "FusionError",
+    "WittyFusionError",
     "FusionTeam",
     "GATES",
     "Identity",
@@ -96,5 +96,5 @@ def session_policy(settings) -> Policy:
             affinities=settings.fusion_affinities,
             max_seconds_adaptive=settings.fusion_max_seconds_adaptive,
         )
-    except FusionError as error:
+    except WittyFusionError as error:
         raise WittyFusionError("fusion.policy.invalid", sent="no") from error

@@ -12,13 +12,10 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from core.provider.sources import backend_for
+from core.fusion.errors import WittyFusionError
 from core.fusion.routing.affinity import SeatAffinity, affinity_json, affinity_map
 from core.fusion.team import SEAT_ROLES
 from core.fusion.team.reasoning import reasoning_map
-
-
-class FusionError(ValueError):
-    """A Fusion action cannot be performed under the session's policy."""
 
 
 def valid_model(value: Any) -> bool:
@@ -47,7 +44,7 @@ class Policy:
         if not isinstance(self.lights, (list, tuple)) or not all(
             valid_model(model) for model in self.lights
         ):
-            raise FusionError("Choose valid lightweight models.")
+            raise WittyFusionError("fusion.policy.light", sent="no")
         # An explicit pool replaces the scalar: a model the user removed must not come back from a stale ``light``.
         lights = tuple(dict.fromkeys(self.lights)) or (self.light,)
         object.__setattr__(self, "lights", lights)
@@ -56,13 +53,13 @@ class Policy:
             object.__setattr__(self, "reasoning", reasoning_map(self.reasoning))
             object.__setattr__(self, "affinities", affinity_map(self.affinities))
         except ValueError as error:
-            raise FusionError(str(error)) from error
+            raise WittyFusionError("fusion.policy.invalid", sent="no") from error
         if not valid_model(self.main):
-            raise FusionError("Choose a valid Fusion main model.")
+            raise WittyFusionError("fusion.policy.main", sent="no")
         if not self.workers or not all(valid_model(model) for model in self.workers):
-            raise FusionError("Choose at least one valid worker model.")
+            raise WittyFusionError("fusion.policy.workers", sent="no")
         if not valid_model(self.light):
-            raise FusionError("Choose a valid lightweight model.")
+            raise WittyFusionError("fusion.policy.light", sent="no")
         if (
             type(self.max_seconds_adaptive) is not bool
             or isinstance(self.max_seconds, bool)
@@ -72,7 +69,7 @@ class Policy:
             or not isinstance(self.preference, int)
             or not 0 <= self.preference <= 100
         ):
-            raise FusionError("The Fusion policy is invalid.")
+            raise WittyFusionError("fusion.policy.invalid", sent="no")
 
     def seat_pool(self, seat: str) -> tuple[str, ...]:
         return {"L1": (self.main,), "L2": self.workers, "L3": self.lights}.get(seat, ())
@@ -81,7 +78,7 @@ class Policy:
         """Legacy routes use the first model in a seat's pool."""
         if pool := self.seat_pool(seat):
             return pool[0]
-        raise FusionError("The Fusion seat is invalid.")
+        raise WittyFusionError("fusion.policy.seat", sent="no")
 
     def allows_order(self, model: str, role: str, seat: str) -> bool:
         """Work orders bind one exact member of a configured pool, not just its first member."""
@@ -117,9 +114,9 @@ class Policy:
     @classmethod
     def from_json(cls, raw: Any) -> Policy:
         if not isinstance(raw, Mapping) or not isinstance(raw.get("workers"), list):
-            raise FusionError("The Fusion policy is missing or damaged.")
+            raise WittyFusionError("fusion.policy.missing", sent="no")
         if "lights" in raw and not raw["lights"]:
-            raise FusionError("Choose at least one lightweight model.")
+            raise WittyFusionError("fusion.policy.light", sent="no")
         return cls(
             raw.get("main"),
             tuple(raw["workers"]),

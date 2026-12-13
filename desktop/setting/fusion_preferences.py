@@ -26,7 +26,6 @@ from core.fusion import (
     reasoning_model,
     session_policy,
 )
-from core.fusion.errors import WittyFusionError
 from desktop.setting.profile import AppSettings, STEP_BUDGET_RANGE
 from desktop.ui.service.platform import AppError
 
@@ -40,12 +39,7 @@ def retained_snapshot(session) -> dict | None:
 def selected_team(session, settings: AppSettings) -> tuple[Policy, RetainedTeam | None]:
     raw = retained_snapshot(session)
     if raw is None:
-        try:
-            return session_policy(settings), None
-        except WittyFusionError as error:
-            raise AppError(
-                "Fusion 配置不可用；请检查设置或保留的专家配置，原会话未改变。"
-            ) from error
+        return session_policy(settings), None
     team = RetainedTeam.decode(Path(session.project), raw)
     return team.registry.policy, team
 

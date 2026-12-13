@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from core.fusion import FusionError, change_main
+from core.fusion import change_main
 from core.provider.sources import backend_for, native_model, split_speed_model
 from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState
@@ -89,12 +89,7 @@ class FusionPanel:
             raise AppError("会话未就绪，暂时不能转交专家。")
         edits = team.runtime.settings.edits(team.ready)
         await self._menu.check_saved_speed(model)
-        try:
-            return {"ok": True, "agentId": await edits.transfer(expert, model, role)}
-        except FusionError as error:
-            raise AppError(
-                "无法转交：请确认原专家存档完整、新模型可用且已在本会话的授权池中。"
-            ) from error
+        return {"ok": True, "agentId": await edits.transfer(expert, model, role)}
 
     async def change_main(self, params: dict) -> dict:
         model = params.get("model")
@@ -127,8 +122,6 @@ class FusionPanel:
             if changed_main:
                 await team.handle.team.release_inactive_acp()
             return {"ok": changed_main}
-        except FusionError as error:
-            raise AppError("无法更换主模型：请先处理待审批计划，并确认所选模型可用。") from error
         finally:
             session.switching = False
             if team.owns():
@@ -141,17 +134,11 @@ class FusionPanel:
             raise AppError("会话未就绪，暂时不能授权模型。")
         edits = team.runtime.settings.edits(team.ready)
         await self._menu.check_saved_speed(model)
-        try:
-            return {"ok": edits.authorize_worker(model)}
-        except FusionError as error:
-            raise AppError("模型当前不可用，或本会话的工作模型池已满。") from error
+        return {"ok": edits.authorize_worker(model)}
 
     async def resume(self, params: dict) -> dict:
         expert = params.get("agentId")
         team = await self._team(params, valid=isinstance(expert, str) and bool(expert))
         if team is None:
             return {"ok": False}
-        try:
-            return {"ok": await team.runtime.settings.edits(team.ready).resume_expert(expert)}
-        except FusionError as error:
-            raise AppError("专家存档无法读取，未自动创建新专家。") from error
+        return {"ok": await team.runtime.settings.edits(team.ready).resume_expert(expert)}

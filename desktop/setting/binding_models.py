@@ -11,7 +11,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 
 from core.provider.sources import NATIVE_ENGINES, native_model, split_speed_model
-from core.fusion import FusionError, configured_effort
+from core.fusion import configured_effort
 from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState
 from desktop.setting.catalog import OWN_ENGINE, settings_for_model
@@ -96,15 +96,12 @@ class BindingModels:
         settings, changed = settings_for_model(catalog, current, page_model)
         if team is not None and target.engine == OWN_ENGINE:
             with self._editing(session):
-                try:
-                    if source.model != target.model:
-                        await self._handoff.compact(session, page_model)
-                    source.team.disable(target.model, settings.get("reasoning", ""))
-                    source.speed = self.menu.selected_speed(page_model, target)
-                    await source.team.release_inactive_acp()
-                    self._require_source(session, source)
-                except ValueError as error:
-                    raise AppError("无法退出 Fusion：所选模型不可用，原会话保持不变。") from error
+                if source.model != target.model:
+                    await self._handoff.compact(session, page_model)
+                source.team.disable(target.model, settings.get("reasoning", ""))
+                source.speed = self.menu.selected_speed(page_model, target)
+                await source.team.release_inactive_acp()
+                self._require_source(session, source)
             self._notice("已退出 Fusion；历史和专家上下文保留，后续消息使用所选普通模型。")
             return {"ok": True}
         if (
@@ -136,31 +133,26 @@ class BindingModels:
         team = getattr(source, "active_team", None)
         if team is None:
             return
-        try:
-            policy = team.settings.pending()
-            if policy is None or source.saved.plan.get("status") == "pending":
-                return
-            with session.preparation.current(), self._editing(session):
-                await self.menu.check_saved_speed(policy.main)
-                self._require_source(session, source)
-                prepared = team.settings.prepare(policy)
-                model = native_model(policy.main)
-                info = self.menu.model_info(model)
-                settings = self.menu.open_settings(
-                    policy.main, self.menu.catalog.binding_settings(session), fusion=True
-                )
-                effort = configured_effort(policy.reasoning, policy.main, info.efforts)
-                if model != source.model:
-                    await self._handoff.compact(session, policy.main)
-                team.settings.apply(
-                    prepared, effort if effort is not None else settings.get("reasoning", "")
-                )
-                await source.team.release_inactive_acp()
-                self._require_source(session, source)
-        except ValueError as error:
-            raise AppError(
-                f"Fusion 新配置未应用，消息没有发出；请检查模型和推理设置：{error}"
-            ) from error
+        policy = team.settings.pending()
+        if policy is None or source.saved.plan.get("status") == "pending":
+            return
+        with session.preparation.current(), self._editing(session):
+            await self.menu.check_saved_speed(policy.main)
+            self._require_source(session, source)
+            prepared = team.settings.prepare(policy)
+            model = native_model(policy.main)
+            info = self.menu.model_info(model)
+            settings = self.menu.open_settings(
+                policy.main, self.menu.catalog.binding_settings(session), fusion=True
+            )
+            effort = configured_effort(policy.reasoning, policy.main, info.efforts)
+            if model != source.model:
+                await self._handoff.compact(session, policy.main)
+            team.settings.apply(
+                prepared, effort if effort is not None else settings.get("reasoning", "")
+            )
+            await source.team.release_inactive_acp()
+            self._require_source(session, source)
 
     async def _enable(self, session, carry_ids, over_ok):
         self.require_idle(session)
@@ -193,24 +185,19 @@ class BindingModels:
                 fusion_retained=retained,
             )
         with self._editing(session):
-            try:
-                if source.model != model:
-                    await self._handoff.compact(session, policy.main)
-                if prepared is not None:
-                    effort = configured_effort(policy.reasoning, policy.main, info.efforts)
-                    paused.settings.apply(
-                        prepared,
-                        effort if effort is not None else settings.get("reasoning", ""),
-                        activate_paused=True,
-                    )
-                else:
-                    source.team.enable(
-                        policy, reasoning=settings.get("reasoning", ""), retained=retained
-                    )
-            except FusionError as error:
-                raise AppError(
-                    "无法启用 Fusion：模型档位或保留的专家配置不可用，原会话未改变。"
-                ) from error
+            if source.model != model:
+                await self._handoff.compact(session, policy.main)
+            if prepared is not None:
+                effort = configured_effort(policy.reasoning, policy.main, info.efforts)
+                paused.settings.apply(
+                    prepared,
+                    effort if effort is not None else settings.get("reasoning", ""),
+                    activate_paused=True,
+                )
+            else:
+                source.team.enable(
+                    policy, reasoning=settings.get("reasoning", ""), retained=retained
+                )
             if retained is not None:
                 retained.restore_usage(session.ledger)
         self._notice("已在本会话启用 Fusion；历史和专家上下文保留，不会自动启动任务。")

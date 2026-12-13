@@ -14,7 +14,7 @@ from typing import Any
 
 from core.provider.sources import PREFIXES
 from core.fusion.team.expert import Expert
-from core.fusion.team.policy import FusionError
+from core.fusion.errors import WittyFusionError
 from core.fusion.team.registry import FusionRegistry
 
 
@@ -36,21 +36,19 @@ class TeamEdits:
 
     def _ready(self) -> None:
         if not self._current():
-            raise FusionError("The original team is no longer idle or bound to this session.")
+            raise WittyFusionError("fusion.team.changed", sent="no")
 
     async def transfer(self, agent_id: str, model: str, role: str) -> str:
         self._ready()
         if not self._available(model):
-            raise FusionError(
-                "The requested expert model is unavailable; no fallback was selected."
-            )
+            raise WittyFusionError("fusion.expert.model_unavailable", sent="no")
         old = self.registry.agents.get(agent_id)
         if old is None:
-            raise FusionError("The original expert is unavailable.")
+            raise WittyFusionError("fusion.expert.unavailable", sent="no")
         await self._load(agent_id)
         self._ready()
         if self.registry.agents.get(agent_id) is not old:
-            raise FusionError("The original expert changed while reading its archive.")
+            raise WittyFusionError("fusion.expert.changed", sent="no")
         before = old.status
         replacement = self.registry.transfer(agent_id, model, role)
         try:
@@ -71,9 +69,9 @@ class TeamEdits:
             or not model.startswith(PREFIXES)
             or not self._available(model)
         ):
-            raise FusionError("The model is unavailable.")
+            raise WittyFusionError("fusion.team.model_unavailable", sent="no")
         if len(policy.workers) >= 32:
-            raise FusionError("The worker pool is full.")
+            raise WittyFusionError("fusion.team.pool_full", sent="no")
         if model in policy.workers:
             return False
         self.registry.policy = replace(policy, workers=(*policy.workers, model))
@@ -89,7 +87,7 @@ class TeamEdits:
         self._ready()
         expert = self.registry.agents.get(agent_id)
         if expert is None:
-            raise FusionError("The expert is not part of this conversation.")
+            raise WittyFusionError("fusion.expert.unknown", sent="no")
         source = expert
         while not source.started_at and source.transferred_from:
             source = self.registry.agents[source.transferred_from]

@@ -20,6 +20,7 @@ import pytest
 from desktop.ui.service.platform import AppError
 from core.session.archive.binding import archive_sid_of
 from core.provider.openai.errors import ChatGPTError
+from core.fusion.errors import WittyFusionError
 from core.fusion.team.policy import Policy
 from core.session.archive.io import INDEX_NAME
 from core.session.archive.store import SessionArchive
@@ -83,8 +84,10 @@ def test_delayed_model_authorization_does_not_write_a_closed_team(tmp_path, monk
                 await core.call("session.close", {"id": cid})
             finally:
                 release.set()
-            with pytest.raises(AppError):
+            with pytest.raises(WittyFusionError) as refusal:
                 await editing
+            assert refusal.value.reason == "fusion.team.changed"
+            assert refusal.value.sent == "no"
             assert runtime.registry.to_json() == before and not plan.requests
         finally:
             await core.shutdown()
@@ -333,12 +336,16 @@ def test_fusion_is_not_a_default_model_and_invalid_configuration_does_not_change
                 await core.call("session.choose", {"field": "model", "value": "fusion"})
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
             main = core.sessions[cid].controller
-            with pytest.raises(AppError):
+            with pytest.raises(WittyFusionError) as refusal:
                 await choose(core, cid, "fusion")
+            assert refusal.value.reason == "fusion.policy.invalid"
+            assert refusal.value.sent == "no"
             configure(core)
             core.settings.fusion_reasoning[SOL] = "max"
-            with pytest.raises(AppError):
+            with pytest.raises(WittyFusionError) as refusal:
                 await choose(core, cid, "fusion")
+            assert refusal.value.reason == "fusion.policy.effort"
+            assert refusal.value.sent == "no"
             assert main.active_team is None and main.model == "gpt-6.1-sol" and not fake.requests
             assert core.menu.defaults() == defaults
         finally:

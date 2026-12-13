@@ -18,13 +18,13 @@ from typing import TYPE_CHECKING, Any
 
 from core.provider.sources import GUARDED, native_model
 from core.fusion.team.expert import Expert
-from core.fusion.team.policy import FusionError, Policy
+from core.fusion.team.policy import Policy
 from core.fusion.team.reasoning import configured_effort
 from core.fusion.team.registry import FusionRegistry
 from core.fusion.routing.affinity import affinity_json
 from core.fusion.routing.router import expert_context
 from core.fusion.team.team_edits import TeamEdits
-from core.fusion.errors import WittyFusionRestoreError
+from core.fusion.errors import WittyFusionError, WittyFusionRestoreError
 from core.harness.title import TITLE_ATTEMPT, TITLE_ATTEMPTED, TITLE_PENDING
 from core.fusion.recovery.manual import ManualResume
 from core.fusion.team.title_job import TitleJob
@@ -54,10 +54,7 @@ class AgentTeam:
             raise WittyFusionRestoreError("fusion.restore.main_model")
         if saved.origin.get(TITLE_ATTEMPT) == TITLE_PENDING:
             saved.origin[TITLE_ATTEMPT] = TITLE_ATTEMPTED
-        try:
-            runtime = self._create(host, registry)
-        except FusionError as error:
-            raise WittyFusionRestoreError("fusion.restore.owner") from error
+        runtime = self._create(host, registry)
         self.active, self.paused = (runtime, None) if enabled else (None, runtime)
         runtime.orders.refresh_cards()
         if registry.plans:
@@ -87,9 +84,9 @@ class AgentTeam:
             or self.active is not None
             and self.active.orders.driver.busy
         ):
-            raise FusionError("The conversation must be idle before switching Fusion mode.")
+            raise WittyFusionError("fusion.team.busy", sent="no")
         if self._host.saved.plan.get("status") == "pending":
-            raise FusionError("Decide or revise the pending plan before switching Fusion mode.")
+            raise WittyFusionError("fusion.team.plan_pending", sent="no")
 
     def enable(
         self, policy: Any, *, reasoning: str | None = None, retained: RetainedTeam | None = None
@@ -100,7 +97,7 @@ class AgentTeam:
             or self.active is not None
             or self._host.manager.model_info(native_model(policy.main)) is None
         ):
-            raise FusionError("The Fusion main model must be available; no fallback was selected.")
+            raise WittyFusionError("fusion.main.unavailable", sent="no")
         runtime = self.paused
         if runtime is None:
             if retained is not None:
@@ -108,7 +105,7 @@ class AgentTeam:
                     not isinstance(retained, RetainedTeam)
                     or retained.registry.project != self._host.project
                 ):
-                    raise FusionError("The retained Fusion state does not belong to this project.")
+                    raise WittyFusionError("fusion.team.project_mismatch", sent="no")
                 runtime = self._create(
                     self._host,
                     retained.registry,
@@ -118,7 +115,7 @@ class AgentTeam:
             else:
                 runtime = self._create(self._host, FusionRegistry(self._host.project, policy))
         if runtime.registry.policy != policy:
-            raise FusionError("The retained Fusion configuration does not match this conversation.")
+            raise WittyFusionError("fusion.team.policy_mismatch", sent="no")
         configured = runtime.experts.reasoning_for(policy.main)
         baseline = None
         if retained is not None:
@@ -140,7 +137,7 @@ class AgentTeam:
             or model.startswith(GUARDED)
             or self._host.manager.model_info(model) is None
         ):
-            raise FusionError("Choose an available single-agent model before leaving Fusion.")
+            raise WittyFusionError("fusion.team.single_unavailable", sent="no")
         self._set_fusion_mode(None, self.active, model, reasoning)
 
     async def release_inactive_acp(self) -> None:
@@ -165,7 +162,7 @@ class AgentTeam:
         self, runtime, model, reasoning, *, settings_snapshot, activate_paused=False
     ):
         if (self.paused if activate_paused else self.active) is not runtime:
-            raise FusionError("The prepared configuration belongs to a different team binding.")
+            raise WittyFusionError("fusion.team.binding_changed", sent="no")
         self._check_fusion_switch()
         self._set_fusion_mode(runtime, None, model, reasoning, settings_snapshot=settings_snapshot)
 
@@ -341,9 +338,7 @@ class TeamSettings:
 
     def prepare(self, policy: Policy) -> FusionRegistry:
         if not self._idle():
-            raise FusionError(
-                "Wait for the current turn and experts before applying Fusion settings."
-            )
+            raise WittyFusionError("fusion.team.settings_busy", sent="no")
         manager = self._team.parent.manager
         for model, role in [
             (policy.main, "main"),
@@ -352,9 +347,7 @@ class TeamSettings:
         ]:
             info = manager.model_info(native_model(model))
             if info is None:
-                raise FusionError(
-                    "A configured Fusion model is unavailable; no fallback was selected."
-                )
+                raise WittyFusionError("fusion.team.model_unavailable", sent="no")
             configured_effort(policy.reasoning, model, info.efforts, role=role)
         return self.prepare_policy(policy, preset_snapshot=self.global_preset())
 
@@ -390,9 +383,7 @@ class TeamSettings:
     ) -> None:
         team = self._team
         if not self._idle():
-            raise FusionError(
-                "Wait for the current turn and experts before applying Fusion settings."
-            )
+            raise WittyFusionError("fusion.team.settings_busy", sent="no")
         before = team.registry, team.agents
         current = team.registry
         # The source-model summary may report usage after preparation. Never roll that evidence back.

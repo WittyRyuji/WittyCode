@@ -16,7 +16,7 @@ import pytest
 
 from core.fusion.discussion import debate_bridge
 from core.fusion.reference import profiles
-from core.fusion.team.policy import FusionError
+from core.fusion.errors import WittyFusionError
 from tests.test_fusion_debate_ledger import _controller, _script, _verdict
 
 
@@ -51,8 +51,9 @@ def test_actual_tool_free_requests_follow_selection(
         main, "What if the file changed?", _verdict(hypothesis="The file may have changed.")
     )
     if winner is None:
-        with pytest.raises(FusionError, match="No configured L2"):
+        with pytest.raises(WittyFusionError) as refusal:
             asyncio.run(debate_bridge.discuss(main, "Inspect the configuration."))
+        assert refusal.value.reason == "fusion.discussion.workers"
         assert not calls
         return
     result = asyncio.run(debate_bridge.discuss(main, "Inspect the configuration."))

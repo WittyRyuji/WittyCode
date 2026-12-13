@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from core.fusion.errors import WittyFusionError
 from core.fusion.reference import profiles
 from core.provider.sources import native_model
 from core.fusion.team.policy import Policy
@@ -539,8 +540,8 @@ async def run_group(
             row["checks"] = checks_of(host)
     except Exception as error:
         row["error"] = type(error).__name__  # Never export provider or sign-in error text.
-        if type(error).__name__ == "FusionError":
-            row["detail"] = str(error)[:200]  # The application's own policy message.
+        if isinstance(error, WittyFusionError):
+            row["reason"] = error.reason
         if host is not None:
             try:
                 row.update(collect(host, project, expected, group, pages))

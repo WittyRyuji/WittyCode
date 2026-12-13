@@ -30,6 +30,7 @@ from core.provider.sources import SOURCE_BY_ENGINE, runtime_engine
 from desktop.localization.messages import message
 from desktop.setting.catalog import OWN_ENGINE
 from desktop.ui.page.viewmodel import carry_choices
+from core.fusion.errors import WittyFusionError
 from desktop.ui.service.errors import error_text
 from desktop.setting.fusion_preferences import retained_snapshot
 from desktop.ui.service.platform import AppError
@@ -266,7 +267,7 @@ class ModelHandoff:
             )
         except (SwitchError, HistoryUnavailable) as error:
             raise AppError(str(error)) from error
-        except AppError:
+        except (AppError, WittyFusionError):
             raise
         except Exception as error:
             raise AppError(f"没有切换成功：{error_text(error)}") from error

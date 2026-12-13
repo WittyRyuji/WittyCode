@@ -19,7 +19,6 @@ from core.provider.sources import (
     split_speed_model,
 )
 from core.fusion import configured_effort, fusion_light_pool, session_policy
-from core.fusion.errors import WittyFusionError
 from core.session.binding.lifetime import StartRequest
 from core.provider.discovery import ModelSources
 from core.session.binding.engines import SessionLaunch
@@ -237,10 +236,7 @@ class ModelMenu:
         policy = None
         page_model = params.get("modelId") or (base or self.defaults())["model"]
         if fusion:
-            try:
-                policy = session_policy(self.settings)
-            except WittyFusionError as error:
-                raise AppError("请先在设置中配置 Fusion 的主模型、工作模型和轻量模型。") from error
+            policy = session_policy(self.settings)
             page_model = policy.main
         if not isinstance(page_model, str):
             raise AppError("新会话的模型不合法。")
@@ -252,10 +248,7 @@ class ModelMenu:
         settings = self.open_settings(page_model, base, fusion=policy is not None)
         if policy is not None:
             chosen = self.catalog.find(page_model) or {}
-            try:
-                effort = configured_effort(policy.reasoning, page_model, chosen.get("efforts", ()))
-            except ValueError as error:
-                raise AppError("Fusion 主模型的思考等级已不受支持，请在设置中重新选择。") from error
+            effort = configured_effort(policy.reasoning, page_model, chosen.get("efforts", ()))
             if effort is not None:
                 settings["reasoning"] = effort
         if settings.get("mode") not in ("auto", "spec"):

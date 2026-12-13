@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.fusion import FusionError, FusionTeam, Policy, session_policy
+from core.fusion import FusionTeam, Policy, session_policy
 from core.fusion.errors import WittyFusionError
 from core.fusion.team.registry import FusionRegistry
 from core.session.view.transcript import Transcript
@@ -61,8 +61,9 @@ def test_unlimited_calls_and_preference_round_trip(tmp_path):
     del legacy["preference"]
     assert Policy.from_json(legacy).preference == 50
     for invalid in (-1, 101, True, 1.5, "50"):
-        with pytest.raises(FusionError):
+        with pytest.raises(WittyFusionError) as refusal:
             Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:small", 60, invalid)
+        assert refusal.value.reason == "fusion.policy.invalid"
 
 
 def test_invalid_saved_preferences_do_not_become_instructions():

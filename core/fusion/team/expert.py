@@ -18,7 +18,7 @@ from core.fusion.catalog import identity
 from core.provider.sources import native_model
 from core.fusion.catalog.identity import display_name
 from core.fusion.team import SEAT_ROLES
-from core.fusion.team.policy import FusionError
+from core.fusion.errors import WittyFusionError
 from core.fusion.team.reasoning import configured_effort
 from core.harness.binding import InstanceBinding
 
@@ -149,11 +149,11 @@ class ExpertDirectory:
 
         legacy = self.identities.get(name)
         if legacy is None:
-            raise FusionError("The requested Fusion identity is unavailable.")
+            raise WittyFusionError("fusion.identity.unavailable", sent="no")
         try:
             resolved = await asyncio.to_thread(lambda: self.catalog.resolve(legacy.name))
         except (ExpertCatalogError, OSError, ValueError) as error:
-            raise FusionError(f"Cannot load the requested Fusion identity: {error}") from error
+            raise WittyFusionError("fusion.identity.load", sent="no") from error
         if resolved.summary.version == 0:
             return legacy
         return replace(
@@ -166,15 +166,12 @@ class ExpertDirectory:
 
     def reasoning_for(self, model: str, role: str = "main") -> str | None:
         info = self._manager().model_info(native_model(model))
-        try:
-            return configured_effort(
-                self._registry().policy.reasoning,
-                model,
-                info.efforts if info is not None else (),
-                role=role,
-            )
-        except ValueError as error:
-            raise FusionError(str(error)) from error
+        return configured_effort(
+            self._registry().policy.reasoning,
+            model,
+            info.efforts if info is not None else (),
+            role=role,
+        )
 
     def expert_effort(self, expert: Expert, profile: identity.Identity | None) -> str | None:
         if getattr(expert, "plan", ""):
@@ -185,8 +182,6 @@ class ExpertDirectory:
         if profile is not None and profile.reasoning:
             info = self._manager().model_info(native_model(expert.model))
             if info is None or profile.reasoning not in info.efforts:
-                raise FusionError(
-                    "The identity's reasoning level is not supported by the assigned model."
-                )
+                raise WittyFusionError("fusion.identity.effort", sent="no")
             return profile.reasoning
         return self.reasoning_for(expert.model, expert.role)

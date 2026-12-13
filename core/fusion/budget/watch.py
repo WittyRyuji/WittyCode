@@ -22,6 +22,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from core.error.base import WittyError
+from core.fusion.errors import WittyFusionError
 from core.fusion.drive.filter import scrub
 from core.fusion.plan import verification_case
 from core.fusion.routing.model_selection import actual_model_id
@@ -174,8 +175,8 @@ class ExpertWatch:
                 continue
             try:
                 identity = await team.experts.current_profile("Observer")
-            except ValueError:
-                log.warning("Cannot resolve Observer identity", exc_info=True)
+            except WittyFusionError as error:
+                log.warning("Cannot resolve Observer identity: %s", error.reason)
                 continue
             prompt = judgement_prompt(self.expert.task, events)
             answers = await asyncio.gather(

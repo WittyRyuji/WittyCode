@@ -70,10 +70,7 @@ class SessionChoices:
                 return carry
         settings = self._menu.open_settings(destination, current, fusion=policy is not None)
         if policy is not None:
-            try:
-                effort = configured_effort(policy.reasoning, policy.main, chosen.get("efforts", ()))
-            except ValueError as error:
-                raise AppError("Fusion 主模型的推理档位不可用。") from error
+            effort = configured_effort(policy.reasoning, policy.main, chosen.get("efforts", ()))
             if effort is not None:
                 settings["reasoning"] = effort
         speed = {"speed": model} if model.startswith(SPEED_PREFIX) and target.speed else {}

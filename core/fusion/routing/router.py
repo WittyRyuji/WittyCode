@@ -37,7 +37,7 @@ from decimal import Decimal
 from fractions import Fraction
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
-from core.fusion.catalog.identity import WORK_ITEM_ROLES
+from core.fusion.errors import WittyFusionError
 from core.fusion.routing.score import check_score
 import asyncio
 from core.harness.command_call import Outcome
@@ -108,14 +108,14 @@ def key(workstream: str, role: str) -> tuple[str, str]:
     return workstream.strip().casefold(), role
 
 
-def _text(value: Any, field_name: str, limit: int, *, required: bool = True) -> str:
+def _text(value: Any, limit: int, *, required: bool = True) -> str:
     if (
         not isinstance(value, str)
         or (required and not value.strip())
         or len(value) > limit
         or any(ord(c) < 32 for c in value)
     ):
-        raise ValueError(f"A work item needs a valid {field_name}.")
+        raise ValueError("Invalid work item text")
     return value.strip()
 
 
@@ -161,52 +161,53 @@ def seal(raw: Mapping[str, Any], N: object, *, from_route: bool = False) -> dict
     ``N`` comes from the runtime, not the route. Stored ``N`` and ``seat`` must match the recomputed values.
     """
     if not isinstance(raw, Mapping):
-        raise ValueError("A work item must be an object.")
+        raise WittyFusionError("fusion.allocation.invalid", params={"fields": "item"}, sent="no")
     problems: list[str] = []
 
-    def checked(validate: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    def checked(field: str, validate: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         try:
             return validate(*args, **kwargs)
-        except ValueError as error:
-            problems.append(str(error))
+        except ValueError:
+            problems.append(field)
             return None
 
     unknown = set(raw) - (_ITEM_KEYS | {"N", "seat", "new_facts"})
-    score_alias = bool(unknown & {"n", "n_i", "difficulty"})
     if unknown:
-        problems.append(f"Unknown work item fields: {', '.join(sorted(map(str, unknown)))}.")
-    if score_alias:
-        problems.append("Use score (decimal in 0..1) for difficulty; omit the aliases.")
-    if raw.get("score") is None and not score_alias:
-        problems.append("A work item needs a decimal score in 0..1.")
-    score = checked(_decimal, raw["score"]) if raw.get("score") is not None else None
+        problems.append("unknown_fields")
+    if raw.get("score") is None:
+        problems.append("score")
+    score = checked("score", _decimal, raw["score"]) if raw.get("score") is not None else None
     role = raw.get("role")
     if role not in _ROLES:
-        problems.append(f"Set role to {WORK_ITEM_ROLES}.")
-    index = checked(check_index, N)
+        problems.append("role")
+    index = checked("N", check_index, N)
     if "N" in raw and (from_route or (index is not None and raw["N"] != index)):
-        problems.append("Omit N: it is fixed by the session preference, not by the brief.")
+        problems.append("N")
     record = {
-        "id": checked(_text, raw.get("id"), "id", _MAX_ID),
-        "workstream": checked(_text, raw.get("workstream"), "workstream", 160),
+        "id": checked("id", _text, raw.get("id"), _MAX_ID),
+        "workstream": checked("workstream", _text, raw.get("workstream"), 160),
         "role": role,
         "N": index,
         "score": format(score, "f") if score is not None else None,
-        "reason": checked(_text, raw.get("reason"), "reason", 4000),
-        "paths": checked(_paths, raw.get("paths")),
-        "deps": checked(_deps, raw.get("deps")),
+        "reason": checked("reason", _text, raw.get("reason"), 4000),
+        "paths": checked("paths", _paths, raw.get("paths")),
+        "deps": checked("deps", _deps, raw.get("deps")),
         "acceptance": checked(
-            _text, raw.get("acceptance", ""), "acceptance", 50_000, required=False
+            "acceptance", _text, raw.get("acceptance", ""), 50_000, required=False
         ),
     }
     if index is not None and score is not None:
         record["seat"] = tier(index, check_score(record["score"]))
         if "seat" in raw and raw["seat"] != record["seat"]:
-            problems.append("A stored work item seat does not match its N and score.")
+            problems.append("seat")
     if raw.get("new_facts") is not None:
-        record["new_facts"] = checked(_text, raw["new_facts"], "new_facts", 4000)
+        record["new_facts"] = checked("new_facts", _text, raw["new_facts"], 4000)
     if problems:
-        raise ValueError(" ".join(problems))
+        raise WittyFusionError(
+            "fusion.allocation.invalid",
+            params={"fields": ", ".join(dict.fromkeys(problems))},
+            sent="no",
+        )
     return record
 
 
@@ -224,7 +225,7 @@ def same(frozen: Mapping[str, Any], candidate: Mapping[str, Any]) -> bool:
         other = seal(
             {name: candidate[name] for name in _ITEM_KEYS if name in candidate}, frozen["N"]
         )
-    except ValueError:
+    except WittyFusionError:
         return False
     fields = _ITEM_KEYS - {"score"}
     return all(frozen.get(field) == other[field] for field in fields) and _score_of(
@@ -415,14 +416,15 @@ def _commit(main, receipt: dict) -> Outcome:
 async def _route_topic(main, discussion: bool, intent: str, topic: str, reason: str) -> Outcome:
     from core.fusion.discussion import debate_bridge
     from core.fusion.discussion.debate import DebateError
-    from core.fusion.team.policy import FusionError
 
     if main.active_team is None:
         return Outcome("Fusion mode is not active.", True)
     if discussion:
         try:
             result = await debate_bridge.discuss(main, topic)
-        except (DebateError, FusionError) as error:
+        except WittyFusionError as error:
+            text = f"Preliminary discussion did not complete: {error.to_payload()['ErrorMsg']}"
+        except DebateError as error:
             text = f"Preliminary discussion did not complete: {error}"
         else:
             text = debate_bridge.result_text(result)
@@ -449,7 +451,6 @@ async def team_snapshot(fusion, profile_root) -> str:
 
 async def _frontiercode_reference(fusion, profile_root) -> str:
     from core.fusion.reference import cognition_benchmark, profiles
-    from core.fusion.team.policy import FusionError
 
     policy = fusion.registry.policy
     seats = []
@@ -462,7 +463,7 @@ async def _frontiercode_reference(fusion, profile_root) -> str:
             if cognition_benchmark.matches(model):
                 try:
                     seats.append((seat, model, fusion.experts.reasoning_for(model, role)))
-                except FusionError:
+                except WittyFusionError:
                     continue  # No confirmed effort; never infer one from the native model ID.
     if not seats:
         return ""
@@ -483,7 +484,6 @@ def sections_for(runtime, tools) -> dict[str, str]:
 
 async def expert_context(team, agent_id: str) -> Any:
     """The saved context of one bound expert instance, for a handoff or a resumed seat."""
-    from core.fusion.team.policy import FusionError
     from core.harness.binding import BindingError, load_bound
 
     expert = team.registry.agents[agent_id]
@@ -497,4 +497,4 @@ async def expert_context(team, agent_id: str) -> Any:
             and expert.archive(team.owner) == bound,
         )
     except BindingError as error:
-        raise FusionError(str(error)) from error
+        raise WittyFusionError("fusion.expert.archive", sent="no") from error

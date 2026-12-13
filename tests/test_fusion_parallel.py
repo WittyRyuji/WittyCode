@@ -15,7 +15,8 @@ import json
 
 import pytest
 
-from core.fusion.team.policy import FusionError, Policy
+from core.fusion.errors import WittyFusionError
+from core.fusion.team.policy import Policy
 from core.fusion.team.registry import FusionRegistry
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, calls, say
@@ -70,16 +71,19 @@ def test_concurrent_writers_conflicts_and_restored_incomplete_work(tmp_path):
     unknown = registry.assign_workstream("Unscoped review", (), WORKER, "worker")
     registry.begin(a.id)
     registry.begin(b.id)
-    with pytest.raises(FusionError, match="already running"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.begin(a.id)
+    assert refusal.value.reason == "fusion.expert.running"
     for agent in (conflict, unknown):
-        with pytest.raises(FusionError, match="overlapping"):
+        with pytest.raises(WittyFusionError) as refusal:
             registry.begin(agent.id)
+        assert refusal.value.reason == "fusion.scope.overlap"
     assert registry.calls == 2
     restored = FusionRegistry.from_json(tmp_path, registry.to_json())
     assert restored.agents[a.id].status == restored.agents[b.id].status == "interrupted"
-    with pytest.raises(FusionError, match="incomplete"):
+    with pytest.raises(WittyFusionError) as refusal:
         restored.begin(a.id)
+    assert refusal.value.reason == "fusion.expert.resume"
     registry.finish(a.id, status="done", tokens=10)
     registry.begin(conflict.id)
     assert b.status == conflict.status == "running"

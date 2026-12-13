@@ -56,8 +56,46 @@ def test_managed_plan_uses_the_actual_team_roster_and_quality_without_a_model_ca
     asyncio.run(scenario())
 
 
+def test_frozen_effort_refusal_releases_unsubmitted_order_for_retry(tmp_path, monkeypatch):
+    from core.fusion.errors import WittyFusionError
+
+    async def scenario():
+        async with _fusion(tmp_path) as (main, fake):
+            runtime = main.active_team
+            api = runtime.orders.for_turn("effort")
+            code, plan = await api.plan_init(
+                "Count parts", {"tasks": [{"id": "a", "goal": "Count parts"}]}
+            )
+            assert code == 0
+            task = plan["tasks"][0]["task_id"]
+            _queue(api, task)
+            problem = WittyFusionError("fusion.policy.effort", sent="no")
+
+            def unavailable(*args):
+                raise problem
+
+            start = api.driver.start
+
+            async def after_authorization(delivery, packet):
+                with monkeypatch.context() as changed:
+                    changed.setattr(runtime.experts, "reasoning_for", unavailable)
+                    return await start(delivery, packet)
+
+            with monkeypatch.context() as changed:
+                changed.setattr(api.driver, "start", after_authorization)
+                assert await api.task_push(task) == [409, problem.to_payload()["ErrorMsg"]]
+            assert not fake.requests and not runtime.orders.driver.busy
+            _queue(api, task)
+            fake.script(say("Two parts"))
+            assert await api.task_push(task) == 0
+            assert (await api.next_notice())["run_turn"] == 0
+            assert len(fake.requests) == 1
+
+    asyncio.run(scenario())
+
+
 def test_runtime_fences_rebinding_and_drains_its_accepted_attempt(tmp_path: Path) -> None:
-    from core.fusion.team.policy import FusionError
+    from core.fusion.errors import WittyFusionError
 
     async def scenario() -> None:
         async with _fusion(tmp_path) as (main, fake):
@@ -78,12 +116,15 @@ def test_runtime_fences_rebinding_and_drains_its_accepted_attempt(tmp_path: Path
             fake.script([first, ("hold", "answer"), *rest])
             try:
                 assert await api.task_push(task) == 0 and runtime.orders.driver.busy
-                with pytest.raises(FusionError, match="idle"):
+                with pytest.raises(WittyFusionError) as refusal:
                     change_main(runtime, runtime.registry.policy.main)
-                with pytest.raises(FusionError, match="current turn"):
+                assert refusal.value.reason == "fusion.main.busy"
+                with pytest.raises(WittyFusionError) as refusal:
                     runtime.settings.apply(prepared, None)
-                with pytest.raises(FusionError, match="idle"):
+                assert refusal.value.reason == "fusion.team.settings_busy"
+                with pytest.raises(WittyFusionError) as refusal:
                     main.team.disable(main.model, "")
+                assert refusal.value.reason == "fusion.team.busy"
                 await asyncio.wait_for(main.close(), 5)
                 assert not api.driver.busy
                 code, result = api.task_get_result(task, 0)

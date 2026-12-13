@@ -34,7 +34,7 @@ from core.fusion.team.gates import TeamGates
 from core.fusion.turn.main_orders import MainOrders
 from core.fusion.context.map import ProjectMaps
 from core.fusion.budget.metrics import TurnMetrics
-from core.fusion.team.policy import FusionError
+from core.fusion.errors import WittyFusionRestoreError
 from core.fusion.team.registry import FusionRegistry
 from core.fusion.routing.router import TurnDeclaration
 from core.fusion.task.task_assemble import TaskAssembly
@@ -81,7 +81,7 @@ class FusionTeam:
             or type(self.main_tokens) is not int
             or not 0 <= self.main_tokens <= 2**63 - 1
         ):
-            raise FusionError("The retained Fusion owner or usage checkpoint is invalid.")
+            raise WittyFusionRestoreError("fusion.restore.owner", sent="no")
         self.agents = {key: self.expert_view(expert) for key, expert in registry.agents.items()}
         self.closing = False
         self.gates = TeamGates(

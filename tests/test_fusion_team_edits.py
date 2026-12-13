@@ -11,7 +11,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from core.fusion.team.policy import FusionError, Policy
+from core.fusion.errors import WittyFusionError
+from core.fusion.team.policy import Policy
 from core.fusion.team.registry import FusionRegistry
 from core.fusion.team.team_edits import TeamEdits
 
@@ -58,8 +59,9 @@ def test_only_current_durable_team_changes_publish(tmp_path, operation, failure)
         with pytest.raises(OSError, match="checkpoint refused"):
             asyncio.run(invoke())
     elif failure == "stale" and operation != "resume":
-        with pytest.raises(FusionError):
+        with pytest.raises(WittyFusionError) as refusal:
             asyncio.run(invoke())
+        assert refusal.value.reason == "fusion.team.changed"
     else:
         result = asyncio.run(invoke())
         if failure == "stale":

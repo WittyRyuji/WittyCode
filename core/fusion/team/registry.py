@@ -24,9 +24,9 @@ from typing import Any, Mapping, Sequence
 
 from core.fusion.task.write_scope import canonical as canonical_scope, logical as logical_scope
 from core.fusion.team.expert import Expert
-from core.fusion.errors import WittyFusionRestoreError
+from core.fusion.errors import WittyFusionError, WittyFusionRestoreError
 from core.fusion.team import SEAT_ROLES
-from core.fusion.team.policy import FusionError, Policy, valid_model
+from core.fusion.team.policy import Policy, valid_model
 from core.fusion.plan import graph, verification_case
 from core.fusion.routing import router
 from core.fusion.catalog.expert_catalog import MAX_NAME_CHARS, valid_stable_id
@@ -72,7 +72,7 @@ class FusionRegistry:
                 original,
             )
         except (KeyError, TypeError) as error:
-            raise FusionError("Unknown frozen unit or stage.") from error
+            raise WittyFusionError("fusion.allocation.unknown", sent="no") from error
 
     def authorized(self, model, role, seat, identity, unit, plan, stage):
         if not plan:
@@ -104,9 +104,7 @@ class FusionRegistry:
             or len(value) > 160
             or any(ord(c) < 32 for c in value)
         ):
-            raise FusionError(
-                "Provide a short, stable responsibility or deliverable name, not one expert per file."
-            )
+            raise WittyFusionError("fusion.allocation.workstream", sent="no")
         return value.strip()
 
     @staticmethod
@@ -129,19 +127,17 @@ class FusionRegistry:
         stage: str = "",
     ) -> Expert:
         if not self.authorized(model, role, seat, identity, workstream, plan, stage):
-            raise FusionError("The requested model is not in the authorised pool for this role.")
+            raise WittyFusionError("fusion.expert.unauthorized", sent="no")
         if identity and not plan and stage != "work_order" and identity not in _IDENTITIES:
-            raise FusionError("The expert identity is invalid.")
+            raise WittyFusionError("fusion.identity.invalid", sent="no")
         label = self._workstream(workstream)
         if not isinstance(paths, (list, tuple)) or len(paths) > _MAX_SCOPES:
-            raise FusionError(
-                "Provide up to 128 project-relative write paths; an empty list reserves the project."
-            )
+            raise WittyFusionError("fusion.scope.paths", params={"limit": _MAX_SCOPES}, sent="no")
         canonical = tuple(dict.fromkeys(canonical_scope(self.project, path) for path in paths))
         if plan and canonical != tuple(
             self.plans[plan]["spec"]["units"][label]["paths"] if stage == "worker" else ()
         ):
-            raise FusionError("The delegation does not match the frozen write scope.")
+            raise WittyFusionError("fusion.scope.mismatch", sent="no")
         previous = self.workstream_expert(
             label,
             role,
@@ -154,15 +150,17 @@ class FusionRegistry:
         )
         if previous is not None:
             if previous.seat and previous.seat != seat:
-                raise FusionError("This workstream's seat is frozen; the route cannot reseat it.")
+                raise WittyFusionError("fusion.allocation.seat_frozen", sent="no")
             if previous.allocation_workstream and self._allocation_binding(
                 label, role
             ) != router.key(previous.allocation_workstream, previous.role):
-                raise FusionError("This workstream already owns a different frozen work item.")
+                raise WittyFusionError("fusion.allocation.bound", sent="no")
             if previous.status != "retired":
                 if previous.model != model or previous.role != role:
-                    raise FusionError(
-                        f"This workstream is already assigned to {previous.model} ({previous.role}); reuse it or ask before transferring it."
+                    raise WittyFusionError(
+                        "fusion.allocation.assigned",
+                        params={"model": previous.model, "role": previous.role},
+                        sent="no",
                     )
                 previous.workstream, previous.paths = previous.workstream or label, canonical
                 previous.seat, previous.allocation_workstream = seat, ""
@@ -217,7 +215,7 @@ class FusionRegistry:
         ]
         owners = [agent for agent in matches if agent.status != "retired"]
         if any(owner.status == "running" for owner in owners):
-            raise FusionError("This expert is already running.")
+            raise WittyFusionError("fusion.expert.running", sent="no")
         if recover is not None:
             if (
                 identity not in ("Runner", "QualitySampler")
@@ -225,12 +223,10 @@ class FusionRegistry:
                 or recover.role != role
                 or not any(owner is recover for owner in owners)
             ):
-                raise FusionError("The original verification expert is no longer available.")
+                raise WittyFusionError("fusion.expert.verifier_unavailable", sent="no")
             return recover
         if resume and len(owners) > 1:
-            raise FusionError(
-                "Several experts match this workstream; use a unique workstream before resuming."
-            )
+            raise WittyFusionError("fusion.allocation.ambiguous", sent="no")
         if not (reuse or resume):
             return None
         if owners:
@@ -239,7 +235,7 @@ class FusionRegistry:
             self._pending_replacements([agent for agent in matches if agent.role == role])
         )
         if resume and source is None:
-            raise FusionError("No existing expert matches this workstream and model role.")
+            raise WittyFusionError("fusion.allocation.no_match", sent="no")
         return source
 
     def _pending_replacements(self, candidates: list[Expert]) -> list[Expert]:
@@ -251,9 +247,7 @@ class FusionRegistry:
     @staticmethod
     def _predecessor(available: list[Expert]) -> Expert | None:
         if len(available) > 1:
-            raise FusionError(
-                "Several archived experts match this workstream; no predecessor was selected."
-            )
+            raise WittyFusionError("fusion.allocation.predecessor", sent="no")
         return available[0] if available else None
 
     @staticmethod
@@ -267,12 +261,12 @@ class FusionRegistry:
         self, scope: str, model: str, role: str, *, resume: bool = False, seat: str = ""
     ) -> Expert:
         if not self.policy.allowed(model, role, seat):
-            raise FusionError("The requested model is not in the authorised pool for this role.")
+            raise WittyFusionError("fusion.expert.unauthorized", sent="no")
         logical, canonical = logical_scope(scope), canonical_scope(self.project, scope)
         binding = self._allocation_binding(scope, role)
         item = self.allocations.get(binding) if seat else None
         if item is not None and item["seat"] != seat:
-            raise FusionError("This scope's seat is frozen; the route cannot reseat it.")
+            raise WittyFusionError("fusion.allocation.seat_frozen", sent="no")
         frozen_label = item["workstream"] if item is not None else ""
         matches = [
             agent
@@ -285,27 +279,25 @@ class FusionRegistry:
         ]
         owners = [agent for agent in matches if agent.status != "retired"]
         if len(owners) > 1:
-            raise FusionError(
-                "This scope overlaps multiple experts; the main agent must split the task."
-            )
+            raise WittyFusionError("fusion.scope.multiple", sent="no")
         if owners:
             owner = owners[0]
             if not self._overlaps(owner.scope, canonical):
-                raise FusionError(
-                    "The module path changed its resolved target; inspect it before assigning further work."
-                )
+                raise WittyFusionError("fusion.scope.changed", sent="no")
             if owner.model != model or owner.role != role:
-                raise FusionError(
-                    f"This scope is already assigned to another expert: {owner.model} ({owner.role}). Reuse it or ask the user before transferring it."
+                raise WittyFusionError(
+                    "fusion.scope.assigned",
+                    params={"model": owner.model, "role": owner.role},
+                    sent="no",
                 )
             if owner.seat and seat and owner.seat != seat:
-                raise FusionError("This scope's seat is frozen; the route cannot reseat it.")
+                raise WittyFusionError("fusion.allocation.seat_frozen", sent="no")
             if (
                 seat
                 and owner.allocation_workstream
                 and router.key(owner.allocation_workstream, role) != binding
             ):
-                raise FusionError("This scope already owns a different frozen work item.")
+                raise WittyFusionError("fusion.allocation.bound", sent="no")
             aliases = owner.aliases
             if not any(alias == logical or logical.startswith(alias + "/") for alias in aliases):
                 aliases = (
@@ -313,9 +305,7 @@ class FusionRegistry:
                     logical,
                 )
                 if len(aliases) > _MAX_SCOPES:
-                    raise FusionError(
-                        "This expert has too many distinct scope aliases; choose a broader concrete scope."
-                    )
+                    raise WittyFusionError("fusion.scope.aliases", sent="no")
             if owner.scope.startswith(canonical + "/"):
                 owner.scope = canonical
             owner.aliases = aliases
@@ -338,9 +328,7 @@ class FusionRegistry:
                     or original != logical
                     or (prior is not None and binding != prior)
                 ):
-                    raise FusionError(
-                        "This scope overlaps a retired expert's frozen work item; resume its original scope and seat."
-                    )
+                    raise WittyFusionError("fusion.scope.retired", sent="no")
         source = self._predecessor(
             [
                 agent
@@ -349,7 +337,7 @@ class FusionRegistry:
             ]
         )
         if resume and source is None:
-            raise FusionError("No existing expert matches this scope and model role.")
+            raise WittyFusionError("fusion.scope.no_match", sent="no")
         expert = Expert(
             uuid.uuid4().hex,
             canonical,
@@ -366,19 +354,17 @@ class FusionRegistry:
     def transfer(self, agent_id: str, model: str, role: str) -> Expert:
         old = self.agents.get(agent_id)
         if old is None or old.status == "retired":
-            raise FusionError("The original expert is unavailable or already transferred.")
+            raise WittyFusionError("fusion.transfer.unavailable", sent="no")
         if any(agent.status == "running" for agent in self.agents.values()):
-            raise FusionError("Wait until the running expert stops before transferring ownership.")
+            raise WittyFusionError("fusion.transfer.busy", sent="no")
         if old.plan:
-            raise FusionError(
-                "This expert is bound to a frozen unit; transferring it requires a new plan."
-            )
+            raise WittyFusionError("fusion.transfer.frozen", sent="no")
         if not self.authorized(
             model, role, old.seat, old.identity, old.workstream, old.plan, old.stage
         ) or (old.model == model and old.role == role):
-            raise FusionError("Choose a different model or role from the authorised pool.")
+            raise WittyFusionError("fusion.transfer.model", sent="no")
         if old.identity and role != old.role:
-            raise FusionError("An identified expert must keep its model role.")
+            raise WittyFusionError("fusion.transfer.role", sent="no")
         replacement = Expert(
             uuid.uuid4().hex,
             old.scope,
@@ -400,15 +386,13 @@ class FusionRegistry:
     def begin(self, agent_id: str, *, resume: bool = False) -> Expert:
         expert = self.agents.get(agent_id)
         if expert is None:
-            raise FusionError("The expert is not part of this conversation.")
+            raise WittyFusionError("fusion.expert.unknown", sent="no")
         if expert.status == "retired":
-            raise FusionError("This expert was transferred and can no longer be assigned new work.")
+            raise WittyFusionError("fusion.expert.retired", sent="no")
         if expert.status == "running":
-            raise FusionError("This expert is already running.")
+            raise WittyFusionError("fusion.expert.running", sent="no")
         if expert.status in ("interrupted", "failed") and not resume:
-            raise FusionError(
-                "The previous result may be incomplete; inspect the workspace and explicitly resume."
-            )
+            raise WittyFusionError("fusion.expert.resume", sent="no")
         item = self.allocations.get(self._expert_allocation_binding(expert))
         if expert.plan:
             plan = self.plans[expert.plan]
@@ -426,15 +410,15 @@ class FusionRegistry:
                     expert.stage,
                 )
             ):
-                raise FusionError("The frozen stage is not authorized to run.")
+                raise WittyFusionError("fusion.allocation.stage", sent="no")
             if any(
                 plan["cases"][dep]["next"] != "done"
                 for dep in plan["spec"]["units"][expert.workstream]["deps"]
             ):
-                raise FusionError("This unit waits on unverified dependencies.")
+                raise WittyFusionError("fusion.allocation.unverified", sent="no")
         elif item is not None and (pending := self._unfinished_deps(item["deps"])):
-            raise FusionError(
-                f"This work item waits on unfinished dependencies: {', '.join(pending)}."
+            raise WittyFusionError(
+                "fusion.allocation.pending", params={"dependencies": ", ".join(pending)}, sent="no"
             )
         paths = self.write_paths(expert)
         for other in self.agents.values():
@@ -448,9 +432,7 @@ class FusionRegistry:
                 or not occupied
                 or any(self._overlaps(left, right) for left in paths for right in occupied)
             ):
-                raise FusionError(
-                    "Another expert is running with overlapping write paths; wait or split the conflicting work."
-                )
+                raise WittyFusionError("fusion.scope.overlap", sent="no")
         self.calls += 1
         expert.status = "running"
         expert.started_at, expert.finished_at = time.time(), None
@@ -544,13 +526,8 @@ class FusionRegistry:
         ``new_facts`` re-estimate before its workstream has an owner, otherwise it is refused."""
         sealed = []
         for raw in items:
-            try:
-                record = router.seal(raw, N)
-                record["paths"] = tuple(
-                    canonical_scope(self.project, path) for path in record["paths"]
-                )
-            except ValueError as error:
-                raise FusionError(str(error)) from error
+            record = router.seal(raw, N)
+            record["paths"] = tuple(canonical_scope(self.project, path) for path in record["paths"])
             sealed.append(record)
         binds = [
             self._allocation_binding(record["workstream"], record["role"]) for record in sealed
@@ -558,12 +535,14 @@ class FusionRegistry:
         if len({self._allocation_scope_key(*bind) for bind in binds}) != len(binds) or len(
             {record["id"] for record in sealed}
         ) != len(sealed):
-            raise FusionError("Each work item needs a distinct id, workstream and role.")
+            raise WittyFusionError("fusion.allocation.duplicate", sent="no")
         if (
             len(self.allocations) + len({bind for bind in binds if bind not in self.allocations})
             > _MAX_ALLOCATIONS
         ):
-            raise FusionError(f"A session freezes at most {_MAX_ALLOCATIONS} work items.")
+            raise WittyFusionError(
+                "fusion.allocation.capacity", params={"limit": _MAX_ALLOCATIONS}, sent="no"
+            )
         pending = []
         for record, bind in zip(sealed, binds):
             existing = self.allocations.get(bind)
@@ -576,22 +555,16 @@ class FusionRegistry:
                 if router.same(existing, record):
                     continue  # An identical re-freeze keeps the original record, its N and its seat.
                 if "new_facts" not in record:
-                    raise FusionError(
-                        "This workstream's item is already frozen; re-scoring, renaming or re-scoping it is not allowed."
-                    )
+                    raise WittyFusionError("fusion.allocation.frozen", sent="no")
                 # A preset change can retire the owner before its successor exists; it is still a dispatched item.
                 if any(
                     (agent.status != "retired" or agent.replaced_status)
                     and self._expert_owns_allocation(agent, bind)
                     for agent in self.agents.values()
                 ):
-                    raise FusionError(
-                        "This work item already has an owner; a changed estimate requires a new plan."
-                    )
+                    raise WittyFusionError("fusion.allocation.owned", sent="no")
                 if not router.reestimate(existing, record):
-                    raise FusionError(
-                        "New facts may only re-estimate this item's score; changed ids, paths or dependencies require a new plan."
-                    )
+                    raise WittyFusionError("fusion.allocation.reestimate", sent="no")
             other = next(
                 (
                     other
@@ -601,18 +574,23 @@ class FusionRegistry:
                 None,
             )
             if other is not None:
-                raise FusionError(
-                    f"Work item id {record['id']!r} is already frozen under another workstream or role: "
-                    f"workstream {other['workstream']!r}, role {other['role']!r}. Reuse that frozen item unchanged."
+                raise WittyFusionError(
+                    "fusion.allocation.id_conflict",
+                    params={
+                        "item": record["id"],
+                        "workstream": other["workstream"],
+                        "role": other["role"],
+                    },
+                    sent="no",
                 )
             pending.append((record, bind))
-        if problem := graph.check_deps(
+        if problem := graph.dependency_error(
             [
                 *self.allocations.values(),
                 *(record for record, bind in pending if bind not in self.allocations),
             ]
         ):
-            raise FusionError(problem)
+            raise problem
         for record, bind in pending:
             self.allocations[bind] = record
         return len(sealed)
@@ -620,10 +598,10 @@ class FusionRegistry:
     def finish(self, agent_id: str, *, status: str, tokens: int | None) -> None:
         expert = self.agents.get(agent_id)
         if expert is None or expert.status != "running" or status not in _FINISHED:
-            raise FusionError("The expert has no matching running task.")
+            raise WittyFusionError("fusion.expert.no_task")
         if tokens is not None:
             if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
-                raise FusionError("The expert's usage is invalid.")
+                raise WittyFusionError("fusion.expert.usage")
             self.tokens += tokens
         expert.status = status
         expert.finished_at = time.time()
@@ -654,7 +632,7 @@ class FusionRegistry:
                 or raw.get("version") not in (1, 2)
                 or not isinstance(raw.get("agents"), list)
             ):
-                raise FusionError("The Fusion state is missing or damaged.")
+                raise WittyFusionRestoreError(reason)
             reason = "fusion.restore.budget"
             calls, tokens = raw.get("calls"), raw.get("tokens")
             if (
@@ -665,10 +643,10 @@ class FusionRegistry:
                 or not isinstance(tokens, int)
                 or tokens < 0
             ):
-                raise FusionError("The Fusion budget state is invalid.")
+                raise WittyFusionRestoreError(reason)
             misroutes = raw.get("misroutes", 0)
             if type(misroutes) is not int or misroutes < 0:
-                raise FusionError("The Fusion misroute count is invalid.")
+                raise WittyFusionRestoreError(reason)
             reason = "fusion.restore.policy"
             result = cls(
                 project,
@@ -681,39 +659,34 @@ class FusionRegistry:
             reason = "fusion.restore.ledger"
             plans = raw.get("unitPlans", {})
             if not isinstance(plans, dict) or len(plans) > _MAX_ALLOCATIONS:
-                raise FusionError("Invalid frozen plan ledger.")
+                raise WittyFusionRestoreError(reason)
             try:
                 result.plans = {
                     key: verification_case.restore(key, deepcopy(plan))
                     for key, plan in plans.items()
                 }
             except (TypeError, ValueError, KeyError, AttributeError) as error:
-                raise FusionError("Invalid frozen plan ledger.") from error
+                raise WittyFusionRestoreError(reason) from error
             allocations = raw.get("allocations", [])
             if not isinstance(allocations, list) or len(allocations) > _MAX_ALLOCATIONS:
-                raise FusionError("The Fusion allocation records are invalid.")
+                raise WittyFusionRestoreError(reason)
             for entry in allocations:
-                try:
-                    record = router.seal(
-                        entry, entry.get("N") if isinstance(entry, Mapping) else None
-                    )
-                    record["paths"] = tuple(
-                        canonical_scope(result.project, path) for path in record["paths"]
-                    )
-                except ValueError as error:
-                    raise FusionError("The Fusion allocation records are invalid.") from error
+                record = router.seal(entry, entry.get("N") if isinstance(entry, Mapping) else None)
+                record["paths"] = tuple(
+                    canonical_scope(result.project, path) for path in record["paths"]
+                )
                 bind = router.key(record["workstream"], record["role"])
                 if bind in result.allocations or any(
                     other["id"] == record["id"] for other in result.allocations.values()
                 ):
-                    raise FusionError("The Fusion allocation records overlap.")
+                    raise WittyFusionRestoreError(reason)
                 result.allocations[bind] = record
-            if graph.check_deps(list(result.allocations.values())):
-                raise FusionError("The Fusion allocation records are invalid.")
+            if graph.dependency_error(list(result.allocations.values())):
+                raise WittyFusionRestoreError(reason)
             reason = "fusion.restore.expert_record"
             for item in raw["agents"]:
                 if not isinstance(item, Mapping):
-                    raise FusionError("The expert record is invalid.")
+                    raise WittyFusionRestoreError(reason)
                 ident, scope, model, role, status = (
                     item.get(k) for k in ("id", "scope", "model", "role", "status")
                 )
@@ -745,12 +718,12 @@ class FusionRegistry:
                     )
                     or status not in _STATUSES
                 ):
-                    raise FusionError("The expert record is invalid.")
+                    raise WittyFusionRestoreError(reason)
                 workstream = item.get("workstream", "")
                 if workstream:
                     workstream = result._workstream(workstream)
                 elif workstream != "":
-                    raise FusionError("The expert workstream is invalid.")
+                    raise WittyFusionRestoreError(reason)
                 name = item.get("displayName", "")
                 if (
                     not isinstance(name, str)
@@ -758,7 +731,7 @@ class FusionRegistry:
                     or "\0" in name
                     or len(name.splitlines()) > 1
                 ):
-                    raise FusionError("The expert display name is invalid.")
+                    raise WittyFusionRestoreError(reason)
                 if plan:
                     try:
                         frozen = result.plans[plan]
@@ -769,7 +742,7 @@ class FusionRegistry:
                             else result.binding(plan, workstream, stage)
                         )
                     except (KeyError, TypeError) as error:
-                        raise FusionError("Unknown frozen unit or stage.") from error
+                        raise WittyFusionRestoreError(reason) from error
                     historical_models = {bound["model"]}
                     if status == "retired":
                         historical_models.update(
@@ -785,7 +758,7 @@ class FusionRegistry:
                         or role != bound["role"]
                         or seat != bound["seat"]
                     ):
-                        raise FusionError("A saved expert does not match its frozen binding.")
+                        raise WittyFusionRestoreError(reason)
                 elif identity != "" and (
                     not workstream
                     or not (
@@ -794,29 +767,29 @@ class FusionRegistry:
                         else identity in _IDENTITIES
                     )
                 ):
-                    raise FusionError("The expert identity is invalid.")
+                    raise WittyFusionRestoreError(reason)
                 paths_raw = item.get("paths", [])
                 if (
                     not isinstance(paths_raw, list)
                     or len(paths_raw) > _MAX_SCOPES
                     or (paths_raw and not workstream)
                 ):
-                    raise FusionError("The expert write paths are invalid.")
+                    raise WittyFusionRestoreError(reason)
                 paths = tuple(canonical_scope(result.project, path) for path in paths_raw)
                 if any(path != logical_scope(raw_path) for path, raw_path in zip(paths, paths_raw)):
-                    raise FusionError("A saved write path changed its resolved target.")
+                    raise WittyFusionRestoreError(reason)
                 canonical = canonical_scope(result.project, scope)
                 if canonical != logical_scope(scope):
-                    raise FusionError("The saved module path changed its resolved target.")
+                    raise WittyFusionRestoreError(reason)
                 aliases_raw = item.get("aliases")
                 if aliases_raw is None:
                     aliases_raw = [scope]
                 if not isinstance(aliases_raw, list) or len(aliases_raw) > _MAX_SCOPES:
-                    raise FusionError("The expert scope aliases are invalid.")
+                    raise WittyFusionRestoreError(reason)
                 aliases = tuple(logical_scope(alias) for alias in aliases_raw)
                 frozen_label = item.get("allocationWorkstream", "")
                 if not isinstance(frozen_label, str):
-                    raise FusionError("The expert's frozen work item is invalid.")
+                    raise WittyFusionRestoreError(reason)
                 if frozen_label:
                     frozen = result.allocations.get(router.key(frozen_label, role))
                     label, _ = result._allocation_scope_key(frozen_label, role)
@@ -829,13 +802,13 @@ class FusionRegistry:
                             for alias in aliases
                         )
                     ):
-                        raise FusionError("The expert's frozen work item is invalid.")
+                        raise WittyFusionRestoreError(reason)
                     # Older checkpoints could re-estimate an owned alias when its resolved scope had a different name.
                     # Keep both records readable without silently changing the expert's seat or frozen item.
                     if frozen["seat"] != seat and (
                         "new_facts" not in frozen or label == canonical.casefold()
                     ):
-                        raise FusionError("The expert's frozen work item is invalid.")
+                        raise WittyFusionRestoreError(reason)
                 # Identified workstreams may keep multiple finished attempts with the same label.
                 if ident in result.agents or (
                     not identity
@@ -865,7 +838,7 @@ class FusionRegistry:
                         for other in result.agents.values()
                     )
                 ):
-                    raise FusionError("The expert ownership records overlap.")
+                    raise WittyFusionRestoreError(reason)
                 task, started, finished, source = (
                     item.get("task", ""),
                     item.get("startedAt", 0.0),
@@ -875,7 +848,7 @@ class FusionRegistry:
                 handoff = item.get("handoffComplete", False)
                 replaced = item.get("replacedStatus", "")
                 if replaced not in ("", *_REPLACEABLE) or (replaced and status != "retired"):
-                    raise FusionError("The retired expert checkpoint is invalid.")
+                    raise WittyFusionRestoreError(reason)
                 if (
                     not isinstance(handoff, bool)
                     or (handoff and not source)
@@ -900,7 +873,7 @@ class FusionRegistry:
                         )
                     )
                 ):
-                    raise FusionError("The expert task record is invalid.")
+                    raise WittyFusionRestoreError(reason)
                 session, generation = item.get("session", ""), item.get("generation", 0)
                 if (
                     not isinstance(session, str)
@@ -917,7 +890,7 @@ class FusionRegistry:
                     )
                     or any(a.session_id == (session or ident) for a in result.agents.values())
                 ):
-                    raise FusionError("Invalid expert session binding.")
+                    raise WittyFusionRestoreError(reason)
                 result.agents[ident] = Expert(
                     ident,
                     canonical,
@@ -961,7 +934,7 @@ class FusionRegistry:
                             or not result._overlaps(previous.scope, expert.scope)
                         )
                     ):
-                        raise FusionError("The expert handoff chain is invalid.")
+                        raise WittyFusionRestoreError(reason)
                     seen.add(source)
                     source = previous.transferred_from
             reason = "fusion.restore.ledger"
@@ -975,9 +948,9 @@ class FusionRegistry:
                             != (key, name, stage, case["revision"])
                             or (owner.replaced_status or owner.status) != "done"
                         ):
-                            raise FusionError(
-                                "Frozen evidence does not belong to a completed expert of this unit revision."
-                            )
+                            raise WittyFusionRestoreError(reason)
             return result
-        except FusionError as error:
+        except WittyFusionRestoreError:
+            raise
+        except WittyFusionError as error:
             raise WittyFusionRestoreError(reason) from error

@@ -17,18 +17,30 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from core.tool.local_file import fingerprint, open_local
+from core.fusion.errors import WittyFusionError
 from core.fusion.task.job_store import DomainError, identifier
 
 
 def check_deps(records: Sequence[Mapping[str, Any]]) -> str:
+    problem = dependency_error(records)
+    return str(problem.to_payload()["ErrorMsg"]) if problem else ""
+
+
+def dependency_error(records: Sequence[Mapping[str, Any]]) -> WittyFusionError | None:
     """Deps must point at items frozen in the same session and form no cycles, including across prior freezes."""
     known = {record["id"] for record in records}
     for record in records:
         dangling = [dep for dep in record["deps"] if dep not in known]
         if dangling:
-            return f"Work item {record['id']!r} depends on unknown ids: {', '.join(dangling)}."
+            return WittyFusionError(
+                "fusion.allocation.dangling",
+                params={"item": record["id"], "dependencies": ", ".join(dangling)},
+                sent="no",
+            )
         if record["id"] in record["deps"]:
-            return f"Work item {record['id']!r} depends on itself."
+            return WittyFusionError(
+                "fusion.allocation.self_reference", params={"item": record["id"]}, sent="no"
+            )
     deps = {record["id"]: record["deps"] for record in records}
     done: set[str] = set()
     for record in records:  # Iterative DFS: a dependency chain can outgrow the recursion limit.
@@ -40,7 +52,7 @@ def check_deps(records: Sequence[Mapping[str, Any]]) -> str:
                 if dep in done:
                     continue
                 if dep in visiting:
-                    return "Work item dependencies form a cycle."
+                    return WittyFusionError("fusion.allocation.cycle", sent="no")
                 visiting.add(dep)
                 stack.append((dep, iter(deps.get(dep, ()))))
                 break
@@ -48,7 +60,7 @@ def check_deps(records: Sequence[Mapping[str, Any]]) -> str:
                 stack.pop()
                 visiting.discard(node)
                 done.add(node)
-    return ""
+    return None
 
 
 def _artifact(row):

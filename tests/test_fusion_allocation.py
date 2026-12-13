@@ -26,7 +26,8 @@ from core.fusion.plan.graph import check_deps
 from core.fusion.routing import router
 from core.fusion.catalog import identity
 from core.fusion.tool.contract import ROUTE_DECLARATION
-from core.fusion.team.policy import FusionError, Policy
+from core.fusion.errors import WittyFusionError
+from core.fusion.team.policy import Policy
 from core.fusion.team.registry import FusionRegistry
 from core.tool.registry import validate_arguments
 from desktop.setting.profile import AppSettings
@@ -84,16 +85,23 @@ def test_seal_derives_the_seat_from_the_session_preference():
 
 
 def test_seal_refuses_a_model_supplied_index_or_seat():
-    with pytest.raises(ValueError, match="preference"):
-        router.seal(_item(N=51), 50)
-    with pytest.raises(ValueError, match="seat"):
-        router.seal(_item(seat="L1"), 50)
-    with pytest.raises(ValueError, match="Unknown work item fields"):
-        router.seal(_item(model=WORKER), 50)
-    with pytest.raises(ValueError, match="score"):
-        router.seal(_item(score=1.5), 50)
-    with pytest.raises(ValueError, match="integer"):
-        router.seal(_item(), 50.0)
+    for item, preference, fields in (
+        (_item(N=51), 50, "N"),
+        (_item(seat="L1"), 50, "seat"),
+        (_item(model=WORKER), 50, "unknown_fields"),
+        (_item(score=1.5), 50, "score"),
+        (_item(), 50.0, "N"),
+        (
+            _item(score=2, role="", reason="", **{"private field": "private value"}),
+            50,
+            "unknown_fields, score, role, reason",
+        ),
+    ):
+        with pytest.raises(WittyFusionError) as refusal:
+            router.seal(item, preference)
+        assert refusal.value.reason == "fusion.allocation.invalid"
+        assert refusal.value.params == {"fields": fields}
+        assert "private" not in str(refusal.value.to_payload())
     record = router.seal(_item(), 50)
     assert router.seal(record, 50) == record, "a stored record re-seals unchanged"
 
@@ -146,15 +154,17 @@ def test_freeze_keeps_a_workstream_binding_stable(tmp_path):
     record = registry.allocation_for("Inventory", "worker")
     assert record["seat"] == "L2" and record["paths"] == ("inventory.txt",)
     assert registry.freeze([_item()], 50) == 1, "an identical re-freeze is a no-op"
-    with pytest.raises(FusionError, match="already frozen"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.freeze([_item(score=0.9)], 50)
-    with pytest.raises(FusionError, match="already frozen"):
+    assert refusal.value.reason == "fusion.allocation.frozen"
+    with pytest.raises(WittyFusionError) as refusal:
         registry.freeze([_item(id="w2")], 50)
-    with pytest.raises(FusionError, match="another workstream") as refusal:
+    assert refusal.value.reason == "fusion.allocation.frozen"
+    with pytest.raises(WittyFusionError) as refusal:
         registry.freeze([_item(workstream="Second")], 50)
-    assert "id 'w1'" in str(refusal.value)
-    assert "workstream 'Inventory', role 'worker'" in str(refusal.value)
-    assert "Reuse that frozen item unchanged" in str(refusal.value)
+    assert refusal.value.reason == "fusion.allocation.id_conflict"
+    assert refusal.value.params == {"item": "w1", "workstream": "Inventory", "role": "worker"}
+    assert "Reuse that frozen item unchanged" in refusal.value.to_payload()["ErrorMsg"]
     assert list(registry.allocations.values()) == [record]
 
 
@@ -169,18 +179,22 @@ def test_freeze_keeps_the_record_when_the_preference_moves(tmp_path):
         "the frozen record keeps its N and seat"
     )
     assert router.same(original, router.seal(_item(), 80)), "N and seat never join the comparison"
-    with pytest.raises(FusionError, match="already frozen"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.freeze([_item(score=0.9)], 80)
-    with pytest.raises(FusionError, match="new plan"):
+    assert refusal.value.reason == "fusion.allocation.frozen"
+    with pytest.raises(WittyFusionError) as refusal:
         registry.freeze([_item(id="w2", new_facts="The audit renamed the ledger.")], 80)
+    assert refusal.value.reason == "fusion.allocation.reestimate"
 
 
 def test_seal_keeps_declared_new_facts():
     record = router.seal(_item(new_facts=" The audit found PII. "), 50)
     assert record["new_facts"] == "The audit found PII."
     assert "new_facts" not in router.seal(_item(), 50)
-    with pytest.raises(ValueError, match="new_facts"):
+    with pytest.raises(WittyFusionError) as refusal:
         router.seal(_item(new_facts="  "), 50)
+    assert refusal.value.reason == "fusion.allocation.invalid"
+    assert refusal.value.params == {"fields": "new_facts"}
 
 
 def test_new_facts_reestimate_the_score_before_dispatch(tmp_path):
@@ -219,8 +233,9 @@ def test_new_facts_cannot_rewrite_identity_scope_or_dependencies(tmp_path):
         {"deps": ["x"]},
         {"acceptance": "Anything goes."},
     ):
-        with pytest.raises(FusionError, match="new plan"):
+        with pytest.raises(WittyFusionError) as refusal:
             registry.freeze([_item(score=0.9, new_facts="Evidence.", **change)], 50)
+        assert refusal.value.reason == "fusion.allocation.reestimate"
     assert registry.allocation_for("Inventory", "worker")["score"] == "0.5", (
         "a refused re-estimate leaves the record alone"
     )
@@ -230,8 +245,9 @@ def test_new_facts_cannot_reestimate_an_owned_binding(tmp_path):
     registry = _registry(tmp_path)
     registry.freeze([_item()], 50)
     registry.assign_workstream("Inventory", ("inventory.txt",), WORKER, "worker", seat="L2")
-    with pytest.raises(FusionError, match="new plan"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.freeze([_item(score=0.9, new_facts="Evidence.")], 50)
+    assert refusal.value.reason == "fusion.allocation.owned"
 
 
 @pytest.fixture
@@ -281,8 +297,9 @@ def test_linked_module_owner_blocks_reestimate_and_checkpoint_reopens(
         registry = FusionRegistry.from_json(registry.project, raw)
     checkpoint = registry.to_json()
 
-    with pytest.raises(FusionError, match="already has an owner"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.freeze([{**item, "score": 0.9, "new_facts": "Found a harder check."}], 50)
+    assert refusal.value.reason == "fusion.allocation.owned"
     assert registry.to_json() == checkpoint
     reopened = FusionRegistry.from_json(registry.project, json.loads(json.dumps(checkpoint)))
     assert reopened.to_json() == checkpoint
@@ -312,17 +329,20 @@ def test_restore_accepts_linked_binding_already_reestimated_by_an_older_version(
         reopened.agents[expert.id].seat == "L2"
         and reopened.allocation_for("entry", "worker")["seat"] == "L1"
     )
-    with pytest.raises(FusionError, match="seat is frozen"):
+    with pytest.raises(WittyFusionError) as refusal:
         reopened.assign("entry", MAIN, "worker", seat="L1")
+    assert refusal.value.reason == "fusion.allocation.seat_frozen"
 
 
 def test_freeze_checks_dependencies_across_route_submissions(tmp_path):
     registry = _registry(tmp_path)
     registry.freeze([_item(id="a")], 50)
     assert registry.freeze([_item(id="b", workstream="Second", deps=["a"])], 50) == 1
-    with pytest.raises(FusionError, match="unknown ids"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.freeze([_item(id="c", workstream="Third", deps=["missing"])], 50)
-    with pytest.raises(FusionError, match="cycle"):
+    assert refusal.value.reason == "fusion.allocation.dangling"
+    assert refusal.value.params == {"item": "c", "dependencies": "missing"}
+    with pytest.raises(WittyFusionError) as refusal:
         registry.freeze(
             [
                 _item(id="d", workstream="Fourth", deps=["e"]),
@@ -330,6 +350,7 @@ def test_freeze_checks_dependencies_across_route_submissions(tmp_path):
             ],
             50,
         )
+    assert refusal.value.reason == "fusion.allocation.cycle"
 
 
 def test_the_registry_roundtrip_restores_and_rejects_tampering(tmp_path):
@@ -368,8 +389,10 @@ def test_check_deps_walks_deep_chains_without_recursing():
 
 def test_freeze_refuses_to_grow_past_the_allocation_cap(tmp_path):
     registry = _registry(tmp_path)
-    with pytest.raises(FusionError, match="1024"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.freeze([_item(id=f"w{i}", workstream=f"ws{i}") for i in range(1025)], 50)
+    assert refusal.value.reason == "fusion.allocation.capacity"
+    assert refusal.value.params == {"limit": 1024}
 
 
 def test_begin_waits_for_the_item_dependencies(tmp_path):
@@ -377,13 +400,15 @@ def test_begin_waits_for_the_item_dependencies(tmp_path):
     registry.freeze([_item(id="a"), _item(id="b", workstream="Second", deps=["a"])], 50)
     first = registry.assign_workstream("Inventory", ("inventory.txt",), WORKER, "worker", seat="L2")
     second = registry.assign_workstream("Second", ("second.txt",), WORKER, "worker", seat="L2")
-    with pytest.raises(FusionError, match="unfinished dependencies: a"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.begin(second.id)
+    assert refusal.value.reason == "fusion.allocation.pending"
+    assert refusal.value.params == {"dependencies": "a"}
     registry.begin(first.id)
-    with pytest.raises(
-        FusionError, match="unfinished dependencies"
-    ):  # a running dependency is not done
+    with pytest.raises(WittyFusionError) as refusal:
         registry.begin(second.id)
+    assert refusal.value.reason == "fusion.allocation.pending"
+    assert refusal.value.params == {"dependencies": "a"}
     registry.finish(first.id, status="done", tokens=0)
     registry.begin(second.id)
     assert second.status == "running"
@@ -466,11 +491,13 @@ def test_slash_alias_does_not_block_resuming_the_original_frozen_scope(
         )
         registry = FusionRegistry.from_json(registry.project, raw)
         assert registry.allocation_for(alternate_scope, "worker")["id"] == "competing"
-        with pytest.raises(FusionError, match="frozen"):
+        with pytest.raises(WittyFusionError) as refusal:
             registry.assign(alternate_scope, WORKER, "worker", seat="L2", resume=True)
+        assert refusal.value.reason == "fusion.scope.retired"
     else:
-        with pytest.raises(FusionError, match="already frozen"):
+        with pytest.raises(WittyFusionError) as refusal:
             registry.freeze([competing], 50)
+        assert refusal.value.reason == "fusion.allocation.frozen"
         # An otherwise identical spelling is still a no-op even when the current N would pick a different seat.
         assert registry.freeze([alias], 0) == 1
         assert list(registry.allocations.values()) == [frozen]
@@ -519,8 +546,9 @@ def test_retired_legacy_scope_resumes_the_exact_same_seat_key(tmp_path):
     registry.begin(successor.id, resume=True)
     registry.finish(successor.id, status="done", tokens=0)
     registry = FusionRegistry.from_json(registry.project, registry.to_json())
-    with pytest.raises(FusionError, match="frozen"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.assign(r"src\sub", LIGHT, "worker", resume=True, seat="L1")
+    assert refusal.value.reason == "fusion.allocation.bound"
     assert registry.assign("src/sub", LIGHT, "worker", resume=True, seat="L1").id == successor.id
 
 
@@ -535,8 +563,10 @@ def test_legacy_scope_checks_dependencies_of_the_exact_same_seat_key(tmp_path, s
         scope, registry.policy.seat_model(record["seat"]), "worker", seat=record["seat"]
     )
     registry = FusionRegistry.from_json(registry.project, registry.to_json())
-    with pytest.raises(FusionError, match="unfinished dependencies: before"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.begin(expert.id)
+    assert refusal.value.reason == "fusion.allocation.pending"
+    assert refusal.value.params == {"dependencies": "before"}
     assert registry.calls == 0
 
     before = registry.assign("before", WORKER, "worker", seat="L2")

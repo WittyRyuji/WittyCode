@@ -22,7 +22,7 @@ from core.fusion.check.checks import Checks
 from core.fusion.task.job_store import DomainError, JobStore
 from core.fusion.task.task_get_result import order_card
 from core.fusion.turn.main_turn import MainTurnProtocol
-from core.fusion.team.policy import FusionError
+from core.fusion.errors import WittyFusionError
 from core.fusion.task.prepare_order import prepare_order
 from core.fusion.task.session_driver import SessionDriver
 from core.fusion.budget.step import Side
@@ -42,7 +42,7 @@ class MainOrders:
                 return False
             try:
                 runtime.experts.reasoning_for(model, role)
-            except FusionError:
+            except WittyFusionError:
                 return False
             return True
 

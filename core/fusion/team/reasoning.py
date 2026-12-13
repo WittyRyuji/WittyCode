@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from core.fusion.errors import WittyFusionError
 from core.fusion.team import SEAT_ROLES
 from core.provider.sources import backend_for, split_speed_model
 
@@ -52,7 +53,5 @@ def configured_effort(
 ) -> str | None:
     effort = requested_effort(values, model, role)
     if effort is not None and effort not in efforts:
-        raise ValueError(
-            "The configured Fusion reasoning level is no longer supported by this model."
-        )
+        raise WittyFusionError("fusion.policy.effort", sent="no")
     return effort

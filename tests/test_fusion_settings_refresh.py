@@ -17,6 +17,8 @@ from dataclasses import replace
 
 import pytest
 
+from core.fusion.errors import WittyFusionError
+from desktop.ui.service.errors import error_payload
 from desktop.ui.service.platform import AppError
 from desktop.setting.profile import (
     default_settings_path,
@@ -210,11 +212,53 @@ def test_refresh_failure_never_sends_message_or_changes_policy(tmp_path, monkeyp
                 raise RuntimeError("test summary failure")
 
             monkeypatch.setattr(main, "compact_for_switch", fail)
-            with pytest.raises(AppError):
+            with pytest.raises(
+                WittyFusionError if failure == "unavailable" else AppError
+            ) as caught:
                 await core.call("session.send", {"id": cid, "text": "Must not be sent"})
+            if failure == "unavailable":
+                assert caught.value.reason == "fusion.team.model_unavailable"
+                assert caught.value.sent == "no"
+                assert error_payload(caught.value) == {
+                    "ErrorCode": 409,
+                    "ErrorMsg": "配置的 Fusion 模型不可用，未自动替换模型。",
+                    "ErrorDetail": "",
+                }
             assert main.active_team.registry.to_json() == previous and main.saved.items == history
             assert len(fake.requests) == count and main.model == "gpt-6.1-sol"
             assert core.sessions[cid].preparation.task is None and not core.sessions[cid].switching
+        finally:
+            await core.shutdown()
+
+    asyncio.run(go())
+
+
+def test_binding_change_during_preset_apply_restores_the_original_team(tmp_path, monkeypatch):
+    async def go():
+        core, fake, _, _, _ = await ready_core(tmp_path)
+        try:
+            cid, main = await open_fusion(core, tmp_path)
+            team = main.active_team
+            original, agents, saved = team.registry, team.agents, deepcopy(main.saved.fusion)
+            await configure(core, worker=SOL)
+            apply = main.team.apply_prepared
+
+            def stale(runtime, model, reasoning, **kwargs):
+                assert runtime.registry is not original
+                kwargs["activate_paused"] = True
+                apply(runtime, model, reasoning, **kwargs)
+
+            monkeypatch.setattr(main.team, "apply_prepared", stale)
+            with pytest.raises(WittyFusionError) as caught:
+                await core.call("session.send", {"id": cid, "text": "Keep this draft"})
+            assert (
+                caught.value.reason == "fusion.team.binding_changed" and caught.value.sent == "no"
+            )
+            assert (
+                team.registry is original and team.agents is agents and main.saved.fusion == saved
+            )
+            assert not fake.requests and not core.sessions[cid].switching
+            assert core.sessions[cid].preparation.task is None
         finally:
             await core.shutdown()
 

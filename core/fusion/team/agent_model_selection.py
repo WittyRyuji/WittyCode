@@ -19,7 +19,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from core.provider.sources import PREFIXES, native_model
-from core.fusion.team.policy import FusionError
+from core.fusion.errors import WittyFusionError
 from core.run_state import SessionState
 
 if TYPE_CHECKING:
@@ -29,17 +29,17 @@ if TYPE_CHECKING:
 def change_main(team: FusionTeam, model: str, reasoning: str | None = None) -> bool:
     parent = team.parent
     if parent.state is not SessionState.READY or team.orders.driver.busy or team.closing:
-        raise FusionError("The main agent must be idle before its model can be changed.")
+        raise WittyFusionError("fusion.main.busy", sent="no")
     if (
         not isinstance(model, str)
         or not model.startswith(PREFIXES)
         or parent.manager.model_info(native_model(model)) is None
     ):
-        raise FusionError("The chosen main model is unavailable; no fallback was selected.")
+        raise WittyFusionError("fusion.main.unavailable", sent="no")
     if model == team.registry.policy.main:
         return False
     if parent.saved.plan.get("status") == "pending":
-        raise FusionError("Decide or revise the pending plan before changing its main model.")
+        raise WittyFusionError("fusion.main.plan_pending", sent="no")
     configured = team.experts.reasoning_for(model)
     if configured is not None:
         reasoning = configured

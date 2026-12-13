@@ -14,6 +14,7 @@ import hashlib
 import os
 from pathlib import Path
 
+from core.fusion.errors import WittyFusionError
 from core.fusion.task.write_scope import canonical, logical
 from core.tool.local_file import open_local
 
@@ -27,7 +28,7 @@ def file_fact(project, relative):
             return {"path": raw, "fingerprint": hashlib.file_digest(stream, "sha256").hexdigest()}
     except FileNotFoundError:
         return {"path": relative, "fingerprint": "absent"}
-    except (OSError, ValueError, RuntimeError):
+    except (WittyFusionError, OSError, ValueError, RuntimeError):
         pass
     return None
 
@@ -49,7 +50,7 @@ def artifact_facts(project: Path, unit):
                     facts[path] = hashlib.file_digest(stream, "sha256").hexdigest()
             elif not target.exists():
                 facts[path] = "absent"
-        except (ValueError, OSError, RuntimeError):
+        except (WittyFusionError, OSError, ValueError, RuntimeError):
             pass  # An inaccessible target is neither a baseline nor a delivery.
     return facts
 

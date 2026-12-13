@@ -15,19 +15,19 @@ import os
 from pathlib import Path
 from typing import Any
 
-from core.fusion.team.policy import FusionError
+from core.fusion.errors import WittyFusionError
 
 
 def logical(value: Any) -> str:
     if not isinstance(value, str) or not value.strip() or any(c in value for c in "*?\0"):
-        raise FusionError("A concrete project-relative module scope is required.")
+        raise WittyFusionError("fusion.scope.required", sent="no")
     raw = value.strip().replace("\\", "/")
     if (
         raw.startswith("/")
         or ntpath.splitdrive(raw)[0]
         or any(part in ("", ".", "..") for part in raw.split("/"))
     ):
-        raise FusionError("A module scope must stay inside the project.")
+        raise WittyFusionError("fusion.scope.outside", sent="no")
     return os.path.normcase(raw).replace("\\", "/")
 
 
@@ -37,5 +37,5 @@ def canonical(project: Path, value: Any) -> str:
     try:
         target.relative_to(project)
     except ValueError as error:
-        raise FusionError("A module scope resolves outside the project.") from error
+        raise WittyFusionError("fusion.scope.resolved_outside", sent="no") from error
     return os.path.normcase(str(target.relative_to(project))).replace("\\", "/")

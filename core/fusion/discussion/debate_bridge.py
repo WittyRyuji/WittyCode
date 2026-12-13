@@ -40,7 +40,7 @@ from core.fusion.discussion.debate import (
     debate_band,
     run_debate,
 )
-from core.fusion.team.policy import FusionError
+from core.fusion.errors import WittyFusionError
 from core.harness.diagnostics import MAX_RECORDS
 
 from core.fusion.team.host import TeamHost
@@ -281,7 +281,7 @@ def _discussion_seats(controller, fusion) -> tuple[dict[str, tuple[str, str | No
             return None
         try:
             return model, fusion.experts.reasoning_for(page, role)
-        except FusionError:
+        except WittyFusionError:
             return None
 
     def family(page: str) -> str:
@@ -293,12 +293,12 @@ def _discussion_seats(controller, fusion) -> tuple[dict[str, tuple[str, str | No
 
     l1 = usable(policy.main, "main")
     if l1 is None:
-        raise FusionError("The configured L1 is unavailable for discussion.")
+        raise WittyFusionError("fusion.discussion.main", sent="no")
     workers = {
         page: seat for page in policy.workers if (seat := usable(page, "worker")) is not None
     }
     if not workers:
-        raise FusionError("No configured L2 is available for discussion.")
+        raise WittyFusionError("fusion.discussion.workers", sent="no")
 
     main_family = family(policy.main)
     families = {page: family(page) for page in workers}
@@ -333,15 +333,15 @@ def _discussion_seats(controller, fusion) -> tuple[dict[str, tuple[str, str | No
 async def discuss(controller: TeamHost, topic: str) -> DebateResult:
     """Run the enabled read-only L1–L2 discussion and charge its real usage.
 
-    Raises ``FusionError`` outside Fusion mode or without a usable seat model; a stopped controller, a seat that
+    Raises ``WittyFusionError`` outside Fusion mode or without a usable seat model; a stopped controller, a seat that
     touches tools or a malformed reply ends the debate in an honest failure (``DebateError``), not a conclusion.
     """
     fusion = controller.active_team
     if fusion is None:
-        raise FusionError("A debate only runs in Fusion mode.")
+        raise WittyFusionError("fusion.discussion.inactive", sent="no")
     topic = " ".join(topic.split())
     if not topic:
-        raise FusionError("A debate needs a topic.")
+        raise WittyFusionError("fusion.discussion.topic", sent="no")
     from core.harness.native_summary import native_stream
     from core.harness.side_stream import seat_stream
 

@@ -14,8 +14,8 @@ import json
 
 import pytest
 
-from core.fusion.errors import WittyFusionRestoreError
-from core.fusion.team.policy import FusionError, Policy
+from core.fusion.errors import WittyFusionError, WittyFusionRestoreError
+from core.fusion.team.policy import Policy
 from core.fusion.team.registry import FusionRegistry
 
 
@@ -25,12 +25,13 @@ def test_policy_pins_the_main_and_authorises_only_configured_models():
     assert policy.allowed("api:demo:worker", "worker")
     assert policy.allowed("chatgpt:small", "light")
     assert not policy.allowed("chatgpt:other", "worker")
-    with pytest.raises(FusionError):
+    with pytest.raises(WittyFusionError) as refusal:
         Policy(
             main="unsupported:external",
             workers=("api:demo:worker",),
             light="chatgpt:small",
         )
+    assert refusal.value.reason == "fusion.policy.main"
 
 
 def test_restored_policy_uses_explicit_light_pool_not_stale_scalar():
@@ -49,8 +50,9 @@ def test_restored_policy_uses_explicit_light_pool_not_stale_scalar():
     assert policy.seat_model("L3") == "devin:kept" and not policy.allowed(raw["light"], "light")
     assert policy.to_json()["light"] == "devin:kept"
     assert Policy.from_json(policy.to_json()) == policy
-    with pytest.raises(FusionError):
+    with pytest.raises(WittyFusionError) as refusal:
         Policy.from_json({**raw, "lights": []})
+    assert refusal.value.reason == "fusion.policy.light"
 
 
 def test_same_module_reuses_its_original_expert_even_if_another_model_is_requested(tmp_path):
@@ -62,8 +64,10 @@ def test_same_module_reuses_its_original_expert_even_if_another_model_is_request
     registry = FusionRegistry(project=tmp_path, policy=policy)
     first = registry.assign("src/module", "api:demo:worker", "worker")
     assert registry.assign("src/module/file.py", "api:demo:worker", "worker").id == first.id
-    with pytest.raises(FusionError, match="already assigned"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.assign("src/module/file.py", "chatgpt:other", "worker")
+    assert refusal.value.reason == "fusion.scope.assigned"
+    assert refusal.value.params == {"role": "worker", "model": first.model}
     assert registry.assign("src/other", "chatgpt:other", "worker").id != first.id
 
 
@@ -76,8 +80,10 @@ def test_widening_an_owned_scope_keeps_the_new_siblings_with_the_same_expert(tmp
     registry = FusionRegistry(project=tmp_path, policy=policy)
     expert = registry.assign("src/module/first.py", "chatgpt:worker", "worker")
     assert registry.assign("src/module", "chatgpt:worker", "worker").id == expert.id
-    with pytest.raises(FusionError, match="already assigned"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.assign("src/module/other.py", "chatgpt:other", "worker")
+    assert refusal.value.reason == "fusion.scope.assigned"
+    assert refusal.value.params == {"role": "worker", "model": expert.model}
 
 
 def test_scope_validation_refuses_escape_links_and_ambiguous_inputs(tmp_path):
@@ -85,7 +91,7 @@ def test_scope_validation_refuses_escape_links_and_ambiguous_inputs(tmp_path):
     registry = FusionRegistry(project=tmp_path / "project", policy=policy)
     registry.project.mkdir()
     for scope in ("", "../outside", "C:/elsewhere", "//server/share", "src/*", "src/../other"):
-        with pytest.raises(FusionError):
+        with pytest.raises(WittyFusionError):
             registry.assign(scope, "chatgpt:worker", "worker")
 
 
@@ -102,8 +108,9 @@ def test_changed_scope_link_does_not_silently_reassign_a_module(tmp_path, monkey
     )
     expert = registry.assign("src/link", "chatgpt:worker", "worker")
     target["value"] = "src/different"
-    with pytest.raises(FusionError, match="changed"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.assign("src/link", "chatgpt:other", "worker")
+    assert refusal.value.reason == "fusion.scope.changed"
     assert list(registry.agents) == [expert.id]
 
 

@@ -162,6 +162,41 @@ def test_four_failed_calls_judged_only_by_two_independent_observers(tmp_path, en
     asyncio.run(run())
 
 
+def test_observer_profile_failure_skips_judgement_without_logging_archive_text(
+    tmp_path, monkeypatch, caplog
+):
+    from core.fusion.errors import WittyFusionError
+
+    async def run():
+        async with _fusion(tmp_path, active=("observer",)) as (main, fake):
+            main.manager.settings.fusion_observer_judgement = True
+            team = main.active_team
+            watch = ExpertWatch(team, Expert("worker1", "stock", WORKER, "worker"))
+            for i in range(4):
+                watch.completed(
+                    Call(str(i), str(i), "read_file", "{}", {"offset": i}),
+                    Outcome("missing", True),
+                    "read",
+                )
+
+            def unavailable():
+                raise OSError("private archive content")
+
+            monkeypatch.setattr(main.manager.professors, "open", unavailable)
+            with pytest.raises(WittyFusionError) as caught:
+                await team.experts.current_profile("Observer")
+            assert caught.value.reason == "fusion.identity.load"
+            assert "private archive content" not in str(caught.value.to_payload())
+            await watch.assess()
+            assert not fake.requests and not watch.watch.report
+            assert (
+                "fusion.identity.load" in caplog.text
+                and "private archive content" not in caplog.text
+            )
+
+    asyncio.run(run())
+
+
 def test_model_aliases_do_not_supply_two_votes_and_new_progress_voids_a_late_vote(
     tmp_path, monkeypatch
 ):
