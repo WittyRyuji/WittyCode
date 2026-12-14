@@ -29,6 +29,52 @@ pytestmark = [
 ]
 
 
+def test_provider_editor_reloads_labels_but_keeps_the_unsaved_draft(tmp_path):
+    async def scenario():
+        rig = await open_rig(tmp_path, providers=make_store(tmp_path), size=(1280, 900))
+        try:
+            await rig.press(",", modifiers=2)
+            await rig.wait_for(".settings")
+            await rig.click_text(".snav", "账号与模型")
+            await rig.click_text(".pcard .btn", "添加 Provider")
+            await rig.click('input[aria-label="名称"]')
+            await rig.type("Custom draft")
+            await rig.click_text(".pe-foot .btn", "保存")
+            await rig.wait_text(".pe", "必填。")
+            for language, label, error, title in (
+                ("en-US", "Name", "Required.", "Add API provider"),
+                ("zh-CN", "名称", "必填。", "添加 API Provider"),
+            ):
+                await rig.js(
+                    "wittycode.commands['settings.set']({key:'uiLanguage',value:"
+                    + json.dumps(language)
+                    + "})"
+                )
+                await rig.wait_text(".pe-title", title)
+                await rig.wait_text(".pe", error)
+                assert (
+                    await rig.js(f"document.querySelector('input[aria-label=\"{label}\"]').value")
+                    == "Custom draft"
+                )
+                if language == "en-US":
+                    assert "Enter directly (not recommended)" in await rig.text(".pe")
+                    assert await rig.js(
+                        r"!/[\p{Script=Han}]/u.test(document.querySelector('.pe').innerText)"
+                    )
+                await rig.js("document.querySelector('.pe-title').scrollIntoView()")
+                await rig.js(
+                    "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))"
+                )
+                await rig.shot(
+                    ".pe-sec",
+                    Path(os.environ["WITTYCODE_TEST_EVIDENCE"]) / f"provider-{language}.png",
+                )
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
 def test_provider_editor_round_trips_the_write_only_key_over_qwebchannel(tmp_path):
     async def scenario():
         opener = Opener({"data": [{"id": "remote-demo-model"}]})

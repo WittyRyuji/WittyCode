@@ -1,10 +1,11 @@
+import { t } from "../lib/locale";
 import { useEffect, useRef, useState } from "react";
 import { FolderPlus, X } from "lucide-react";
 import { useStore, type DialogSpec } from "../store";
 import { Message } from "./Message";
 import type { AttachmentView } from "../../types";
 import { useImageMenu } from "./ImageMenu";
-import { CARRY_HOW, CARRY_KIND, carryOverage } from "../lib/carry";
+import { carryHow, carryKind, carryOverage } from "../lib/carry";
 import { formatBytes } from "../lib/format";
 import { CHATGPT_USAGE_URL, chatgptReady } from "../lib/chatgpt";
 import { LogoVertical } from "./Brand";
@@ -21,11 +22,11 @@ export function EmptyPage() {
       <div className="emptypage">
         <LogoVertical width={150} className="empty-logo" />
         <h1>WittyCode</h1>
-        <p className="empty-hint">{none ? "先添加一个项目文件夹，再在下面输入消息。" : "在下面输入消息就开始；也可以在左侧打开以前的会话。"}</p>
+        <p className="empty-hint">{none ? t("empty.need_project") : t("empty.start")}</p>
         {none ? (
           <div className="empty-actions">
             <button type="button" className="btn primary lg" onClick={addProject}>
-              <FolderPlus size={15} /> 添加项目文件夹…
+              <FolderPlus size={15} /> {t("composer.add_project")}
             </button>
           </div>
         ) : (
@@ -68,11 +69,11 @@ function CarryList({ dialog, carry }: { dialog: DialogSpec; carry: NonNullable<D
             <li key={a.id} className={a.as ? "" : "unavailable"}>
               <label>
                 <input type="checkbox" checked={picked.includes(a.id)} disabled={!a.as} onChange={() => toggle(a.id)} />
-                <span className="carry-kind">{CARRY_KIND[a.kind]}</span>
+                <span className="carry-kind">{carryKind(a.kind)}</span>
                 <span className="carry-name" title={a.name}>
                   {a.name}
                 </span>
-                <span className="carry-how">{a.as ? `${CARRY_HOW[a.as]} · ${formatBytes(a.bytes)}` : "带不过去"}</span>
+                <span className="carry-how">{a.as ? `${carryHow(a.as)} · ${formatBytes(a.bytes)}` : t("carry.cannot")}</span>
               </label>
               {a.reason && <div className="carry-reason"><Message value={a.error ?? a.reason} /></div>}
             </li>
@@ -80,24 +81,24 @@ function CarryList({ dialog, carry }: { dialog: DialogSpec; carry: NonNullable<D
         </ul>
         <div className="carry-all">
           <button type="button" className="linkbtn" disabled={possible.length === 0} onClick={() => setPicked(possible.map((a) => a.id))}>
-            全选能带的
+            {t("carry.select")}
           </button>
           <button type="button" className="linkbtn" disabled={picked.length === 0} onClick={() => setPicked([])}>
-            全不选
+            {t("carry.none")}
           </button>
         </div>
         {blocked && <div className="carry-problem" role="alert">{blocked}</div>}
         {over && (
           <div className="carry-over" role="alert">
-            {over}。超出了也可以带，由你决定。
+            {over}{t("carry.allow")}
           </div>
         )}
         <div className="dialog-btns">
           <button type="button" className="btn" onClick={() => openDialog(null)} autoFocus>
-            取消
+            {t("common.cancel")}
           </button>
           <button type="button" className="btn primary" disabled={!!blocked} onClick={confirm}>
-            {picked.length ? `${over ? "超出了，仍然" : ""}带上选中的 ${picked.length} 个，换过去` : "都不带，换过去"}
+            {picked.length ? t("carry.switch", { over: over ? t("carry.anyway") : "", count: picked.length }) : t("carry.skip")}
           </button>
         </div>
       </div>
@@ -121,7 +122,7 @@ function InputDialog({ dialog, input }: { dialog: DialogSpec; input: NonNullable
         <TextInput value={value} onChange={setValue} label={dialog.title} placeholder={input.placeholder} autoFocus width="100%" onEnter={submit} />
         <div className="dialog-btns">
           <button type="button" className="btn" onClick={() => openDialog(null)}>
-            取消
+            {t("common.cancel")}
           </button>
           <button type="button" className="btn primary" onClick={submit}>
             {dialog.confirmLabel}
@@ -158,7 +159,7 @@ export function DialogHost() {
         <p>{dialog.body}</p>
         <div className="dialog-btns">
           <button type="button" className="btn" onClick={() => openDialog(null)} autoFocus>
-            取消
+            {t("common.cancel")}
           </button>
           <button
             type="button"
@@ -192,18 +193,17 @@ export function ChatGPTWelcome() {
   if (!showing) return null;
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && void welcome()}>
-      <div className="dialog chatgpt-welcome" role="dialog" aria-modal="true" aria-label="You're using your ChatGPT Plan">
-        <h2>You're using your ChatGPT Plan</h2>
+      <div className="dialog chatgpt-welcome" role="dialog" aria-modal="true" aria-label={t("chatgpt.brand_welcome")}>
+        <h2>{t("chatgpt.brand_welcome")}</h2>
         <p>
-          ChatGPT Plan 会话里符合条件的请求，会用你 ChatGPT 套餐已含的额度，不会另外收费。可以在 ChatGPT 设置里查看用量，并给 WittyCode 设上限：
+          {t("account.welcome")}
           <a className="inline-link" href={CHATGPT_USAGE_URL}>
-            Manage usage
+            {t("chatgpt.brand_manage")}
           </a>
-          。
         </p>
         <div className="dialog-btns">
           <button type="button" className="btn primary" onClick={() => void welcome()} autoFocus>
-            Got it
+            {t("chatgpt.brand_dismiss")}
           </button>
         </div>
       </div>
@@ -295,7 +295,7 @@ function Lightbox({ a, close }: { a: AttachmentView; close: () => void }) {
           <div role="status">{notice && <span key={notice.id} className="notice-text"><Message value={notice.text} /></span>}</div>
         </figcaption>
       </figure>
-      <button type="button" className="lb-close" aria-label="关闭" onClick={close} autoFocus>
+      <button type="button" className="lb-close" aria-label={t("common.close")} onClick={close} autoFocus>
         <X size={18} />
       </button>
       {menu}
@@ -314,7 +314,7 @@ export function DropOverlay() {
   if (!dragging) return null;
   return (
     <div className="drop-overlay">
-      <div className="drop-box">松开鼠标，把文件或图片添加为附件</div>
+      <div className="drop-box">{t("attachment.drop")}</div>
     </div>
   );
 }

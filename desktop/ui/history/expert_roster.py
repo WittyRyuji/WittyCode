@@ -99,7 +99,7 @@ def _archived_row(raw):
     return {
         "id": raw["id"],
         "name": raw.get("displayName") or raw.get("scope") or raw["id"],
-        "role": "轻量专家" if raw["role"] == "light" else "工作专家",
+        "role": raw["role"],
         "model": raw["model"],
         "task": raw.get("task", ""),
         "effort": "",

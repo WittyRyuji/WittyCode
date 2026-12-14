@@ -24,6 +24,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from desktop.localization.messages import message
 from core.provider.sources import OWN_ENGINE
 from core.fusion import CatalogSource, ProfileRefresh
 from desktop.setting.factory_panel import FactoryPanel
@@ -134,9 +135,7 @@ class Desktop:
         """A new Devin program: read its account and models again, and drop the old process unless sessions use it."""
         stopped = await self.devin.path_changed()
         if not stopped:
-            self.say(
-                "Devin 的路径已改：已打开的 Devin 会话还在用原来的程序，把它们关掉之后新路径才会生效。"
-            )
+            self.say(message("devin.path_changed"))
         self.emit("accounts", {"devin": await self.devin_panel.account({})})
         self.menu.schedule()
 

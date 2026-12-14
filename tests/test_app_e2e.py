@@ -488,9 +488,10 @@ def test_an_approval_is_answered_from_the_card(tmp_path):
             await rig.wait_for(".settings")
             await rig.click_text(".segc button", language)
             await rig.wait_text(".settings-body h2", heading)
+            await rig.wait_text(".prompt.perm .atitle", title)
             await rig.press("Escape")
             await rig.wait_for(".settings", 0)
-            await rig.wait_text(".prompt.perm .atitle", title)
+            assert await rig.text(".prompt.perm .atitle") == title
             assert await rig.texts(".prompt.perm .pbtns button") == choices
             await rig.wait_text(".prompt.perm .copy", "Copy" if language == "English" else "复制")
             await rig.wait_text(
@@ -1054,6 +1055,26 @@ def test_while_a_turn_runs_enter_queues_the_message_and_ctrl_enter_gives_it_to_t
 
         # Ctrl+Enter: given to the running turn now
         await rig.type("actually, stop at the docs")
+        for language, queue, steer, stop in (
+            ("en-US", "Queue", "Steer", "Stop"),
+            ("zh-CN", "排队", "引导", "停止"),
+        ):
+            await rig.core.call("settings.set", {"key": "uiLanguage", "value": language})
+            await rig.wait_text(".qs-tag", queue)
+            assert await rig.texts(".send.how") == [steer, queue]
+            assert (await rig.text(".send.stop")).strip() == stop
+            assert steer in await rig.js("document.querySelector('.input').placeholder")
+            assert (
+                await rig.js("document.querySelector('.input').value")
+                == "actually, stop at the docs"
+            )
+            assert await rig.text(".qs-text") == "then do this"
+            assert model.prompts == ["long job"] and steers_of(rig) == []
+            if evidence := os.getenv("WITTYCODE_TEST_EVIDENCE"):
+                await rig.js(
+                    "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))"
+                )
+                await rig.shot(".composer-wrap", Path(evidence) / f"steering-{language}.png")
         await rig.press("Enter", modifiers=2)
         await rig.wait_for(".block.user.steer", 1)
         assert "actually, stop at the docs" in await rig.text(".block.user.steer .body")
@@ -1771,6 +1792,19 @@ def test_a_note_is_written_and_the_memory_switched_off_from_the_settings(tmp_pat
         await rig.type("Use pytest")  # the title box has the focus
         await rig.click(".mem-create textarea")
         await rig.type("Run python -m pytest tests -q.")
+        for locale, kind, submit in (
+            ("en-US", "Preference", "Save note"),
+            ("zh-CN", "偏好", "记下来"),
+        ):
+            await rig.core.call("settings.set", {"key": "uiLanguage", "value": locale})
+            await rig.wait_text(".mem-create", kind)
+            await rig.wait_text(".mem-create .btn.primary", submit)
+            assert (
+                await rig.js("document.querySelector('.mem-create textarea').value")
+                == "Run python -m pytest tests -q."
+            )
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".mem-create", Path(evidence) / f"memory-{locale}.png")
         await rig.click_text(".mem-create .segc button", "所有项目")
         await rig.click_text(".mem-create .btn", "记下来")
         await rig.wait_for(".mem-note", 1)

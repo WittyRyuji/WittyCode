@@ -1,7 +1,6 @@
+import { t } from "../lib/locale";
 import { useEffect, useRef, useState } from "react";
 import type { TurnLink } from "../../page/navigation";
-
-const STATUS = { running: "进行中", done: "已完成", interrupted: "已停止", failed: "本轮失败" } as const;
 
 function revealMarker(nav: HTMLElement, marker: HTMLElement) {
   const padding = parseFloat(getComputedStyle(nav).paddingTop);
@@ -11,6 +10,7 @@ function revealMarker(nav: HTMLElement, marker: HTMLElement) {
 
 /** A quiet conversation outline: hover to recognise a message, click or use the arrow keys to return to it. */
 export function TurnNav({ links, activeId, onSelect }: { links: TurnLink[]; activeId: string | null; onSelect: (id: string) => void }) {
+  const statuses = { running: t("plan.running"), done: t("plan.completed"), interrupted: t("turns.stopped"), failed: t("turns.failed") } as const;
   const list = useRef<HTMLElement>(null);
   const [preview, setPreview] = useState<{ id: string; left: number; top: number } | null>(null);
   useEffect(() => {
@@ -32,7 +32,7 @@ export function TurnNav({ links, activeId, onSelect }: { links: TurnLink[]; acti
       <nav
         ref={list}
         className="turn-nav"
-        aria-label="回合快速跳转"
+        aria-label={t("turns.jump")}
         onMouseLeave={() => setPreview(null)}
         onKeyDown={(event) => {
           const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
@@ -55,7 +55,7 @@ export function TurnNav({ links, activeId, onSelect }: { links: TurnLink[]; acti
             type="button"
             className={`turn-marker st-${item.status}`}
             data-turn-id={item.id}
-            aria-label={`第 ${index + 1} 轮：${item.label}`}
+            aria-label={t("turns.preview", { number: index + 1, label: item.label })}
             aria-current={item.id === activeId ? "step" : undefined}
             aria-describedby={preview?.id === item.id ? "turn-preview" : undefined}
             tabIndex={item.id === (activeId ?? links[0]?.id) ? 0 : -1}
@@ -70,7 +70,7 @@ export function TurnNav({ links, activeId, onSelect }: { links: TurnLink[]; acti
       </nav>
       {preview && link && (
         <div id="turn-preview" className="turn-preview" role="tooltip" style={{ left: preview.left, top: preview.top }}>
-          <div className="turn-preview-head"><span>第 {shown + 1} 轮</span><span>{STATUS[link.status]}</span></div>
+          <div className="turn-preview-head"><span>{t("turns.number", { number: shown + 1 })}</span><span>{statuses[link.status]}</span></div>
           <div className="turn-preview-text">{link.label}</div>
         </div>
       )}

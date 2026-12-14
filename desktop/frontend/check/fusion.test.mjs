@@ -6,17 +6,10 @@ import { applyEvent, emptyLiveData } from "../page/reducer.ts";
 import { buildModelMenu } from "../src/components/modelMenu.ts";
 import { fusionEffort, withFusionEffort } from "../src/lib/fusionReasoning.ts";
 import { toolLabel } from "../src/lib/format.ts";
+import { fusionPreferenceText } from "../src/lib/vocab.ts";
+import { setLanguage, t } from "../src/lib/locale.ts";
 
 const settingsSrc = readFileSync(new URL("../src/components/FusionSettings.tsx", import.meta.url), "utf8");
-function pure(name) {
-  const m = settingsSrc.match(new RegExp(`export function ${name}\\b[\\s\\S]*?\\n}`, "m"));
-  assert.ok(m, `FusionSettings.tsx does not export ${name}`);
-  let code = m[0].replace("export function", "function");
-  const brace = code.indexOf("{");
-  const sig = code.slice(0, brace).replace(/: [^,()]+(?=[,)])/g, "").replace(/(\))\s*:[\s\S]+$/, "$1");
-  return new Function(`${sig}${code.slice(brace)}; return ${name};`)();
-}
-const fusionPreferenceText = pure("fusionPreferenceText");
 
 test("the Fusion preference exposes every integer and truthful endpoint semantics", () => {
   assert.equal(fusionPreferenceText(0), "0：成本优先");
@@ -25,8 +18,15 @@ test("the Fusion preference exposes every integer and truthful endpoint semantic
   assert.match(settingsSrc, /step=\{1\}/, "keyboard steps must allow every integer, including 71 to 72");
   assert.ok(!settingsSrc.includes("1.5 - draft"), "the UI must not repeat the retired cost-weight formula");
   assert.ok(!settingsSrc.includes("0.5 + draft"), "the UI must not repeat the retired quality-weight formula");
-  assert.ok(settingsSrc.includes("不承诺价格、结果质量、费用上限或账单金额"));
-  assert.ok(settingsSrc.includes("<span>0 · 成本优先</span><span>100 · 质量优先</span>"));
+  assert.match(t("fusion.balance_hint"), /不承诺价格、结果质量、费用上限或账单金额/);
+  assert.deepEqual([t("fusion.cost_label"), t("fusion.quality_label")], ["0 · 成本优先", "100 · 质量优先"]);
+  try {
+    setLanguage("en-US");
+    assert.equal(fusionPreferenceText(71), "71; 0 prioritizes cost, 100 prioritizes quality");
+    assert.match(t("fusion.balance_hint"), /do not guarantee/);
+  } finally {
+    setLanguage("zh-CN");
+  }
 });
 
 test("the agent tool uses the same Sub-Agent name as the team inspector", () => {

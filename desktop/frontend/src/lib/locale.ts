@@ -4,7 +4,7 @@
 type Disk = { readdirSync(path: URL): string[]; readFileSync(path: URL, encoding: "utf8"): string };
 // Plain Node (the unit tests) reads the same files from disk; the page build inlines them, and the page has no `process`.
 const disk = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process?.getBuiltinModule?.("node:fs") as Disk | undefined;
-const FOLDER = new URL("../../../localization/", import.meta.url);
+const FOLDER = new URL(/* @vite-ignore */ "../../../localization/", import.meta.url);
 const FILES: Record<string, string> = disk
   ? Object.fromEntries(disk.readdirSync(FOLDER).filter((name) => name.endsWith(".md")).map((name) => [name, disk.readFileSync(new URL(name, FOLDER), "utf8")]))
   : (import.meta.glob("../../../localization/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>);

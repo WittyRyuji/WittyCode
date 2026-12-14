@@ -18,7 +18,6 @@ from core.fusion import (
     ExpertSummary,
     UnknownExpertError,
     WORK_TYPES,
-    WORK_TYPE_LABELS,
 )
 from desktop.ui.service.errors import AppError
 
@@ -59,7 +58,8 @@ class ExpertPanel:
             "revision": snapshot.revision,
             "experts": [self._expert_json(entry) for entry in snapshot.entries],
             "workTypes": [
-                {"id": work_type, "label": WORK_TYPE_LABELS[work_type]} for work_type in WORK_TYPES
+                {"id": work_type, "labelKey": f"fusion.expert.{work_type}"}
+                for work_type in WORK_TYPES
             ],
         }
 

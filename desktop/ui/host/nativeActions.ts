@@ -46,7 +46,7 @@ export function nativeActions(win: BrowserWindow, publish: (name: string, payloa
       else if (method === "dialog.files") options.properties = ["openFile", "multiSelections"];
       else {
         options.properties = ["openFile"];
-        options.filters = [{ name: "提示音", extensions: ["wav", "mp3"] }];
+        options.filters = [{ name: argument(params, "label"), extensions: ["wav", "mp3"] }];
       }
       const selected = await dialog.showOpenDialog(win, options);
       return selected.canceled ? [] : selected.filePaths;

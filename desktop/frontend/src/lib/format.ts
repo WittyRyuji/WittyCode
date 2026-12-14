@@ -82,7 +82,7 @@ export function groupStats(block: ActivityBlock) {
   };
 }
 
-const stepCount = (count: number) => t(count === 1 ? "activity.step" : "activity.steps", { count });
+export const stepCount = (count: number) => t(count === 1 ? "activity.step" : "activity.steps", { count });
 
 export function groupSummary(block: ActivityBlock): string {
   const s = groupStats(block);

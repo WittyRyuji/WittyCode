@@ -20,7 +20,7 @@ export function FactorySettings() {
     try {
       const value = LIVE ? await liveCall("factory.account", refresh ? { refresh: true } : {}) : DEMO;
       setState(value);
-      if (refresh && value.enabled && value.cli === "found") say("已检测到 Factory CLI，正在刷新模型。");
+      if (refresh && value.enabled && value.cli === "found") say(t("factory.refresh"));
     } catch (e) { say(messageOf(e)); }
     finally { setBusy(false); }
   };
@@ -30,18 +30,18 @@ export function FactorySettings() {
     try {
       const value = LIVE ? await liveCall("factory.configure", { enabled }) : { ...state, enabled };
       setState(value);
-      say(!enabled ? "已停用 Factory 模型；已打开的会话不被中断。" : value.cli === "found" ? "已启用 Factory CLI，正在刷新模型。" : "已启用 Factory，但没有找到 droid。");
+      say(!enabled ? t("factory.disabled") : value.cli === "found" ? t("factory.enabled") : t("factory.missing"));
     } catch (e) { say(messageOf(e)); }
     finally { setBusy(false); }
   };
   const found = state.cli === "found";
-  const status = found ? "已检测到 CLI · 使用 Factory 自己的登录" : state.path ? "已保存的路径不可用 · 请在「外部程序」中切换为自动检测" : "尚未检测到 droid · 不影响 WittyHarness 使用";
+  const status = found ? t("factory.detected") : state.path ? t("factory.invalid_path") : t("factory.no_cli");
   return (
     <section className="pcard factory-card">
-      <header className="pcard-head"><div><h4>Factory CLI（可选）</h4><div className={`pstate ${found ? "ok" : "off"}`}>{busy ? "正在检测…" : status}</div></div><button type="button" className="btn small" onClick={() => void load(true)} disabled={busy}>重新检测</button></header>
+      <header className="pcard-head"><div><h4>{t("factory.cli")}</h4><div className={`pstate ${found ? "ok" : "off"}`}>{busy ? t("account.checking") : status}</div></div><button type="button" className="btn small" onClick={() => void load(true)} disabled={busy}>{t("common.recheck")}</button></header>
       <p className="pcard-note">{t("factory.credentials")}</p>
-      <p className="pcard-note faint">可以在「外部程序」中查看或指定 droid 的路径。</p>
-      <div className="pcard-row"><span>在模型菜单中启用 Factory</span><Switch on={state.enabled} onChange={(on) => void save(on)} label="启用 Factory CLI" disabled={busy} /></div>
+      <p className="pcard-note faint">{t("factory.path_hint")}</p>
+      <div className="pcard-row"><span>{t("factory.enable")}</span><Switch on={state.enabled} onChange={(on) => void save(on)} label={t("factory.enable_cli")} disabled={busy} /></div>
       <ModelVisibility source="factory" />
       <p className="pcard-note faint">{t("factory.sessions")}</p>
     </section>

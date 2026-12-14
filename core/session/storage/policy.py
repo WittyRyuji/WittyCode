@@ -28,7 +28,6 @@ from decimal import Decimal, InvalidOperation
 
 CATEGORIES = ("history", "dump", "cache", "index")
 """Managed-data classes: complete history, dumps, caches, and the rebuildable index."""
-CATEGORY_LABELS = {"history": "完整历史", "dump": "转储", "cache": "缓存", "index": "可重建索引"}
 DEFAULT_SHARES = {"history": 60.0, "dump": 15.0, "cache": 15.0, "index": 10.0}
 DEFAULT_MAX_BYTES = 8 * 1024**3
 MAX_BYTES_RANGE = (256 * 1024**2, 2**53 - 1)
@@ -203,7 +202,7 @@ def report(policy: StoragePolicy, usage: Mapping[str, int | None]) -> dict:
         categories.append(
             {
                 "id": name,
-                "label": CATEGORY_LABELS[name],
+                "labelKey": f"storage.{name}",
                 "share": policy.shares[name],
                 "budget": policy.budget(name),
                 "used": used if known else None,

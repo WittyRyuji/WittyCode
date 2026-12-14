@@ -36,7 +36,7 @@ export function unavailablePlanSpeed(models: ModelChoice[], id: string): string 
   const speed = savedPlanSpeed(id);
   if (!speed || baseModelForChoice(models, id)) return undefined;
   const label = models.find((model) => model.id === speed.baseId)?.label ?? speed.baseId.slice(8);
-  return `${label} ${speed.label}（当前不可用）`;
+  return t("provider.unavailable", { label, speed: speed.label });
 }
 
 /** The engine a session runs on: what the live app says, otherwise what its model implies. */

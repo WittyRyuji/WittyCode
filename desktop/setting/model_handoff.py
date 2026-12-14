@@ -45,25 +45,27 @@ def engine_label(engine):
 
 def _notice(label, engine, fusion, handoff):
     note = (
-        f"已在本会话启用 Fusion，主模型为 {label}。" if fusion else f"已换到 {label}（{engine}）。"
+        message("binding.main", model=label)
+        if fusion
+        else message("binding.switched", model=label, engine=engine)
     )
     if handoff is None or handoff.empty:
         return note
     if handoff.carried:
-        note += f"之前 {handoff.carried} 条对话的文字会随下一条消息交给它。"
+        note += message("binding.carried", count=handoff.carried)
     along = [
-        f"{n} {kind}"
-        for n, kind in (
-            (handoff.files, "个文本附件的内容"),
-            (handoff.pictures, "张图片"),
-            (handoff.pdfs, "个 PDF 文件"),
+        message(key, count=count)
+        for count, key in (
+            (handoff.files, "binding.files"),
+            (handoff.pictures, "binding.pictures"),
+            (handoff.pdfs, "binding.pdfs"),
         )
-        if n
+        if count
     ]
     if along:
-        note += "、".join(along) + "一起带过去。"
+        note += message("binding.along", items=message("common.list_separator").join(along))
     if handoff.clipped:
-        note += f"其中 {handoff.clipped} 条太长，只带了开头。"
+        note += message("binding.clipped", count=handoff.clipped)
     return note
 
 

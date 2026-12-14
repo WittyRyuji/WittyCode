@@ -189,7 +189,8 @@ export function Transcript({ session, positions }: { session: Session; positions
   const [scrolling, setScrolling] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [copyMenu, setCopyMenu] = useState<{ anchor: Anchor; text: string } | null>(null);
-  const links = useMemo(() => turnLinks(session.turns), [session.turns]);
+  const language = useStore((s) => s.uiLanguage);
+  const links = useMemo(() => turnLinks(session.turns, t), [session.turns, language]);
   const setDraft = useStore((s) => s.setDraft);
   const askAboutChatText = useStore((s) => s.askAboutChatText);
   const say = useStore((s) => s.say);

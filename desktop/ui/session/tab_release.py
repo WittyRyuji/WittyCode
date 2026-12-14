@@ -8,6 +8,7 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
+from desktop.localization.messages import message
 from core.session.binding.identity import row_id
 from core.session.state import SessionState
 
@@ -22,13 +23,11 @@ class TabRelease:
 
     def disconnected(self, conv) -> None:
         if conv.queue:  # the tab goes with the session: the messages must not go with it unsaid
-            if len(conv.queue) == 1:
-                self.notice(f"没有连上，这条消息没有发出：{conv.queue[0].text or '（只有附件）'}")
-            else:
-                self.notice(
-                    "没有连上，这些消息没有发出："
-                    + "；".join(m.text or "（只有附件）" for m in conv.queue)
-                )
+            key = "queue.unconnected" if len(conv.queue) == 1 else "queue.unconnected_many"
+            items = message("common.clause").join(
+                m.text or message("queue.attachments") for m in conv.queue
+            )
+            self.notice(message(key, items=items))
             conv.queue.clear()
         self._release(conv)
 
@@ -51,6 +50,6 @@ class TabRelease:
 
     def closed(self, conv) -> None:
         if conv.queue:
-            self.notice(f"已关闭会话，{len(conv.queue)} 条排队的消息没有发出。")
+            self.notice(message("queue.closed", count=len(conv.queue)))
             conv.queue.clear()
         self._release(conv)

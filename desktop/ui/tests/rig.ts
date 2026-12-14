@@ -156,6 +156,11 @@ async function testWindow(): Promise<void> {
     }
     if (method === "capture") {
       const bounds = params.bounds as Electron.Rectangle | undefined;
+      // CDP waits for fresh layout after a language switch, but does not composite webview guests.
+      if (bounds && !await win.webContents.executeJavaScript("Boolean(document.querySelector('webview'))")) {
+        const shot = await debug.sendCommand("Page.captureScreenshot", { format: "png", clip: { ...bounds, scale: 1 } });
+        return shot.data;
+      }
       return (await win.webContents.capturePage(bounds)).toPNG().toString("base64");
     }
     if (!inputMethods.has(method)) throw new Error("Unknown test window operation");

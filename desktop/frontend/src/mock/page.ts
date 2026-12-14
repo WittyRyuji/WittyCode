@@ -479,7 +479,7 @@ export function previewCommands({ setState: set, getState: get }: StoreApi<Store
     testProvider: async (id) => {
       const p = get().providers.find((x) => x.id === id);
       if (!p) return;
-      set((s) => ({ providers: s.providers.map((x) => (x.id === id ? { ...x, status: { ok: true, text: "正在测试…" } } : x)) }));
+      set((s) => ({ providers: s.providers.map((x) => (x.id === id ? { ...x, status: { busy: true } } : x)) }));
       const r = await bridge.providers.test(p);
       set((s) => ({ providers: s.providers.map((x) => (x.id === id ? { ...x, status: { ok: r.ok, text: r.text } } : x)) }));
     },

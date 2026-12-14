@@ -61,12 +61,7 @@ INDEX_FILES = (
 BOOKKEEPING = frozenset(INDEX_FILES)
 """Top-level names that are never unmetered content: the rebuildable index and this ledger."""
 
-CLEANUP_SCOPE = {
-    "cache": "未实现：应用缓存目录在归档计量之外，清理未接入——勾选不生效，满额仍拒写",
-    "index": "未实现：index.sqlite 是每个写事务都在用的数据库与串行锁点，usage.json 是计量账本——都不删除；勾选不生效，满额仍拒写",
-    "history": "未实现：完整历史是原始记录（manifest、turn 账本、events.jsonl、保留输出都在使用或是唯一副本），不删除；勾选不生效，满额仍拒写",
-    "dump": "已启用：满额时在同一写事务内删最老的非最新已提交快照文件——仅限账本登记、manifest 证实且 sha 与文件头归属一致的对象；manifest 代次记录与位置保留为明确缺口，最新代与 .staging 暂存不动，原始事件留在 events.jsonl",
-}
+CLEANUP_SCOPE = {kind: f"storage.cleanup.{kind}" for kind in ("cache", "index", "history", "dump")}
 """What an autoclean pass may touch today, per category (reported to the Storage page as-is)."""
 
 

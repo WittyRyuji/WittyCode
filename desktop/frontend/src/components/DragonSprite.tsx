@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { AGENT_STATE } from "../lib/agentTeam";
+import { agentState } from "../lib/agentTeam";
 import { DRAGON_FPS, DRAGON_SIZE, dragonColours, dragonFrames, type DragonIdentity, type DragonPalette, type DragonStatus } from "../lib/dragonSprites";
 
 const sheets = new Map<string, { url: string; count: number }>();
@@ -36,5 +36,5 @@ export function DragonSprite({ identity, palette, status, scale }: { identity: D
     "--dragon-time": `${count / DRAGON_FPS}s`,
     backgroundImage: `url(${url})`,
   } as CSSProperties;
-  return <span className={`dragon-sprite${count > 1 ? " playing" : ""}`} style={style} role="img" aria-label={AGENT_STATE[status].text} />;
+  return <span className={`dragon-sprite${count > 1 ? " playing" : ""}`} style={style} role="img" aria-label={agentState(status).text} />;
 }

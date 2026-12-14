@@ -4,7 +4,7 @@ import { Brain, Brush, Cpu, ExternalLink, FolderOpen, HardDrive, Info, KeyRound,
 import { useStore } from "../store";
 import { aboutContact, CODENAME, PROJECT_GITHUB_URL } from "../lib/about";
 import { CATALOGS, t } from "../lib/locale";
-import { MODES, effortLabel, permissionsFor, reasoningChoices } from "../lib/vocab";
+import { modeChoices, effortLabel, permissionsFor, reasoningChoices } from "../lib/vocab";
 import { baseModelForChoice, engineOfSource, planSpeedChoice, unavailablePlanSpeed } from "../lib/models";
 import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
@@ -81,6 +81,7 @@ function AppearancePage() {
 }
 
 function DefaultsPage() {
+  const modes = modeChoices();
   const s = useStore();
   const model = baseModelForChoice(s.models, s.defaults.model);
   const unavailable = unavailablePlanSpeed(s.models, s.defaults.model);
@@ -124,7 +125,7 @@ function DefaultsPage() {
         <Select value={levels.find((r) => r.value === s.defaults.autonomy)?.label ?? s.defaults.autonomy} items={pick("autonomy", levels)} />
       </Field>
       <Field label={t("common.mode")}>
-        <Select value={MODES.find((r) => r.value === s.defaults.mode)?.label ?? s.defaults.mode} items={pick("mode", MODES)} />
+        <Select value={modes.find((r) => r.value === s.defaults.mode)?.label ?? s.defaults.mode} items={pick("mode", modes)} />
       </Field>
     </>
   );

@@ -27,6 +27,7 @@ import zipfile
 import zlib
 from collections.abc import Callable
 
+from desktop.localization.messages import message
 from desktop.ui.service.errors import AppError
 from core.tool.local_file import open_local
 from dataclasses import dataclass
@@ -507,7 +508,7 @@ def _decode(data: bytes, cut: bool) -> tuple[str, str]:
     try:
         return data.decode("gb18030"), "GB18030"
     except UnicodeDecodeError:
-        return data.decode("utf-8", errors="replace"), "UTF-8 (有无法识别的字符)"
+        return data.decode("utf-8", errors="replace"), message("file.undecodable")
 
 
 def read_for_panel(path: Path, *, limit: int = PANEL_BYTES) -> PanelFile:

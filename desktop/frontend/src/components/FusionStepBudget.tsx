@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useEffect, useState, type KeyboardEvent } from "react";
 
 interface Props {
@@ -16,9 +17,9 @@ export function SideRow({ label, adaptive, value, limit = 1000, onAdaptive, onVa
     <>
       <span className="step-label">{label}</span>
       <label className="step-adaptive">
-        <input type="checkbox" checked={adaptive} aria-label={`${label} Adaptive`}
+        <input type="checkbox" checked={adaptive} aria-label={t("fusion.adaptive_label", { label })}
           onChange={(e) => onAdaptive(e.target.checked)} />
-        Adaptive
+        {t("fusion.adaptive_mode")}
       </label>
       <input className="textin num" type="number" min={1} max={limit} step={1} aria-label={label}
         disabled={adaptive} aria-invalid={invalid} value={value} onChange={(e) => onValue(e.target.value)} />
@@ -46,12 +47,12 @@ export function FusionStepBudget({ min, minAdaptive, max, maxAdaptive, onSave }:
   const save = () => { if (valid && dirty) onSave(sendLo, loAd, sendHi, hiAd); };
   const key = (e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); save(); } };
   return (
-    <div className="fusion-step-budget" role="group" aria-label="委派步数范围" onKeyDown={key}>
-      <SideRow label="委派最小步数" adaptive={loAd} value={lo} onAdaptive={setLoAd} onValue={setLo} />
-      <SideRow label="委派最大步数" adaptive={hiAd} value={hi} onAdaptive={setHiAd} onValue={setHi} />
-      <button type="button" className="btn step-save" disabled={!valid || !dirty} onClick={save}>保存</button>
-      {(loBad || hiBad) && <div className="field-hint err" role="alert">手填值需要 1 到 1000 的整数。</div>}
-      {inverted && <div className="field-hint err" role="alert">最小值不能大于最大值。</div>}
+    <div className="fusion-step-budget" role="group" aria-label={t("fusion.band")} onKeyDown={key}>
+      <SideRow label={t("fusion.minimum")} adaptive={loAd} value={lo} onAdaptive={setLoAd} onValue={setLo} />
+      <SideRow label={t("fusion.maximum")} adaptive={hiAd} value={hi} onAdaptive={setHiAd} onValue={setHi} />
+      <button type="button" className="btn step-save" disabled={!valid || !dirty} onClick={save}>{t("common.save")}</button>
+      {(loBad || hiBad) && <div className="field-hint err" role="alert">{t("fusion.steps_range")}</div>}
+      {inverted && <div className="field-hint err" role="alert">{t("fusion.step_order")}</div>}
     </div>
   );
 }

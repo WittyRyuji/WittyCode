@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2, Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { messageOf } from "../lib/errors";
@@ -119,7 +120,7 @@ export function MediaPreview({ sessionId, fileRef, size, label, poster, renderEr
           video.addEventListener(event, sync, { signal: abort.signal });
         }
         video.addEventListener("error", () => {
-          if (active.current === lease) fail("这个视频无法继续预览：用默认程序打开。");
+          if (active.current === lease) fail(t("video.interrupted"));
         }, { signal: abort.signal });
         setNative(video);
         setInfo(prepared.info);
@@ -127,7 +128,7 @@ export function MediaPreview({ sessionId, fileRef, size, label, poster, renderEr
         if (active.current === lease) setOpening(false);
         return;
       }
-      if (!result?.frame.startsWith(VIDEO_FRAME)) { fail("这个视频不能预览。"); return; }
+      if (!result?.frame.startsWith(VIDEO_FRAME)) { fail(t("video.failed")); return; }
       setInfo(result);
       setState((s) => ({ ...s, url: s.url ?? result.frame }));
       // A poster is not an open decoder. Apply this click's intent immediately after acquiring it.
@@ -168,24 +169,24 @@ export function MediaPreview({ sessionId, fileRef, size, label, poster, renderEr
     perform({ action: "seek", position });
   };
   const info = liveInfo ?? poster;
-  const facts = [label ?? "视频", ...(info ? [`${info.width} × ${info.height}`, [info.videoCodec, info.audioCodec].filter(Boolean).join(" / "), clock(info.duration)] : []), size].filter(Boolean).join(" · ");
-  const playbackLabel = state.playing ? "暂停" : state.ended ? "重播" : "播放";
+  const facts = [label ?? t("video.title"), ...(info ? [`${info.width} × ${info.height}`, [info.videoCodec, info.audioCodec].filter(Boolean).join(" / "), clock(info.duration)] : []), size].filter(Boolean).join(" · ");
+  const playbackLabel = state.playing ? t("video.pause") : state.ended ? t("video.replay") : t("video.play");
   const Box = inline ? "span" : "div";
   return <Box ref={(node) => { area.current = node; }} className="fp-media">
     <span className="fp-facts">{facts}</span>
     {inline && state.error && renderError(state.error)}
-    {released ? <span className="fp-state"><button type="button" className="btn small" onClick={() => open()}>重新加载视频</button></span> :
-      !inline && state.error ? renderError(state.error) : !info ? <span className="fp-state"><Loader2 size={15} className="spin" /> 正在读取视频…</span> : <>
-      <span ref={stage} className="fp-video-stage" tabIndex={0} aria-label="视频画面，空格播放或暂停" onKeyDown={(e) => {
+    {released ? <span className="fp-state"><button type="button" className="btn small" onClick={() => open()}>{t("video.reload")}</button></span> :
+      !inline && state.error ? renderError(state.error) : !info ? <span className="fp-state"><Loader2 size={15} className="spin" /> {t("video.loading")}</span> : <>
+      <span ref={stage} className="fp-video-stage" tabIndex={0} aria-label={t("video.keyboard")} onKeyDown={(e) => {
         if (e.key === " " && !e.repeat) { e.preventDefault(); e.stopPropagation(); toggle(); }
       }}>
-        {!native && <img src={state.url ?? info.frame} width={info.width} height={info.height} alt={label ?? "视频画面"} draggable={false} />}
+        {!native && <img src={state.url ?? info.frame} width={info.width} height={info.height} alt={label ?? t("video.screen")} draggable={false} />}
       </span>
-      <span className="fp-video-controls" role="group" aria-label="视频播放控制">
+      <span className="fp-video-controls" role="group" aria-label={t("video.controls")}>
         <button type="button" className="btn small fp-video-play" aria-label={playbackLabel} title={playbackLabel} aria-disabled={opening} onClick={toggle}>
           {opening ? <Loader2 size={15} className="spin" /> : state.playing ? <Pause size={15} /> : state.ended ? <RotateCcw size={15} /> : <Play size={15} />}
         </button>
-        <input className="fp-video-time" aria-label="播放进度" aria-valuetext={`${clock(scrub ?? state.position)} / ${clock(info.duration)}`} type="range"
+        <input className="fp-video-time" aria-label={t("video.progress")} aria-valuetext={`${clock(scrub ?? state.position)} / ${clock(info.duration)}`} type="range"
           min={0} max={info.duration || 1} step={1} value={Math.min(info.duration, scrub ?? state.position)} disabled={opening || !info.seekable || info.duration <= 0}
           onPointerDown={() => { dragging.current = true; setScrub(state.position); }}
           onChange={(e) => { const position = e.currentTarget.valueAsNumber; if (dragging.current) setScrub(position); else seek(position); }}
@@ -194,11 +195,11 @@ export function MediaPreview({ sessionId, fileRef, size, label, poster, renderEr
           onBlur={() => { dragging.current = false; setScrub(null); }} />
         <span className="fp-video-clock">{clock(scrub ?? state.position)} / {clock(info.duration)}</span>
         {info.hasAudio && <>
-          <button type="button" className="btn small fp-video-mute" disabled={opening} aria-label={muted ? "取消静音" : "静音"} title={muted ? "取消静音" : "静音"} onClick={() => {
+          <button type="button" className="btn small fp-video-mute" disabled={opening} aria-label={muted ? t("video.unmute") : t("video.mute")} title={muted ? t("video.unmute") : t("video.mute")} onClick={() => {
             setMuted(!muted);
             control({ action: "volume", volume, muted: !muted });
           }}>{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</button>
-          <input className="fp-video-volume" aria-label="音量" disabled={opening} type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => {
+          <input className="fp-video-volume" aria-label={t("video.volume")} disabled={opening} type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => {
             const value = e.currentTarget.valueAsNumber;
             setVolume(value);
             control({ action: "volume", volume: value, muted });

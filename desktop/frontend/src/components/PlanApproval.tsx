@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useState } from "react";
 import type { Session } from "../../types";
 import { useStore } from "../store";
@@ -12,16 +13,16 @@ export function PlanApproval({ session, onRevise }: { session: Session; onRevise
   const hasDraft = !!session.draft.trim() || session.attachments.length > 0;
   const disabled = busy || session.mark !== "ready" || hasDraft;
   return (
-    <section className="prompt plan-approval" aria-label="等待批准的计划">
-      <div className="phead">计划已就绪，等待你的决定</div>
+    <section className="prompt plan-approval" aria-label={t("plan.pending_approval")}>
+      <div className="phead">{t("plan.ready")}</div>
       {plan.warning && <div className="plan-approval-warning" role="alert">{plan.warning}</div>}
       <div className="plan-approval-body"><Markdown source={plan.text} /></div>
       <div className="pbtns">
-        <button type="button" className="btn primary" disabled={disabled} title={hasDraft ? "请先发送或清空输入框里的内容和附件" : undefined} onClick={() => {
+        <button type="button" className="btn primary" disabled={disabled} title={hasDraft ? t("plan.clear") : undefined} onClick={() => {
           setBusy(true);
           void approve(session.id, plan.id).finally(() => setBusy(false));
-        }}>执行方案</button>
-        <button type="button" className="btn" disabled={busy} onClick={onRevise}>继续修改</button>
+        }}>{t("plan.execute")}</button>
+        <button type="button" className="btn" disabled={busy} onClick={onRevise}>{t("plan.revise")}</button>
       </div>
     </section>
   );

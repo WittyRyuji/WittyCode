@@ -459,6 +459,12 @@ def test_expert_catalog_bridge_crud_uses_lazy_controlled_settings_root(tmp_path,
             )
             assert initial["revision"] == 0
             assert initial["experts"] and all(entry["builtin"] for entry in initial["experts"])
+            from desktop.localization.messages import message
+
+            for item in initial["workTypes"]:
+                key = item["labelKey"]
+                assert key == f"fusion.expert.{item['id']}"
+                assert message(key, language="zh-CN") != message(key, language="en-US")
             assert {item["id"] for item in initial["workTypes"]} == {
                 "execute",
                 "manage",

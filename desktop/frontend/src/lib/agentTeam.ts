@@ -1,14 +1,29 @@
+import { t } from "./locale.ts";
 import type { AgentInfo, SessionMark } from "../../types";
 
-/** The words for a sub-agent's state, and its conversation status mark. */
-export const AGENT_STATE: Record<AgentInfo["status"], { text: string; mark: SessionMark }> = {
-  pending: { text: "待分配", mark: "ready" },
-  working: { text: "运行中", mark: "running" },
-  waiting: { text: "等你确认", mark: "attention" },
-  done: { text: "已完成", mark: "ready" },
-  stopped: { text: "已停止", mark: "ready" },
-  failed: { text: "失败", mark: "dead" },
+const STATES: Record<AgentInfo["status"], { key: string; mark: SessionMark }> = {
+  pending: { key: "team.pending", mark: "ready" },
+  working: { key: "team.working", mark: "running" },
+  waiting: { key: "team.waiting", mark: "attention" },
+  done: { key: "plan.completed", mark: "ready" },
+  stopped: { key: "turns.stopped", mark: "ready" },
+  failed: { key: "team.failed", mark: "dead" },
 };
+
+export function agentName(agent: AgentInfo) {
+  return agent.fusionState === "retired" ? t("team.retired", { name: agent.name }) : agent.name;
+}
+
+export function agentRole(agent: AgentInfo) {
+  if (agent.fusionRole === "light") return t("team.light");
+  if (agent.fusionRole === "worker") return t("team.worker");
+  return agent.role;
+}
+
+export function agentState(status: AgentInfo["status"]) {
+  const { key, mark } = STATES[status];
+  return { text: t(key), mark };
+}
 
 /** Live work stays above the collapsible archive; newest activity comes first within each group. */
 export function groupAgents(agents: AgentInfo[]) {

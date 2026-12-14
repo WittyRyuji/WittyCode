@@ -18,7 +18,6 @@ from core.fusion.catalog.expert_catalog import (
     ProtectedExpertError,
     UnknownExpertError,
     WORK_TYPES,
-    WORK_TYPE_LABELS,
 )
 from core.fusion.catalog.identity import DEFAULT_PROFESSORS, Identity
 from core.fusion.native.seat import NativeSeat
@@ -63,7 +62,6 @@ __all__ = [
     "Staging",
     "UnknownExpertError",
     "WORK_TYPES",
-    "WORK_TYPE_LABELS",
     "affinity_json",
     "affinity_map",
     "change_main",

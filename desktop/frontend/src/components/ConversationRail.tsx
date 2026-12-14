@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "../store";
 import { railLimit, railWidth, RAIL_MIN } from "../lib/railWidth";
@@ -37,8 +38,8 @@ export function ConversationRail({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  return <aside ref={rail} className="conversation-rail" aria-label="会话计划与 Agents Team" style={{ width, flexBasis: width }}>
-    <div ref={handle} className="conversation-splitter" role="separator" tabIndex={0} aria-label="调整右侧栏宽度"
+  return <aside ref={rail} className="conversation-rail" aria-label={t("rail.title")} style={{ width, flexBasis: width }}>
+    <div ref={handle} className="conversation-splitter" role="separator" tabIndex={0} aria-label={t("rail.resize")}
       aria-orientation="vertical" aria-valuemin={RAIL_MIN} aria-valuemax={max} aria-valuenow={Math.round(width)}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return;

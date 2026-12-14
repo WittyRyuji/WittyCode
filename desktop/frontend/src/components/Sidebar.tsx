@@ -52,7 +52,7 @@ function SessionRow({ session, current, onMenu, dragging, projectName }: { sessi
       className={`srow${current ? " current" : ""}${open ? " open" : ""}${session.mark ? ` m-${session.mark}` : ""}${drop ? ` drop-${drop}` : ""}`}
       data-session-id={session.id}
       draggable
-      title={session.pinned ? "拖动可调整置顶会话的顺序" : "拖动可调整本项目会话的顺序"}
+      title={session.pinned ? t("sidebar.reorder_pinned") : t("sidebar.reorder")}
       onDragStart={(e) => {
         dragging.current = session.id;
         e.dataTransfer.setData(SESSION_DRAG, session.id);
@@ -102,11 +102,11 @@ function SessionRow({ session, current, onMenu, dragging, projectName }: { sessi
         <div className="stitle">{session.title}</div>
         <div className="ssub">{sub}</div>
       </div>
-      {session.pinned && <span className="srow-pin" role="img" aria-label="已置顶" title="已置顶"><Pin size={13} aria-hidden="true" /></span>}
+      {session.pinned && <span className="srow-pin" role="img" aria-label={t("sidebar.pinned")} title={t("sidebar.pinned")}><Pin size={13} aria-hidden="true" /></span>}
       <button
         type="button"
         className="more"
-        aria-label="更多"
+        aria-label={t("sidebar.more")}
         onClick={(e) => {
           e.stopPropagation();
           const r = e.currentTarget.getBoundingClientRect();
@@ -162,7 +162,7 @@ function ProjectGroup({ project, onSessionMenu, onProjectMenu }: { project: Proj
       <div
         className="phead-row"
         draggable
-        title="拖动可调整项目顺序"
+        title={t("sidebar.reorder_projects")}
         onDragStart={(e) => {
           projectDrag.current = project.id;
           e.dataTransfer.setData(PROJECT_DRAG, project.id);
@@ -183,13 +183,13 @@ function ProjectGroup({ project, onSessionMenu, onProjectMenu }: { project: Proj
             </span>
           </span>
         </button>
-        <button type="button" className="icon-btn sm" title="在此项目新建会话" aria-label="新会话" onClick={() => newSession(project.id)}>
+        <button type="button" className="icon-btn sm" title={t("sidebar.create")} aria-label={t("sidebar.new")} onClick={() => newSession(project.id)}>
           <Plus size={15} />
         </button>
         <button
           type="button"
           className="icon-btn sm"
-          aria-label="项目菜单"
+          aria-label={t("sidebar.menu")}
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             onProjectMenu(project, { x: r.left, y: r.top, h: r.height, w: r.width, alignRight: true });
@@ -200,7 +200,7 @@ function ProjectGroup({ project, onSessionMenu, onProjectMenu }: { project: Proj
       </div>
       {!project.collapsed && (
         <div className="slist" role="listbox">
-          {list.length === 0 ? <div className="snote">还没有会话</div> : list.map((s) => <SessionRow key={s.id} session={s} current={s.id === currentId} onMenu={onSessionMenu} dragging={dragging} />)}
+          {list.length === 0 ? <div className="snote">{t("sidebar.empty")}</div> : list.map((s) => <SessionRow key={s.id} session={s} current={s.id === currentId} onMenu={onSessionMenu} dragging={dragging} />)}
         </div>
       )}
     </div>
@@ -223,9 +223,9 @@ function PinnedSection({ onSessionMenu }: { onSessionMenu: (s: Session, a: Ancho
   return (
     <div className="side-pinned">
       <div className="side-head">
-        <span>已置顶</span>
+        <span>{t("sidebar.pinned")}</span>
       </div>
-      <div className="pinned-list" role="listbox" aria-label="置顶会话">
+      <div className="pinned-list" role="listbox" aria-label={t("sidebar.pins")}>
         {rows.map((s) => (
           <SessionRow key={s.id} session={s} current={s.id === currentId} onMenu={onSessionMenu} dragging={dragging} projectName={projectOf(s)} />
         ))}
@@ -247,7 +247,7 @@ function ArchivedGroup() {
         <button type="button" className="proj-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
           <ChevronRight size={14} className={`chev${open ? " down" : ""}`} />
           <span className="proj-text">
-            <span className="pname">已归档 · {archived.length}</span>
+            <span className="pname">{t("sidebar.archived")} {archived.length}</span>
           </span>
         </button>
       </div>
@@ -262,7 +262,7 @@ function ArchivedGroup() {
                   <div className="stitle">{row.title}</div>
                   <div className="ssub">{[project?.name, when].filter(Boolean).join(" · ")}</div>
                 </div>
-                <button type="button" className="more" aria-label="取消归档" title="取消归档" onClick={() => unarchive(row.id)}>
+                <button type="button" className="more" aria-label={t("sidebar.restore")} title={t("sidebar.restore")} onClick={() => unarchive(row.id)}>
                   <ArchiveRestore size={15} />
                 </button>
               </div>
@@ -296,52 +296,52 @@ export function Sidebar() {
   const copySessionId = async (s: Session) => {
     try {
       await navigator.clipboard.writeText(nativeIdOf(s));
-      say("已复制会话 ID。");
+      say(t("sidebar.copied"));
     } catch {
-      say("未能复制会话 ID，请重试。");
+      say(t("sidebar.copy_failed"));
     }
   };
   const onSessionMenu = (s: Session, anchor: Anchor) =>
     setMenu({
       anchor,
       items: [
-        { id: "open", label: "打开", onSelect: () => openSaved(s.id) },
-        { id: "pin", label: s.pinned ? "取消置顶" : "置顶", icon: s.pinned ? <PinOff size={14} /> : <Pin size={14} />, onSelect: () => setSessionPinned(s.projectId, s.id, !s.pinned) },
-        { id: "rename", label: "重命名…", icon: <Pencil size={14} />, onSelect: () => renameSession(s.id) },
-        { id: "copy", label: "复制会话 ID", icon: <Copy size={14} />, onSelect: () => void copySessionId(s) },
+        { id: "open", label: t("sidebar.open"), onSelect: () => openSaved(s.id) },
+        { id: "pin", label: s.pinned ? t("sidebar.unpin") : t("sidebar.pin"), icon: s.pinned ? <PinOff size={14} /> : <Pin size={14} />, onSelect: () => setSessionPinned(s.projectId, s.id, !s.pinned) },
+        { id: "rename", label: t("sidebar.rename"), icon: <Pencil size={14} />, onSelect: () => renameSession(s.id) },
+        { id: "copy", label: t("sidebar.copy"), icon: <Copy size={14} />, onSelect: () => void copySessionId(s) },
         { id: "sep", separator: true },
-        { id: "archive", label: "归档", icon: <Archive size={14} />, onSelect: () => archiveSession(s.id) },
+        { id: "archive", label: t("sidebar.archive"), icon: <Archive size={14} />, onSelect: () => archiveSession(s.id) },
       ],
     });
   const onProjectMenu = (p: Project, anchor: Anchor) =>
     setMenu({
       anchor,
       items: [
-        { id: "new", label: "新会话", icon: <SquarePen size={14} />, onSelect: () => newSession(p.id) },
-        { id: "refresh", label: "刷新会话列表", icon: <RefreshCw size={14} />, onSelect: () => refreshProjects(p.id) },
-        { id: "reveal", label: "在资源管理器中打开", icon: <FolderOpen size={14} />, onSelect: () => revealProject(p.id) },
+        { id: "new", label: t("sidebar.new"), icon: <SquarePen size={14} />, onSelect: () => newSession(p.id) },
+        { id: "refresh", label: t("sidebar.refresh"), icon: <RefreshCw size={14} />, onSelect: () => refreshProjects(p.id) },
+        { id: "reveal", label: t("sidebar.explorer"), icon: <FolderOpen size={14} />, onSelect: () => revealProject(p.id) },
         { id: "sep", separator: true },
-        { id: "remove", label: "从列表中移除", icon: <Trash2 size={14} />, danger: true, onSelect: () => removeProject(p.id) },
+        { id: "remove", label: t("sidebar.remove"), icon: <Trash2 size={14} />, danger: true, onSelect: () => removeProject(p.id) },
       ],
     });
 
   return (
-    <aside ref={ref} className="sidebar" aria-label="项目和会话">
+    <aside ref={ref} className="sidebar" aria-label={t("sidebar.title")}>
       <div className="side-top">
         <button type="button" className="newbtn" onClick={() => newSession()}>
           <SquarePen size={15} />
-          新会话
+          {t("sidebar.new")}
           <kbd>Ctrl+N</kbd>
         </button>
       </div>
       <PinnedSection onSessionMenu={onSessionMenu} />
       <div className="side-head">
-        <span>项目</span>
+        <span>{t("memory.project")}</span>
         <div className="side-head-actions">
-          <button type="button" className="icon-btn sm" title="添加项目文件夹" aria-label="添加项目文件夹" onClick={addProject}>
+          <button type="button" className="icon-btn sm" title={t("sidebar.add")} aria-label={t("sidebar.add")} onClick={addProject}>
             <FolderPlus size={15} />
           </button>
-          <button type="button" className="icon-btn sm" title="刷新会话列表" aria-label="刷新会话列表" onClick={() => refreshProjects()}>
+          <button type="button" className="icon-btn sm" title={t("sidebar.refresh")} aria-label={t("sidebar.refresh")} onClick={() => refreshProjects()}>
             <RefreshCw size={14} />
           </button>
         </div>
@@ -350,7 +350,7 @@ export function Sidebar() {
         {projects.length === 0 ? (
           <div className="side-empty">
             <ExternalLink size={18} />
-            还没有项目。添加一个文件夹，才能开始会话。
+            {t("sidebar.no_projects")}
           </div>
         ) : (
           projects.map((p) => <ProjectGroup key={p.id} project={p} onSessionMenu={onSessionMenu} onProjectMenu={onProjectMenu} />)
@@ -358,18 +358,18 @@ export function Sidebar() {
         <ArchivedGroup />
       </div>
       <div className="side-foot">
-        <button type="button" className="foot-btn" onClick={() => openSettings("memory")} title="所有引擎共享的笔记">
+        <button type="button" className="foot-btn" onClick={() => openSettings("memory")} title={t("sidebar.shared")}>
           <Brain size={15} />
-          共享记忆
+          {t("memory.shared")}
           {unseen > 0 && (
-            <span className="foot-badge" aria-label={`${unseen} 条新的`}>
+            <span className="foot-badge" aria-label={t("sidebar.unseen", { count: unseen })}>
               {unseen}
             </span>
           )}
         </button>
         <button type="button" className="foot-btn" onClick={() => openSettings("appearance")}>
           <Gear size={15} />
-          设置
+          {t("common.settings")}
           <kbd>Ctrl+,</kbd>
         </button>
       </div>

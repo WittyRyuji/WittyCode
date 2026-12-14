@@ -68,8 +68,8 @@ class BuiltinPromptHook:
     """A client hook that is both runnable and visible in the settings catalog."""
 
     id: str
-    name: str
-    description: str
+    name_key: str
+    description_key: str
     handler: PromptHook
 
     def __call__(self, event: PromptEvent) -> PromptContext | None:
@@ -85,7 +85,7 @@ class Hooks:
 
     def builtin_prompt_hooks(self) -> list[dict[str, str]]:
         return [
-            {"id": hook.id, "name": hook.name, "description": hook.description}
+            {"id": hook.id, "nameKey": hook.name_key, "descriptionKey": hook.description_key}
             for hook in self._prompt
             if isinstance(hook, BuiltinPromptHook)
         ]

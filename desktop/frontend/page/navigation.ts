@@ -13,19 +13,19 @@ export interface TurnLink {
 }
 
 /** One marker per actual turn, not per tool call or steered follow-up inside it. */
-export function turnLinks(turns: Turn[]): TurnLink[] {
+export function turnLinks(turns: Turn[], t: (key: string, values?: Record<string, string | number>) => string): TurnLink[] {
   return turns.map((turn, index) => {
     const user = turn.blocks.find((block) => block.kind === "user" && !block.steer);
     let label = "";
-    if (user?.kind === "user") label = user.text.trim() || user.attachments?.map((item) => item.name).join("、") || "附件消息";
+    if (user?.kind === "user") label = user.text.trim() || user.attachments?.map((item) => item.name).join(t("common.list_separator")) || t("turns.attachment");
     if (!label) {
       const block = turn.blocks.find((item) => item.kind === "switch" || item.kind === "notice" || item.kind === "text" || item.kind === "error");
-      if (block?.kind === "switch") label = `切换到 ${block.to.model}`;
+      if (block?.kind === "switch") label = t("turns.switched", { model: block.to.model });
       else if (block?.kind === "notice") label = block.text;
       else if (block?.kind === "text") label = block.markdown;
       else if (block?.kind === "error") label = block.message;
     }
-    label = label.replace(/\s+/g, " ").trim() || `第 ${index + 1} 轮`;
+    label = label.replace(/\s+/g, " ").trim() || t("turns.number", { number: index + 1 });
     const chars = Array.from(label);
     return { id: turn.id, label: chars.length > 100 ? `${chars.slice(0, 100).join("")}…` : label, status: turn.status };
   });

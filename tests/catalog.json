@@ -436,6 +436,9 @@
     "desktop/frontend/check/check-live.mjs": [
       "script"
     ],
+    "desktop/frontend/check/check-localization.mjs": [
+      "script"
+    ],
     "desktop/frontend/check/check-media.mjs": [
       "script"
     ],
@@ -1300,6 +1303,7 @@
     ],
     "tests/test_app_provider_keys_e2e.py": [
       "test_provider_editor_adds_named_keys_and_persists_each_models_selection",
+      "test_provider_editor_reloads_labels_but_keeps_the_unsaved_draft",
       "test_provider_editor_round_trips_the_write_only_key_over_qwebchannel"
     ],
     "tests/test_app_provider_layout_e2e.py": [

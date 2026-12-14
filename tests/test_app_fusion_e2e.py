@@ -644,6 +644,21 @@ def test_work_order_card_shows_settled_rounds_and_last_handoff(tmp_path):
             assert "核对清单中的四件库存" in await rig.text(".agent-order-handoff")
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
                 await rig.shot(".agentpanel", Path(evidence) / "fusion-order-card.png")
+            await rig.core.call("settings.set", {"key": "uiLanguage", "value": "en-US"})
+            await rig.wait_text(".agent-order", "Continuations: 1")
+            assert "Confirmed by expert" in await rig.text(".agent-order summary")
+            assert "核对清单中的四件库存" in await rig.text(".agent-order details[open]")
+            rows = await rig.texts(".agent-order-usage")
+            assert "Execution total" in rows[0] and "79 Token" in rows[0]
+            assert "Wrap-up (separate)" in rows[1] and "11 Token" in rows[1]
+            assert "1 step ·" in rows[1] and "2 steps ·" in rows[0]
+            assert "Worker" in await rig.text(".agentpanel")
+            assert "工作专家" not in await rig.text(".agentpanel")
+            if evidence:
+                await rig.js(
+                    "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))"
+                )
+                await rig.shot(".agentpanel", Path(evidence) / "fusion-order-card-en.png")
         finally:
             await rig.finish()
 

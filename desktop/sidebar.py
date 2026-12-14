@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, Protocol, TypedDict
 
+from desktop.localization.messages import message
 from core.provider.sources import runtime_engine, stored_engine
 from core.session.binding.identity import ROW_PREFIXES, resolve
 from desktop.setting.session_rows import display_keys
@@ -336,7 +337,7 @@ class Sidebar:
             "title": self.settings.session_titles.get(saved.id)
             or self.settings.session_auto_titles.get(saved.id)
             or saved.title
-            or "（无标题）",
+            or message("common.untitled"),
             "modified": format_relative(saved.modified),
             "modifiedAt": int(saved.modified.timestamp() * 1000),
             "engine": saved.engine,

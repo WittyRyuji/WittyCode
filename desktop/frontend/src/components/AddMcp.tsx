@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useState } from "react";
 import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
@@ -24,14 +25,14 @@ export function AddMcp({ projectId, onDone, onCancel }: { projectId: string; onD
     finally { setBusy(false); }
   };
   return <section className="connection-editor">
-    <h4>添加自定义 MCP</h4>
-    <p className="field-hint">粘贴 Codex 风格 TOML 或 JSON；每次添加一个服务器。支持 stdio 和 Streamable HTTP。</p>
-    <Field label="名称" hint="完整配置已含名称时可留空。"><input className="textin selectable" aria-label="新 MCP 名称" placeholder="demo" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-    <div className="row-btns"><button type="button" className="btn small" disabled={busy} onClick={() => { setText(STDIO); setConfirmed(false); }}>stdio 示例</button><button type="button" className="btn small" disabled={busy} onClick={() => { setText(HTTP); setConfirmed(false); }}>HTTP 示例</button></div>
-    <textarea className="rules-editor selectable" aria-label="MCP JSON 或 TOML 配置" value={text} disabled={busy} onChange={(e) => { setText(e.target.value); setConfirmed(false); }} spellCheck={false} />
-    <p className="field-hint">凭据只用环境变量引用；HTTP 可使用 Bearer 和环境变量请求头。不支持的配置项会报错。</p>
-    <label className="connection-consent"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />我信任此命令或服务，允许之后启动并连接。</label>
+    <h4>{t("mcp.add")}</h4>
+    <p className="field-hint">{t("mcp.paste")}</p>
+    <Field label={t("common.name")} hint={t("mcp.name_hint")}><input className="textin selectable" aria-label={t("mcp.name")} placeholder="demo" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+    <div className="row-btns"><button type="button" className="btn small" disabled={busy} onClick={() => { setText(STDIO); setConfirmed(false); }}>{t("mcp.stdio")}</button><button type="button" className="btn small" disabled={busy} onClick={() => { setText(HTTP); setConfirmed(false); }}>{t("mcp.http")}</button></div>
+    <textarea className="rules-editor selectable" aria-label={t("mcp.config")} value={text} disabled={busy} onChange={(e) => { setText(e.target.value); setConfirmed(false); }} spellCheck={false} />
+    <p className="field-hint">{t("mcp.credentials")}</p>
+    <label className="connection-consent"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />{t("mcp.trust")}</label>
     {error && <p className="connection-error" role="alert"><Message value={error} /></p>}
-    <div className="row-btns"><button type="button" className="btn primary" disabled={busy || !confirmed || !text.trim()} onClick={() => void save()}>添加并启用</button><button type="button" className="btn" disabled={busy} onClick={onCancel}>取消</button></div>
+    <div className="row-btns"><button type="button" className="btn primary" disabled={busy || !confirmed || !text.trim()} onClick={() => void save()}>{t("mcp.commit")}</button><button type="button" className="btn" disabled={busy} onClick={onCancel}>{t("common.cancel")}</button></div>
   </section>;
 }

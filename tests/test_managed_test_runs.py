@@ -54,8 +54,8 @@ def test_client_calls_for_per_session_cleanup_with_no_history_sweep(tmp_path, en
     assert hooks.builtin_prompt_hooks() == [
         {
             "id": MANAGED_TEST_HOOK.id,
-            "name": "测试收尾",
-            "description": MANAGED_TEST_HOOK.description,
+            "nameKey": "connections.test_cleanup",
+            "descriptionKey": "connections.cleanup_hint",
         }
     ]
     result = hooks.prompt(PromptEvent(engine, tmp_path, "continue"))

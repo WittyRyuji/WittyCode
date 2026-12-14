@@ -35,7 +35,7 @@ def managed_test_prompt(_event: PromptEvent) -> PromptContext:
 
 MANAGED_TEST_HOOK = BuiltinPromptHook(
     id="wittycode.test-cleanup",
-    name="测试收尾",
-    description="要求每个会话使用独立的测试入口，只清理本次测试的临时文件，保留证据和结论。不会代其他会话或子代理清理。",
+    name_key="connections.test_cleanup",
+    description_key="connections.cleanup_hint",
     handler=managed_test_prompt,
 )

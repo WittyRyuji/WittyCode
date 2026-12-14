@@ -28,11 +28,11 @@ import { carryOverage } from "../src/lib/carry.ts";
 import { API_EFFORTS, contextProblem, contextWindowOf, imagesAfterKindChange, imagesByDefault, modelSpecification, withRemoteFigures } from "../src/lib/providerDefaults.ts";
 import { categoryLabel, groupSummary, toolLabel, usageTotal } from "../src/lib/format.ts";
 import { changeVerb, isUnseen, parseTags, samePath, scopeLabel, sourceLine, whoConversation, whoName } from "../src/lib/memory.ts";
-import { PRESETS } from "../src/lib/vocab.ts";
+import { apiFormats, modeChoices, providerPresets, reasoningLevels } from "../src/lib/vocab.ts";
 import { engineLabel, engineOfSource, envHintOf, envNameOf, envNamesOf, envVarText, sameProviderEndpoint, sourceLabel, sourceTag } from "../src/lib/models.ts";
 import { effortLabel, permissionsFor, reasoningChoices, startingLevel } from "../src/lib/vocab.ts";
 import { CALL_TIMEOUT_MS, ElectronTransport } from "../src/transport.ts";
-import { COMMANDS, commandNamed, fromSkills, parseSlash, suggestions, unavailable } from "../src/lib/commands.ts";
+import { builtInCommands, commandNamed, fromSkills, parseSlash, suggestions, unavailable } from "../src/lib/commands.ts";
 import { quitWarning } from "../src/lib/quit.ts";
 import "./usage.test.mjs";
 import "./plan.test.mjs";
@@ -56,6 +56,17 @@ import "./office.test.mjs";
 import "./media.test.mjs";
 import "./copy-chat.test.mjs";
 import "./chat-paths.test.mjs";
+import { problems } from "./check-localization.mjs";
+
+test("production labels and missing catalog arguments are reported, not comments or model prompts", () => {
+  const inspect = (text) => problems("src/example.tsx", text);
+  assert.deepEqual(inspect('// 提示\nconst button = <button title={t("common.cancel")} />;'), []);
+  assert.equal(inspect('const button = <button title="Retry">重新连接</button>;').length, 2);
+  assert.equal(inspect('const title = `发送 ${name}`;').length, 1);
+  assert.equal(inspect('const title = t("turns.number");').length, 1);
+  assert.equal(inspect('const title = t("no.such.label");').length, 1);
+  assert.deepEqual(problems("src/lib/copyChat.ts", 'const text = `这是什么意思，解释一下：${body}`;'), []);
+});
 import "./storage-settings.test.mjs";
 
 test("a saved literal credential can be retained only at the same API kind and endpoint", () => {
@@ -914,9 +925,10 @@ test("usageTotal: everything sent (new, cache written, cache read) and everythin
 });
 
 test("provider presets: every one has a usable address, the bearer key only where the format allows it, models that fit", () => {
-  const ids = PRESETS.map((p) => p.id);
+  const presets = providerPresets();
+  const ids = presets.map((p) => p.id);
   assert.equal(new Set(ids).size, ids.length, "ids are unique");
-  for (const p of PRESETS) {
+  for (const p of presets) {
     if (p.kind !== "bedrock-converse" && p.id !== "custom") assert.match(p.baseUrl, /^https?:\/\/\S+$/, p.id);
     if (p.bearer) assert.equal(p.kind, "anthropic", `${p.id}: a bearer key goes only in the Anthropic format`);
     if (p.models) {
@@ -924,10 +936,10 @@ test("provider presets: every one has a usable address, the bearer key only wher
       assert.equal(new Set(p.models.map((m) => m.id)).size, p.models.length, `${p.id}: duplicate model`);
     }
   }
-  const mimo = PRESETS.filter((p) => p.id.startsWith("mimo-"));
+  const mimo = presets.filter((p) => p.id.startsWith("mimo-"));
   assert.deepEqual(mimo.map((p) => new URL(p.baseUrl).host), ["token-plan-cn.xiaomimimo.com", "token-plan-sgp.xiaomimimo.com", "token-plan-ams.xiaomimimo.com"]);
   assert.ok(mimo.every((p) => p.kind === "anthropic" && p.bearer && p.baseUrl.endsWith("/anthropic") && p.envName === "MIMO_API_KEY"));
-  const deepseek = PRESETS.find((p) => p.id === "deepseek");
+  const deepseek = presets.find((p) => p.id === "deepseek");
   assert.equal(deepseek?.baseUrl, "https://api.deepseek.com/anthropic");
   assert.deepEqual(deepseek?.models?.map((m) => m.id), ["deepseek-v4-pro", "deepseek-flash"]);
 });
@@ -1041,7 +1053,7 @@ test("parseSlash: one word after a slash is a command, anything else is a messag
 });
 
 test("suggestions: the commands whose name starts with what is typed, only while the name is being typed", () => {
-  assert.deepEqual(suggestions("/").map((c) => c.name), COMMANDS.map((c) => c.name));
+  assert.deepEqual(suggestions("/").map((c) => c.name), builtInCommands().map((c) => c.name));
   assert.deepEqual(suggestions("/co").map((c) => c.name), ["compact"]);
   assert.deepEqual(suggestions("/P").map((c) => c.name), ["plan"], "case does not matter");
   assert.deepEqual(suggestions("/goal").map((c) => c.name), ["goal"]);
@@ -1056,7 +1068,7 @@ test("commandNamed finds a command by its name, in any case", () => {
   assert.equal(commandNamed("PLAN")?.name, "plan");
   assert.equal(commandNamed("nope"), undefined);
   assert.equal(commandNamed(""), undefined);
-  assert.ok(COMMANDS.every((c) => c.hint.length > 0 && /^[a-z]+$/.test(c.name)));
+  assert.ok(builtInCommands().every((c) => c.hint.length > 0 && /^[a-z]+$/.test(c.name)));
 });
 
 test("unavailable: why a command cannot run, and null when it can", () => {
@@ -1087,7 +1099,7 @@ test("unavailable: why a command cannot run, and null when it can", () => {
 });
 
 test("the page's own commands are /compact, /plan and /goal: the new-conversation button does not need a /new", () => {
-  assert.deepEqual(COMMANDS.map((c) => c.name), ["compact", "plan", "goal"]);
+  assert.deepEqual(builtInCommands().map((c) => c.name), ["compact", "plan", "goal"]);
   assert.equal(commandNamed("new"), undefined);
   assert.deepEqual(suggestions("/n").map((c) => c.name), []);
   const mine = fromSkills([{ name: "new-feature", description: "d", hint: "", kind: "skill", source: "project" }]);
@@ -1189,10 +1201,37 @@ test("tool labels, step counts and durations switch without reloading modules", 
   assert.equal(turnSummary(61, 3), "用时 1 分 01 秒 · 3 步");
 });
 
+test("provider choices follow live display language without changing protocol values", async () => {
+  const { setLanguage } = await import("../src/lib/locale.ts");
+  const choices = () => [reasoningLevels()[1].label, modeChoices()[1].hint, providerPresets()[0].name, apiFormats().openai.hint];
+  const values = () => providerPresets().map(({ id, kind, baseUrl, envName, models }) => ({ id, kind, baseUrl, envName, models }));
+  const initial = choices(), endpoints = values();
+  assert.equal(initial[0], "动态");
+  try {
+    setLanguage("en-US");
+    assert.deepEqual(choices().slice(0, 3), ["Dynamic", "Propose a plan and wait for approval before acting", "Xiaomi MiMo Token Plan (China)"]);
+    assert.match(choices()[3], /Responses-compatible/);
+    assert.deepEqual(values(), endpoints);
+  } finally {
+    setLanguage("zh-CN");
+  }
+  assert.deepEqual(choices(), initial);
+});
+
+test("all shipped languages have the base keys and named arguments", async () => {
+  const { BASE, CATALOGS } = await import("../src/lib/locale.ts");
+  const base = CATALOGS[BASE];
+  assert.ok(base && CATALOGS["zh-CN"]);
+  const names = (value) => [...new Set(value.match(/\{[a-z][a-z0-9_]*\}/g))].sort();
+  for (const [language, table] of Object.entries(CATALOGS)) {
+    assert.deepEqual(Object.keys(table).sort(), Object.keys(base).sort(), language);
+    for (const [key, value] of Object.entries(table))
+      assert.deepEqual(names(value), names(base[key]), `${language}: ${key}`);
+  }
+});
+
 test("the six work-order operations read their status from the desktop catalogs", async () => {
-  const { CATALOGS, readCatalog, setLanguage, t } = await import("../src/lib/locale.ts");
-  assert.deepEqual(Object.keys(CATALOGS).sort(), ["en-US", "zh-CN"]);
-  assert.deepEqual(Object.keys(CATALOGS["zh-CN"]).sort(), Object.keys(CATALOGS["en-US"]).sort());
+  const { readCatalog, setLanguage, t } = await import("../src/lib/locale.ts");
   assert.equal(toolLabel("task_push"), "启动任务");
   assert.equal(toolLabel("plan_init", { goal: "g", plan_id: "P".repeat(16) }), "重新计划");
   assert.equal(toolLabel("task_budget", { task_id: "T", is_newrun: "0" }), "正在重算预算");

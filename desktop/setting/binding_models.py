@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
+from desktop.localization.messages import message
 from core.provider.sources import NATIVE_ENGINES, native_model, split_speed_model
 from core.fusion import configured_effort
 from core.session.binding.registry import SessionRegistry
@@ -73,7 +74,7 @@ class BindingModels:
         if ok is None:
             return False
         if not ok:
-            self._notice("设置没有生效，已恢复为当前使用的值。")
+            self._notice(message("binding.reverted"))
         self.changed(session)
         return ok
 
@@ -102,7 +103,7 @@ class BindingModels:
                 source.speed = self.menu.selected_speed(page_model, target)
                 await source.team.release_inactive_acp()
                 self._require_source(session, source)
-            self._notice("已退出 Fusion；历史和专家上下文保留，后续消息使用所选普通模型。")
+            self._notice(message("binding.exited"))
             return {"ok": True}
         if (
             target.engine != session.engine
@@ -121,9 +122,14 @@ class BindingModels:
         if ok and "reasoning" in changed:
             label = chosen.get("label", page_model)
             self._notice(
-                f"{label} 没有推理档位。"
+                message("binding.no_reasoning", model=label)
                 if not settings.get("reasoning")
-                else f"{label} 不支持「{current.get('reasoning', '')}」推理，已改为「{settings['reasoning']}」。"
+                else message(
+                    "binding.reasoning",
+                    model=label,
+                    previous=current.get("reasoning", ""),
+                    level=settings["reasoning"],
+                )
             )
         return {"ok": ok}
 
@@ -200,5 +206,5 @@ class BindingModels:
                 )
             if retained is not None:
                 retained.restore_usage(session.ledger)
-        self._notice("已在本会话启用 Fusion；历史和专家上下文保留，不会自动启动任务。")
+        self._notice(message("binding.enabled"))
         return {"ok": True}

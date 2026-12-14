@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useEffect, useRef, type ReactNode } from "react";
 import { PanelLeft, PanelLeftClose, X } from "lucide-react";
 import { useStore } from "../store";
@@ -20,7 +21,7 @@ export function Tabs({ children }: { children?: ReactNode }) {
 
   return (
     <div className="tabbar">
-      <button type="button" className="icon-btn" title={sidebarOpen ? "收起侧栏 (Ctrl+B)" : "展开侧栏 (Ctrl+B)"} aria-label="切换侧栏" onClick={() => setSidebarOpen(!sidebarOpen)}>
+      <button type="button" className="icon-btn" title={sidebarOpen ? t("tabs.collapse") : t("tabs.expand")} aria-label={t("tabs.toggle")} onClick={() => setSidebarOpen(!sidebarOpen)}>
         {sidebarOpen ? <PanelLeftClose size={17} /> : <PanelLeft size={17} />}
       </button>
       <div
@@ -52,7 +53,7 @@ export function Tabs({ children }: { children?: ReactNode }) {
               <button
                 type="button"
                 className="tab-x"
-                aria-label={`关闭 ${s.title}`}
+                aria-label={t("tabs.close", { title: s.title })}
                 onClick={(e) => {
                   e.stopPropagation();
                   closeTab(id);

@@ -21,7 +21,6 @@ from core.fusion.catalog import expert_catalog as catalog_module
 from core.fusion.catalog import storage as catalog_storage
 from core.fusion.catalog.expert_catalog import (
     MAX_P1_SERIALIZED_UTF8,
-    WORK_TYPE_LABELS,
     WORK_TYPES,
     ExpertCatalog,
     ExpertCatalogError,
@@ -164,7 +163,7 @@ def test_builtin_update_checks_conflicts_and_never_changes_protected_fields(tmp_
 def test_every_stable_work_type_maps_to_existing_identity_permissions(
     tmp_path, work_type, role, tools, reuse
 ):
-    assert WORK_TYPE_LABELS[work_type] in ("执行", "管理", "审核", "信息查找", "运行验证", "观察")
+    assert work_type in WORK_TYPES
     catalog = _catalog(tmp_path)
     summary = catalog.create(
         stable_id=f"expert-{work_type}",

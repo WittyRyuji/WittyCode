@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useEffect, useState } from "react";
 import { useStore } from "../store";
 import { Field } from "./formkit";
@@ -12,13 +13,13 @@ export function StepLimitSetting() {
   const valid = Number.isSafeInteger(value) && value >= 1;
   const save = () => { if (valid && value !== saved) setLimit(value); };
   return (
-    <Field label="单轮步数上限" hint="WittyHarness 每轮最多请求模型多少次，默认 80。保存后从下一步生效，不打断工具。单对话不使用 Fusion 工单的步数预算。">
+    <Field label={t("steps.limit")} hint={t("steps.hint")}>
       <div className="step-limit-setting">
-        <input className="textin num" type="number" min={1} max={Number.MAX_SAFE_INTEGER} step={1} aria-label="单轮步数上限" aria-invalid={!valid} value={draft}
+        <input className="textin num" type="number" min={1} max={Number.MAX_SAFE_INTEGER} step={1} aria-label={t("steps.limit")} aria-invalid={!valid} value={draft}
           onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); save(); } }} />
-        <button type="button" className="btn" disabled={!valid || value === saved} onClick={save}>保存</button>
+        <button type="button" className="btn" disabled={!valid || value === saved} onClick={save}>{t("common.save")}</button>
       </div>
-      {!valid && <div className="field-hint err" role="alert">请填写大于或等于 1 的整数。</div>}
+      {!valid && <div className="field-hint err" role="alert">{t("steps.positive")}</div>}
     </Field>
   );
 }

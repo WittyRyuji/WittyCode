@@ -36,11 +36,11 @@ class ExpertView:
 
     @property
     def name(self) -> str:
-        return self.record.label + ("（已转交）" if self.record.status == "retired" else "")
+        return self.record.label
 
     @property
     def role(self) -> str:
-        return "轻量专家" if self.record.role == "light" else "工作专家"
+        return self.record.role
 
     @property
     def agent_model(self) -> str:

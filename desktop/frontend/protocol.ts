@@ -147,7 +147,7 @@ export type SettingValue = string | number | boolean | string[] | Record<string,
  *  never drawn as zero. `budget` is `maxBytes × share`, floored. */
 export interface StorageCategoryView {
   id: string;
-  label: string;
+  labelKey: string;
   /** percent of the cap */
   share: number;
   budget: number;
@@ -343,7 +343,7 @@ export interface ConnectionEntry {
   id: string; kind: "skill" | "plugin" | "hook" | "mcp"; name: string; source: string; project: string;
   config: Record<string, unknown>; enabled: boolean; imported: boolean; changed?: boolean; parent?: string;
 }
-export interface BuiltinHookInfo { id: string; name: string; description: string }
+export interface BuiltinHookInfo { id: string; nameKey: string; descriptionKey: string }
 export interface ConnectionScan {
   items: ConnectionEntry[]; errors: { source: string; text: string; error?: ErrorPayload }[]; hookEvents: string[]; builtinHooks?: BuiltinHookInfo[];
 }
@@ -406,7 +406,7 @@ export interface ExpertSummary {
 export interface ExpertCatalogView {
   revision: number;
   experts: ExpertSummary[];
-  workTypes: { id: string; label: string }[];
+  workTypes: { id: string; labelKey: string }[];
 }
 export interface ExpertDetail { expert: ExpertSummary; markdown: string; description: string; body: string; tools: string[] }
 export interface ExpertDraft {

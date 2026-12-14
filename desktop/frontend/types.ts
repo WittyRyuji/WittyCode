@@ -771,7 +771,7 @@ export interface ApiProvider {
   extraArgs: string; // extraArgs, as JSON text
   reasoningArgs?: string; // effort -> top-level request body fragment; null fields are removed
   reasoningArgsMixed?: boolean; // Keep distinct per-entry mappings unless the shared editor explicitly replaces them.
-  status?: { ok: boolean; text: DisplayMessage };
+  status?: { busy: true } | { busy?: false; ok: boolean; text: DisplayMessage };
 }
 
 /** Sent to save / test / listModels only. A stored index reuses ciphertext at the same endpoint. */

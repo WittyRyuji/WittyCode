@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { messageOf } from "../lib/errors";
@@ -9,7 +10,7 @@ import { useStore } from "../store";
 import type { OfficeKind } from "../../types";
 
 type Preview = { kind: "word"; document: DocumentFragment } | { kind: "sheet"; book: ReturnType<typeof readWorkbook> } | { kind: "slides"; slides: Slide[] };
-const TITLE: Record<OfficeKind, string> = { word: "Word 文档", sheet: "Excel 工作簿", slides: "PowerPoint 演示文稿" };
+const TITLE: Record<OfficeKind, string> = { word: "office.word", sheet: "office.sheet", slides: "office.slides" };
 
 function decode(url: string | null): Uint8Array {
   const prefix = /^data:application\/[\w.+-]+;base64,/i.exec(url ?? "");
@@ -65,14 +66,14 @@ function Sheet({ book }: { book: ReturnType<typeof readWorkbook> }) {
   const name = book.SheetNames[selected];
   const sheet = sheetView(book, name, page);
   return <>
-    <div className="fp-tabs" aria-label="工作表">
+    <div className="fp-tabs" aria-label={t("office.tabs")}>
       {book.SheetNames.map((title, i) => <button type="button" key={i} className="linkbtn" aria-pressed={selected === i} onClick={() => { setSelected(i); setPage(0); }}>{title}</button>)}
     </div>
-    {sheet?.truncated && <div className="fp-note">工作表太大，只显示了前面一部分。想看全部，用默认程序打开。</div>}
-    {!sheet ? <div className="fp-state">这个工作表是空的。</div> : <>
+    {sheet?.truncated && <div className="fp-note">{t("office.truncated")}</div>}
+    {!sheet ? <div className="fp-state">{t("office.empty")}</div> : <>
       <div className="fp-grid fp-scroll selectable" key={`${selected}:${page}`}>
         <table aria-label={name}>
-          <thead><tr><th aria-label="行号" />{sheet.columns.map((column) => <th scope="col" key={column}>{column}</th>)}</tr></thead>
+          <thead><tr><th aria-label={t("office.row")} />{sheet.columns.map((column) => <th scope="col" key={column}>{column}</th>)}</tr></thead>
           <tbody>{sheet.rows.map(({ number, cells }) => <tr key={number}>
             <th scope="row">{number}</th>
             {cells.map(({ column, text, width, height }) => <td key={column} colSpan={width} rowSpan={height}>{text}</td>)}
@@ -80,18 +81,18 @@ function Sheet({ book }: { book: ReturnType<typeof readWorkbook> }) {
         </table>
       </div>
       {sheet.pages > 1 && <div className="fp-grid-nav">
-        <button type="button" className="linkbtn" disabled={!page} onClick={() => setPage(page - 1)}>上一组</button>
+        <button type="button" className="linkbtn" disabled={!page} onClick={() => setPage(page - 1)}>{t("office.back")}</button>
         <span>{page + 1} / {sheet.pages}</span>
-        <button type="button" className="linkbtn" disabled={page + 1 >= sheet.pages} onClick={() => setPage(page + 1)}>下一组</button>
+        <button type="button" className="linkbtn" disabled={page + 1 >= sheet.pages} onClick={() => setPage(page + 1)}>{t("office.next")}</button>
       </div>}
     </>}
   </>;
 }
 
 function Slides({ slides }: { slides: Slide[] }) {
-  if (!slides.length) return <div className="fp-state">这个演示文稿没有幻灯片。</div>;
-  return <div className="fp-slides fp-scroll selectable">{slides.map(({ title, blocks }, i) => <section className="fp-slide" key={i} aria-label={`第 ${i + 1} 张幻灯片`}>
-    <div className="fp-slide-num">第 {i + 1} 张</div>
+  if (!slides.length) return <div className="fp-state">{t("office.no_slides")}</div>;
+  return <div className="fp-slides fp-scroll selectable">{slides.map(({ title, blocks }, i) => <section className="fp-slide" key={i} aria-label={t("office.slide", { number: i + 1 })}>
+    <div className="fp-slide-num">{t("office.number", { number: i + 1 })}</div>
     {title && <h3>{title}</h3>}
     {blocks.map((block, n) => block.kind === "picture" ? <img src={block.src} alt={block.alt} key={n} loading="lazy" /> : block.kind === "table" ?
       <div className="fp-slide-table" key={n}><table><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((value, c) => <td key={c}>{value}</td>)}</tr>)}</tbody></table></div> :
@@ -101,7 +102,7 @@ function Slides({ slides }: { slides: Slide[] }) {
 
 export function OfficePreview({ kind, fileRef, size, renderError }: { kind: OfficeKind; fileRef: string; size: string; renderError: (message: DisplayMessage) => ReactNode }) {
   const filePage = useStore((s) => s.filePage);
-  const [result, setResult] = useState<Preview | DisplayMessage | null>(null);
+  const [result, setResult] = useState<Preview | DisplayMessage | false | null>(null);
   useEffect(() => {
     let current = true;
     async function load() {
@@ -114,18 +115,18 @@ export function OfficePreview({ kind, fileRef, size, renderError }: { kind: Offi
         const preview: Preview = kind === "word" ? { kind, document: await readWord(bytes) } : kind === "sheet" ? { kind, book: readWorkbook(bytes) } : { kind, slides: await readSlides(bytes) };
         if (current) setResult(preview);
       } catch {
-        if (current) setResult("这个文件画不出来：用默认程序打开。");
+        if (current) setResult(false);
       }
     }
     void load();
     return () => { current = false; };
   }, [kind, fileRef, filePage]);
   const preview = result && typeof result === "object" && "kind" in result ? result : null;
-  const label = preview?.kind === "sheet" ? `${preview.book.SheetNames.length} 个工作表` :
-    preview?.kind === "slides" ? `${preview.slides.length} 张幻灯片` : TITLE[kind];
+  const label = preview?.kind === "sheet" ? t("office.sheets", { count: preview.book.SheetNames.length }) :
+    preview?.kind === "slides" ? t("office.slide_count", { count: preview.slides.length }) : t(TITLE[kind]);
   return <>
     <div className="fp-facts">{label} · {size}</div>
-    {result === null ? <div className="fp-state"><Loader2 size={15} className="spin" /> 正在读取…</div> : typeof result === "string" || "ErrorCode" in result ? renderError(result) :
+    {result === null ? <div className="fp-state"><Loader2 size={15} className="spin" /> {t("file.reading")}</div> : result === false ? renderError(t("office.failed")) : typeof result === "string" || "ErrorCode" in result ? renderError(result) :
       result.kind === "word" ? <Word content={result.document} /> : result.kind === "sheet" ? <Sheet book={result.book} /> : <Slides slides={result.slides} />}
   </>;
 }

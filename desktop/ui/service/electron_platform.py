@@ -14,6 +14,7 @@ import base64
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from desktop.localization.messages import message
 from desktop.ui.service.errors import AppError
 from desktop.ui.media.files import InlineVideoSource
 from core.prompt.attachment import Attachment, Thumbnail
@@ -58,7 +59,9 @@ class ElectronPlatform:
     async def pick_sound(self, start: str) -> str | None:
         """Select a candidate notification sound for the core to validate."""
 
-        result = await self._wire.ask_host("dialog.sound", {"start": start})
+        result = await self._wire.ask_host(
+            "dialog.sound", {"start": start, "label": message("sound.title")}
+        )
         return result[0] if result else None
 
     def play_sound(self, path: str) -> None:

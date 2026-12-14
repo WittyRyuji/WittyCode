@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activeTurnAt, turnLinks } from "../page/navigation.ts";
+import { activeTurnAt, turnLinks as linksFor } from "../page/navigation.ts";
+import { setLanguage, t } from "../src/lib/locale.ts";
+
+const turnLinks = (turns) => linksFor(turns, t);
 
 const turn = (id, blocks, status = "done") => ({ id, blocks, status, prompts: [] });
 const user = (text, extra = {}) => ({ kind: "user", id: "u", text, ...extra });
@@ -22,6 +25,18 @@ test("attachments and system-only turns have useful labels without assuming a us
   ]);
   assert.deepEqual(links.map((link) => link.label), ["diagram.png", "切换到 demo-model", "已压缩上下文", "连接失败", "恢复的回答"]);
   assert.equal(links[3].status, "failed");
+});
+
+test("changing the language only translates generated turn previews", () => {
+  const turns = [turn("a", [user("原文")]), turn("b", [user("")]), turn("c", [{ kind: "switch", to: { model: "X" } }]), turn("d", [])];
+  const labels = () => turnLinks(turns).map((item) => item.label);
+  try {
+    setLanguage("en-US");
+    assert.deepEqual(labels(), ["原文", "Attachment", "Switched to X", "Turn 4"]);
+  } finally {
+    setLanguage("zh-CN");
+  }
+  assert.deepEqual(labels(), ["原文", "附件消息", "切换到 X", "第 4 轮"]);
 });
 
 test("long message previews stay bounded and never cut an emoji in half", () => {

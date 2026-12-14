@@ -1,8 +1,8 @@
 export const EXPERT_TOOLS = [
-  { id: "all", label: "All · 任意工具" },
-  { id: "read", label: "读取" },
-  { id: "edit", label: "编辑" },
-  { id: "exec", label: "执行" },
+  { id: "all", labelKey: "expert.all" },
+  { id: "read", labelKey: "expert.read" },
+  { id: "edit", labelKey: "common.edit" },
+  { id: "exec", labelKey: "fusion.expert.execute" },
 ];
 
 const FRONT = /^(\uFEFF?---[ \t]*\r?\n)((?:[^\n]*\n)*?)(---[ \t]*(?:\r?\n|$))/;

@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { INSPECTOR_MIN, inspectorLimit, inspectorWidth } from "../lib/inspectorWidth";
 import { useStore } from "../store";
@@ -55,7 +56,7 @@ export function InspectorSplitter() {
     handle.current?.parentElement?.style.setProperty("--inspector-w", `${width}px`);
   }, [width]);
 
-  return <div ref={handle} className="inspector-splitter" role="separator" tabIndex={0} aria-label="调整右侧预览宽度"
+  return <div ref={handle} className="inspector-splitter" role="separator" tabIndex={0} aria-label={t("file.resize")}
     aria-orientation="vertical" aria-valuemin={INSPECTOR_MIN} aria-valuemax={max} aria-valuenow={width} data-dragging={draft === null ? undefined : ""}
     onPointerDown={(e) => {
       if (e.button !== 0 || !e.isPrimary) return;

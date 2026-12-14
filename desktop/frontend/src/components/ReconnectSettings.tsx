@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useEffect, useState } from "react";
 import { DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT } from "../../page/reducer";
 import { useStore } from "../store";
@@ -15,9 +16,9 @@ function RetryNumber({ label, hint, saved, min, max, onSave }: {
       <form className="step-limit-setting" onSubmit={(e) => { e.preventDefault(); if (valid && value !== saved) onSave(value); }}>
         <input className="textin num" type="number" min={min} max={max} step={1} aria-label={label} aria-invalid={!valid}
           value={draft} onChange={(e) => setDraft(e.target.value)} />
-        <button className="btn" type="submit" disabled={!valid || value === saved}>保存</button>
+        <button className="btn" type="submit" disabled={!valid || value === saved}>{t("common.save")}</button>
       </form>
-      {!valid && <div className="field-hint err" role="alert">请填写 {min}–{max} 的整数。</div>}
+      {!valid && <div className="field-hint err" role="alert">{t("reconnect.range", { min, max })}</div>}
     </Field>
   );
 }
@@ -29,11 +30,11 @@ export function ReconnectSettings() {
   const setLimit = useStore((s) => s.setReconnectLimit);
   return (
     <section className="reconnect-settings">
-      <h3 className="settings-section-title">重连设置</h3>
-      <p className="page-note">仅适用于正文请求遇到 HTTP 502 后的自动重试，保存后从下一轮生效。</p>
-      <RetryNumber label="重连间隔" hint={`每次重试前等待的秒数，默认 ${DEFAULT_RECONNECT_INTERVAL} 秒。`}
+      <h3 className="settings-section-title">{t("reconnect.settings")}</h3>
+      <p className="page-note">{t("reconnect.hint")}</p>
+      <RetryNumber label={t("reconnect.interval")} hint={t("reconnect.interval_hint", { seconds: DEFAULT_RECONNECT_INTERVAL })}
         saved={interval} min={1} max={3600} onSave={setInterval} />
-      <RetryNumber label="重连上限" hint={`不含首次请求，最多 ${DEFAULT_RECONNECT_LIMIT} 次；0 表示不重试。`}
+      <RetryNumber label={t("reconnect.limit")} hint={t("reconnect.limit_hint", { count: DEFAULT_RECONNECT_LIMIT })}
         saved={limit} min={0} max={DEFAULT_RECONNECT_LIMIT} onSave={setLimit} />
     </section>
   );

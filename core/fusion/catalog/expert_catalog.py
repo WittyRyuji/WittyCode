@@ -19,7 +19,7 @@ The catalog is a small backend API for the expert management UI and for delegati
     runtime_identity = frozen.identity                           # the existing core.fusion.catalog.identity.Identity
 
 Stable machine values for the required work type are ``WORK_TYPES``: execute, manage, review, research, verify
-and observe. ``WORK_TYPE_LABELS`` carries their Chinese UI labels; storage and API keys never depend on locale.
+and observe. The desktop translates these identifiers; storage and API keys never depend on locale.
 Tags are whitespace-split and case-insensitively de-duplicated by ``split_tags`` while preserving the first spelling.
 
 Lists, ``get``, ``query`` and ``snapshot`` read only the SQLite index. ``resolve`` and ``resolve_version`` are the
@@ -73,14 +73,6 @@ from core.fusion.context.first_pack import (
 from core.prompt.estimate import estimate_text
 
 WORK_TYPES = ("execute", "manage", "review", "research", "verify", "observe")
-WORK_TYPE_LABELS = {
-    "execute": "执行",
-    "manage": "管理",
-    "review": "审核",
-    "research": "信息查找",
-    "verify": "运行验证",
-    "observe": "观察",
-}
 WORK_TYPE_CEILING = {
     "execute": "Coder",
     "manage": "Coder",

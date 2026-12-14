@@ -98,6 +98,33 @@ def test_identity_tool_dropdown_writes_builtin_all_and_custom_categories(tmp_pat
             for label, value in (("专家稳定标识", "tool-fixture"), ("专家显示名", "Tool Fixture")):
                 await rig.click(f'[aria-label="{label}"]')
                 await rig.type(value)
+            await rig.core.call("settings.set", {"key": "uiLanguage", "value": "en-US"})
+            await rig.wait_text('[aria-label="Expert work type"]', "Execute · execute")
+            await rig.wait_text('[aria-label="Expert tools"]', "Read, Edit, Execute")
+            editor = ".expert-editor .rules-editor"
+            assert "Write expert instructions here." in await rig.js(
+                f"document.querySelector('{editor}').value"
+            )
+            assert (
+                await rig.js("document.querySelector('[aria-label=\"Expert display name\"]').value")
+                == "Tool Fixture"
+            )
+            await rig.js(
+                'document.querySelector(".expert-editor").scrollIntoView({block:"center"})'
+            )
+            await rig.js(
+                "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))"
+            )
+            await rig.shot(
+                ".expert-editor", Path(os.environ["WITTYCODE_TEST_EVIDENCE"]) / "identity-en.png"
+            )
+            await rig.click(editor)
+            await rig.press("A", modifiers=2)
+            markdown = "---\ndescription: Tool fixture\n---\nKeep this instruction."
+            await rig.type(markdown)
+            await rig.core.call("settings.set", {"key": "uiLanguage", "value": "zh-CN"})
+            await rig.wait_text('[aria-label="专家工作类型"]', "执行 · execute")
+            assert await rig.js(f"document.querySelector('{editor}').value") == markdown
             await rig.click('[aria-label="专家工作类型"]')
             await rig.click_text(".menu-item", "观察 · observe")
             for label in ("读取", "编辑", "执行"):

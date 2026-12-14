@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useEffect, useState } from "react";
 import { bridge } from "../bridge-instance";
 import { messageOf } from "../lib/errors";
@@ -52,23 +53,23 @@ export function GrokCard() {
     <section className="pcard grok-card">
       <header className="pcard-head">
         <div>
-          <h4>Grok 订阅（实验性）</h4>
+          <h4>{t("grok.subscription")}</h4>
           <div className={`pstate ${signedIn ? "ok" : waiting ? "busy" : account.error ? "warn" : "off"}`}>
-            <span className="pdot" />{signedIn ? "已登录" : waiting ? "等待在浏览器中授权…" : "未登录"}
+            <span className="pdot" />{signedIn ? t("account.signed_in") : waiting ? t("grok.wait") : t("account.signed_out")}
           </div>
         </div>
         <div className="pcard-actions">
           {waiting ? <>
-            {account.canOpen && <button type="button" className="btn small" disabled={busy} onClick={() => void run("reopen")}>打开登录页</button>}
-            <button type="button" className="btn small" disabled={busy} onClick={() => void run("cancelLogin")}>取消</button>
+            {account.canOpen && <button type="button" className="btn small" disabled={busy} onClick={() => void run("reopen")}>{t("grok.open")}</button>}
+            <button type="button" className="btn small" disabled={busy} onClick={() => void run("cancelLogin")}>{t("common.cancel")}</button>
           </> : signedIn
-            ? <button type="button" className="btn small" disabled={busy} onClick={() => void run("logout")}>退出登录</button>
-            : <button type="button" className="btn primary small" disabled={busy} onClick={() => void run("login")}>登录 Grok 订阅</button>}
+            ? <button type="button" className="btn small" disabled={busy} onClick={() => void run("logout")}>{t("account.logout")}</button>
+            : <button type="button" className="btn primary small" disabled={busy} onClick={() => void run("login")}>{t("grok.login")}</button>}
         </div>
       </header>
-      {account.code && <p className="pcard-note">设备代码：<code className="selectable">{account.code}</code>。如果登录页要求输入代码，请使用它。</p>}
+      {account.code && <p className="pcard-note">{t("grok.code")}<code className="selectable">{account.code}</code>{t("grok.code_hint")}</p>}
       {(error || account.error) && <p className="pcard-note" role="alert"><Message value={error || account.error} /></p>}
-      <p className="pcard-note">使用 Grok 订阅额度，由 WittyCode Harness 运行，不需要安装 CLI，也不会自动改用 API Key。授权页可能显示 Grok Build；可用模型取决于 xAI 的订阅权限，接口可能变动。</p>
+      <p className="pcard-note">{t("grok.intro")}</p>
       {signedIn && <ModelVisibility source={GROK_SUBSCRIPTION_SOURCE} />}
     </section>
   );

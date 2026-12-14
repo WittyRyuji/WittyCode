@@ -350,6 +350,23 @@ test("colours: four hues for the kinds, six for the sources, silver for the bran
   assert.deepEqual(legendItems(fewNotes(), "source").map((i) => i.label), ["我", "WittyHarness", "Devin"]);
 });
 
+test("switching the display language refreshes memory kinds, sources and the root without changing node IDs", async () => {
+  const { setLanguage } = await import("../src/lib/locale.ts");
+  const notes = fewNotes();
+  const before = layoutStarMap(notes).nodes.map((n) => n.id);
+  try {
+    setLanguage("en-US");
+    assert.deepEqual(legendItems(notes, "kind").map((i) => i.label), ["Preference", "Convention", "Pitfall"]);
+    assert.deepEqual(legendItems(notes, "source").map((i) => i.label), ["Me", "WittyHarness", "Devin"]);
+    const nodes = layoutStarMap(notes).nodes;
+    assert.deepEqual(nodes.map((n) => n.id), before);
+    assert.equal(nodes.find((n) => n.type === "root").label.text, "Memory");
+  } finally {
+    setLanguage("zh-CN");
+  }
+  assert.equal(legendItems(notes, "kind")[0].label, "偏好");
+});
+
 // ---------------------------------------------------------------------------------- search, selection, titles
 
 test("a search dims the stars that do not match, and the branches with nothing that matches", () => {

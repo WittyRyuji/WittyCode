@@ -1,3 +1,4 @@
+import { t } from "./lib/locale";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ListTodo, UsersRound } from "lucide-react";
 import { currentSession, useStore } from "./store";
@@ -107,22 +108,22 @@ function Main() {
           void useStore.getState().adoptLanding().then((id) => void (id && attachFiles(id, files)));
           return;
         }
-        if (!(sess.mark === "ready" || sess.mark === "running" || sess.mark === "attention")) return say("现在不能添加附件。");
+        if (!(sess.mark === "ready" || sess.mark === "running" || sess.mark === "attention")) return say(t("composer.no_attachments"));
         void attachFiles(sess.id, files);
       }}
     >
       <Tabs>
         {plan && !inspectorOpen && (
-          <button type="button" className={`plan-toggle${planOpen ? " open" : ""}`} aria-label={planOpen ? "关闭计划栏" : "打开计划栏"} aria-expanded={planOpen} aria-controls={planOpen ? "conversation-plan" : undefined} onClick={() => setPlanOpen(!planOpen)}>
+          <button type="button" className={`plan-toggle${planOpen ? " open" : ""}`} aria-label={planOpen ? t("plan.close") : t("plan.open")} aria-expanded={planOpen} aria-controls={planOpen ? "conversation-plan" : undefined} onClick={() => setPlanOpen(!planOpen)}>
             <ListTodo size={16} aria-hidden />
-            <span>计划</span>
+            <span>{t("plan.title")}</span>
             <span className="num">{plan.completed}/{plan.steps.length}</span>
           </button>
         )}
         {agents.length > 0 && !inspectorOpen && (
-          <button type="button" className={`plan-toggle agents-toggle${teamOpen ? " open" : ""}`} aria-label={teamOpen ? "关闭 Agents Team" : "打开 Agents Team"} aria-expanded={teamOpen} aria-controls={teamOpen ? "conversation-team" : undefined} onClick={() => setTeamOpen(!teamOpen)}>
+          <button type="button" className={`plan-toggle agents-toggle${teamOpen ? " open" : ""}`} aria-label={teamOpen ? t("team.close") : t("team.open")} aria-expanded={teamOpen} aria-controls={teamOpen ? "conversation-team" : undefined} onClick={() => setTeamOpen(!teamOpen)}>
             <UsersRound size={16} aria-hidden />
-            <span>Agents</span>
+            <span>{t("team.agents")}</span>
             <span className="num">{agents.filter((agent) => !agent.unstartedTransfer).length}</span>
           </button>
         )}
@@ -262,7 +263,7 @@ export default function App() {
           <ReviewBar width={width} onWidth={setWidth} onGuide={() => setGuide(true)} />
         ) : (
           <button type="button" className="review-show" onClick={() => setReviewOpen(true)}>
-            审阅栏
+            {t("plan.review_bar")}
           </button>
         ))}
       <div className="winwrap">

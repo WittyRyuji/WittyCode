@@ -12,6 +12,7 @@ import stat
 from pathlib import Path
 from typing import Any
 
+from desktop.localization.messages import message
 from core.session.storage import policy as storage_policy
 from desktop.ui.page.cache import Cache
 from core.session.storage.meter import ArchiveMeter
@@ -68,7 +69,9 @@ class StorageSettings:
         """The Storage page: the split and cap, real occupancy where the application measures it,
         and the metered archive's scope — root, boundary, unmetered entries, cleanup support."""
         view = storage_policy.report(self._storage_policy(), self.quota.usage(self.meter.usage()))
-        view["managed"] = {"archive": self.meter.describe()}
+        archive = self.meter.describe()
+        archive["cleanup"] = {kind: message(key) for kind, key in archive["cleanup"].items()}
+        view["managed"] = {"archive": archive}
         return view
 
     def update(self, params: dict[str, Any]) -> None:
