@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from desktop.assembly import Desktop
+from desktop.localization.messages import using_language
 from desktop.ui.service.errors import error_payload
 from desktop.ui.service.electron_platform import ElectronPlatform
 from desktop.ui.service.service import MAX_FRAME, Service, write_frame
@@ -105,7 +106,8 @@ class Rig:
         self.platform = core.platform
         core.emit = service.emit
         self._reader = asyncio.create_task(self._read(source))
-        self._service = asyncio.create_task(self._serve(service))
+        with using_language(core.settings):
+            self._service = asyncio.create_task(self._serve(service))
 
     async def _read(self, source: asyncio.StreamReader) -> None:
         try:

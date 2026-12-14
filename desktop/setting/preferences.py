@@ -18,7 +18,9 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from core.error.log import ErrorLog
 from core.limits import MAX_STEPS_RANGE, RECONNECT_INTERVAL_RANGE, RECONNECT_LIMIT_RANGE
+from desktop.localization.messages import catalogs
 from desktop.setting import fusion_preferences
 from desktop.setting.session_rows import binding_keys
 from desktop.setting.profile import (
@@ -162,6 +164,8 @@ class Preferences:
             "memoryCapture": self.settings.memory_capture,
             "memoryCurate": self.settings.memory_curate,
             "memoryEngines": list(self.settings.memory_engines),
+            "uiLanguage": self.settings.ui_language,
+            "logFolder": str(ErrorLog(self.path.parent).folder),
             "theme": self.settings.theme,
             "fontScale": self.settings.font_scale,
             "followUp": self.settings.follow_up,
@@ -215,6 +219,8 @@ class Preferences:
         elif key == "thinkChinese" and isinstance(value, bool):
             s.think_chinese = value
             s.thinking_language = "zh-CN" if value else "auto"
+        elif key == "uiLanguage" and isinstance(value, str) and value in catalogs():
+            s.ui_language = value
         elif key in ("answerLanguage", "thinkingLanguage") and value in LANGUAGES:
             if key == "answerLanguage":
                 s.answer_language = value

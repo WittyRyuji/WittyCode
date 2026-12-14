@@ -46,6 +46,36 @@ def test_shipped_catalogs_have_the_same_keys_and_arguments():
     assert all(key in tables["zh-CN"] for key in WORK_ORDER_KEYS)
 
 
+def test_service_language_is_live_for_running_tasks_and_isolated_between_profiles():
+    import asyncio
+
+    from desktop.setting.profile import AppSettings
+    from desktop.ui.service.errors import AppError, error_payload
+
+    async def scenario():
+        profile = AppSettings()
+        error = AppError("session.setting.invalid")
+        resume = asyncio.Event()
+
+        async def waiting_call():
+            await resume.wait()
+            return error_payload(error)
+
+        with messages.using_language(profile):
+            running = asyncio.create_task(waiting_call())
+            with messages.using_language(AppSettings()):
+                profile.ui_language = "en-US"
+                resume.set()
+                assert (await running)["ErrorMsg"] == "Invalid setting value."
+                assert str(error) == "这个设置的值不合法。"
+            assert str(error) == "Invalid setting value."
+            assert await asyncio.to_thread(str, error) == "Invalid setting value."
+            assert message("fusion.task.push", language="zh-CN") == "启动任务"
+        assert str(error) == "这个设置的值不合法。"
+
+    asyncio.run(scenario())
+
+
 def test_the_same_business_error_reads_in_both_languages_with_its_arguments():
     assert message("installer.launch_error", language="zh-CN", detail="E1") == "安装或启动失败：E1"
     assert (

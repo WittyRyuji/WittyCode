@@ -7,6 +7,7 @@ import { desktopPage } from "./live";
 import { mockData, previewCommands } from "./mock/page";
 import { LIVE, liveSeed } from "./mode";
 import { appendChatQuestion } from "./lib/copyChat";
+import { setLanguage } from "./lib/locale";
 import { settingsForModel } from "./lib/sessionSettings";
 export { settingsForModel };
 export type { DialogSpec } from "../page/state";
@@ -159,6 +160,12 @@ function assemblePage() {
       patchTurn: (sessionId, turnId, fn) =>
         get().patchSession(sessionId, (s) => ({ ...s, turns: s.turns.map((t) => (t.id === turnId ? fn(t) : t)) })),
     };
+  });
+  useStore.subscribe(({ uiLanguage }, previous) => {
+    if (uiLanguage !== previous.uiLanguage) {
+      setLanguage(uiLanguage);
+      document.documentElement.lang = uiLanguage;
+    }
   });
   return { useStore, startPage() { const first = start; start = undefined; first?.(); } };
 }

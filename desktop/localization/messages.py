@@ -13,8 +13,12 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import cache
 from pathlib import Path
+from typing import Protocol
 
 from core.error.base import WittyError
 
@@ -106,9 +110,29 @@ def language_of(requested: str | None = None, system: str | None = None) -> str:
     return BASE
 
 
-def message(key: str, *, language: str = "zh-CN", **values: object) -> str:
+class LanguageProfile(Protocol):
+    ui_language: str
+
+
+_profile: ContextVar[LanguageProfile | None] = ContextVar("desktop_language_profile", default=None)
+
+
+@contextmanager
+def using_language(profile: LanguageProfile) -> Iterator[None]:
+    """Bind one service's live preference, including tasks started before a language change."""
+    token = _profile.set(profile)
+    try:
+        yield
+    finally:
+        _profile.reset(token)
+
+
+def message(key: str, *, language: str | None = None, **values: object) -> str:
     """The text of a key in a language; a missing entry falls back to the base, then shows the key itself."""
 
+    if language is None:
+        profile = _profile.get()
+        language = profile.ui_language if profile is not None else "zh-CN"
     tables = catalogs()
     template = tables[language_of(language)].get(key) or tables[BASE].get(key)
     if template is None:

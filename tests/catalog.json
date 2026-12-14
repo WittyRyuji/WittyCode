@@ -312,6 +312,9 @@
       "state": "partial",
       "cases": [
         "tests/test_localization_catalogs.py",
+        "tests/test_about.py::test_language_switch_preserves_the_draft_and_applies_to_service_errors_and_restart",
+        "tests/test_settings.py::test_display_language_round_trip_is_separate_from_model_languages",
+        "tests/test_desktop_app.py::test_application_settings_are_validated_and_announced",
         "tests/test_composer_scope.py::test_steer_notices_localize_the_reason_and_its_parameters_once",
         "tests/test_session_messages.py::test_steering_reasons_survive_both_queue_paths_without_exception_text",
         "tests/test_app_native_steering_e2e.py::test_a_stopping_turn_keeps_one_message_and_localizes_both_steering_notices"
@@ -809,7 +812,8 @@
       "test_guarded_steer_joins_current_handle_rejects_without_loss_and_settles_all_replies"
     ],
     "tests/test_about.py": [
-      "test_about_page"
+      "test_about_page",
+      "test_language_switch_preserves_the_draft_and_applies_to_service_errors_and_restart"
     ],
     "tests/test_acp_headless.py": [
       "test_native_execution_does_not_import_desktop_fusion_or_the_model_loop",
@@ -4266,6 +4270,7 @@
       "test_comments_blank_lines_and_json_escapes_are_read",
       "test_invalid_entries_are_refused",
       "test_language_choice_and_missing_entries_fall_back",
+      "test_service_language_is_live_for_running_tasks_and_isolated_between_profiles",
       "test_shipped_catalogs_have_the_same_keys_and_arguments",
       "test_the_same_business_error_reads_in_both_languages_with_its_arguments"
     ],
@@ -4889,6 +4894,7 @@
       "test_archived_sessions_their_names_and_the_last_project_survive_the_file_and_bad_entries_fall_away",
       "test_chatgpt_plan_settings_default_and_are_validated",
       "test_corrupt_file_is_set_aside_not_overwritten",
+      "test_display_language_round_trip_is_separate_from_model_languages",
       "test_each_projects_full_pin_list_merges_past_the_single_cap",
       "test_existing_new_settings_win_over_the_old_ones",
       "test_expert_timeout_migrates_in_memory_and_round_trips",

@@ -1036,6 +1036,10 @@ def test_application_settings_are_validated_and_announced(tmp_path):
         core, _, events, _, _ = await ready_core(tmp_path)
         view = await core.call("settings.set", {"key": "theme", "value": "dark"})
         assert view["theme"] == "dark" and events.last("settings")["settings"]["theme"] == "dark"
+        changed = await core.call("settings.set", {"key": "uiLanguage", "value": "en-US"})
+        assert changed == {**view, "uiLanguage": "en-US"}
+        assert events.last("settings")["settings"] == changed
+        assert core.settings.ui_language == "en-US"
         assert (await core.call("settings.set", {"key": "maxOpen", "value": 6}))["maxOpen"] == 6
         for key, value in (
             ("theme", "pink"),

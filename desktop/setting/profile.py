@@ -36,6 +36,7 @@ from core.limits import (
     RECONNECT_INTERVAL_RANGE,
     RECONNECT_LIMIT_RANGE,
 )
+from desktop.localization.messages import language_of
 from desktop.ui.sidebar.order import merge_pins
 from workspace.project import decode_projects
 
@@ -121,6 +122,7 @@ class AppSettings:
     (``core/memory/curator``); costs one small request per turn; needs ``memory_enabled``."""
     memory_engines: list[str] = field(default_factory=lambda: list(MEMORY_ENGINES))
     """Which engines get the shared memory (a subset of ``MEMORY_ENGINES``)."""
+    ui_language: str = "zh-CN"
     theme: str = "system"
     font_scale: str = "md"
     follow_up: str = "queue"
@@ -612,6 +614,7 @@ def settings_from_dict(raw: object) -> AppSettings:
         memory_capture=memory_capture,
         memory_curate=memory_curate,
         memory_engines=memory_engines,
+        ui_language=language_of(text("ui_language")),
         theme=text("theme", THEMES),
         font_scale=text("font_scale", FONT_SCALES),
         follow_up=text("follow_up", FOLLOW_UPS),

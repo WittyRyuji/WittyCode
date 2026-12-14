@@ -1,3 +1,4 @@
+import { t } from "./locale.ts";
 import type { ModelChoice } from "../../types";
 import { engineLabel } from "./models.ts";
 import { sourceOf } from "./sources.ts";
@@ -64,7 +65,7 @@ export function usageSlices(total: number, byModel: Record<string, number> = {},
   const colors = modelColors(parts.map(([id]) => id).filter(Boolean));
   const labelOf = (id: string) => {
     const source = sourceOf(id);
-    return id ? models.find((m) => m.id === id)?.label ?? (source?.billing === "subscription" ? id.slice(source.prefix.length) : id) : "未归属";
+    return id ? models.find((m) => m.id === id)?.label ?? (source?.billing === "subscription" ? id.slice(source.prefix.length) : id) : t("status.unattributed");
   };
   const label = (id: string) => {
     const name = labelOf(id);

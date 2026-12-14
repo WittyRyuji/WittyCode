@@ -497,6 +497,7 @@ export function desktopPage(store: StoreApi<Store<File>>) {
         void attempt(liveCall("session.answerQuestion", agentId ? { id: cid!, agentId, promptId, answers } : { id, promptId, answers }));
       },
 
+      setUiLanguage: (language) => void setting("uiLanguage", language),
       setTheme: (theme) => void setting("theme", theme),
       setFontScale: (scale) => void setting("fontScale", scale),
       setFollowUp: (how) => void setting("followUp", how),

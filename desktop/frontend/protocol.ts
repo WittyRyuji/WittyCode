@@ -91,6 +91,8 @@ export interface SettingsView {
   devinPath: string;
   /** page model ids the user left out of the conversation's model menu */
   hiddenModels: string[];
+  uiLanguage: string;
+  logFolder: string;
   theme: ThemeChoice;
   fontScale: FontScale;
   /** what Enter does with a message typed while a turn runs; Ctrl+Enter does the other */
@@ -135,7 +137,7 @@ export type FollowUp = "queue" | "steer";
 export type Language = "auto" | "zh-CN" | "en";
 export type FusionAffinities = Record<string, { identity: string; exclusive: boolean }>;
 export type FusionSettingKey = "fusionMain" | "fusionWorkers" | "fusionLights" | "fusionLight" | "fusionReasoning" | "fusionAffinities" | "fusionPreference" | "fusionMaxSeconds" | "fusionSteps";
-export type SettingKey = "theme" | "fontScale" | "followUp" | "maxOpen" | "maxSteps" | "reconnectInterval" | "reconnectLimit" | "sidebarWidth" | "conversationWidth" | "inspectorWidth" | "devinPath" | "memoryEnabled" | "memoryRecall" | "memoryCapture" | "memoryCurate" | "memoryEngines" | "compactAuto" | "compactAt" | "maskAuto" | "maskKeep" | "maskAt" | "thinkChinese" | "answerLanguage" | "thinkingLanguage" | "numberedReply" | "soundEnabled" | SoundKey | FusionSettingKey;
+export type SettingKey = "uiLanguage" | "theme" | "fontScale" | "followUp" | "maxOpen" | "maxSteps" | "reconnectInterval" | "reconnectLimit" | "sidebarWidth" | "conversationWidth" | "inspectorWidth" | "devinPath" | "memoryEnabled" | "memoryRecall" | "memoryCapture" | "memoryCurate" | "memoryEngines" | "compactAuto" | "compactAt" | "maskAuto" | "maskKeep" | "maskAt" | "thinkChinese" | "answerLanguage" | "thinkingLanguage" | "numberedReply" | "soundEnabled" | SoundKey | FusionSettingKey;
 export type SoundKind = "question" | "complete" | "error";
 export type SoundKey = "soundQuestion" | "soundComplete" | "soundError";
 export type SettingValue = string | number | boolean | string[] | Record<string, string> | Record<string, number | boolean> | FusionAffinities;

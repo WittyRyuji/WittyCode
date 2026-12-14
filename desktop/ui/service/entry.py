@@ -17,6 +17,7 @@ import os
 import sys
 from typing import BinaryIO
 
+from desktop.localization.messages import using_language
 from desktop.ui.service.errors import error_payload
 from desktop.assembly import make_core
 from desktop.setting.backends import load_profile
@@ -36,16 +37,17 @@ async def run(options: argparse.Namespace, source: BinaryIO, output: BinaryIO) -
     logger.addHandler(handler)
     try:
         settings = load_profile(options.project)
-        wire = Service(output)
-        platform = ElectronPlatform(wire)
-        core = make_core(settings, platform, emit=wire.emit)
-        try:
-            await wire.serve(source, platform.with_media_reads(core.call), error_payload)
-        finally:
+        with using_language(settings):
+            wire = Service(output)
+            platform = ElectronPlatform(wire)
+            core = make_core(settings, platform, emit=wire.emit)
             try:
-                await core.shutdown()
+                await wire.serve(source, platform.with_media_reads(core.call), error_payload)
             finally:
-                platform.close()
+                try:
+                    await core.shutdown()
+                finally:
+                    platform.close()
     except Exception:
         logging.getLogger(__name__).exception("Desktop service failed")
         raise

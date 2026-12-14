@@ -18,6 +18,7 @@ import subprocess
 
 import pytest
 
+from desktop.setting.profile import SETTINGS_ENV, load_settings
 from tests.electron_clipboard import Clipboard
 from tests.electron_support import open_rig, run
 from tests.ui_support import wait_for
@@ -80,6 +81,63 @@ async def select_link(rig, index):
     await rig.mouse("mousePressed", (x1, y1), button="left", buttons=1, clicks=1)
     await rig.mouse("mouseMoved", (x2, y2), button="left", buttons=1)
     await rig.mouse("mouseReleased", (x2, y2), button="left", clicks=1)
+
+
+def test_language_switch_preserves_the_draft_and_applies_to_service_errors_and_restart(
+    tmp_path, monkeypatch
+):
+    from unittest.mock import Mock
+
+    page = build_page(tmp_path, None)
+    settings = tmp_path / "isolated" / "settings.json"
+    monkeypatch.setenv(SETTINGS_ENV, str(settings))
+    evidence = Path(os.environ["WITTYCODE_TEST_EVIDENCE"])
+
+    async def scenario():
+        rig = await open_rig(tmp_path, size=(900, 680), page_file=page)
+        try:
+            assert rig.core.preferences.path == settings
+            rig.core.preferences.persist = True
+            await rig.focus_composer()
+            await rig.type("unsent draft")
+            await rig.press(",", modifiers=2)
+            await rig.wait_text(".settings-body h2", "外观")
+            await rig.shot(".settings", evidence / "appearance-zh.png")
+            await rig.click_text(".segc button", "English")
+            await rig.wait_text(".settings-body h2", "Appearance")
+            assert await rig.js("document.documentElement.lang") == "en-US"
+            assert await rig.js("document.querySelector('.input').value") == "unsent draft"
+            assert await rig.texts(".field-label") == ["Theme", "Text size", "Display language"]
+            assert load_settings(settings).ui_language == "en-US"
+            with monkeypatch.context() as patch:
+                patch.setattr(
+                    "desktop.setting.preferences.save_settings",
+                    Mock(side_effect=OSError(28, "private")),
+                )
+                await rig.click_text(".segc button", "Dark")
+                await rig.wait_text(".settings-error", "[507] Could not save settings to disk.")
+                await rig.wait_text(".settings-error", "Details")
+                await rig.shot(".settings", evidence / "appearance-en.png")
+        finally:
+            await rig.finish()
+        rig = await open_rig(
+            tmp_path, size=(900, 680), page_file=page, settings=load_settings(settings)
+        )
+        try:
+            await rig.press(",", modifiers=2)
+            await rig.wait_text(".settings-body h2", "Appearance")
+            await rig.click_text(".snav", "About")
+            await rig.wait_text(".about-link-text", "Contact via GitHub Issues")
+            assert await rig.text(".about .kvs > div:last-child b") == str(settings.parent / "logs")
+            await rig.click_text(".snav", "Appearance")
+            await rig.click_text(".segc button", "简体中文")
+            await rig.wait_text(".settings-body h2", "外观")
+            assert await rig.js("document.documentElement.lang") == "zh-CN"
+            assert await rig.texts(".field-label") == ["主题", "文字大小", "界面语言"]
+        finally:
+            await rig.finish()
+
+    run(scenario())
 
 
 @pytest.mark.parametrize("email", [None, "demo@example.com"], ids=["fallback", "configured"])

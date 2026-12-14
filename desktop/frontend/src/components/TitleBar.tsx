@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { Copy, MoreHorizontal, Minus, Square, X } from "lucide-react";
 import { useStore } from "../store";
 import { LIVE } from "../mode";
@@ -9,18 +10,18 @@ export function useAppMenu(): MenuItem[] {
   const cur = s.currentId ? s.sessions[s.currentId] : null;
   const running = cur?.mark === "running" || cur?.mark === "attention";
   return [
-    { id: "new", label: "新会话", shortcut: "Ctrl+N", onSelect: () => s.newSession() },
-    { id: "add", label: "添加项目文件夹…", shortcut: "Ctrl+O", onSelect: s.addProject },
-    { id: "close", label: "关闭当前会话", shortcut: "Ctrl+W", disabled: !cur, onSelect: () => cur && s.closeTab(cur.id) },
+    { id: "new", label: t("shortcut.new"), shortcut: "Ctrl+N", onSelect: () => s.newSession() },
+    { id: "add", label: t("projects.add"), shortcut: "Ctrl+O", onSelect: s.addProject },
+    { id: "close", label: t("shortcut.close"), shortcut: "Ctrl+W", disabled: !cur, onSelect: () => cur && s.closeTab(cur.id) },
     { id: "sep1", separator: true },
-    { id: "stop", label: "停止当前任务", shortcut: "Esc", disabled: !running, onSelect: () => cur && s.stop(cur.id) },
-    { id: "reconnect", label: "重新连接", disabled: cur?.mark !== "dead", onSelect: () => cur && s.reconnect(cur.id) },
-    { id: "focus", label: "聚焦输入框", shortcut: "Ctrl+L", disabled: !cur, onSelect: () => window.dispatchEvent(new Event("wc:focus-composer")) },
-    { id: "end", label: "跳到最新消息", shortcut: "Ctrl+End", disabled: !cur, onSelect: () => window.dispatchEvent(new Event("wc:scroll-end")) },
-    { id: "refresh", label: "刷新会话列表", shortcut: "F5", onSelect: () => s.refreshProjects() },
+    { id: "stop", label: t("shortcut.stop"), shortcut: "Esc", disabled: !running, onSelect: () => cur && s.stop(cur.id) },
+    { id: "reconnect", label: t("common.reconnect"), disabled: cur?.mark !== "dead", onSelect: () => cur && s.reconnect(cur.id) },
+    { id: "focus", label: t("shortcut.focus"), shortcut: "Ctrl+L", disabled: !cur, onSelect: () => window.dispatchEvent(new Event("wc:focus-composer")) },
+    { id: "end", label: t("shortcut.latest"), shortcut: "Ctrl+End", disabled: !cur, onSelect: () => window.dispatchEvent(new Event("wc:scroll-end")) },
+    { id: "refresh", label: t("shortcut.refresh"), shortcut: "F5", onSelect: () => s.refreshProjects() },
     { id: "sep2", separator: true },
-    { id: "settings", label: "设置…", shortcut: "Ctrl+,", onSelect: () => s.openSettings("appearance") },
-    { id: "quit", label: "退出", shortcut: "Ctrl+Q", onSelect: s.quit },
+    { id: "settings", label: t("menu.settings"), shortcut: "Ctrl+,", onSelect: () => s.openSettings("appearance") },
+    { id: "quit", label: t("menu.quit"), shortcut: "Ctrl+Q", onSelect: s.quit },
   ];
 }
 
@@ -44,18 +45,18 @@ export function TitleBar({ menu = true }: { menu?: boolean }) {
         <span className="tb-title">WittyCode</span>
       </span>
       {menu && (
-        <MenuButton className="icon-btn sm tb-menu" title="菜单" items={appMenu} minWidth={240}>
+        <MenuButton className="icon-btn sm tb-menu" title={t("menu.title")} items={appMenu} minWidth={240}>
           <MoreHorizontal size={16} />
         </MenuButton>
       )}
       <span className="tb-drag" data-drag />
-      <button type="button" className="tb-btn" aria-label="最小化" title="最小化" onClick={minimize}>
+      <button type="button" className="tb-btn" aria-label={t("window.minimize")} title={t("window.minimize")} onClick={minimize}>
         <Minus size={15} />
       </button>
-      <button type="button" className="tb-btn" aria-label={maximized ? "还原" : "最大化"} title={maximized ? "还原" : "最大化"} onClick={() => void toggle()}>
+      <button type="button" className="tb-btn" aria-label={maximized ? t("window.restore") : t("window.maximize")} title={maximized ? t("window.restore") : t("window.maximize")} onClick={() => void toggle()}>
         {maximized ? <Copy size={12} /> : <Square size={11} />}
       </button>
-      <button type="button" className="tb-btn close" aria-label="关闭" title="关闭" onClick={quit}>
+      <button type="button" className="tb-btn close" aria-label={t("common.close")} title={t("common.close")} onClick={quit}>
         <X size={16} />
       </button>
     </header>

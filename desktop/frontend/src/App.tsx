@@ -191,6 +191,7 @@ function Boot() {
 
 export default function App() {
   useTheme();
+  useStore((s) => s.uiLanguage);
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const setSidebarOpen = useStore((s) => s.setSidebarOpen);
   const reviewOpen = useStore((s) => s.reviewOpen);

@@ -51,6 +51,8 @@ export interface LiveData {
   devinPath: string;
   /** model ids left out of the conversation's model menu (a model in use is shown anyway) */
   hiddenModels: string[];
+  uiLanguage: string;
+  logFolder: string;
   themeChoice: ThemeChoice;
   fontScale: FontScale;
   /** what Enter does with a message typed while a turn runs (Ctrl+Enter does the other) */
@@ -169,6 +171,8 @@ export function emptyLiveData(theme: ThemeChoice = "system", fontScale: FontScal
     reconnectLimit: DEFAULT_RECONNECT_LIMIT,
     devinPath: "",
     hiddenModels: [],
+    uiLanguage: "zh-CN",
+    logFolder: "",
     themeChoice: theme,
     fontScale,
     followUp: "queue",
@@ -281,6 +285,8 @@ export function settingsFields(v: SettingsView): Partial<LiveData> {
     reconnectLimit: v.reconnectLimit ?? DEFAULT_RECONNECT_LIMIT,
     devinPath: v.devinPath ?? "",
     hiddenModels: v.hiddenModels ?? [],
+    uiLanguage: v.uiLanguage ?? "zh-CN",
+    logFolder: v.logFolder ?? "",
     themeChoice: v.theme,
     fontScale: v.fontScale,
     followUp: v.followUp ?? "queue",

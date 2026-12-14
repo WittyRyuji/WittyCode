@@ -79,6 +79,8 @@ export function mockData(): LiveData {
     reconnectLimit: DEFAULT_RECONNECT_LIMIT,
     devinPath: "",
     hiddenModels: [],
+    uiLanguage: "zh-CN",
+    logFolder: "%APPDATA%\\WittyCode\\logs",
     themeChoice: "dark",
     fontScale: "md",
     followUp: "queue",
@@ -443,6 +445,7 @@ export function previewCommands({ setState: set, getState: get }: StoreApi<Store
       settlePrompt(sessionId, promptId, answers ? answers.map(joined).join("；") : "cancel");
     },
 
+    setUiLanguage: (uiLanguage) => set({ uiLanguage }),
     setTheme: (themeChoice) => set({ themeChoice }),
     setFontScale: (fontScale) => set({ fontScale }),
     setFollowUp: (followUp) => set({ followUp }),

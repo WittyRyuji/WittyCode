@@ -216,6 +216,19 @@ def test_save_is_atomic_and_writes_a_version(tmp_path):
     assert load_settings(target).chatgpt_autonomy == "full"
 
 
+def test_display_language_round_trip_is_separate_from_model_languages(tmp_path):
+    path = tmp_path / "settings.json"
+    assert settings_from_dict({}).ui_language == "zh-CN"
+    settings = settings_from_dict(
+        {"ui_language": "en-US", "answer_language": "zh-CN", "thinking_language": "auto"}
+    )
+    save_settings(settings, path)
+    restored = load_settings(path)
+    assert restored.ui_language == "en-US"
+    assert (restored.answer_language, restored.thinking_language) == ("zh-CN", "auto")
+    assert settings_from_dict({"ui_language": "xx"}).ui_language == "en-US"
+
+
 def test_chatgpt_plan_settings_default_and_are_validated():
     from desktop.setting.profile import CHATGPT_PERMISSIONS, settings_from_dict
 

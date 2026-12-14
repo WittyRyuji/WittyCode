@@ -3,6 +3,7 @@ import { version } from "../../package.json";
 import { Brain, Brush, Cpu, ExternalLink, FolderOpen, HardDrive, Info, KeyRound, Layers, Minus, Plus, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import { useStore } from "../store";
 import { aboutContact, CODENAME, PROJECT_GITHUB_URL } from "../lib/about";
+import { CATALOGS, t } from "../lib/locale";
 import { MODES, effortLabel, permissionsFor, reasoningChoices } from "../lib/vocab";
 import { baseModelForChoice, engineOfSource, planSpeedChoice, unavailablePlanSpeed } from "../lib/models";
 import { LIVE } from "../mode";
@@ -28,44 +29,51 @@ import { StorageSettings } from "./StorageSettings";
 import type { MenuItem } from "./ui";
 import "../styles/settings.css";
 
-const PAGES = [
-  { id: "appearance", label: "外观", icon: <Brush size={15} /> },
-  { id: "providers", label: "账号与模型", icon: <KeyRound size={15} /> },
-  { id: "sessions", label: "会话", icon: <Layers size={15} /> },
+const settingsPages = () => [
+  { id: "appearance", label: t("settings.appearance"), icon: <Brush size={15} /> },
+  { id: "providers", label: t("settings.accounts"), icon: <KeyRound size={15} /> },
+  { id: "sessions", label: t("settings.sessions"), icon: <Layers size={15} /> },
   { id: "fusion", label: "Fusion", icon: <Sparkles size={15} /> },
-  { id: "customization", label: "自定义", icon: <SlidersHorizontal size={15} /> },
-  { id: "memory", label: "共享记忆", icon: <Brain size={15} /> },
-  { id: "programs", label: "外部程序", icon: <Cpu size={15} /> },
-  { id: "projects", label: "项目", icon: <FolderOpen size={15} /> },
-  { id: "connections", label: "插件", icon: <Layers size={15} /> },
-  { id: "storage", label: "存储", icon: <HardDrive size={15} /> },
-  { id: "about", label: "关于", icon: <Info size={15} /> },
+  { id: "customization", label: t("settings.customization"), icon: <SlidersHorizontal size={15} /> },
+  { id: "memory", label: t("settings.memory"), icon: <Brain size={15} /> },
+  { id: "programs", label: t("settings.programs"), icon: <Cpu size={15} /> },
+  { id: "projects", label: t("settings.projects"), icon: <FolderOpen size={15} /> },
+  { id: "connections", label: t("settings.plugins"), icon: <Layers size={15} /> },
+  { id: "storage", label: t("settings.storage"), icon: <HardDrive size={15} /> },
+  { id: "about", label: t("settings.about"), icon: <Info size={15} /> },
 ];
 
 function AppearancePage() {
   const s = useStore();
   return (
     <>
-      <Field label="主题" hint="浅色是 Logo 的反色。跟随系统时，随 Windows 的深浅色切换。">
+      <Field label={t("settings.theme")} hint={t("settings.theme_hint")}>
         <Seg<ThemeChoice>
           value={s.themeChoice}
           onChange={s.setTheme}
           options={[
-            { id: "system", label: "跟随系统" },
-            { id: "light", label: "浅色" },
-            { id: "dark", label: "深色" },
+            { id: "system", label: t("settings.system") },
+            { id: "light", label: t("settings.light") },
+            { id: "dark", label: t("settings.dark") },
           ]}
         />
       </Field>
-      <Field label="文字大小" hint="对话正文和界面文字一起缩放。">
+      <Field label={t("settings.size")} hint={t("settings.size_hint")}>
         <Seg<FontScale>
           value={s.fontScale}
           onChange={s.setFontScale}
           options={[
-            { id: "sm", label: "小" },
-            { id: "md", label: "默认" },
-            { id: "lg", label: "大" },
+            { id: "sm", label: t("settings.small") },
+            { id: "md", label: t("common.default") },
+            { id: "lg", label: t("settings.large") },
           ]}
+        />
+      </Field>
+      <Field label={t("settings.language")} hint={t("settings.language_hint")}>
+        <Seg
+          value={s.uiLanguage}
+          onChange={s.setUiLanguage}
+          options={Object.entries(CATALOGS).map(([id, catalog]) => ({ id, label: catalog["language.name"] }))}
         />
       </Field>
     </>
@@ -83,9 +91,9 @@ function DefaultsPage() {
   const none = !!model && model.efforts.length === 0;
   return (
     <>
-      <h3 className="settings-section-title">新会话默认值</h3>
-      <p className="page-note">保存后供新会话使用，不随单个会话的选择改变。</p>
-      <Field label="模型" hint={unavailable ? "当前 ChatGPT 账号不支持此速度档，请重新选择模型。" : undefined}>
+      <h3 className="settings-section-title">{t("settings.defaults")}</h3>
+      <p className="page-note">{t("settings.defaults_hint")}</p>
+      <Field label={t("common.model")} hint={unavailable ? t("settings.speed_unavailable") : undefined}>
         <Select
           value={model?.label ?? unavailable ?? s.defaults.model}
           valueSuffix={planSpeedChoice(model, s.defaults.model)?.label}
@@ -104,18 +112,18 @@ function DefaultsPage() {
           })}
         />
       </Field>
-      <Field label="推理" hint={none ? "此模型不提供推理档位。" : undefined}>
+      <Field label={t("common.reasoning")} hint={none ? t("settings.no_reasoning") : undefined}>
         <Select value={none ? "—" : effortLabel(s.defaults.reasoning || model?.defaultEffort || "") || "—"} disabled={none} items={pick("reasoning", reasoningChoices(model))} />
       </Field>
       <Field
-        label="权限"
+        label={t("common.permissions")}
         hint={
-          engine === "devin" ? "使用 Devin 的权限策略。" : "完全访问不提供操作系统沙箱。"
+          engine === "devin" ? t("settings.devin_permissions") : t("settings.full_access")
         }
       >
         <Select value={levels.find((r) => r.value === s.defaults.autonomy)?.label ?? s.defaults.autonomy} items={pick("autonomy", levels)} />
       </Field>
-      <Field label="模式">
+      <Field label={t("common.mode")}>
         <Select value={MODES.find((r) => r.value === s.defaults.mode)?.label ?? s.defaults.mode} items={pick("mode", MODES)} />
       </Field>
     </>
@@ -129,68 +137,68 @@ function SessionsPage() {
       <div className="sessions-columns">
       <section><DefaultsPage /></section>
       <section>
-      <h3 className="settings-section-title">会话行为</h3>
+      <h3 className="settings-section-title">{t("settings.behavior")}</h3>
       <Field
-        label="运行中按 Enter"
-        hint="Ctrl+Enter 使用另一种方式。"
+        label={t("settings.enter")}
+        hint={t("settings.enter_hint")}
       >
         <Seg<FollowUp>
           value={s.followUp}
           onChange={s.setFollowUp}
           options={[
-            { id: "queue", label: "排队" },
-            { id: "steer", label: "立即引导" },
+            { id: "queue", label: t("common.queue") },
+            { id: "steer", label: t("common.steer") },
           ]}
         />
       </Field>
       <Field
-        label="自动压缩上下文"
-        hint="WittyHarness 在接近上下文上限时生成摘要，完整对话记录保留。"
+        label={t("settings.compact")}
+        hint={t("settings.compact_hint")}
       >
-        <Switch on={s.compactAuto} onChange={s.setCompactAuto} label="自动压缩上下文" />
+        <Switch on={s.compactAuto} onChange={s.setCompactAuto} label={t("settings.compact")} />
       </Field>
       {s.compactAuto && (
         <Field
-          label="压缩时机"
-          hint="上下文窗口的 50–95%，默认 85%。"
+          label={t("settings.compact_at")}
+          hint={t("settings.compact_at_hint")}
         >
           <div className="stepper">
-            <button type="button" aria-label="提早压缩" onClick={() => s.setCompactAt(s.compactAt - 5)} disabled={s.compactAt <= COMPACT_AT_MIN}>
+            <button type="button" aria-label={t("settings.compact_earlier")} onClick={() => s.setCompactAt(s.compactAt - 5)} disabled={s.compactAt <= COMPACT_AT_MIN}>
               <Minus size={14} />
             </button>
             <span className="num">{s.compactAt}%</span>
-            <button type="button" aria-label="推迟压缩" onClick={() => s.setCompactAt(s.compactAt + 5)} disabled={s.compactAt >= COMPACT_AT_MAX}>
+            <button type="button" aria-label={t("settings.compact_later")} onClick={() => s.setCompactAt(s.compactAt + 5)} disabled={s.compactAt >= COMPACT_AT_MAX}>
               <Plus size={14} />
             </button>
           </div>
         </Field>
       )}
       <Field
-        label="遮蔽旧工具输出"
-        hint="每轮结束后，把更早轮次的大段工具输出换成编号和结果发给模型；全文仍保留，可按编号读回。"
+        label={t("settings.mask")}
+        hint={t("settings.mask_hint")}
       >
-        <Switch on={s.maskAuto} onChange={s.setMaskAuto} label="遮蔽旧工具输出" />
+        <Switch on={s.maskAuto} onChange={s.setMaskAuto} label={t("settings.mask")} />
       </Field>
       {s.maskAuto && (
         <>
-          <Field label="原样保留轮数" hint="刚结束的一轮之外再保留几轮，0–5，默认 1。">
+          <Field label={t("settings.keep")} hint={t("settings.keep_hint")}>
             <div className="stepper">
-              <button type="button" aria-label="少保留一轮" onClick={() => s.setMaskKeep(s.maskKeep - 1)} disabled={s.maskKeep <= MASK_KEEP_MIN}>
+              <button type="button" aria-label={t("settings.keep_less")} onClick={() => s.setMaskKeep(s.maskKeep - 1)} disabled={s.maskKeep <= MASK_KEEP_MIN}>
                 <Minus size={14} />
               </button>
               <span className="num">{s.maskKeep}</span>
-              <button type="button" aria-label="多保留一轮" onClick={() => s.setMaskKeep(s.maskKeep + 1)} disabled={s.maskKeep >= MASK_KEEP_MAX}>
+              <button type="button" aria-label={t("settings.keep_more")} onClick={() => s.setMaskKeep(s.maskKeep + 1)} disabled={s.maskKeep >= MASK_KEEP_MAX}>
                 <Plus size={14} />
               </button>
             </div>
           </Field>
-          <Field label="遮蔽时机" hint="可遮内容达到上下文窗口的 5–90% 时一次遮完，默认 50%。">
+          <Field label={t("settings.mask_at")} hint={t("settings.mask_at_hint")}>
             <div className="stepper">
-              <button type="button" aria-label="提早遮蔽" onClick={() => s.setMaskAt(s.maskAt - 5)} disabled={s.maskAt <= MASK_AT_MIN}>
+              <button type="button" aria-label={t("settings.mask_earlier")} onClick={() => s.setMaskAt(s.maskAt - 5)} disabled={s.maskAt <= MASK_AT_MIN}>
                 <Minus size={14} />
               </button>
               <span className="num">{s.maskAt}%</span>
-              <button type="button" aria-label="推迟遮蔽" onClick={() => s.setMaskAt(s.maskAt + 5)} disabled={s.maskAt >= MASK_AT_MAX}>
+              <button type="button" aria-label={t("settings.mask_later")} onClick={() => s.setMaskAt(s.maskAt + 5)} disabled={s.maskAt >= MASK_AT_MAX}>
                 <Plus size={14} />
               </button>
             </div>
@@ -198,13 +206,13 @@ function SessionsPage() {
         </>
       )}
       <StepLimitSetting />
-      <Field label="同时打开的会话上限" hint="超出时自动关闭最久未用的空闲会话，内容仍保留。">
+      <Field label={t("settings.max_open")} hint={t("settings.max_open_hint")}>
         <div className="stepper">
-          <button type="button" aria-label="减少" onClick={() => s.setMaxOpen(s.maxOpen - 1)} disabled={s.maxOpen <= 1}>
+          <button type="button" aria-label={t("common.decrease")} onClick={() => s.setMaxOpen(s.maxOpen - 1)} disabled={s.maxOpen <= 1}>
             <Minus size={14} />
           </button>
           <span className="num">{s.maxOpen}</span>
-          <button type="button" aria-label="增加" onClick={() => s.setMaxOpen(s.maxOpen + 1)} disabled={s.maxOpen >= 16}>
+          <button type="button" aria-label={t("common.increase")} onClick={() => s.setMaxOpen(s.maxOpen + 1)} disabled={s.maxOpen >= 16}>
             <Plus size={14} />
           </button>
         </div>
@@ -227,7 +235,7 @@ function ProgramPath({ label, autoHint, found, path, onPath, browse, pending, re
   const commit = (value: string) => !pending && value.trim() !== path && onPath(value.trim());
   return (
     <>
-      <Field label={label} hint={auto ? autoHint : "使用你指定的文件。"}>
+      <Field label={label} hint={auto ? autoHint : t("program.custom_hint")}>
         <Seg
           value={auto ? "auto" : "custom"}
           disabled={pending}
@@ -241,12 +249,12 @@ function ProgramPath({ label, autoHint, found, path, onPath, browse, pending, re
             if (v === "auto" || found !== path) onPath(v === "auto" ? "" : found);
           }}
           options={[
-            { id: "auto", label: "自动检测" },
-            { id: "custom", label: "指定路径" },
+            { id: "auto", label: t("program.detect") },
+            { id: "custom", label: t("program.custom") },
           ]}
         />
       </Field>
-      <div className="pathbox selectable">{pending ? "（正在检测…）" : (auto ? found : path) || "（没有找到）"}</div>
+      <div className="pathbox selectable">{pending ? t("program.detecting") : (auto ? found : path) || t("program.missing")}</div>
       {!auto && (
         <div className="row-btns">
           <input
@@ -260,11 +268,11 @@ function ProgramPath({ label, autoHint, found, path, onPath, browse, pending, re
               if (e.relatedTarget !== card?.querySelector(".segc button:first-child")) commit(e.currentTarget.value);
             }}
             onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && commit(e.currentTarget.value)}
-            aria-label={`${label} 路径`}
+            aria-label={t("program.path", { label })}
           />
           {browse && (
             <button type="button" className="btn" onClick={browse}>
-              浏览…
+              {t("common.browse")}
             </button>
           )}
         </div>
@@ -290,7 +298,7 @@ function FactoryProgramPath() {
   useEffect(() => { void update(); }, []);
   return (
     <section className="pcard program-path factory-program">
-      <ProgramPath label="Factory 命令行" autoHint="自动检测：在 PATH 和 Factory 桌面版等安装位置里找 droid。" found={state.cliPath} path={state.path} pending={pending} onPath={(path) => void update(path)} redetect={() => void update(undefined, true)} />
+      <ProgramPath label={t("program.factory")} autoHint={t("program.factory_hint")} found={state.cliPath} path={state.path} pending={pending} onPath={(path) => void update(path)} redetect={() => void update(undefined, true)} />
     </section>
   );
 }
@@ -299,12 +307,12 @@ function ProgramsPage() {
   const s = useStore();
   return (
     <div className="programs">
-      <p className="page-note">WittyCode 自己的代理循环（ChatGPT Plan、API Provider）不需要任何别的程序。Devin 和 Factory CLI 都是可选连接；在这里设置它们的程序路径。</p>
+      <p className="page-note">{t("program.intro")}</p>
       <FactoryProgramPath />
       <section className="pcard program-path devin-program">
-        <ProgramPath label="Devin 命令行" autoHint="自动检测：在 PATH 和 Devin 桌面版的安装目录里找 devin。" found={s.devin.cliPath ?? ""} path={s.devinPath} onPath={s.setDevinPath} />
+        <ProgramPath label={t("program.devin")} autoHint={t("program.devin_hint")} found={s.devin.cliPath ?? ""} path={s.devinPath} onPath={s.setDevinPath} />
       </section>
-      <p className="page-note">改了路径后，已经打开的会话继续用旧进程；新开的会话才用新路径。</p>
+      <p className="page-note">{t("program.restart_hint")}</p>
     </div>
   );
 }
@@ -313,7 +321,7 @@ function ProjectsPage() {
   const s = useStore();
   return (
     <>
-      <p className="page-note">侧边栏里的项目文件夹。从列表中移除不会删除磁盘上的文件夹，也不会删除已保存的会话。</p>
+      <p className="page-note">{t("projects.intro")}</p>
       <div className="plist">
         {s.projects.map((p) => (
           <div key={p.id} className="prow">
@@ -321,41 +329,41 @@ function ProjectsPage() {
               <div className="pname">{p.name}</div>
               <div className="ppath selectable">{p.path}</div>
             </div>
-            <button type="button" className="icon-btn" aria-label={`移除 ${p.name}`} title="从列表中移除" onClick={() => s.removeProject(p.id)}>
+            <button type="button" className="icon-btn" aria-label={t("projects.remove", { name: p.name })} title={t("projects.remove_hint")} onClick={() => s.removeProject(p.id)}>
               <Trash2 size={15} />
             </button>
           </div>
         ))}
-        {s.projects.length === 0 && <div className="snote">还没有项目。</div>}
+        {s.projects.length === 0 && <div className="snote">{t("projects.empty")}</div>}
       </div>
       <div className="row-btns">
         <button type="button" className="btn" onClick={s.addProject}>
-          添加项目文件夹…
+          {t("projects.add")}
         </button>
       </div>
     </>
   );
 }
 
-const SHORTCUTS: [string, string][] = [
-  ["Enter", "发送；运行中默认排队"],
-  ["Ctrl+Enter", "运行中默认立即引导"],
-  ["Shift+Enter", "换行"],
-  ["Esc", "停止当前任务"],
-  ["Ctrl+N", "新会话"],
-  ["Ctrl+O", "添加项目文件夹"],
-  ["Ctrl+W", "关闭当前会话"],
-  ["Ctrl+L", "聚焦输入框"],
-  ["Ctrl+B", "收起 / 展开侧栏"],
-  ["Ctrl+End", "跳到最新消息"],
-  ["Ctrl+,", "设置"],
-  ["F5", "刷新会话列表"],
+const shortcuts = (): [string, string][] => [
+  ["Enter", t("shortcut.enter")],
+  ["Ctrl+Enter", t("shortcut.steer")],
+  ["Shift+Enter", t("shortcut.line")],
+  ["Esc", t("shortcut.stop")],
+  ["Ctrl+N", t("shortcut.new")],
+  ["Ctrl+O", t("shortcut.add")],
+  ["Ctrl+W", t("shortcut.close")],
+  ["Ctrl+L", t("shortcut.focus")],
+  ["Ctrl+B", t("shortcut.sidebar")],
+  ["Ctrl+End", t("shortcut.latest")],
+  ["Ctrl+,", t("common.settings")],
+  ["F5", t("shortcut.refresh")],
 ];
 
 function ShortcutsPage() {
   return (
     <div className="shortcuts">
-      {SHORTCUTS.map(([k, v]) => (
+      {shortcuts().map(([k, v]) => (
         <div key={k} className="sc">
           <kbd>{k}</kbd>
           <span>{v}</span>
@@ -379,6 +387,7 @@ function AboutLink({ text, href, action }: { text: string; href: string; action:
 
 function AboutPage() {
   const say = useStore((s) => s.say);
+  const logFolder = useStore((s) => s.logFolder);
   const contact = aboutContact(import.meta.env.VITE_WITTYCODE_CONTACT_EMAIL);
   const buildId = window.wittycode?.buildId;
   return (
@@ -387,41 +396,41 @@ function AboutPage() {
       <LogoVertical width={132} />
       <div className="about-text">
         <h3>WittyCode</h3>
-        <p className="muted-text">Windows 编程代理桌面应用。</p>
+        <p className="muted-text">{t("about.description")}</p>
         <div className="kvs">
           <div>
-            <span>版本</span>
+            <span>{t("about.version")}</span>
             <b>{`${version} ${CODENAME}`}</b>
           </div>
           {buildId && (
             <div>
-              <span>构建</span>
+              <span>{t("about.build")}</span>
               <b className="selectable">{buildId}</b>
             </div>
           )}
           <div>
-            <span>联系方式</span>
-            <AboutLink {...contact} action="打开联系方式" />
+            <span>{t("about.contact")}</span>
+            <AboutLink {...contact} action={t("about.open_contact")} />
           </div>
           <div>
-            <span>项目 GitHub</span>
-            <AboutLink text={PROJECT_GITHUB_URL} href={PROJECT_GITHUB_URL} action="打开项目 GitHub" />
+            <span>{t("about.github")}</span>
+            <AboutLink text={PROJECT_GITHUB_URL} href={PROJECT_GITHUB_URL} action={t("about.open_github")} />
           </div>
           <div>
-            <span>日志</span>
-            <b className="selectable">%APPDATA%\WittyCode\WittyCode.log</b>
+            <span>{t("about.logs")}</span>
+            <b className="selectable">{logFolder}</b>
           </div>
         </div>
         {!LIVE && (
           <div className="row-btns">
-            <button type="button" className="btn" onClick={() => say("（演示）这里会打开日志文件夹。")}>
-              打开日志文件夹
+            <button type="button" className="btn" onClick={() => say(t("about.logs_demo"))}>
+              {t("about.open_logs")}
             </button>
           </div>
         )}
       </div>
     </div>
-    <h3 className="settings-section-title">快捷键</h3>
+    <h3 className="settings-section-title">{t("about.shortcuts")}</h3>
     <ShortcutsPage />
     </>
   );
@@ -448,29 +457,30 @@ export function SettingsHost() {
   }, [page, open]);
   if (!page) return null;
   const target = page === "defaults" ? "sessions" : page === "shortcuts" ? "about" : page;
-  const current = PAGES.find((p) => p.id === target) ?? PAGES[0]!;
+  const pages = settingsPages();
+  const current = pages.find((p) => p.id === target) ?? pages[0]!;
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && open(null)}>
-      <div className="settings" role="dialog" aria-modal="true" aria-label="设置">
+      <div className="settings" role="dialog" aria-modal="true" aria-label={t("common.settings")}>
         <nav className="settings-nav">
-          <div className="settings-title">设置</div>
-          {PAGES.map((p) => (
+          <div className="settings-title">{t("common.settings")}</div>
+          {pages.map((p) => (
             <button key={p.id} type="button" className={`snav${p.id === current.id ? " on" : ""}`} aria-current={p.id === current.id} disabled={saving} onClick={() => open(p.id)}>
               {p.icon}
               {p.label}
               {p.id === "memory" && unseen > 0 && (
-                <span className="snav-badge" aria-label={`${unseen} 条新的`}>
+                <span className="snav-badge" aria-label={t("settings.new_notes", { unseen })}>
                   {unseen}
                 </span>
               )}
             </button>
           ))}
-          <div className="settings-foot">{saving ? "正在保存规则…" : <>设置自动保存<br />规则和配置需确认保存</>}</div>
+          <div className="settings-foot">{saving ? t("settings.saving") : <>{t("settings.autosave")}<br />{t("settings.confirm")}</>}</div>
         </nav>
         <section className="settings-body">
           <header>
             <h2>{current.label}</h2>
-            <button type="button" className="icon-btn" aria-label="关闭" disabled={saving} onClick={() => open(null)}>
+            <button type="button" className="icon-btn" aria-label={t("common.close")} disabled={saving} onClick={() => open(null)}>
               <X size={16} />
             </button>
           </header>

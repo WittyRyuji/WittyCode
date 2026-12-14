@@ -106,6 +106,7 @@ export interface PageCommands<AttachmentFile> {
   approvePlan: (sessionId: string, planId: string) => Promise<void>;
   /** answers: one per question (the chosen options of a multi-select one), or null when the user skips the questions */
   answerQuestion: (sessionId: string, promptId: string, answers: QuestionAnswer[] | null) => void;
+  setUiLanguage: (language: string) => void;
   setTheme: (t: LiveData["themeChoice"]) => void;
   setFontScale: (f: LiveData["fontScale"]) => void;
   setFollowUp: (f: FollowUp) => void;
