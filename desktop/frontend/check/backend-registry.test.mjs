@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readBackendRegistry } from "../build/backend-sources.mjs";
 import { backendRegistry, installBackendRegistry, memoryEngines, sourceOf } from "../src/lib/sources.ts";
-import { engineLabel, engineOfSource, runtimeEngineLabel, sourceLabel, sourceTag } from "../src/lib/models.ts";
+import { engineLabel, engineOfSource, runtimeEngineLabel, sessionSourceLabel, sourceLabel, sourceTag } from "../src/lib/models.ts";
 import { engineName } from "../src/lib/memory.ts";
 import { permissionsFor, startingLevel } from "../src/lib/vocab.ts";
 import { setLanguage } from "../src/lib/locale.ts";
@@ -39,6 +39,25 @@ test("page seed is the Python registry and keeps sources, runtimes and historica
   }
 });
 
+
+test("sidebar distinguishes missing source metadata, native engines and Fusion", () => {
+  const settings = { model: "chatgpt:unresolved" };
+  const label = (engine, fusion = false, models = []) => sessionSourceLabel({ settings, engine, fusion }, models, []);
+  for (const engine of [undefined, "chatgpt", "wittyharness", "unknown"]) assert.equal(label(engine), "未知");
+  for (const engine of ["devin", "factory", "antigravity"]) {
+    assert.equal(label(engine), engineLabel(engine));
+    assert.equal(label(engine, true), "WittyFusion");
+  }
+  const models = [{ id: settings.model, source: "chatgpt" }];
+  assert.equal(label("wittyharness", false, models), "ChatGPT Plan");
+  assert.equal(label("wittyharness", true, models), "WittyFusion");
+  setLanguage("en-US");
+  try {
+    assert.equal(label("chatgpt"), "Unknown");
+  } finally {
+    setLanguage("zh-CN");
+  }
+});
 
 test("bootstrap metadata drives a new source without another engine, label or permission list", () => {
   const original = backendRegistry();

@@ -3,7 +3,7 @@ import { Archive, ArchiveRestore, Brain, ChevronRight, ExternalLink, FolderPlus,
 import { useStore } from "../store";
 import type { Project, Session } from "../../types";
 import { MARK_TEXT } from "../lib/format";
-import { findModel, sourceLabel } from "../lib/models";
+import { sessionSourceLabel } from "../lib/models";
 import { pinnedOrder, sameSessionPartition } from "../../page/sessionOrder";
 import { formatRelative } from "../lib/time";
 import { Menu, StateDot, type Anchor, type MenuItem } from "./ui";
@@ -41,9 +41,7 @@ function SessionRow({ session, current, onMenu, dragging, projectName }: { sessi
   const models = useStore((s) => s.models);
   const providers = useStore((s) => s.providers);
   const open = !!session.mark;
-  // Fusion identifies the conversation, not its main model's source. Normal rows still say where they run, if known.
-  const source = findModel(models, session.settings.model)?.source ?? (session.engine === "devin" ? "devin" : "");
-  const from = session.fusion === true ? "WittyFusion" : source ? sourceLabel(source, providers) : "";
+  const from = sessionSourceLabel(session, models, providers);
   // Measured from this moment, not from the last tick: a row that has just arrived is never a tick behind.
   const when = session.modifiedAt ? formatRelative(session.modifiedAt, Date.now()) : session.modified;
   const sub = [projectName, open ? MARK_TEXT[session.mark!] : "", when, from].filter(Boolean).join(" · ");

@@ -537,27 +537,39 @@ def test_plan_badge_tracks_the_confirmed_model_source_not_the_session_engine(tmp
         rig = await open_rig(tmp_path, page_file=page)
         try:
             assert not await rig.exists(".plan-badge")
-            await new_conversation(rig)
+            peer = await new_conversation(rig)
             await rig.wait_text(".plan-badge", "Using ChatGPT Plan")
+            assert not rig.plan.requests
+            peer.next(say("Source recorded"), hold=False)
+            await rig.send("Check source labels")
+            await rig.wait_text(".transcript", "Source recorded")
             folder = Path(os.environ["WITTYCODE_TEST_EVIDENCE"])
             await rig.shot(".composer-wrap", folder / "confirmed-plan.png")
             model = rig.core.catalog.find("chatgpt:gpt-6.1-sol")
             assert model and model["source"] == "chatgpt"
-            for source, tag in [
-                (None, "未知"),
-                ("api:other", "API"),
-                ("api:grok-subscription", "订阅"),
-                ("unregistered", "未知"),
+            sidebar = ".srow.current .ssub"
+            await rig.wait_text(sidebar, "ChatGPT Plan")
+            for source, tag, label in [
+                (None, "未知", "未知"),
+                ("api:other", "API", "API"),
+                ("api:grok-subscription", "订阅", "Grok 订阅"),
+                ("unregistered", "未知", "未知"),
             ]:
                 models = [] if source is None else [{**model, "source": source}]
                 rig.core.emit("models", {"models": models, "defaults": rig.core.menu.defaults()})
                 await rig.wait_text(".chip-model .src-tag", tag)
+                assert (await rig.text(sidebar)).split(" · ")[-1] == label
                 assert not await rig.exists(".plan-badge, .hint .inline-link")
                 if source is None:
+                    await rig.js(
+                        "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
+                    )
+                    await rig.shot(".srow.current", folder / "unresolved-sidebar.png")
                     await rig.shot(".composer-wrap", folder / "unresolved-source.png")
             rig.core.emit("models", {"models": [model], "defaults": rig.core.menu.defaults()})
             await rig.wait_text(".plan-badge a", "Manage usage")
-            assert not rig.plan.requests
+            await rig.wait_text(sidebar, "ChatGPT Plan")
+            assert peer.prompts == ["Check source labels"]
         finally:
             await rig.finish()
 

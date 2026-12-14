@@ -46,7 +46,15 @@ export function engineOfSession(models: ModelChoice[], s: Pick<Session, "setting
   return m ? engineOfSource(m.source) : ownEngine();
 }
 
-/** `Devin` / `ChatGPT Plan` / `OpenRouter` / "": what the sidebar and the model chip add. */
+/** A native session identifies its CLI even before discovery. A shared runtime never identifies its provider. */
+export function sessionSourceLabel(session: Pick<Session, "engine" | "settings" | "fusion">, models: ModelChoice[], providers: ApiProvider[]): string {
+  if (session.fusion) return "WittyFusion";
+  const source = findModel(models, session.settings.model)?.source;
+  if (source) return sourceLabel(source, providers);
+  const engine = session.engine && runtimeEngine(session.engine);
+  return engine && engine !== ownEngine() ? runtimeEngineLabel(engine) : t("source.unknown");
+}
+
 export function sourceLabel(source: string, providers: ApiProvider[] = []): string {
   if (sourceOf(source)?.billing !== "api") return engineLabel(source);
   return providers.find((p) => `api:${p.id}` === source)?.name.replace(/[（(].*$/, "") ?? engineLabel(source);

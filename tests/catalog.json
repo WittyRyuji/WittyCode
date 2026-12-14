@@ -225,7 +225,7 @@
       ]
     },
     "P7": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
         "tests/provider/test_antigravity_cli.py",
         "tests/provider/test_antigravity_acp.py",
@@ -337,9 +337,18 @@
       ]
     },
     "U": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
+        "desktop/frontend/check/backend-registry.test.mjs",
         "tests/test_app_e2e.py::test_plan_badge_tracks_the_confirmed_model_source_not_the_session_engine",
+        "tests/test_app_fusion_e2e.py::test_devin_fusion_main_through_the_real_page",
+        "tests/test_app_e2e.py::test_a_devin_question_is_shown_once_and_names_devin_not_the_app",
+        "tests/test_app_e2e.py::test_a_chatgpt_plan_model_can_ask_a_question_mid_turn_and_goes_on_with_the_answer",
+        "tests/test_desktop_app.py::test_changing_engine_continues_the_same_conversation_with_the_text_handed_over",
+        "tests/test_handoff.py",
+        "tests/test_import_bridge.py::test_without_a_harness_conversations_are_skipped_with_a_sentence",
+        "tests/test_import_bridge.py::test_import_failure_names_the_local_archive_not_a_subscription",
+        "tests/test_chatgpt_session_header.py::test_side_failure_logs_only_the_harness_and_selected_source",
         "tests/test_app_e2e.py::test_the_conversation_can_move_to_devin_and_back",
         "tests/test_app_e2e.py::test_importing_from_another_application_previews_what_it_has_before_writing_anything",
         "tests/test_chatgpt_controller.py::test_question_captures_the_running_source_not_the_next_selection",
