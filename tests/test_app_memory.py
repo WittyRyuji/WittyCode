@@ -251,6 +251,7 @@ def notices_of(turn):
 
 
 def test_an_own_loop_message_goes_with_the_notes_that_bear_on_it_once_and_the_page_says_so(
+    desktop_language,
     tmp_path,
 ):
     async def scenario():
@@ -373,7 +374,7 @@ def test_nothing_is_added_when_nothing_bears_on_the_message_or_the_recall_is_off
     run(scenario())
 
 
-def test_a_devin_message_goes_with_the_notes_that_bear_on_it(tmp_path):
+def test_a_devin_message_goes_with_the_notes_that_bear_on_it(desktop_language, tmp_path):
     async def scenario():
         memory = launch(tmp_path)
         harness = devin_support.make_engine(tmp_path)

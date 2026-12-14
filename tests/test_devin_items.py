@@ -318,7 +318,7 @@ def test_a_prompt_is_the_typed_text_then_the_pictures_then_the_files():
         items.prompt_blocks("x", [pdf_attachment("scan.pdf", b"%PDF-1.4", parsed_text="")])
 
 
-def test_a_saved_message_gives_back_the_typed_text_and_its_attachments():
+def test_a_saved_message_gives_back_the_typed_text_and_its_attachments(desktop_language):
     picture = base64.b64encode(tiny_png()).decode()
     text, attachments, handoff = items.user_text_and_attachments(
         [

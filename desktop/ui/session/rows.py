@@ -11,6 +11,7 @@ from __future__ import annotations
 import time
 
 from core.session.title import is_default
+from desktop.localization.messages import caption
 from desktop.setting.profile import MAX_SESSION_TITLE
 from desktop.sidebar import LiveRow
 from desktop.ui.service.errors import AppError
@@ -51,6 +52,7 @@ class SessionRows:
             or tab.first_title.draft
             or self._settings.session_auto_titles.get(row)
             or tab.controller.title
+            or caption("sidebar.new")
         )
 
     def unnamed(self, tab, row):

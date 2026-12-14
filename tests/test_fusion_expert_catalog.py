@@ -327,7 +327,7 @@ def test_stable_id_rejects_paths_whitespace_and_overlong_values(tmp_path, stable
         ({"name": "bad\nname"}, "name"),
         ({"tags": tuple(f"tag{number}" for number in range(33))}, "at most 32 tags"),
         ({"markdown": "---\n---\n   "}, "must not be empty"),
-        ({"markdown": "no front matter"}, "opening front matter"),
+        ({"markdown": "no front matter"}, "identity.opening"),
     ],
 )
 def test_invalid_user_fields_are_rejected_before_storage(tmp_path, kwargs, problem):

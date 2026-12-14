@@ -44,6 +44,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from core.error.base import ui_text
 from core.provider.sources import MEMORY_AUTHOR_NAMES
 from core.memory.note_policy import normalize_title, same_subject
 from core.memory.store import (
@@ -83,8 +84,6 @@ STOP_PAIRS = frozenset(
     "这个 那个 这些 那些 这样 那样 这里 那里 一个 一些 一下 可以 我们 你们 他们 什么 怎么 如何 已经 然后 因为 所以 "
     "如果 但是 还是 就是 不是 没有 现在 自己 进行 或者 以及 而且 并且".split()
 )
-_KIND_WORDS = {"preference": "偏好", "convention": "约定", "pitfall": "坑", "fact": "事实"}
-_SCOPE_WORDS = {"global": "全局", "project": "项目"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,10 +187,10 @@ def _label(term: str) -> str:
     prefix, colon, rest = term.partition(":")
     if not colon:
         return term
-    if prefix == "kind":
-        return _KIND_WORDS.get(rest, rest)
-    if prefix == "scope":
-        return _SCOPE_WORDS.get(rest, rest)
+    if (prefix == "kind" and rest in KINDS) or (
+        prefix == "scope" and rest in ("global", "project")
+    ):
+        return ui_text(f"memory.{rest}")
     if prefix == "engine":
         return MEMORY_AUTHOR_NAMES.get(rest, rest)
     return rest

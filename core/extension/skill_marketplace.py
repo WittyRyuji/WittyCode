@@ -125,7 +125,7 @@ class SkillMarketplace:
             except (PluginError, KeyError, TypeError, OSError, ValueError) as error:
                 if cached is None:
                     raise PluginError("plugin.skill.read") from error
-                warning = "正在显示上次成功读取的技能目录。"
+                warning = "shop.stale"
         repo, folder = SOURCES[source]
         cached["items"] = [
             {
@@ -302,9 +302,7 @@ class SkillMarketplace:
             "commit": item["commit"],
             "url": item["url"],
             "description": str(meta["description"])[:2000],
-            "license": str(
-                meta.get("license") or "请查看随附许可和官方来源；不同技能的许可可能不同。"
-            ),
+            "license": str(meta.get("license") or ""),
             "licenseText": license_text,
             "files": count,
         }

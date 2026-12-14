@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Any
 
+from core.error.base import ui_text
 from core.fusion.catalog import identity
 from core.provider.sources import native_model
 from core.fusion.catalog.identity import display_name
@@ -140,7 +141,7 @@ class ExpertDirectory:
             manager.expert_overrides or manager.profile_root / "configs" / "agents"
         )
         if loaded.problems:
-            self._notice("Fusion identity configuration:\n" + "\n".join(loaded.problems))
+            self._notice(ui_text("identity.problems", problems=loaded.problems))
         return loaded
 
     async def current_profile(self, name: str) -> identity.Identity:

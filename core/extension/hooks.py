@@ -23,6 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.error.base import Caption, ui_text
 from core.provider.sources import runtime_engine
 
 log = logging.getLogger(__name__)
@@ -93,7 +94,7 @@ class Hooks:
     def prompt(self, event: PromptEvent) -> PromptContext:
         """What every hook adds to this message, joined."""
         texts: list[str] = []
-        notices: list[str] = []
+        notice = ""
         ids: set[str] = set()
         for hook in self._prompt:
             try:
@@ -101,10 +102,16 @@ class Hooks:
             except Exception:
                 log.exception("prompt hook failed")
                 continue
-            if result is None or not result.text.strip():
+            if result is None or (result.text and not result.text.strip()):
                 continue
-            texts.append(result.text)
+            if result.text:
+                texts.append(result.text)
+                ids |= result.ids
             if result.notice:
-                notices.append(result.notice)
-            ids |= result.ids
-        return PromptContext("\n".join(texts), " · ".join(notices), frozenset(ids))
+                if not notice:
+                    notice = result.notice
+                elif isinstance(notice, Caption) or isinstance(result.notice, Caption):
+                    notice = ui_text("hook.combine", left=notice, right=result.notice)
+                else:
+                    notice += " · " + result.notice
+        return PromptContext("\n".join(texts), notice, frozenset(ids))

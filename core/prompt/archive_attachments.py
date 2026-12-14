@@ -20,7 +20,7 @@ import zlib
 from pathlib import PureWindowsPath
 from typing import BinaryIO
 
-from core.error.base import WittyError
+from core.error.base import ui_text, WittyError
 from core.prompt.file_content import (
     MAX_TEXT_BYTES,
     MIB,
@@ -120,10 +120,10 @@ class TextBundle:
     def content(self) -> tuple[str, str]:
         if not self.sections:
             raise ArchiveError("attachment.archive.empty")
-        note = f"已解包 · {len(self.sections)} 个文本文件"
+        note = ui_text("attachment.unpacked", count=len(self.sections))
         text = "以下是本地解包得到的文件内容，文件名是包内路径。"
         if self.skipped:
-            note += f" · 跳过 {len(self.skipped)} 个二进制文件"
+            note = ui_text("attachment.skipped_binary", summary=note, count=len(self.skipped))
             text += "\n未附加的二进制文件：" + "、".join(self.skipped)
         text += "".join(self.sections)
         if len(text.encode("utf-8")) > MAX_TEXT_BYTES:

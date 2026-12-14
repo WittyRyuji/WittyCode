@@ -27,6 +27,7 @@ from typing import Any
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from core.error.base import ui_text
 from core.extension.skills import Skill, skills_prompt
 from core.prompt.language import rules_for
 
@@ -123,16 +124,28 @@ class AgentsContext:
         for item in self.files:
             if not item.cuts:
                 continue
-            names = "、".join(
-                f"「{cut.heading or '开头'}」{cut.kept:,}/{cut.total:,} 字" for cut in item.cuts[:4]
+            names = tuple(
+                ui_text(
+                    "instructions.section",
+                    heading=cut.heading or ui_text("instructions.opening"),
+                    kept=f"{cut.kept:,}",
+                    total=f"{cut.total:,}",
+                )
+                for cut in item.cuts[:4]
             )
-            more = f" 等 {len(item.cuts)} 节" if len(item.cuts) > 4 else ""
+            more = ui_text("instructions.more", count=len(item.cuts)) if len(item.cuts) > 4 else ""
             out.append(
-                f"{item.path} 有 {item.total:,} 字，超过给模型的上限（{AGENTS_LIMIT:,} 字），已按章节缩减，规则、命令、约定这类章节尽量保留："
-                f"{names}{more}。模型需要时会自己去读原文件。"
+                ui_text(
+                    "instructions.shortened",
+                    path=str(item.path),
+                    total=f"{item.total:,}",
+                    limit=f"{AGENTS_LIMIT:,}",
+                    names=names,
+                    more=more,
+                )
             )
         for path in self.left_out:
-            out.append(f"{path} 放不下（给模型的指令已满），这次没有带上。")
+            out.append(ui_text("instructions.omitted", path=str(path)))
         return out
 
 

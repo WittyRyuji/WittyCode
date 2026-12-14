@@ -28,8 +28,6 @@ from core.session.turn.record import Turn
 
 log = logging.getLogger(__name__)
 
-UNTITLED = "新会话"
-
 
 class SessionHandle:
     """Shared behaviour over the fields the engine's dataclass declares: ``state``, ``transcript``,
@@ -90,7 +88,10 @@ class SessionHandle:
 
     @property
     def title(self) -> str:
-        return self.transcript.title or self._stored_title() or self.saved_title or UNTITLED
+        return self._content_title() or self.manager.present("sidebar.new")
+
+    def _content_title(self) -> str:
+        return self.transcript.title or self._stored_title() or self.saved_title or ""
 
     def _stored_title(self) -> str:
         """The name a saved conversation keeps (none by default)."""

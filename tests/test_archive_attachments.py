@@ -30,7 +30,9 @@ def zip_bytes(entries):
 
 
 @pytest.mark.parametrize("from_disk", [False, True])
-def test_zip_becomes_one_named_text_attachment_with_inner_paths(tmp_path, from_disk):
+def test_zip_becomes_one_named_text_attachment_with_inner_paths(
+    desktop_language, tmp_path, from_disk
+):
     entries = [
         ("jobs/", b""),
         ("jobs/test.log", b"Pytest failed: expected 1"),

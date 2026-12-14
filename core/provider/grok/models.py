@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from core.error.base import ui_text
 from core.provider.model import ModelInfo
 from core.provider.sources import GROK_PREFIX
 
@@ -79,7 +80,7 @@ class _Model:
             efforts,
             default,
             self.window,
-            f"Grok 订阅 · {self.id}",
+            ui_text("grok.model_summary", model=self.id),
             self.images,
         )
 

@@ -324,7 +324,7 @@ def test_the_store_hands_over_the_notes_a_project_may_see_and_nothing_forgotten(
     )
 
 
-def test_the_memorys_hook_gives_the_notes_a_notice_and_their_ids(tmp_path):
+def test_the_memorys_hook_gives_the_notes_a_notice_and_their_ids(desktop_language, tmp_path):
     store = MemoryStore(tmp_path / "memory")
     proj = tmp_path / "proj"
     proj.mkdir()

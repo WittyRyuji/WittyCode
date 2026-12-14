@@ -126,7 +126,7 @@ def check_unknown_result(text: str) -> None:
 
 
 def test_a_call_that_waited_for_approval_when_the_app_died_gets_an_unknown_result_and_its_turn_shows_as_cut_off(
-    tmp_path, monkeypatch
+    desktop_language, tmp_path, monkeypatch
 ):
     monkeypatch.setattr(controller_module, "SAVE_DELAY_SECONDS", FAST_SAVE)
 
@@ -226,7 +226,7 @@ def test_a_command_that_had_already_changed_something_is_not_run_again_and_the_m
 
 
 def test_a_turn_cut_off_between_two_requests_shows_as_cut_off_and_its_valid_history_is_left_as_it_was(
-    tmp_path, monkeypatch
+    desktop_language, tmp_path, monkeypatch
 ):
     monkeypatch.setattr(controller_module, "SAVE_DELAY_SECONDS", FAST_SAVE)
 

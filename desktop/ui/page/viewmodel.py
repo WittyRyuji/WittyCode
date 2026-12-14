@@ -32,7 +32,13 @@ from core.provider.sources import SOURCE_BY_ID
 from desktop.localization.messages import current_text, message
 from desktop.ui.page.toolinfo import describe_input
 from core.tool.diffs import FileDiff
-from core.prompt.interaction import APPROVAL_OPTIONS, ActionView, OptionView, QuestionView
+from core.prompt.interaction import (
+    APPROVAL_OPTIONS,
+    ActionView,
+    ChoiceKey,
+    OptionView,
+    QuestionView,
+)
 from core.tool.description import (
     Category,
     clip,
@@ -73,7 +79,7 @@ def carry_choices(options: Sequence[CarryOption], drafts: Overage) -> dict[str, 
         rows.append(
             {
                 "id": item.id,
-                "name": item.name,
+                "name": current_text(item.name),
                 "kind": item.kind,
                 "as": option.mode,
                 "bytes": len(attachment_text(item).encode("utf-8"))
@@ -94,11 +100,11 @@ def attachment_json(item: Attachment, thumbnail: Thumbnailer | None = None) -> d
     data: dict[str, Any] = {
         "id": item.id,
         "kind": item.kind,
-        "name": item.name,
+        "name": current_text(item.name),
         "size": item.size or 0,
     }
     if item.note:
-        data["note"] = item.note
+        data["note"] = current_text(item.note)
     if item.kind == "image":
         size = image_size(
             item.data
@@ -248,7 +254,11 @@ def block_json(
             "kind": "qa",
             "id": block.id,
             "pairs": [
-                [q, message("transcript.skipped") if block.cancelled else a] for q, a in block.pairs
+                [
+                    current_text(q),
+                    message("transcript.skipped") if block.cancelled else current_text(a),
+                ]
+                for q, a in block.pairs
             ],
             "cancelled": block.cancelled,
         }
@@ -300,12 +310,18 @@ def _action_json(action: ActionView) -> dict[str, Any]:
 
 
 def _question_json(view: QuestionView) -> dict[str, Any]:
-    return {
-        "topic": view.topic,
-        "question": view.question,
-        "options": list(view.options),
+    out = {
+        "topic": current_text(view.topic),
+        "question": current_text(view.question),
+        "options": [str(option) for option in view.options],
         "multiSelect": view.multi_select,
     }
+    if any(isinstance(option, ChoiceKey) for option in view.options):
+        out["optionLabels"] = [
+            message(option.key, **option.values) if isinstance(option, ChoiceKey) else option
+            for option in view.options
+        ]
+    return out
 
 
 def _option_label(option: OptionView) -> str:

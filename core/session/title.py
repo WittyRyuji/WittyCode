@@ -15,7 +15,7 @@ import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
-from core.error.base import WittyError
+from core.error.base import Caption, WittyError
 
 FIRST_MAX_CHARS = 10
 FIRST_TIMEOUT = 30.0
@@ -42,7 +42,11 @@ def prompt(question: str, *, first: bool = False) -> str:
 
 
 def is_default(title: str) -> bool:
-    return title in ("", "新会话", "（无标题）")
+    return (isinstance(title, Caption) and title.key == "sidebar.new") or title in (
+        "",
+        "新会话",
+        "（无标题）",
+    )
 
 
 def clean(answer: str | None, *, first: bool = False) -> str | None:

@@ -99,12 +99,12 @@ export function QuestionCard({ sessionId, prompt }: { sessionId: string; prompt:
           <div className="qtext">
             {q.question} {q.multiSelect && <span className="qhint">{t("question.multiple")}</span>}
           </div>
-          {q.options.map((opt) => {
+          {q.options.map((opt, index) => {
             const on = (picked[i] ?? []).includes(opt);
             return (
               <label key={opt} className={`opt${on ? " on" : ""}`}>
                 <input type={q.multiSelect ? "checkbox" : "radio"} name={`${prompt.id}-${i}`} checked={on} onChange={() => toggle(i, opt, q.multiSelect)} />
-                <span>{opt}</span>
+                <span>{q.optionLabels?.[index] ?? opt}</span>
               </label>
             );
           })}

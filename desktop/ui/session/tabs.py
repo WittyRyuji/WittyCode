@@ -138,7 +138,7 @@ class SessionTabs:
                     folder,
                     engine,
                     row[len(ROW_PREFIXES[engine]) :],
-                    params.get("title") or (saved.title if saved else ""),
+                    saved.title if saved else params.get("title") or "",
                     active,
                     transcript=transcript,
                     predecessors=address.predecessors,

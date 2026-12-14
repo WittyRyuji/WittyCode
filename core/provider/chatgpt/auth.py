@@ -48,6 +48,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol, TypeVar
 
+from core.error.base import presenter
 from core.provider.chatgpt import jwt
 from core.harness.errors import WittyHarnessError
 from core.provider.chatgpt.errors import GPTPlanError
@@ -821,22 +822,30 @@ _STYLE = (
 
 def _page(outcome: bool | None, app_name: str) -> bytes:
     """What the browser shows at the end: signed in, not signed in, or (the outcome took too long) see the app."""
-    app = html.escape(app_name or "WittyCode")
-    if outcome is True:
-        zh_title, zh_text = "登录完成", f"可以关闭这个标签页，回到 {app}。"
-        en_title, en_text = "Signed in", f"You can close this tab and return to {app}."
-    elif outcome is False:
-        zh_title, zh_text = "登录没有完成", f"可以关闭这个标签页，回到 {app} 查看原因。"
-        en_title, en_text = (
-            "Sign-in did not complete",
-            f"You can close this tab and return to {app} to see why.",
+    app = app_name or "WittyCode"
+    key = (
+        "oauth.success"
+        if outcome is True
+        else "oauth.failure"
+        if outcome is False
+        else "oauth.pending"
+    )
+
+    render = presenter.get()
+    if render is None:
+        status = {True: "✓", False: "✗", None: "…"}[outcome]
+        return (
+            '<!doctype html><meta charset="utf-8">'
+            f"<title>OAuth {status}</title><style>{_STYLE}</style><h1>{html.escape(app)} · OAuth {status}</h1>"
+        ).encode("utf-8")
+
+    def labels(language: str) -> tuple[str, str]:
+        return html.escape(render(key, language=language)), html.escape(
+            render(key + "_hint", language=language, app=app)
         )
-    else:
-        zh_title, zh_text = "正在完成登录", f"结果请看 {app}；这个标签页可以关闭。"
-        en_title, en_text = (
-            "Finishing sign-in",
-            f"See {app} for the result. You can close this tab.",
-        )
+
+    zh_title, zh_text = labels("zh-CN")
+    en_title, en_text = labels("en-US")
     document = (
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'

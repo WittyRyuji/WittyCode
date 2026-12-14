@@ -37,6 +37,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from core.error.base import ui_text
 from core.prompt.context_envelope import strip as strip_context
 from core.importer.base import (
     LABELS,
@@ -456,7 +457,7 @@ class ClaudeSource:
             key=session_key(self.app, native),
             app=self.app,
             native_id=native,
-            title=reading.title or "Claude Code 会话",
+            title=reading.title or ui_text("import.fallback_title", source="Claude Code"),
             project=reading.cwd,
             started=reading.first or mtime(path),
             updated=reading.last or mtime(path),

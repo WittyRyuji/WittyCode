@@ -1265,7 +1265,9 @@ def test_attachments_go_as_blocks_and_pictures_are_checked_against_the_model(tmp
     run(scenario())
 
 
-def test_a_saved_picture_and_file_are_shown_as_attachments_when_the_session_is_reopened(tmp_path):
+def test_a_saved_picture_and_file_are_shown_as_attachments_when_the_session_is_reopened(
+    desktop_language, tmp_path
+):
     async def scenario():
         first = make_engine(tmp_path)
         controller = await opened(first, tmp_path)

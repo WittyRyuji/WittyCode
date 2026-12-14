@@ -28,6 +28,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from core.error.base import ui_text
 from core.prompt.attachment import is_system_reminder
 from core.prompt.context_envelope import strip as strip_context
 from core.importer.base import (
@@ -219,7 +220,7 @@ class FactorySource:
             native_id=native,
             title=first_words(reading.title)
             or (first_words(first.text) if first is not None else "")
-            or "Droid 会话",
+            or ui_text("import.fallback_title", source="Droid"),
             project=reading.cwd,
             started=reading.first or mtime(path),
             updated=max(reading.last, mtime(path)) if reading.last else mtime(path),

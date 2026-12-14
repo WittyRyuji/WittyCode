@@ -50,6 +50,7 @@ from core.session.meter.context import ContextState
 from core.session.turn.slot import ExecutionSlot
 from core.session.goal.goal import GoalCheckpoint
 from core.session.handle import SessionHandle
+from core.session.title import is_default
 from core.session.plan_mode import PlanMode
 from core.session.input.receipt import InputReceipt
 from core.session.record.saved import SavedSession
@@ -314,7 +315,9 @@ class HarnessSession(SessionHandle):
     def _snapshot(self) -> SavedSession:
         saved = self.saved
         saved.project = str(self.project)
-        saved.title = self.title if self.title != "新会话" else saved.title
+        title = self._content_title()
+        if not is_default(title):
+            saved.title = title
         saved.model, saved.reasoning, saved.autonomy = self.model, self.reasoning, self.autonomy
         saved.mode = PLAN if self.mode == PLAN else ""
         saved.modified_at = self.active_at
@@ -408,7 +411,7 @@ class HarnessSession(SessionHandle):
 
     def _stored_title(self) -> str:
         stored = self.saved.title
-        if stored and stored != "新会话":
+        if not is_default(stored):
             # (a saved conversation keeps the name it was saved under: its first message is not its title, and an
             # imported one is named after the conversation it came from)
             return stored

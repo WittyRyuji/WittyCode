@@ -146,7 +146,7 @@ def test_image_size_reads_the_header_of_every_format_models_accept(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["shot.bmp", "scan.tif"])
-def test_other_pictures_are_converted_to_png(tmp_path, name):
+def test_other_pictures_are_converted_to_png(desktop_language, tmp_path, name):
     path = picture_file(tmp_path, name, "BMP" if name.endswith("bmp") else "TIFF")
     item = loaded(path)
     assert (item.kind, item.media_type, item.note) == (IMAGE, "image/png", "已转为 PNG")
@@ -202,7 +202,7 @@ def test_a_file_without_a_known_extension_is_text_when_it_is_clean_utf8(tmp_path
     assert loaded(wide).text == "宽字符 text"
 
 
-def test_a_legacy_encoded_text_file_is_read_with_a_note(tmp_path, monkeypatch):
+def test_a_legacy_encoded_text_file_is_read_with_a_note(desktop_language, tmp_path, monkeypatch):
     import locale
 
     monkeypatch.setattr(locale, "getpreferredencoding", lambda _do_setlocale=False: "cp936")
@@ -281,7 +281,7 @@ def test_a_corrupt_picture_is_refused(tmp_path):
 # --------------------------------------------------------------------------- shrinking pictures
 
 
-def test_a_picture_with_a_side_beyond_the_model_limit_is_scaled_down(tmp_path):
+def test_a_picture_with_a_side_beyond_the_model_limit_is_scaled_down(desktop_language, tmp_path):
     path = tmp_path / "banner.png"
     Image.new("RGB", (9000, 300), "#3a7bd5").save(path)
     assert path.stat().st_size < core.MAX_IMAGE_BYTES, "small in bytes, too long in pixels"
@@ -299,7 +299,7 @@ def test_a_picture_with_a_side_beyond_the_model_limit_is_scaled_down(tmp_path):
     ids=["lower-jpeg-quality", "smaller-picture"],
 )
 def test_a_picture_above_the_size_limit_is_shrunk_until_it_fits(
-    tmp_path, monkeypatch, limit, keeps_its_size
+    desktop_language, tmp_path, monkeypatch, limit, keeps_its_size
 ):
     limit_pictures(monkeypatch, limit)
     path = tmp_path / "grainy.png"
@@ -358,7 +358,7 @@ def test_a_clipboard_picture_becomes_a_named_png():
     assert isinstance(core.load_bytes("粘贴的图片.png", b""), Rejection)
 
 
-def test_a_clipboard_picture_that_is_too_large_is_compressed(monkeypatch):
+def test_a_clipboard_picture_that_is_too_large_is_compressed(desktop_language, monkeypatch):
     limit_pictures(monkeypatch, 150_000)
     item = core.load_bytes("粘贴的图片.png", _encode_png(noise(500, 400)))
     assert isinstance(item, Attachment), item

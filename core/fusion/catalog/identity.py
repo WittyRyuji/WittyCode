@@ -14,6 +14,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
+from core.error.base import ui_text
+
 
 @dataclass(frozen=True, slots=True)
 class Identity:
@@ -85,24 +87,24 @@ def split_front_matter(text: str, *, require_name: bool = True) -> tuple[dict[st
     """
     lines = text.splitlines(keepends=True)
     if not lines or lines[0].strip() != "---":
-        raise ValueError("Expected opening front matter delimiter (---).")
+        raise ValueError(ui_text("identity.opening"))
     fields: dict[str, str] = {}
     for index, line in enumerate(lines[1:], 1):
         if line.strip() == "---":
             if require_name and not fields.get("name"):
-                raise ValueError("Front matter needs a name.")
+                raise ValueError(ui_text("identity.name"))
             return fields, "".join(lines[index + 1 :]).strip("\r\n")
         if not line.strip():
             continue
         key, separator, value = line.partition(":")
         key = key.strip()
         if not key or not separator:
-            raise ValueError("Expected key: value in front matter.")
+            raise ValueError(ui_text("identity.format"))
         if key in _FIELDS:
             if key in fields:
-                raise ValueError(f"Duplicate front matter field: {key}.")
+                raise ValueError(ui_text("identity.duplicate", field=key))
             fields[key] = value.strip()
-    raise ValueError("Expected closing front matter delimiter (---).")
+    raise ValueError(ui_text("identity.closing"))
 
 
 def _front_matter(text: str) -> tuple[dict[str, str], str]:
@@ -116,26 +118,24 @@ def _tools_field(value: str) -> frozenset[str]:
 def _identity(fields: dict[str, str], body: str, base: Identity | None = None) -> Identity:
     role = fields.get("role", base.role if base else "")
     if role != "worker" and role != "light":
-        raise ValueError("role must be worker or light.")
+        raise ValueError(ui_text("identity.role"))
     tools = base.tools if base else frozenset()
     if "tools" in fields:
         requested = _tools_field(fields["tools"])
         if not requested <= _TOOL_KINDS:
-            raise ValueError(
-                "tools must be all or a comma-separated list of read, edit and/or exec."
-            )
+            raise ValueError(ui_text("identity.tools"))
         tools = requested
     reuse = base.reuse if base else False
     if "reuse" in fields:
         flag = fields["reuse"].casefold()
         if flag not in ("true", "false"):
-            raise ValueError("reuse must be true or false.")
+            raise ValueError(ui_text("identity.reuse"))
         reuse = flag == "true" and (base is None or base.reuse)
     compact_at = base.compact_at if base else None
     if "compact_at" in fields:
         value = fields["compact_at"]
         if value and not (value.isascii() and value.isdecimal() and 1 <= int(value) <= 100):
-            raise ValueError("compact_at must be an integer from 1 to 100 or empty.")
+            raise ValueError(ui_text("identity.compact"))
         compact_at = int(value) if value else None
     return Identity(
         base.name if base else fields["name"],
@@ -209,7 +209,7 @@ def load(folder: Path | None) -> Identities:
         return _BUILTINS  # Nobody has written an identity file: the usual case, not a problem to report.
     except OSError as error:
         return Identities(
-            _BUILTINS._entries, DECOMPOSITION, (f"Cannot read identity folder: {error.strerror}.",)
+            _BUILTINS._entries, DECOMPOSITION, (ui_text("identity.folder", reason=error.strerror),)
         )
     entries = {entry.name: entry for entry in _BUILTINS._entries}
     main = DECOMPOSITION
@@ -217,11 +217,11 @@ def load(folder: Path | None) -> Identities:
     for path in paths:
         try:
             if not path.is_file():
-                raise ValueError("Not a readable identity file.")
+                raise ValueError(ui_text("identity.unreadable"))
             with path.open("rb") as stream:
                 raw = stream.read(_MAX_BYTES + 1)
             if len(raw) > _MAX_BYTES:
-                raise ValueError("Identity file exceeds 64 KiB.")
+                raise ValueError(ui_text("identity.large"))
             fields, body = _front_matter(raw.decode("utf-8-sig").replace("\r\n", "\n"))
             name = fields["name"]
             if name.casefold() == "main":
@@ -229,14 +229,14 @@ def load(folder: Path | None) -> Identities:
             else:
                 base = _BUILTINS.get(name)
                 if base is None:
-                    raise ValueError(f"Unknown identity: {name}.")
+                    raise ValueError(ui_text("identity.unknown", name=name))
                 entries[base.name] = _identity(fields, body, base)
         except OSError as error:
-            problems.append(f"{path.name}: Cannot read identity file: {error.strerror}.")
+            problems.append(ui_text("identity.file", file=path.name, reason=error.strerror))
         except UnicodeError:
-            problems.append(f"{path.name}: Identity file must be UTF-8.")
+            problems.append(ui_text("identity.encoding", file=path.name))
         except ValueError as error:
-            problems.append(f"{path.name}: {error}")
+            problems.append(ui_text("identity.problem", file=path.name, problem=error.args[0]))
     return Identities(tuple(entries.values()), main, tuple(problems))
 
 

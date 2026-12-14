@@ -19,6 +19,7 @@ from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Any
 
+from core.error.base import ui_text
 from core.provider.contracts import Stream
 from core.provider.inference import (
     CallBegun,
@@ -85,8 +86,10 @@ def render_note(result: Rating | None) -> str:
     """Format an advisory distinctly from delivery and acceptance status."""
 
     if result is None:
-        return "参考评分未生成；原回答不受影响。"
-    return f"参考评分：目标完成 {result.goal}/10，证据支持 {result.evidence}/10。{result.reason}"
+        return ui_text("rating.missing")
+    return ui_text(
+        "rating.result", goal=result.goal, evidence=result.evidence, reason=result.reason
+    )
 
 
 @dataclass(frozen=True, slots=True)

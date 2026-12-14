@@ -199,6 +199,43 @@ def test_plan_quota_failure_keeps_the_login_and_hides_the_wire_message(tmp_path,
     run(scenario())
 
 
+def test_retained_output_limit_explains_the_pause_in_both_languages(tmp_path, monkeypatch):
+    from core.session.record import output
+    from tests.fake_responses import calls
+
+    monkeypatch.setattr(output, "MAX_OUTPUTS", 2)
+
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        try:
+            model = await new_conversation(rig, autonomy="full")
+            reads = []
+            for name in ("first", "second", "third"):
+                file = rig.project / f"{name}.txt"
+                file.write_text((name + " evidence\n") * 500, encoding="utf-8")
+                reads.append(("read_file", json.dumps({"file_path": file.name}), name, "f-" + name))
+            model.next(calls(reads), hold=False)
+            await rig.send("Read the three files")
+            await rig.wait_text(".block.error", "已保存 2 份输出")
+            assert "[507]" in await rig.text(".block.error")
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".block.error", Path(evidence) / "retention-zh.png")
+            await rig.press(",", modifiers=2)
+            await rig.wait_text(".settings-body h2", "外观")
+            await rig.click_text(".segc button", "English")
+            await rig.wait_text(".settings-body h2", "Appearance")
+            await rig.press("Escape")
+            await rig.wait_for(".settings", 0)
+            await rig.wait_text(".block.error", "2 retained outputs")
+            if evidence:
+                await rig.shot(".block.error", Path(evidence) / "retention-en.png")
+            assert len(model.requests) == 1
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
 def devin_prompts(harness) -> list[str]:
     prompts = (request["prompt"][0]["text"] for request in harness.requests("session/prompt"))
     return [strip_context(text) for text in prompts if not is_title_prompt(text)]

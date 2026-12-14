@@ -30,6 +30,7 @@ from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
 from pathlib import Path
 from weakref import WeakValueDictionary
+from core.error.base import ui_text
 from core.harness.command_call import clip_tokens
 from core.file_lock import transaction_lock
 from .inject import ENTRY_TOKENS
@@ -468,7 +469,7 @@ def file_lock(target: Path) -> Iterator[None]:
         else:
             if _linked(info) or not stat.S_ISREG(info.st_mode):
                 raise OSError("The project map lock is not a regular file.")
-        with transaction_lock(target, busy_message="项目地图正在写入，稍后再试。"):
+        with transaction_lock(target, busy_message=ui_text("fusion.map_busy")):
             yield
 
 

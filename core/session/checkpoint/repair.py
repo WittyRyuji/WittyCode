@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
+from core.error.base import ui_text
 from core.prompt.history import CANDIDATE
 from core.session.record.saved import SavedSession, SavedTurn
 from core.harness.compact import mend_boundary
@@ -26,8 +27,8 @@ LOST = (
     "effects: first check the current state (read the files, look at what it would have changed), then decide."
 )
 """The output of a call whose result never reached the disk."""
-CUT_OFF = "WittyCode 在这一轮进行中被关闭或崩溃了，这一轮没有做完；可以回复「继续」。"
-CUT_OFF_UNKNOWN = "WittyCode 在这一轮进行中被关闭或崩溃了，这一轮没有做完：当时没有结果的 {count} 个工具调用可能执行过，也可能没有，不会自动重做；可以回复「继续」。"
+CUT_OFF = "checkpoint.interrupted"
+CUT_OFF_UNKNOWN = "checkpoint.unknown"
 
 
 def _call_id(item: Mapping[str, Any]) -> str:
@@ -149,6 +150,11 @@ def paired(session: SavedSession) -> SavedSession:
     return replace(session, items=items, turns=turns, compaction=compaction)
 
 
+def interruption_note(unknown: int, *, fusion: bool) -> str:
+    notice = ui_text(CUT_OFF_UNKNOWN, count=unknown) if unknown else ui_text(CUT_OFF)
+    return ui_text("checkpoint.fusion", notice=notice) if fusion else notice
+
+
 def recover(session: SavedSession) -> bool:
     """Make a conversation the application did not live to finish a turn of one that can go on, in place: the calls are
     paired (``_pair``), and a turn saved before it ended (``running``, or no end in a file of the earlier version) is
@@ -198,13 +204,10 @@ def recover(session: SavedSession) -> bool:
         )
         turn.status = "interrupted"
         turn.finished = max(turn.at, following.at if following is not None else session.modified_at)
-        turn.note = CUT_OFF_UNKNOWN.format(count=unknown) if unknown else CUT_OFF
+        turn.note = interruption_note(unknown, fusion=bool(turn.fusion_plan))
         if turn.fusion_plan:
             turn.fusion_outcome = "unverified"
             turn.fusion_recovery = True
-            turn.note += (
-                "\nFusion：原任务尚未验收。已保留检查点；先核对未取得结果的动作，不自动重放。"
-            )
             for item in session.items[turn.start : end]:
                 if item.get("type") == "message" and item.get("role") == "assistant":
                     item.pop(CANDIDATE, None)

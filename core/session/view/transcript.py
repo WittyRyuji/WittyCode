@@ -655,7 +655,8 @@ class Transcript:
             pairs = [(question.question, "") for question in prompt.questions]
         else:
             pairs = [
-                (question.question, answer) for question, answer in zip(prompt.questions, answers)
+                (question.question, question.display_answer(answer))
+                for question, answer in zip(prompt.questions, answers)
             ]
         self._append_block(
             turn, QABlock(id=self.new_id("b"), pairs=pairs, cancelled=answers is None)

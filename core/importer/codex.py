@@ -38,6 +38,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from core.error.base import ui_text
 from core.prompt.context_envelope import strip as strip_context
 from core.importer import zstd
 from core.importer.base import (
@@ -411,7 +412,8 @@ class CodexSource:
             native_id=native,
             title=first_words(title)
             if title
-            else (first_words(first.text) if first is not None else "") or "Codex 会话",
+            else (first_words(first.text) if first is not None else "")
+            or ui_text("import.fallback_title", source="Codex"),
             project=cwd or reading.cwd,
             started=parse_time(row.get("created_at_ms"))
             or parse_time(row.get("created_at"))

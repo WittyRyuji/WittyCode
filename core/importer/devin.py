@@ -33,6 +33,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from core.error.base import ui_text
 from core.prompt.context_envelope import strip as strip_context
 from core.importer.base import (
     LABELS,
@@ -246,7 +247,7 @@ class DevinSource:
                         native_id=str(native),
                         title=first_words(as_text(title))
                         or (first_words(first.text) if first is not None else "")
-                        or "Devin 会话",
+                        or ui_text("import.fallback_title", source="Devin"),
                         project=as_text(folder),
                         started=started,
                         updated=parse_time(active) or (messages[-1].at or started),

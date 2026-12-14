@@ -19,7 +19,7 @@ from pathlib import Path, PurePath
 
 from PIL import Image, ImageOps
 
-from core.error.base import WittyError
+from core.error.base import ui_text, WittyError
 from core.prompt.file_content import (
     MAX_TEXT_BYTES,
     MIB,
@@ -353,8 +353,6 @@ def is_system_reminder(text: str) -> bool:
     return stripped.startswith("<system-reminder>") and stripped.endswith("</system-reminder>")
 
 
-PASTED_NAME = "粘贴的图片"
-COMPRESSED = "已压缩"
 TRUNCATED = "\n[…已截断]"
 MAX_SIDE = 2048
 PIXEL_LIMIT = 8000
@@ -451,7 +449,9 @@ def _picture(name: str, where: str, data: bytes, media_type: str) -> Attachment 
             name, WittyError("attachment.image_size", params={"limit": ceiling}), where
         )
     payload, fitted_type, compressed = fitted
-    note = COMPRESSED if media_type or compressed else "已转为 PNG"
+    note = ui_text(
+        "attachment.compressed" if media_type or compressed else "attachment.converted_png"
+    )
     return image_attachment(name, payload, fitted_type, note=note, path=where)
 
 
@@ -544,7 +544,9 @@ def _classify(
     if len(head) != size:
         raise OSError("attachment size changed while reading")
     content, encoding = text
-    note = "" if encoding in ("UTF-8", "UTF-16") else f"按 {encoding} 读取"
+    note = (
+        "" if encoding in ("UTF-8", "UTF-16") else ui_text("attachment.decoded", encoding=encoding)
+    )
     return text_attachment(name, content, note=note, path=where)
 
 
@@ -581,7 +583,7 @@ def load_path(path: str | Path) -> Attachment | Rejection:
 def load_bytes(name: str, data: bytes) -> Attachment | Rejection:
     """Prepare uploaded bytes with no implied filesystem path."""
 
-    name = name.strip() or PASTED_NAME
+    name = name.strip() or ui_text("attachment.pasted_image")
     size = len(data)
     if size == 0:
         return Rejection(name, WittyError("attachment.empty"))

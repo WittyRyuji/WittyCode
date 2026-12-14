@@ -64,6 +64,17 @@ def _fusion_gates_off(request, monkeypatch):
 
 
 @pytest.fixture
+def desktop_language():
+    """Use the same display binding as a desktop service for tests that assert rendered notices."""
+    from desktop.localization.messages import using_language
+    from desktop.setting.profile import AppSettings
+
+    profile = AppSettings()
+    with using_language(profile):
+        yield profile
+
+
+@pytest.fixture
 def mp3_frame():
     # One silent MPEG-1 Layer III frame, 128 kbit/s at 44.1 kHz.
     return b"\xff\xfb\x90\x00" + b"\x00" * 413

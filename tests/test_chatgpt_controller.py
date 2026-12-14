@@ -117,7 +117,9 @@ def test_question_captures_the_running_source_not_the_next_selection(tmp_path, r
 
 
 @pytest.mark.parametrize("approved", [False, True])
-def test_advisory_rating_never_blocks_or_replaces_the_finished_answer(tmp_path, approved):
+def test_advisory_rating_never_blocks_or_replaces_the_finished_answer(
+    desktop_language, tmp_path, approved
+):
     """Exercise both ordinary rating triggers and finish a later turn while the rating waits."""
 
     async def scenario():
@@ -207,10 +209,14 @@ def test_the_account_view_names_the_account_and_marks_the_active_one(tmp_path):
 
 
 def test_a_message_gets_an_answer_and_the_conversation_is_saved(tmp_path):
+    from core.error.base import message_key
+
     async def go() -> None:
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(say("Hello there!", used=usage(200, 40, cached=50)))
             engine, controller = await opened(tmp_path, fake)
+            engine.present = message_key
+            assert controller.title == "sidebar.new"
             assert controller.state is SessionState.READY and controller.model == "gpt-6.1-sol"
             assert controller.send_prompt("Say hello")
             assert controller.state is SessionState.RUNNING
@@ -707,7 +713,9 @@ def user_text(request: dict[str, Any], index: int = -1) -> str:
     return messages[index]["content"][0]["text"]
 
 
-def test_a_message_goes_with_the_notes_that_bear_on_it_once_and_the_page_says_so(tmp_path):
+def test_a_message_goes_with_the_notes_that_bear_on_it_once_and_the_page_says_so(
+    desktop_language, tmp_path
+):
     async def go() -> None:
         memory = MemoryLaunch(tmp_path / "memory")
         folder = project(tmp_path)
@@ -835,7 +843,9 @@ def test_a_turn_that_runs_out_of_steps_says_so(tmp_path):
     run(go())
 
 
-def test_an_instruction_file_that_is_too_long_is_cut_by_section_and_the_page_says_so_once(tmp_path):
+def test_an_instruction_file_that_is_too_long_is_cut_by_section_and_the_page_says_so_once(
+    desktop_language, tmp_path
+):
     async def go() -> None:
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(say("one"), say("two"))

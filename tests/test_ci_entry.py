@@ -56,12 +56,16 @@ def test_check_list_checks_and_builds_apart_and_checks_both_real_pages():
     built = {p.name for p in (ROOT / "desktop/frontend/build").iterdir()}
     assert not any(name.startswith("check") or ".test." in name for name in built)
     assert not (ROOT / "desktop/frontend/scripts").exists()
-    assert frontend[3:6] == [
+    assert frontend[3] == (".", ["python", "scripts/check_localization.py"])
+    unit = (ROOT / "desktop/frontend/check/unit.mjs").read_text(encoding="utf-8")
+    assert 'from "./check-localization.mjs"' in unit
+    assert 'import "./chat-paths.test.mjs"' in unit
+    assert frontend[4:7] == [
         ("desktop/ui", ["npm", "ci"]),
         ("desktop/ui", ["node", "node_modules/electron/install.js"]),
         ("desktop/ui", ["npm", "run", "build"]),
     ]
-    assert [args[-1] for _, args in frontend[6:]] == [
+    assert [args[-1] for _, args in frontend[7:]] == [
         "desktop/ui/build/tests/errorLog.test.js",
         "check/check-page-readiness.mjs",
         "check/check.mjs",
@@ -92,7 +96,8 @@ def test_local_windows_entry_builds_and_runs_every_module_excluded_by_ci():
         ("desktop/frontend", ["npm", "ci"]),
         ("desktop/frontend", ["npm", "run", "build:app"]),
     ]
-    assert rows[2:5] == commands("frontend", "python")[3:6]
+    host = [step for step in commands("frontend", "python") if step[0] == "desktop/ui"]
+    assert rows[2:5] == host
     selected = set(rows[-1][1][3:-3])
     explicit = {
         arg.split("=", 1)[1]

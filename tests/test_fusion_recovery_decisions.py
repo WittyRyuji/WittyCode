@@ -105,13 +105,13 @@ def test_stale_or_reserved_prerequisites_cannot_signal_recovery():
     plan, changed = {"activated": True, "cases": {"demo": case}}, []
     controls = decisions(plan, changed)
     assert not controls.questions() and not changed
-    assert not controls.answer_question("question", ["已完成必要操作"])
+    assert not controls.answer_question("question", ["recovery.done"])
     request["revision"] = 2
     case["reserved"] = 4
-    assert not controls.answer_question("question", ["已完成必要操作"])
+    assert not controls.answer_question("question", ["recovery.done"])
     del case["reserved"]
     assert len(controls.questions()) == 1 and not changed
-    assert controls.answer_question("question", ["无法提供，改用其他方案"])
+    assert controls.answer_question("question", ["recovery.other"])
     assert case["resumeSignal"] == {
         "id": "question",
         "approved": False,

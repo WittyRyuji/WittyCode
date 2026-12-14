@@ -61,7 +61,9 @@ def test_factory_handle_does_not_settle_on_submission_receipt(tmp_path) -> None:
     asyncio.run(scenario())
 
 
-def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) -> None:
+def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(
+    desktop_language, tmp_path
+) -> None:
     """Run through the actual ACP client with a tool-free local synthetic peer."""
 
     async def scenario() -> None:
@@ -90,7 +92,9 @@ def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) ->
     asyncio.run(scenario())
 
 
-def test_factory_rating_uses_a_separate_acp_process_with_no_tools(tmp_path, monkeypatch):
+def test_factory_rating_uses_a_separate_acp_process_with_no_tools(
+    desktop_language, tmp_path, monkeypatch
+):
     from functools import partial
     from types import SimpleNamespace
     from core.harness.native_summary import native_advisory
@@ -246,6 +250,7 @@ def test_v2_guarded_summary_keeps_only_the_latest_native_snapshots(tmp_path):
 @pytest.mark.parametrize("backend", ["devin", "factory"])
 @pytest.mark.parametrize("approved", [False, True])
 def test_native_rating_runs_after_delivery_without_occupying_the_live_session(
+    desktop_language,
     tmp_path,
     monkeypatch,
     backend: str,

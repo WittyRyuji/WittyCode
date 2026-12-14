@@ -314,9 +314,21 @@
       ]
     },
     "LZ": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
         "tests/test_localization_catalogs.py",
+        "scripts/check_localization.py",
+        "desktop/frontend/check/check-localization.mjs",
+        "desktop/frontend/check/unit.mjs",
+        "desktop/frontend/check/chat-paths.test.mjs",
+        "tests/test_ci_entry.py::test_check_list_checks_and_builds_apart_and_checks_both_real_pages",
+        "tests/test_team_turn_boundary.py::test_unnamed_resume_choices_relabel_without_changing_the_selected_task",
+        "tests/test_app_session_titles.py::test_untitled_sidebar_text_is_not_a_saved_name",
+        "tests/test_chatgpt_controller.py::test_a_message_gets_an_answer_and_the_conversation_is_saved",
+        "tests/test_harness_outputs.py::test_retention_reports_the_specific_cause_without_replaying_or_exposing_output",
+        "tests/test_app_e2e.py::test_retained_output_limit_explains_the_pause_in_both_languages",
+        "tests/test_harness_store.py::test_interrupted_call_count_survives_headless_recovery_and_language_change",
+        "tests/test_chatgpt_oauth.py::test_the_browser_never_displays_unrendered_keys_or_html_from_the_application_name",
         "tests/test_app_e2e.py::test_an_approval_is_answered_from_the_card",
         "tests/test_viewmodel.py::test_factory_and_session_approval_scopes_do_not_share_a_caption",
         "tests/test_toolinfo.py::test_render_existing_tool_and_time_facts_in_the_current_language",
@@ -548,6 +560,9 @@
       "script"
     ],
     "scripts/check_ci.py": [
+      "script"
+    ],
+    "scripts/check_localization.py": [
       "script"
     ],
     "scripts/check_module_contracts.py": [
@@ -1046,6 +1061,7 @@
       "test_models_hidden_in_the_settings_leave_the_conversations_model_menu",
       "test_plan_badge_tracks_the_confirmed_model_source_not_the_session_engine",
       "test_plan_quota_failure_keeps_the_login_and_hides_the_wire_message",
+      "test_retained_output_limit_explains_the_pause_in_both_languages",
       "test_sidebar_clicks_keep_order_but_messages_and_answers_promote_the_session",
       "test_the_app_menu_and_shortcuts",
       "test_the_chatgpt_plan_card_shows_the_account_and_its_switch_takes_the_models_out_of_the_menu",
@@ -1349,7 +1365,8 @@
       "test_invalid_titles_are_not_replaced_with_the_first_sentence",
       "test_slow_title_blocks_the_first_turn_and_manual_rename_cannot_bypass_it",
       "test_stopping_first_title_does_not_start_the_turn",
-      "test_title_received_after_binding_change_is_not_published_or_retried"
+      "test_title_received_after_binding_change_is_not_published_or_retried",
+      "test_untitled_sidebar_text_is_not_a_saved_name"
     ],
     "tests/test_app_settings_e2e.py": [
       "test_notification_controls_are_last_show_paths_and_select_reset_preview_and_mute",
@@ -1833,6 +1850,7 @@
       "test_revoking_retries_network_failures_and_server_errors",
       "test_signing_in_works_on_the_qt_event_loop",
       "test_the_authorization_url_of_a_registration_and_of_a_re_authorization",
+      "test_the_browser_never_displays_unrendered_keys_or_html_from_the_application_name",
       "test_the_default_endpoints_are_openais",
       "test_the_fake_server_describes_itself_like_openai",
       "test_unreadable_signing_keys_or_token_answers_fail_the_sign_in",
@@ -3435,6 +3453,7 @@
       "test_reopening_shares_repeated_output_but_checks_it_again_next_time",
       "test_retention_failure_does_not_repeat_a_completed_write",
       "test_retention_failure_keeps_the_live_result_but_stops_requests",
+      "test_retention_reports_the_specific_cause_without_replaying_or_exposing_output",
       "test_shell_retention_keeps_the_middle_before_model_clipping",
       "test_summary_reads_middle_evidence_and_every_request_fits",
       "test_symlinks_cannot_read_other_sessions"
@@ -3742,6 +3761,7 @@
       "test_diffs_survive_the_round_trip",
       "test_fusion_resume_metadata_is_optional_and_round_trips",
       "test_hostile_ids_are_refused_so_a_file_cannot_land_outside_the_folder",
+      "test_interrupted_call_count_survives_headless_recovery_and_language_change",
       "test_legacy_index_recovers_active_fusion_without_reading_histories_on_later_listings",
       "test_pairing_moves_the_turns_and_the_place_the_summary_stops_with_their_items",
       "test_recover_drops_an_output_without_its_call_and_moves_the_turns_back",
@@ -4289,7 +4309,11 @@
       "test_comments_blank_lines_and_json_escapes_are_read",
       "test_invalid_entries_are_refused",
       "test_language_choice_and_missing_entries_fall_back",
+      "test_malformed_identity_file_notices_keep_paths_and_localize_each_problem",
+      "test_python_scan_catches_display_literals_missing_keys_and_arguments_but_not_model_text",
+      "test_question_language_does_not_change_the_answer_or_rewrite_supplier_choices",
       "test_service_language_is_live_for_running_tasks_and_isolated_between_profiles",
+      "test_session_notices_keep_facts_without_a_desktop_and_rerender_nested_arguments",
       "test_shipped_catalogs_have_the_same_keys_and_arguments",
       "test_the_same_business_error_reads_in_both_languages_with_its_arguments"
     ],
@@ -5107,7 +5131,8 @@
     "tests/test_team_turn_boundary.py": [
       "test_parallel_declaration_spends_once_and_cannot_publish_into_another_turn",
       "test_revoking_a_scheduled_resume_does_not_service_the_replacement_batch",
-      "test_title_reservation_takes_one_attempt_and_rejects_a_changed_turn_or_source"
+      "test_title_reservation_takes_one_attempt_and_rejects_a_changed_turn_or_source",
+      "test_unnamed_resume_choices_relabel_without_changing_the_selected_task"
     ],
     "tests/test_timefmt.py": [
       "test_future_times_are_clamped_to_now",

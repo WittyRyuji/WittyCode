@@ -6,6 +6,9 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
+- 2026-12-14（架构完成计划，**整表未完成**）：接续 4dc32af9，本批补齐 LZ.02／03／05／06。界面切换语言保留提问选项值，未命名会话不把占位文字写入存档。工具结束后完整输出保存失败，分开提示单次大小、份数、总量、校验、访问、磁盘与其他存储错误；不重放工具、不删旧证据。见[中英文切换回归](../outputs/test-runs/wittycode-test-5ut415fk/result.json)、[干净前端](../outputs/test-runs/wittycode-test-r59tae86/result.json)、[非窗口](../outputs/test-runs/wittycode-test-wdq_62bu/result.json)和[隔离安装](../outputs/test-runs/wittycode-test-3f1cvnbc/layout.json)。分批覆盖 6177 项通过、7 项平台跳过、1 项 Pillow 警告；安装检查使用提交前工作树，并非 §9 最终候选。合跑 raycb7wy 超时，清理记录 pending；另一次 Node 组合检查超时未回传运行号，清理未确认。未跨运行处理。
+  **下一步**：按 `outputs/architecture-checklist/architecture-completion-checklist-<短提交号>.xlsx` 继续 P6 实际协议、P8 的 agy 引导声明、P10 官方 OAuth 订阅自有循环，补齐用例和提交记录。真实模型本批 0；继续前核对原累计总账，未结请求先停。最终验收用同一个安装候选，整表完成后对照第八版原文。
+
 - 2026-12-13（架构完成计划，**整表未完成**）：本批更新 Fusion 指南与交接。此前 [9d9d1880 的 Excel](../outputs/architecture-checklist/architecture-completion-checklist-9d9d1880.xlsx) 为 330／355、336／339、0／64；续作以本批及后续提交对应的 `outputs/architecture-checklist/architecture-completion-checklist-<短提交号>.xlsx` 第二列为准。工单库已到**第 4 版**（`core/fusion/task/job_schema.py`），不是第 2 版。专家身份随工单冻结；权限跟随 Main，越界写只记录；单轮预算停下后收尾，Main 读正式结果再复估续派。已迁移六来源断连、领域错误与桌面错误详情，旧引擎值只在兼容读写处转换。此前 [全仓回归](../outputs/test-runs/wittycode-test-a_dc5jy1/result.json) 6140 通过、7 跳过；本批 [Fusion／切换／审批回归](../outputs/test-runs/wittycode-test-goh5bn9x/result.json) 1052 通过、1 项符号链接权限跳过。离线验证不代替安装或登录后的实测。
   **下一步**：按工作簿继续核对显示来源、本地化与错误边界、迁移路径及测试目录；完成 Grok 官方订阅授权和传输、Factory 实际协议与安装版窗口核对。当前 agy 未声明引导，不要拿假进程的能力声明勾选生产项。真实评测沿用原累计总账，存在未结请求先停。同一候选重跑验收，完成全表后再交叉对照原计划。勿把旧记录里的路径围栏、加额审批或旧工具名用作现行流程。
 

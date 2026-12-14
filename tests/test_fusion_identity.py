@@ -92,7 +92,8 @@ def test_valid_compact_points_and_empty_tools(tmp_path, value, expected):
         ("---\nname: Mystery\n---\nBody", "Unknown identity"),
     ],
 )
-def test_bad_override_is_reported_and_builtin_is_kept(tmp_path, content, problem):
+def test_bad_override_is_reported_and_builtin_is_kept(tmp_path, content, problem, desktop_language):
+    desktop_language.ui_language = "en-US"
     (tmp_path / "custom.md").write_text(content, encoding="utf-8")
     identities = load(tmp_path)
     assert identities.get("Coder") == load(None).get("Coder")
@@ -100,7 +101,10 @@ def test_bad_override_is_reported_and_builtin_is_kept(tmp_path, content, problem
     assert "custom.md" in identities.problems[0] and problem in identities.problems[0]
 
 
-def test_unreadable_broken_and_oversized_files_do_not_block_good_overrides(tmp_path, monkeypatch):
+def test_unreadable_broken_and_oversized_files_do_not_block_good_overrides(
+    tmp_path, monkeypatch, desktop_language
+):
+    desktop_language.ui_language = "en-US"
     folder = tmp_path / "agents"
     folder.mkdir()
     prefix = b"---\nname: Coder\n---\n"
@@ -125,7 +129,10 @@ def test_unreadable_broken_and_oversized_files_do_not_block_good_overrides(tmp_p
     assert "unreadable.md" in identities.problems[2] and "Cannot read" in identities.problems[2]
 
 
-def test_missing_folder_is_the_usual_case_and_an_unreadable_one_is_a_problem(tmp_path):
+def test_missing_folder_is_the_usual_case_and_an_unreadable_one_is_a_problem(
+    tmp_path, desktop_language
+):
+    desktop_language.ui_language = "en-US"
     identities = load(tmp_path / "missing")
     assert identities.names == load(None).names
     assert identities.main == DECOMPOSITION

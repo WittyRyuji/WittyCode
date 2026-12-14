@@ -70,6 +70,7 @@ def commands(
             ("desktop/frontend", ["npm", "run", "check"]),
             ("desktop/frontend", ["npm", "run", "build:app"]),
         ]
+        rows.append((".", [python, "scripts/check_localization.py"]))
         rows += host
         rows += [
             ("desktop/frontend", ["node", "check/" + name])

@@ -234,7 +234,23 @@ def test_a_sign_in_checks_what_it_is_given(auth):
 # ---------------------------------------------------------------------------------------------- signing in
 
 
-def test_a_first_registration_gives_the_verified_account(auth, tmp_path):
+@pytest.mark.parametrize("outcome, status", [(True, "✓"), (False, "✗"), (None, "…")])
+def test_the_browser_never_displays_unrendered_keys_or_html_from_the_application_name(
+    outcome, status
+):
+    from core.provider.chatgpt.auth import _page
+    from desktop.localization.messages import using_language
+    from desktop.setting.profile import AppSettings
+
+    plain = _page(outcome, "<app>").decode()
+    assert "&lt;app&gt;" in plain and status in plain and "oauth." not in plain
+    with using_language(AppSettings(ui_language="en-US")):
+        page = _page(outcome, "<app>").decode()
+        assert page.count("&lt;app&gt;") == 2 and "oauth." not in page
+        assert "<app>" not in page and 'lang="en"' in page and 'lang="zh-CN"' in page
+
+
+def test_a_first_registration_gives_the_verified_account(desktop_language, auth, tmp_path):
     store = AccountStore(tmp_path)
     browser = FakeBrowser(auth)
     sign_in = attempt(auth, browser, store=store)
@@ -358,7 +374,9 @@ def without(name: str):
         "twice",
     ],
 )
-def test_a_wrong_callback_ends_the_attempt_without_an_exchange(auth, tmp_path, answer, code, text):
+def test_a_wrong_callback_ends_the_attempt_without_an_exchange(
+    desktop_language, auth, tmp_path, answer, code, text
+):
     store = AccountStore(tmp_path)
     browser = FakeBrowser(auth, answer=answer)
     error = refused(attempt(auth, browser, store=store))
@@ -434,7 +452,9 @@ BAD_ID_TOKENS = [
     [(make, text) for _, make, text in BAD_ID_TOKENS],
     ids=[name for name, _, _ in BAD_ID_TOKENS],
 )
-def test_an_id_token_that_does_not_hold_fails_the_sign_in(auth, tmp_path, make, text):
+def test_an_id_token_that_does_not_hold_fails_the_sign_in(
+    desktop_language, auth, tmp_path, make, text
+):
     auth.mint_id_token = make(auth)
     store = AccountStore(tmp_path)
     browser = FakeBrowser(auth)
@@ -579,7 +599,9 @@ def test_a_browser_that_cannot_be_opened_fails_the_attempt(auth):
     )
 
 
-def test_a_failed_code_exchange_keeps_the_issued_client_id_for_the_retry(auth, tmp_path):
+def test_a_failed_code_exchange_keeps_the_issued_client_id_for_the_retry(
+    desktop_language, auth, tmp_path
+):
     store = AccountStore(tmp_path)
     auth.fail_next(
         "token", 400, {"error": "invalid_grant", "error_description": "the code expired"}

@@ -13,7 +13,6 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from desktop.localization.messages import message
 from core.provider.sources import runtime_engine
 from core.session.binding.identity import SavedAddress, row_id
 from core.session.state import SessionState
@@ -88,7 +87,7 @@ class BrowseSession:
             }
             self.context = ContextState(used=meta["context_used"] or None, model=meta["model"])
         self.disk = disk
-        self.title = meta.get("title") or self.title or message("sidebar.new")
+        self.title = meta.get("title") or self.title
         return shown, ledger
 
     async def close(self):

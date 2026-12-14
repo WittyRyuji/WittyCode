@@ -249,7 +249,7 @@ def test_it_is_ready_from_min_labels_verdicts(tmp_path):
 # ----------------------------------------------------------------------------- why
 
 
-def test_the_reasons_are_words_the_user_reads(tmp_path):
+def test_the_reasons_are_words_the_user_reads(desktop_language, tmp_path):
     learner = taught(tmp_path)
     reasons = learner.explain(note("提交信息要用中文", "提交信息用中文写。"))
     assert reasons[:2] == ["提交信息用中文写", "约定"] and len(reasons) == 3
@@ -267,7 +267,7 @@ def test_the_reasons_are_words_the_user_reads(tmp_path):
     )
 
 
-def test_kind_scope_and_engine_read_as_words(tmp_path):
+def test_kind_scope_and_engine_read_as_words(desktop_language, tmp_path):
     learner = Learner(tmp_path)
     for n in range(3):
         learner.learn(

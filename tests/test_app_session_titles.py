@@ -18,7 +18,38 @@ from core.session.title import clean
 from tests.app_support import ready_core
 from tests.fake_responses import say
 from tests.fakes import until
-from tests.test_desktop_app import idle, new_session, talk
+from tests.test_desktop_app import idle, new_session, saved, talk
+
+
+def test_untitled_sidebar_text_is_not_a_saved_name(tmp_path, desktop_language):
+    async def scenario():
+        core, _, events, _, _ = await ready_core(tmp_path, projects=False)
+        try:
+            desktop_language.ui_language = "en-US"
+            project, side = await saved(core, events, tmp_path, ("empty", "", 5))
+            row = side["sessions"]["cg:empty"]
+            assert row["title"] == "(Untitled)"
+            opened = await core.call(
+                "session.openSaved",
+                {"id": row["id"], "projectId": str(project), "title": row["title"]},
+            )
+            tab = core.sessions[opened["id"]]
+            assert not tab.controller.title
+            assert core.views.metadata(tab)["title"] == "New conversation"
+            desktop_language.ui_language = "zh-CN"
+            assert core.views.metadata(tab)["title"] == "新会话"
+            await core.tabs.activate(tab)
+            assert not tab.controller._snapshot().title
+            assert not core.views.snapshot(tab)[1]["title"]
+            await core.call("session.rename", {"id": tab.cid, "title": "New conversation"})
+            desktop_language.ui_language = "en-US"
+            assert core.views.snapshot(tab)[1]["title"] == "New conversation"
+            desktop_language.ui_language = "zh-CN"
+            assert core.views.metadata(tab)["title"] == "New conversation"
+        finally:
+            await core.shutdown()
+
+    asyncio.run(scenario())
 
 
 def test_title_received_after_binding_change_is_not_published_or_retried():

@@ -21,6 +21,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from core.error.base import WittyError
 from core.prompt.estimate import estimate_text
 from core.tool.registry import ToolError
 
@@ -58,6 +59,10 @@ def hint(reference: str) -> str:
     return f'[Full tool output retained as {reference}; use read_output(reference="{reference}", offset=1, limit=2000) to read consecutive characters.]'
 
 
+class OutputLimitError(WittyError, OSError):
+    """An output cannot fit the store, independent of the disk's available space."""
+
+
 class OutputStore:
     def __init__(self, root: Path):
         self.root = root
@@ -89,8 +94,8 @@ class OutputStore:
     def put(self, text: str) -> str:
         data = text.encode("utf-8")
         if len(data) > MAX_OUTPUT_BYTES:
-            raise OSError(
-                "Tool output exceeds the 16 MiB retention limit; narrow the command or query before continuing."
+            raise OutputLimitError(
+                "harness.output.size", params={"limit": f"{MAX_OUTPUT_BYTES / 1024**2:g}"}
             )
         reference = "o-" + hashlib.sha256(data).hexdigest()
         with self._lock:
@@ -103,12 +108,11 @@ class OutputStore:
                 self.read(reference)
                 return reference
             files = list(self.root.glob("*.txt"))
-            if (
-                len(files) >= MAX_OUTPUTS
-                or sum(p.stat().st_size for p in files) + len(data) > MAX_SESSION_BYTES
-            ):
-                raise OSError(
-                    "This session's retained output quota is full; existing evidence has not been deleted."
+            if len(files) >= MAX_OUTPUTS:
+                raise OutputLimitError("harness.output.count", params={"limit": MAX_OUTPUTS})
+            if sum(p.stat().st_size for p in files) + len(data) > MAX_SESSION_BYTES:
+                raise OutputLimitError(
+                    "harness.output.quota", params={"limit": f"{MAX_SESSION_BYTES / 1024**2:g}"}
                 )
             fd, temp = tempfile.mkstemp(dir=self.root, suffix=".tmp")
             try:

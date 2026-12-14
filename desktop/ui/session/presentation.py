@@ -15,6 +15,7 @@ from functools import partial
 from typing import Any
 from weakref import WeakKeyDictionary
 
+from core.error.base import Caption
 from core.prompt.attachment import Attachment, Thumbnail
 from core.provider.sources import split_speed_model
 from core.session.goal.goal import mark_of
@@ -526,11 +527,12 @@ class SessionPresentation:
                 if conv.selection.target is not None
                 else self.catalog.binding_settings(conv)
             )
+        title = meta["title"]
         return row_id(conv.engine, native), {
             "engine": conv.engine,
             "native": native,
             "project": conv.project,
-            "title": self._title(conv),
+            "title": "" if isinstance(title, Caption) and title.key == "sidebar.new" else title,
             "activeAt": controller.active_at,
             "turns": listed,
             "meta": {

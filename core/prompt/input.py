@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import PureWindowsPath
 from typing import Any
 
-from core.error.base import WittyError
+from core.error.base import ui_text, WittyError
 
 from core.prompt.attachment import (
     IMAGE,
@@ -102,7 +102,7 @@ def attachment_block(name: str, media_type: str, body: str) -> str:
 
 
 def _picture(url: str, number: int) -> Attachment:
-    name = f"图片 {number}"
+    name = ui_text("attachment.numbered_image", number=number)
     if url.startswith("data:") and ";base64," in url:
         head, _, payload = url.partition(";base64,")
         try:
@@ -135,7 +135,7 @@ def user_message_parts(
                 attachments.append(
                     Attachment(
                         kind=PDF if media_type == "application/pdf" else TEXT,
-                        name=head.group(1) or "文档",
+                        name=head.group(1) or ui_text("attachment.document"),
                         media_type=media_type,
                     )
                 )
@@ -148,7 +148,11 @@ def user_message_parts(
             pictures += 1
             path = _text(part.get("path"))
             attachments.append(
-                Attachment(kind=IMAGE, name=_name(path) or f"图片 {pictures}", path=path)
+                Attachment(
+                    kind=IMAGE,
+                    name=_name(path) or ui_text("attachment.numbered_image", number=pictures),
+                    path=path,
+                )
             )
     typed, handoff = split_handoff("\n".join(texts))
     return typed, attachments, handoff

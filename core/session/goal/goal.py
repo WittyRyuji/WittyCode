@@ -28,6 +28,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
+from core.error.base import ui_text
 from core.session.input.messages import DeliveryRejected, DeliveryUncertain
 from core.session.turn.record import PromptStatus, ToolStatus, TurnStatus
 
@@ -201,14 +202,14 @@ def step(goal: Goal, facts: Round) -> Step:
     goal.retries = 0
     mark, rest = mark_of(facts.answer)
     if facts.refused:
-        return _hold(
-            goal, "permission", "目标先停下了：本轮请求的权限被拒绝或没有答复，需要你决定后再继续。"
-        )
+        return _hold(goal, "permission", ui_text("goal.permission"))
     if mark == "done" and not facts.unresolved:
         goal.status, goal.reason = ACCEPTED, "done"
-        return Step(notice=f"目标已验收（用了 {goal.rounds} 轮）。", finished=True)
+        return Step(notice=ui_text("goal.accepted", rounds=goal.rounds), finished=True)
     if mark == "blocked":
-        return _hold(goal, "blocked", "目标先停下了，模型需要你：" + (rest or "见上一条回复。"))
+        return _hold(
+            goal, "blocked", ui_text("goal.blocked", detail=rest or ui_text("goal.previous_reply"))
+        )
     goal.idle = 0 if facts.worked else goal.idle + 1
     goal.stale = goal.stale + 1 if facts.progress and facts.progress == goal.progress else 0
     goal.progress = facts.progress
@@ -216,25 +217,25 @@ def step(goal: Goal, facts: Round) -> Step:
         return _hold(
             goal,
             "idle",
-            f"模型连续 {IDLE} 轮没有动手，也没有说目标完成，目标先停在这里。可以回复它，或重新发 /goal。",
+            ui_text("goal.idle", rounds=IDLE),
         )
     if goal.stale >= STALE:
         return _hold(
             goal,
             "no_progress",
-            f"连续 {STALE} 轮的工具结果和回复与上一轮相同，没有新进展，目标先停在这里。看看卡在哪；需要的话再发 /goal resume。",
+            ui_text("goal.stale", rounds=STALE),
         )
     if goal.rounds >= ROUNDS:
         return _hold(
             goal,
             "rounds",
-            f"已经做了 {ROUNDS} 轮，目标还没有完成，先停在这里。看看进展；需要的话再发一次 /goal。",
+            ui_text("goal.round_limit", rounds=ROUNDS),
         )
     goal.status, goal.reason = CONTINUE, ""
     if mark == "done":
         return Step(
             goal.next_message(),
-            note="完成标记未被接受：本轮最后一次检查失败了，按原目标再续一轮核对。",
+            note=ui_text("goal.failed_check"),
         )
     return Step(goal.next_message())
 
@@ -351,7 +352,7 @@ class GoalRun:
             return Step()
         turn = controller.transcript.turns[-1] if controller.transcript.turns else None
         if getattr(controller, "stop_hook_blocked", False):
-            return Step(notice="目标先停下了：Stop Hook 未通过；模型回合已保留，但目标未标记完成。")
+            return Step(notice=ui_text("goal.stop_hook"))
         outcome = getattr(turn, "fusion_outcome", "")
         if outcome in ("waiting_user", "unverified"):
             return Step()  # Recovery owns this turn. An engine finish is not acceptance.
@@ -375,20 +376,18 @@ class GoalRun:
                 if goal.rounds < ROUNDS:
                     return Step(
                         goal.next_message(),
-                        note=f"这一轮出错了（可恢复），按原目标再续一轮（连续第 {goal.retries} 次）。",
+                        note=ui_text("goal.retry", count=goal.retries),
                     )
             if failed:
                 goal.hold("failed")
-                return Step(notice="目标先停下了：这一轮出错了，需要你检查后再继续。")
+                return Step(notice=ui_text("goal.turn_failed"))
             goal.hold("stopped")
-            return Step(notice="目标先停下了：这一轮被停止了。")
+            return Step(notice=ui_text("goal.turn_stopped"))
         committed = getattr(controller, "reply_committed", None)
         if require_receipt and (committed is None or not committed(turn)):
             goal.rounds += 1
             goal.hold("receipt")
-            return Step(
-                notice="目标先停下了：这一轮未正常完成或未成功保存，未接受完成标记，也不会自动续跑。检查结果后可用 /goal resume 继续。"
-            )
+            return Step(notice=ui_text("goal.uncommitted"))
         return step(goal, round_of(turn))
 
     @staticmethod

@@ -12,12 +12,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from core.error.base import ui_text
 from core.fusion.recovery import ledger
 from core.fusion.plan import verification_case
 from core.harness.command_call import DENY
-from core.prompt.interaction import QuestionPrompt, QuestionView
+from core.prompt.interaction import ChoiceKey, QuestionPrompt, QuestionView
 
-_CHOICES = ("已完成必要操作", "无法提供，改用其他方案")
+_CHOICES = (ChoiceKey("recovery.done"), ChoiceKey("recovery.other"))
 
 
 def _pending_questions(plan):
@@ -159,7 +160,7 @@ class RecoveryDecisions:
                 QuestionPrompt(
                     request["id"],
                     request["id"],
-                    (QuestionView(0, "Fusion 续作", question, _CHOICES, False),),
+                    (QuestionView(0, ui_text("recovery.title"), question, _CHOICES, False),),
                     who="Fusion",
                     options_only=True,
                 )

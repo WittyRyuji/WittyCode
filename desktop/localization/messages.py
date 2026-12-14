@@ -20,7 +20,7 @@ from functools import cache
 from pathlib import Path
 from typing import Protocol
 
-from core.error.base import Caption, WittyError
+from core.error.base import Caption, WittyError, presenter
 
 ROOT = Path(__file__).resolve().parent
 BASE = "en-US"
@@ -121,9 +121,11 @@ _profile: ContextVar[LanguageProfile | None] = ContextVar("desktop_language_prof
 def using_language(profile: LanguageProfile) -> Iterator[None]:
     """Bind one service's live preference, including tasks started before a language change."""
     token = _profile.set(profile)
+    binding = presenter.set(caption)
     try:
         yield
     finally:
+        presenter.reset(binding)
         _profile.reset(token)
 
 
@@ -146,15 +148,20 @@ def caption(key: str, **values: object) -> Caption:
         name: value.to_payload(caption)["ErrorMsg"] if isinstance(value, WittyError) else value
         for name, value in values.items()
     }
-    text = Caption(message(key, **safe))
+    text = Caption(_render(key, safe))
     text.key, text.values = key, safe
     return text
 
 
+def _render(key: str, values: dict[str, object]) -> str:
+    def display(value: object) -> object:
+        if isinstance(value, tuple):
+            separator = "\n" if key == "identity.problems" else message("common.list_separator")
+            return separator.join(str(display(item)) for item in value)
+        return current_text(value) if isinstance(value, Caption) else value
+
+    return message(key, **{name: display(value) for name, value in values.items()})
+
+
 def current_text(text: str) -> str:
-    if not isinstance(text, Caption):
-        return text
-    return message(
-        text.key,
-        **{k: current_text(v) if isinstance(v, Caption) else v for k, v in text.values.items()},
-    )
+    return _render(text.key, text.values) if isinstance(text, Caption) else text

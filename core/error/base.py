@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
+from contextvars import ContextVar
 from typing import Literal
 
 from core.error.codes import load
@@ -97,6 +98,19 @@ class Caption(str):
 
     key: str
     values: dict[str, object]
+
+
+presenter: ContextVar[Callable[..., Caption] | None] = ContextVar("presenter", default=None)
+
+
+def ui_text(key: str, **values: object) -> Caption:
+    """Keep the key and arguments even for a headless caller with no display language."""
+    render = presenter.get()
+    if render is not None:
+        return render(key, **values)
+    text = Caption(key)
+    text.key, text.values = key, values
+    return text
 
 
 def message_key(key: str, **values: object) -> str:

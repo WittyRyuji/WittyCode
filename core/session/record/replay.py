@@ -24,6 +24,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from core.error.base import ui_text
 from core.prompt.input import user_parts
 from core.harness.command_call import DECLINED, INTERRUPTED
 from core.session.checkpoint.repair import LOST
@@ -48,7 +49,7 @@ TOOL_STATUS = {
     "error": ToolStatus.ERROR,
     "cancelled": ToolStatus.CANCELLED,
 }
-FUSION_RESUMING = "Fusion 正在从检查点继续原任务。"
+FUSION_RESUMING = "fusion.resuming"
 
 
 def _assistant_text(item: Mapping[str, Any]) -> str:
@@ -106,7 +107,7 @@ def build_turn(
         attachments=attachments,
     )
     if meta.fusion_resumed or meta.fusion_resume_source == "manual":
-        turn.blocks.append(NoticeBlock(id=transcript.new_id("b"), text=FUSION_RESUMING))
+        turn.blocks.append(NoticeBlock(id=transcript.new_id("b"), text=ui_text(FUSION_RESUMING)))
     if handoff is not None and turn.user_block is not None:
         turn.user_block.handoff = handoff
     turn.finished_at = meta.finished or meta.at

@@ -14,7 +14,7 @@ from enum import Enum
 from typing import Any, ClassVar
 
 
-from core.error.base import WittyError
+from core.error.base import ui_text, WittyError
 from core.prompt.attachment import Attachment
 from core.tool.diffs import FileDiff
 from core.prompt.interaction import PermissionPrompt, PromptStatus, QuestionPrompt
@@ -86,7 +86,7 @@ def result_text(content: Any) -> str:
         if isinstance(content.get("text"), str):
             return content["text"]
         if content.get("type") == "image":
-            return "[图片]"
+            return ui_text("attachment.image_result")
         return str(plain(content))
     if isinstance(content, (list, tuple)):
         return "\n".join(part for part in (result_text(item) for item in content) if part)
@@ -94,7 +94,7 @@ def result_text(content: Any) -> str:
     if isinstance(text, str):
         return text
     if getattr(content, "type", None) is not None and "image" in str(getattr(content, "type")):
-        return "[图片]"
+        return ui_text("attachment.image_result")
     return str(content)
 
 

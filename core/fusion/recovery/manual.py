@@ -12,8 +12,11 @@ import asyncio
 import uuid
 from dataclasses import dataclass
 
+from core.error.base import ui_text
 from core.fusion.recovery.restore import ResumeTarget, resume_targets, resume_text
-from core.prompt.interaction import QuestionPrompt, QuestionView
+from core.prompt.interaction import ChoiceKey, QuestionPrompt, QuestionView
+
+_RESUME_ALL = ChoiceKey("recovery.all")
 
 
 @dataclass(frozen=True)
@@ -23,8 +26,13 @@ class Selection:
     targets: tuple[ResumeTarget, ...]
 
     def options(self):
-        options = tuple(f"{n}. {target.label}" for n, target in enumerate(self.targets, 1))
-        return (*options, "全部续作") if len(options) > 1 else options
+        options = tuple(
+            f"{n}. {target.label}"
+            if target.label
+            else ChoiceKey("recovery.simple", value=f"recovery.simple.{n}", number=n)
+            for n, target in enumerate(self.targets, 1)
+        )
+        return (*options, _RESUME_ALL) if len(options) > 1 else options
 
 
 @dataclass
@@ -76,18 +84,14 @@ class ManualResume:
         choice = self._choice
         if choice is None:
             return []
-        question = (
-            "请选择要继续的原任务。选择只确认任务，不增加授权。"
-            if choice.targets
-            else "找不到可可靠接回的原任务。请取消并说明要继续哪项工作。"
-        )
+        question = ui_text("recovery.choose") if choice.targets else ui_text("recovery.unknown")
         if len(choice.targets) > 1:
-            question += " 全部续作会逐项推进，等待授权的任务仍需确认。"
+            question = ui_text("recovery.multiple", question=question)
         return [
             QuestionPrompt(
                 choice.id,
                 choice.id,
-                (QuestionView(0, "继续原任务", question, choice.options(), False),),
+                (QuestionView(0, ui_text("recovery.original"), question, choice.options(), False),),
                 who="Fusion",
                 options_only=True,
             )
@@ -104,7 +108,7 @@ class ManualResume:
         if len(answers) != 1 or answers[0] not in options:
             return False
         self._choice = None
-        if answers[0] == "全部续作":
+        if answers[0] == _RESUME_ALL:
             self._batch = Batch(choice.text, list(choice.targets))
             schedule()
             return True
@@ -135,5 +139,5 @@ class ManualResume:
 def resume_notice(target: ResumeTarget) -> str:
     return (
         "Continue the original task from its checkpoint. Do not replay tools with unknown effects.\nOriginal task: "
-        + target.label
+        + (target.label or "简单任务")
     )

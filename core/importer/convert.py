@@ -35,6 +35,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import PureWindowsPath
 from typing import Any
 
+from core.error.base import ui_text
 from core.importer.base import (
     KINDS,
     TOOL_PREFIX,
@@ -289,7 +290,11 @@ def _notes(section: _Section, path: tuple[str, ...], fallback: str) -> list[_Not
         elif pack:
             names = [child.title for child in pack]
             joined = " / ".join(names)
-            label = joined if len(joined) <= MAX_TITLE else f"{names[0]} 等 {len(names)} 节"
+            label = (
+                joined
+                if len(joined) <= MAX_TITLE
+                else ui_text("import.sections", first=names[0], count=len(names))
+            )
             notes.append(
                 _Note(
                     label,
@@ -543,7 +548,9 @@ def split_markdown(
     for note in notes:
         parts = cut(note.text)
         for number, part in enumerate(parts, 1):
-            heading = clean_title(note.title) or _first_line(part) or "笔记"
+            heading = (
+                clean_title(note.title) or _first_line(part) or ui_text("import.fallback_note")
+            )
             name = _fit_title(heading, f" ({number})" if number > 1 else "")
             slot = (note.path, number)
             occurrence = seen.get(slot, 0)

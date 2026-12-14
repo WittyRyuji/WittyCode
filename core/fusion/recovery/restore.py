@@ -149,7 +149,7 @@ def resume_targets(
                 None,
             )
             text = user_parts(saved.items[origin.start])[0] if origin else ""
-        label = " ".join(text.split())[:80] or "简单任务"
+        label = " ".join(text.split())[:80]
         target = ResumeTarget(task, kind, label)
         choices.append(target)
         if latest:

@@ -24,6 +24,7 @@ import sqlite3
 from collections.abc import Callable
 from functools import cached_property
 
+from core.error.base import ui_text
 from core.fusion.team.agent_team import TeamSettings
 from core.fusion.discussion.debate import DebateResult
 from core.fusion.drive.drive_io import TeamDrive
@@ -40,15 +41,14 @@ from core.fusion.routing.router import TurnDeclaration
 from core.fusion.task.task_assemble import TaskAssembly
 from core.fusion.task.task_budget import TeamBudget
 from core.fusion.tool.contract import parse_ratings
-from core.harness import asking
 from core.harness.checkpoint import StateCheckpoint
 from core.harness.command_call import Call
 from core.harness.rating import RecordRatings
-from core.prompt.interaction import answer_text
+from core.prompt.interaction import ChoiceKey, QuestionView, answer_text
 
 from core.fusion.team.host import TeamHost
 
-_MAP_PROJECT = "写进项目目录（.witty_map.md）"
+_MAP_PROJECT = ChoiceKey("map.folder")
 
 
 class FusionTeam:
@@ -171,18 +171,14 @@ class FusionTeam:
     @cached_property
     def project_maps(self) -> ProjectMaps:
         async def choose_project(call: Call) -> bool:
-            questions, _ = asking.parse(
-                {
-                    "questions": [
-                        {
-                            "header": "项目地图",
-                            "question": "项目地图要写进项目目录，还是只保存在本机？",
-                            "options": [_MAP_PROJECT, "只保存在本机"],
-                        }
-                    ]
-                }
+            question = QuestionView(
+                0,
+                ui_text("map.title"),
+                ui_text("map.location"),
+                (_MAP_PROJECT, ChoiceKey("map.local")),
+                False,
             )
-            answers = await self.parent.ask_questions(call, questions)
+            answers = await self.parent.ask_questions(call, (question,))
             return bool(answers and answer_text(answers[0]) == _MAP_PROJECT)
 
         return ProjectMaps(

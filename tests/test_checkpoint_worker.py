@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from core.error.base import message_key
 from core.provider.common.responses import user_item
 from core.session.conversation import HarnessSession
 from core.harness.errors import WittyHarnessError
@@ -26,7 +27,7 @@ def controller(tmp_path):
     manager = SimpleNamespace(
         sessions=SessionStore(tmp_path / "archive"),
         notify_session=lambda *_: None,
-        present=lambda key, *, failure: failure.reason,
+        present=message_key,
     )
     ctl = HarnessSession(manager, tmp_path / "project", state=SessionState.READY, session_id="demo")
     ctl.saved.turns = [SavedTurn(start=0, at=1, finished=2)]

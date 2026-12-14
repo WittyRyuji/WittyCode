@@ -25,6 +25,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+from core.error.base import ui_text
 from core.file_lock import transaction_lock
 from core.fusion.reference import cognition_benchmark
 from core.fusion.plan import planning
@@ -182,7 +183,7 @@ def _write_json(path: Path, data: Mapping[str, Any]) -> None:
 
 
 def _catalog_lock(path: Path):
-    return transaction_lock(path, busy_message="Fusion 模型评分档案正在使用中，请稍后重试。")
+    return transaction_lock(path, busy_message=ui_text("fusion.profile_busy"))
 
 
 def _request(fetch: Fetch, model: str) -> Profile:

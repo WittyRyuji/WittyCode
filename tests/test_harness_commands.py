@@ -84,7 +84,7 @@ def test_the_messages_of_a_goal_put_the_goal_to_the_model_and_ask_for_the_marks_
         assert goals.mark_of(line)[0] in ("done", "blocked")
 
 
-def test_a_round_that_ends_the_goal_or_carries_it_on():
+def test_a_round_that_ends_the_goal_or_carries_it_on(desktop_language):
     goal = goals.Goal("fix it")
     carried = goals.step(goal, goals.Round("Fixed two things, more to go.", True))
     assert (
@@ -111,7 +111,7 @@ def test_a_round_that_ends_the_goal_or_carries_it_on():
     assert "见上一条回复" in goals.step(goals.Goal("x"), goals.Round("GOAL: BLOCKED", True)).notice
 
 
-def test_two_rounds_in_a_row_without_a_tool_call_end_the_goal_one_does_not():
+def test_two_rounds_in_a_row_without_a_tool_call_end_the_goal_one_does_not(desktop_language):
     goal = goals.Goal("x")
     assert goals.step(goal, goals.Round("I think...", False)).prompt, "one talking round is allowed"
     assert goals.step(goal, goals.Round("Working", True)).prompt and goal.idle == 0, (
@@ -122,7 +122,7 @@ def test_two_rounds_in_a_row_without_a_tool_call_end_the_goal_one_does_not():
     assert ended.prompt == "" and f"{goals.IDLE} 轮" in ended.notice
 
 
-def test_the_goal_ends_after_its_round_limit(monkeypatch):
+def test_the_goal_ends_after_its_round_limit(desktop_language, monkeypatch):
     monkeypatch.setattr(goals, "ROUNDS", 3)
     goal = goals.Goal("x")
     assert (

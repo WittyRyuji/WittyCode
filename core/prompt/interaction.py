@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import ClassVar
 
+from core.error.base import ui_text
 from core.tool.diffs import FileDiff
 
 
@@ -48,6 +49,15 @@ class ActionView:
     markdown: str | None = None
 
 
+class ChoiceKey(str):
+    """A built-in option with a stable answer value, never a supplier's literal choice."""
+
+    def __new__(cls, key: str, *, value: str = "", **values: object):
+        option = super().__new__(cls, value or key)
+        option.key, option.values = key, values
+        return option
+
+
 @dataclass(frozen=True, slots=True)
 class QuestionView:
     index: int
@@ -55,6 +65,12 @@ class QuestionView:
     question: str
     options: tuple[str, ...]
     multi_select: bool
+
+    def display_answer(self, answer: str) -> str:
+        for option in self.options:
+            if isinstance(option, ChoiceKey) and option == answer:
+                return ui_text(option.key, **option.values)
+        return answer
 
 
 class PromptStatus(str, Enum):

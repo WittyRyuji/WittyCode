@@ -15,6 +15,7 @@ from core.fusion import Staging, mark_candidates, sections_for, unflag
 import asyncio
 from core.session.summary.source import compact_turn
 import contextlib
+import errno
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Protocol
@@ -285,7 +286,7 @@ class TurnObserver(Observer):
             self.ctl.changed()
 
     async def retain_output(self, call: Call, outcome: Outcome) -> None:
-        from core.session.record.output import UNRETAINED, retained
+        from core.session.record.output import UNRETAINED, OutputLimitError, retained
 
         if (
             not self.current
@@ -301,8 +302,19 @@ class TurnObserver(Observer):
             with contextlib.suppress(Exception):
                 outcome.reference = await work
             raise
-        except (OSError, ToolError) as error:
-            raise WittyHarnessError("harness.output.storage") from error
+        except OutputLimitError as error:
+            raise WittyHarnessError(error.reason, params=error.params) from error
+        except ToolError as error:
+            raise WittyHarnessError(
+                "harness.output.verify", params={"failure": error.public_copy()}
+            ) from error
+        except OSError as error:
+            reason = "harness.output.storage"
+            if error.errno == errno.ENOSPC:
+                reason = "harness.output.disk"
+            elif isinstance(error, PermissionError):
+                reason = "harness.output.permission"
+            raise WittyHarnessError(reason, detail={"errno": error.errno}) from error
 
     def call_done(self, call: Call, outcome: Outcome) -> None:
         if not self.current:

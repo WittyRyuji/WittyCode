@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from core.error.base import WittyError
+from core.error.base import ui_text, WittyError
 
 from core.run_state import PLAN, SessionState, SteerOutcome
 
@@ -51,8 +51,7 @@ class SessionLimitError(WittyError, RuntimeError):
 
 def eviction_message(title: str, *, reopenable: bool = True) -> str:
     """What the user is told when an idle session is closed to make room for another one."""
-    text = f"已自动关闭最久未使用的会话「{title}」以腾出位置"
-    return text + ("，可在侧边栏重新打开。" if reopenable else "。")
+    return ui_text("session.evicted_reopen" if reopenable else "session.evicted", title=title)
 
 
 @dataclass(frozen=True, slots=True)

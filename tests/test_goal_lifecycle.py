@@ -63,7 +63,7 @@ def started(text="make the tests pass"):
     return run
 
 
-def test_two_working_rounds_go_on_and_a_verified_done_is_accepted_once():
+def test_two_working_rounds_go_on_and_a_verified_done_is_accepted_once(desktop_language):
     run = started()
     first = controller(turn("Fixed one.", [tool("a", result="1 failed")]))
     step = run.after_turn(first, require_receipt=True)
@@ -78,7 +78,7 @@ def test_two_working_rounds_go_on_and_a_verified_done_is_accepted_once():
     )
 
 
-def test_a_done_mark_after_a_failed_check_is_not_accepted_but_checked_again():
+def test_a_done_mark_after_a_failed_check_is_not_accepted_but_checked_again(desktop_language):
     run = started()
     claimed = controller(turn("Done.\nGOAL: DONE", [tool("a", error=True, result="2 failed")]))
     step = run.after_turn(claimed, require_receipt=True)
@@ -86,7 +86,9 @@ def test_a_done_mark_after_a_failed_check_is_not_accepted_but_checked_again():
     assert run.active.status == goals.CONTINUE
 
 
-def test_one_recoverable_failure_is_followed_by_another_round_a_second_waits_for_the_user():
+def test_one_recoverable_failure_is_followed_by_another_round_a_second_waits_for_the_user(
+    desktop_language,
+):
     run = started()
     broken = ErrorBlock("e1", "connection reset", recoverable=True)
     first = controller(turn(status=TurnStatus.FAILED, blocks=[broken]))
@@ -109,7 +111,7 @@ def test_an_unrecoverable_failure_or_a_dead_session_never_goes_on():
     assert not run.after_turn(dead, require_receipt=True).prompt
 
 
-def test_a_manual_stop_ends_the_goal_and_keeps_it_for_an_explicit_resume():
+def test_a_manual_stop_ends_the_goal_and_keeps_it_for_an_explicit_resume(desktop_language):
     run = started()
     stopped = controller(turn("Half way", status=TurnStatus.INTERRUPTED))
     step = run.after_turn(stopped, require_receipt=True)

@@ -24,7 +24,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from desktop.localization.messages import message
+from desktop.localization.messages import current_text, message
 from core.provider.sources import OWN_ENGINE
 from core.fusion import CatalogSource, ProfileRefresh
 from desktop.setting.factory_panel import FactoryPanel
@@ -91,7 +91,7 @@ class Desktop:
     """
 
     def say(self, text: str | dict[str, object]) -> None:
-        self.emit("notice", {"text": text} if isinstance(text, str) else text)
+        self.emit("notice", {"text": current_text(text)} if isinstance(text, str) else text)
 
     async def call(self, method: str, params: Mapping[str, Any] | None = None) -> Any:
         return await self.bridge.call(method, params)

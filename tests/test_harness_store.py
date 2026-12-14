@@ -369,10 +369,38 @@ def test_recover_ends_a_turn_saved_while_it_ran_as_interrupted_at_the_last_save_
     assert (running.status, running.finished, running.note) == (
         "interrupted",
         150.0,
-        CUT_OFF_UNKNOWN.format(count=1),
+        CUT_OFF_UNKNOWN,
     )
+    assert running.note.values == {"count": 1}
     assert (first.status, first.finished, first.note) == ("done", 130.0, "")
     assert not recover(saved), "nothing left to recover the second time"
+
+
+@pytest.mark.parametrize("plan", ["", "plan"])
+@pytest.mark.parametrize("unknown", [0, 2])
+def test_interrupted_call_count_survives_headless_recovery_and_language_change(plan, unknown):
+    from core.session.checkpoint.codec import decode_session, encode_session
+    from desktop.localization.messages import current_text, using_language
+    from desktop.setting.profile import AppSettings
+
+    turn = SavedTurn(0, 100.0, status="running", fusion_plan=plan)
+    saved = SavedSession(
+        "s", "p", turns=[turn], items=[user(), *(fc(str(i)) for i in range(unknown))]
+    )
+    assert recover(saved)
+    raw = json.loads(json.dumps(encode_session(saved)))
+    assert raw["turns"][0]["interruptedCalls"] == unknown
+    with using_language(AppSettings(ui_language="en-US")):
+        restored = decode_session(raw)
+        note = restored.turns[0].note
+        assert "closed or crashed" in note and ("(2)" in note) == bool(unknown)
+        assert ("Fusion" in note) == bool(plan)
+        wire = json.loads(json.dumps(encode_session(restored)))
+        assert wire["turns"][0]["note"] == note
+    with using_language(AppSettings()):
+        assert "关闭或崩溃" in current_text(note) == decode_session(wire).turns[0].note
+        del wire["turns"][0]["interruptedCalls"]
+        assert decode_session(wire).turns[0].note == note
 
 
 def test_recover_without_a_lost_result_says_only_that_the_turn_did_not_finish():
@@ -404,8 +432,9 @@ def test_recover_repairs_a_file_of_the_earlier_version_and_moves_the_turns_that_
     assert (cut_off.status, cut_off.finished, cut_off.note) == (
         "interrupted",
         200.0,
-        CUT_OFF_UNKNOWN.format(count=1),
+        CUT_OFF_UNKNOWN,
     ), "it ended when the next one began"
+    assert cut_off.note.values == {"count": 1}
     assert (later.status, later.note) == ("done", "")
 
 

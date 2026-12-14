@@ -135,8 +135,66 @@ def test_quota_does_not_prune_evidence(tmp_path, monkeypatch):
         store.put("another long result")
     assert store.read(ref) == "retained evidence"
     monkeypatch.setattr(outputs, "MAX_OUTPUT_BYTES", 10)
-    with pytest.raises(OSError, match="retention limit"):
+    with pytest.raises(OSError, match="harness.output.size"):
         store.put("x" * 11)
+
+
+@pytest.mark.parametrize(
+    ("cause", "reason", "zh", "en"),
+    [
+        ("size", "size", "单次", "per output"),
+        ("count", "count", "1 份", "1 retained"),
+        ("total", "quota", "会话的输出", "session's output"),
+        ("corrupt", "verify", "校验", "verification"),
+        ("denied", "permission", "权限", "permission"),
+        ("full", "disk", "磁盘", "disk"),
+        ("other", "storage", "未能保存", "could not"),
+    ],
+)
+def test_retention_reports_the_specific_cause_without_replaying_or_exposing_output(
+    tmp_path, monkeypatch, cause, reason, zh, en
+):
+    import errno
+    from types import SimpleNamespace
+
+    from core.harness.command_call import Call, Outcome
+    from core.harness.errors import WittyHarnessError
+    from core.session.view.observe import TurnObserver
+    from desktop.localization.messages import message
+
+    store = OutputStore(tmp_path)
+    old = store.put("earlier evidence")
+    owner = object()
+    session = SimpleNamespace(current_turn=owner, execution=None, outputs=store)
+    observer = TurnObserver(session, None, owner)
+    outcome = Outcome("private output\n" * 1000)
+    if cause == "size":
+        monkeypatch.setattr(outputs, "MAX_OUTPUT_BYTES", 1024)
+    elif cause == "count":
+        monkeypatch.setattr(outputs, "MAX_OUTPUTS", 1)
+    elif cause == "total":
+        monkeypatch.setattr(outputs, "MAX_SESSION_BYTES", 1024)
+    elif cause == "corrupt":
+        ref = store.put(outcome.output)
+        (tmp_path / (ref + ".txt")).write_bytes(b"changed")
+    else:
+
+        def fail(*args):
+            code = {"denied": errno.EACCES, "full": errno.ENOSPC, "other": errno.EIO}[cause]
+            raise OSError(code, "private path")
+
+        monkeypatch.setattr(outputs.os, "replace", fail)
+
+    with pytest.raises(WittyHarnessError) as failure:
+        asyncio.run(observer.retain_output(Call("i", "c", "shell", "{}"), outcome))
+    error = failure.value.public_copy()
+    assert error.reason == "harness.output." + reason
+    if cause == "other":
+        assert error.detail == {"errno": errno.EIO}
+    for language, phrase in (("zh-CN", zh), ("en-US", en)):
+        payload = error.to_payload(lambda key, **args: message(key, language=language, **args))
+        assert phrase in payload["ErrorMsg"] and "private" not in str(payload)
+    assert not outcome.reference and store.read(old) == "earlier evidence"
 
 
 def test_symlinks_cannot_read_other_sessions(tmp_path):

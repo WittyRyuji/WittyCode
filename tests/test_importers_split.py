@@ -55,7 +55,7 @@ def test_a_heading_inside_a_code_block_is_text_not_a_section():
     assert note.text == "```markdown\n# not a heading\nstill code\n```\n\nthe end"
 
 
-def test_small_sections_are_merged_up_to_the_limit_and_keep_their_headings():
+def test_small_sections_are_merged_up_to_the_limit_and_keep_their_headings(desktop_language):
     text = (
         "# Rules\n\n"
         + "".join(f"## Topic {i}\n\nOne line about topic {i}.\n\n" for i in range(40))
@@ -69,7 +69,11 @@ def test_small_sections_are_merged_up_to_the_limit_and_keep_their_headings():
         if "## Topic 1" in n.text or "### Topic 1" in n.text or n.title.startswith("Topic")
     ]
     assert merged and all(len(n.text) <= MERGE_LIMIT for n in merged)
-    assert any(" / " in n.title or " 等 " in n.title for n in found)
+    assert any(" 等 " in n.title for n in found)
+    desktop_language.ui_language = "en-US"
+    english = notes("# Guide\n\n" + "intro text " * 150 + "\n\n" + text)
+    assert any(" sections)" in n.title for n in english)
+    assert [(n.key, n.digest) for n in english] == [(n.key, n.digest) for n in found]
     body = "\n".join(n.text for n in found)
     for i in range(40):
         assert f"One line about topic {i}." in body

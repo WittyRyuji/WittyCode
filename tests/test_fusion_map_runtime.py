@@ -61,7 +61,7 @@ async def _choose_turn(main, fake, selection, *responses):
     assert (
         prompt.tool_call_id == "choose"
         and len(question.options) == 2
-        and "项目地图" in question.question
+        and question.question.key == "map.location"
     )
     assert main.answer_question(
         prompt.id, None if selection is None else [question.options[selection]]

@@ -141,7 +141,7 @@ def submit(
             approved=bool(approved_plan),
         )
         if resume_target is not None:
-            session.transcript.add_notice(saved_history.FUSION_RESUMING)
+            session.transcript.add_notice(session.manager.present(saved_history.FUSION_RESUMING))
         session.active_team.metrics.begin(turn, session.session_id, session.usage)
         session.active_team.ratings.start()
         RecoveryDecisions.release(session.tools)

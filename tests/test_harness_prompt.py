@@ -115,7 +115,7 @@ def test_sections_that_hold_rules_keep_more_than_the_others(tmp_path):
     assert prompt.SECTION_SHARE <= kept["Background"]
 
 
-def test_what_was_cut_is_told_to_the_model_and_to_the_user(tmp_path):
+def test_what_was_cut_is_told_to_the_model_and_to_the_user(desktop_language, tmp_path):
     (tmp_path / "AGENTS.md").write_text(long_file(), encoding="utf-8")
     notes: list[str] = []
     text = build_instructions(tmp_path, model="m", level="ask", today=DAY, notes=notes)
@@ -161,7 +161,9 @@ def test_the_files_of_the_parent_folders_up_to_the_repository_root_are_merged_ne
     assert "ROOT RULES" in only_root and "PACKAGE RULES" not in only_root
 
 
-def test_a_parent_file_that_finds_no_room_is_left_out_and_said(tmp_path, monkeypatch):
+def test_a_parent_file_that_finds_no_room_is_left_out_and_said(
+    desktop_language, tmp_path, monkeypatch
+):
     monkeypatch.setattr(prompt.Path, "home", staticmethod(lambda: tmp_path))
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)

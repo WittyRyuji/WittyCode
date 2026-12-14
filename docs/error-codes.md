@@ -704,7 +704,13 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `harness.loop.internal` | 500 | harness | `error.harness.loop.internal` | — | Loop control internal error |
 | `harness.model.guarded` | 503 | harness | `error.harness.model.guarded` | — | The controlled model is unavailable. No substitute was selected. |
 | `harness.model.transport` | 400 | harness | `error.harness.model.transport` | — | The selected backend cannot use the Plan transport. No request was sent. |
-| `harness.output.storage` | 507 | harness | `error.harness.output.storage` | — | Could not save the full tool output. Paused to preserve evidence. Check disk space and permissions. |
+| `harness.output.count` | 507 | harness | `error.harness.output.count` | limit | The tool finished but this session reached its limit of {limit} retained outputs. Paused without deleting earlier results. Continue in a new session. |
+| `harness.output.disk` | 507 | harness | `error.harness.output.disk` | — | The tool finished but there was not enough disk space to save the full output. Paused. Free up space before continuing. |
+| `harness.output.permission` | 403 | harness | `error.harness.output.permission` | — | The tool finished but access to the output store was denied. Paused. Check write permissions and whether another program is holding the file open. |
+| `harness.output.quota` | 507 | harness | `error.harness.output.quota` | limit | The tool finished but saving the result would exceed this session's output quota of {limit} MiB. Paused without deleting earlier results. Request less output or start a new session. |
+| `harness.output.size` | 413 | harness | `error.harness.output.size` | limit | The tool finished but exceeded the limit of {limit} MiB per output. Paused without saving the full result. Request a smaller range. |
+| `harness.output.storage` | 507 | harness | `error.harness.output.storage` | — | The tool finished but its full output could not be saved. Paused to preserve evidence. Check the result before repeating the action. |
+| `harness.output.verify` | 507 | harness | `error.harness.output.verify` | failure | The tool finished but output verification failed. Paused to preserve evidence. {failure} |
 | `harness.request.context` | 413 | harness | `error.harness.request.context` | — | The request exceeds the model context window. Shorten the conversation. |
 | `harness.request.denied` | 403 | harness | `error.harness.request.denied` | — | The model service denied access. Check region and permissions. |
 | `harness.request.failed` | 502 | harness | `error.harness.request.failed` | — | Inference request failed |

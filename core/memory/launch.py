@@ -19,6 +19,7 @@ import logging
 import os
 import secrets
 from collections.abc import Callable
+from core.error.base import ui_text
 from core.extension.mcp import parse_tools
 from core.extension.stdio import HostedServer, McpCommand
 from core.python_process import console_python
@@ -145,9 +146,9 @@ class MemoryLaunch:
             )
         except MemoryRejected as rejected:
             if rejected.reason == "memory.secret":
-                return "这条里有像密钥的内容，没有记进共享记忆。", ""
+                return ui_text("memory.looks_secret"), ""
             if rejected.reason == "memory.limit":
-                return "共享记忆已满，这条没有记下；在设置 › 共享记忆 里忘掉一些再试。", ""
+                return ui_text("memory.no_room"), ""
             return "", ""  # (already there, or nothing to keep)
         if self.learn():
             try:
@@ -156,7 +157,7 @@ class MemoryLaunch:
                 log.warning(
                     "the memory could not learn from a note the user asked for", exc_info=True
                 )
-        return f"已记下「{entry.title}」（设置 › 共享记忆 里可以改或忘记）", entry.id
+        return ui_text("memory.captured", title=entry.title), entry.id
 
     def prompt_hook(self, event: PromptEvent) -> PromptContext | None:
         """The hook before a message is sent (``core/hooks``): the note the message asks for, if it does, and, for the first
@@ -180,10 +181,14 @@ class MemoryLaunch:
         if not picked:
             return PromptContext("", said, frozenset()) if said else None
         text, shown = render(picked)
-        titles = "、".join(f"「{' '.join(note.title.split())}」" for note in shown)
-        line = f"带上了 {len(shown)} 条相关记忆：{titles}"
+        titles = tuple(
+            ui_text("memory.quoted", title=" ".join(note.title.split())) for note in shown
+        )
+        line = ui_text("memory.recalled", count=len(shown), titles=titles)
         return PromptContext(
-            text, f"{said}；{line}" if said else line, frozenset(note.id for note in shown)
+            text,
+            ui_text("memory.capture_summary", saved=said, recalled=line) if said else line,
+            frozenset(note.id for note in shown),
         )
 
 

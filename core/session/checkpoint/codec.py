@@ -12,7 +12,9 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from core.error.base import Caption
 from core.harness.diagnostics import MAX_RECORDS
+from core.session.checkpoint.repair import CUT_OFF, CUT_OFF_UNKNOWN, interruption_note
 from core.session.record.saved import SavedSession, SavedTurn
 from core.prompt.history import bounded_tool_images, prune_tool_images
 
@@ -30,6 +32,12 @@ def _turn_json(turn: SavedTurn) -> dict[str, Any]:
         "model": turn.model,
         "note": turn.note,
     }
+    # Keep the v1 string for older readers, plus the fact needed to render after a restart.
+    note = turn.note
+    if isinstance(note, Caption) and note.key == "checkpoint.fusion":
+        note = note.values["notice"]
+    if isinstance(note, Caption) and note.key in (CUT_OFF, CUT_OFF_UNKNOWN):
+        data["interruptedCalls"] = note.values.get("count", 0)
     if turn.opening:
         data["opening"] = turn.opening
     if turn.dispatches:
@@ -65,7 +73,9 @@ def decode_turn(raw: Mapping[str, Any]) -> SavedTurn:
         str(raw.get("status") or "done"),
         str(raw.get("error") or ""),
         str(raw.get("model") or ""),
-        str(raw.get("note") or ""),
+        interruption_note(count, fusion=bool(raw.get("fusionPlan")))
+        if type(count := raw.get("interruptedCalls")) is int and raw.get("status") == "interrupted"
+        else str(raw.get("note") or ""),
         opening=opening if isinstance(opening, str) else "",
         dispatches=list(dict.fromkeys(labels)),
         fusion_plan=str(raw.get("fusionPlan") or ""),

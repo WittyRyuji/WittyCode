@@ -20,7 +20,7 @@ from core.fusion.recovery.ledger import digest, validate_owner
 from core.fusion.budget.case import MAX_DIMENSION, round_limits, usage
 
 STAGES = ("worker", "runner", "review")
-DECISION_LABELS = {"continue": "继续（已批准新一轮额度）", "pause": "暂停", "stop": "停止"}
+_DECISIONS = {"continue", "pause", "stop"}
 
 
 def _identity_keys(stable_id, name):
@@ -306,7 +306,7 @@ def restore(key, plan):
         decisions = case.get("decisions", [])
         if not isinstance(decisions, list) or any(
             not isinstance(d, dict)
-            or d.get("action") not in DECISION_LABELS
+            or d.get("action") not in _DECISIONS
             or not isinstance(d.get("review"), str)
             or d.get("stage") not in stages
             or type(d.get("revision")) is not int

@@ -178,6 +178,7 @@ export interface QuestionView {
   topic: string;
   question: string;
   options: string[];
+  optionLabels?: string[];
   multiSelect: boolean;
 }
 

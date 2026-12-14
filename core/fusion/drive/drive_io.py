@@ -24,12 +24,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from core.error.base import ui_text
 from core.fusion.drive.fingerprint import fingerprint
 from core.fusion.drive.retention import Retention
 from core.fusion.drive.store import Drive, DriveError, Record
 from core.harness.command_call import Outcome
-
-UNAVAILABLE = "Fusion Drive 暂不可用；委派仍可继续。"
 
 
 class TeamDrive:
@@ -65,7 +64,7 @@ class TeamDrive:
     def warn(self) -> None:
         if not self._warned:
             self._warned = True
-            self._notice(UNAVAILABLE)
+            self._notice(ui_text("fusion.drive_unavailable"))
 
     def stats(self) -> dict:
         # Observe an existing project DB without creating one just to measure an idle turn.
