@@ -184,6 +184,8 @@ class FactoryFake(GuardedFake):
                     "tools": tools,
                     "session": sid,
                     "pid": os.getpid(),
+                    "cwd": os.getcwd(),
+                    "launch_marker": os.environ.get("FAKE_GUARDED_LAUNCH_MARKER"),
                 }
             ),
             encoding="utf-8",

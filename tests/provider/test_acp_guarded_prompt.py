@@ -187,6 +187,7 @@ def test_guarded_session_reuses_process_and_sends_only_instruction_deltas(
                 "id"
             ]
             main = core.sessions[cid].controller
+            monkeypatch.setenv("FAKE_GUARDED_LAUNCH_MARKER", "project-session")
             agents = project / "AGENTS.md"
             agents.write_text("NATIVE_FIRST_INSTRUCTION", encoding="utf-8")
             for text in ("First persistent sample", "Second persistent sample"):
@@ -203,6 +204,8 @@ def test_guarded_session_reuses_process_and_sends_only_instruction_deltas(
             assert len(turns) == 3
             first, second, third = turns
             assert len({(row["pid"], row["session"]) for row in turns}) == 1
+            assert project.samefile(first["cwd"])
+            assert first["launch_marker"] == "project-session"
             assert "NATIVE_FIRST_INSTRUCTION" in first["prompt"]
             assert "Private tool index" in first["prompt"]
             assert "NATIVE_FIRST_INSTRUCTION" not in second["prompt"]
@@ -211,5 +214,22 @@ def test_guarded_session_reuses_process_and_sends_only_instruction_deltas(
             assert "NATIVE_CHANGED_INSTRUCTION" in third["prompt"]
             assert "Private tool index" not in third["prompt"]
             assert "Second persistent sample" not in third["prompt"]
+
+            await main.native_seat.acp.close()
+            monkeypatch.setenv("FAKE_GUARDED_LAUNCH_MARKER", "restored-session")
+            assert main.send_prompt("Fourth persistent sample after load")
+            await finish_turn(main)
+            assert main.saved.turns[-1].status == "done", main.saved.turns[-1].error
+            (restored,) = [
+                row
+                for row in factory_turns(tmp_path, backend)
+                if "Fourth persistent sample" in row["prompt"]
+            ]
+            assert restored["session"] == first["session"]
+            assert restored["launch_marker"] == "restored-session"
+            assert project.samefile(restored["cwd"])
+            assert "NATIVE_CHANGED_INSTRUCTION" not in restored["prompt"]
+            assert "Private tool index" not in restored["prompt"]
+            assert "Third persistent sample" not in restored["prompt"]
 
     asyncio.run(scenario())

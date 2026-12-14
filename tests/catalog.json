@@ -132,12 +132,12 @@
       ]
     },
     "F16": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
         "tests/provider/test_acp_guarded.py",
         "tests/provider/test_acp_guarded_prompt.py",
         "tests/test_fusion_acp.py::test_bridge_prompt_updates_revision_when_only_tool_schema_changes",
-        "tests/provider/test_acp_guarded_prompt.py::test_guarded_session_reuses_process_and_sends_only_instruction_deltas",
+        "tests/provider/test_antigravity_acp.py::test_antigravity_guarded_profile_reuses_project_session_and_incremental_instructions",
         "tests/test_fusion_backend_contract.py::test_single_backend_lifecycle"
       ]
     },
