@@ -18,7 +18,7 @@ from core.error.base import WittyError
 from core.prompt.attachment import Attachment
 from core.tool.diffs import FileDiff
 from core.prompt.interaction import PermissionPrompt, PromptStatus, QuestionPrompt
-from core.tool.description import Category, TodoEntry, describe_input
+from core.tool.description import Category, TodoEntry
 
 
 class WorkingState(str, Enum):
@@ -134,10 +134,6 @@ class ToolItem:
     @property
     def terminal(self) -> bool:
         return self.status in TERMINAL_TOOL_STATUSES
-
-    @property
-    def description(self) -> str:
-        return describe_input(self.name, self.input)
 
 
 @dataclass(eq=False)

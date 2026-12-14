@@ -13,7 +13,14 @@ from __future__ import annotations
 from core.prompt.attachment import Thumbnail, image_attachment
 from core.prompt.handoff import build_handoff
 from core.session.view.transcript import Transcript
-from desktop.ui.page.viewmodel import OUTPUT_LIMIT, context_json, turn_json, turns_json, usage_json
+from desktop.ui.page.viewmodel import (
+    OUTPUT_LIMIT,
+    context_json,
+    prompt_json,
+    turn_json,
+    turns_json,
+    usage_json,
+)
 from core.session.meter.context import ContextState
 from types import SimpleNamespace
 
@@ -27,8 +34,6 @@ def activity_of(turn_data):
 
 
 def test_question_cards_label_the_captured_source_and_keep_native_askers():
-    from desktop.ui.page.viewmodel import prompt_json
-
     for source, label in (
         ("chatgpt", "ChatGPT Plan"),
         ("api", "API 模型"),
@@ -236,6 +241,41 @@ def test_prompts_are_listed_while_pending_and_settled_ones_are_dropped():
     assert shown["actions"][0]["title"]
     transcript.answer_permission(prompt.id, "cancel")
     assert turn_json(transcript.turns[0])["prompts"] == []
+
+
+def test_factory_and_session_approval_scopes_do_not_share_a_caption():
+    from core.prompt.interaction import APPROVAL_OPTIONS, OptionView
+    from core.provider.factory.policy import option_label
+    from desktop.localization.messages import using_language
+    from desktop.setting.profile import AppSettings
+    from desktop.ui.service.errors import session_message
+
+    profile = AppSettings()
+    with using_language(profile):
+        native = OptionView(
+            "proceed_always",
+            option_label("proceed_always", "Low risk", present=session_message),
+            "Low risk",
+            "normal",
+        )
+        for options, expected in [
+            (APPROVAL_OPTIONS, "Allow similar actions for this session"),
+            ((native,), "Allow and always allow low-risk actions"),
+        ]:
+            transcript = Transcript()
+            turn = transcript.start_turn("go")
+            use_tool(transcript, "t0", "Execute", command="echo ok")
+            prompt = transcript.add_permission_prompt(["t0"], [], options)
+            profile.ui_language = "en-US"
+            shown = next(
+                row for row in prompt_json(prompt)["options"] if row["value"] == "proceed_always"
+            )
+            assert shown["label"] == expected
+            assert transcript.answer_permission(prompt.id, "proceed_always")
+            tool = activity_of(turn_json(turn))["entries"][0]
+            assert (tool["decision"], tool["decisionLabel"]) == ("proceed_always", expected)
+            profile.ui_language = "zh-CN"
+            assert "允许" in activity_of(turn_json(turn))["entries"][0]["decisionLabel"]
 
 
 def test_a_question_prompt_and_its_answer_block():

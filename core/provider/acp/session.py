@@ -179,7 +179,10 @@ class AcpSession(AcpEvents, SessionHandle):
             source_name=self.profile.name,
             backend=self.profile.source.id,
             extensions=self.profile.extensions,
-            option_label=self.selection.profile.policy.option_label,
+            present=self.manager.present,
+            option_label=lambda ident, name: self.selection.profile.policy.option_label(
+                ident, name, present=self.manager.present
+            ),
         )
         self.turns = NativeTurns(self)
         self.lifecycle = NativeLifecycle(self)

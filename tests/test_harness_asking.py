@@ -120,7 +120,7 @@ def test_the_page_reads_the_questions_like_a_droid_askuser_row():
         "[option] Postgres",
         "[option] Files",
     ]
-    from core.tool.description import describe_input
+    from desktop.ui.page.toolinfo import describe_input
 
     assert describe_input("AskUser", data) == "Which database?（共 2 题）"
 

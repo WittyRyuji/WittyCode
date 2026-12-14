@@ -16,6 +16,7 @@ import re
 import math
 from dataclasses import asdict, replace
 
+from core.error.base import Caption
 from core.prompt.interaction import APPROVAL_OPTIONS, ActionView, PermissionPrompt
 
 MAX_REQUESTS = 32
@@ -70,7 +71,6 @@ def permission_scope(call, tools):
     from core.tool.diffs import diff_to_json
 
     action = tools.action(call)
-    scope = action.impact
     if action.kind == "mcp":
         # Persist only the bounded, reviewable non-secret arguments. Ask for a user prerequisite for opaque actions.
         raw = json.dumps(call.args, ensure_ascii=False, sort_keys=True)
@@ -78,11 +78,20 @@ def permission_scope(call, tools):
             r"(?i)secret|token|password|credential|api[_ -]?key|authorization|bearer", raw
         ):
             return None
-        action = replace(action, reason=f"调用参数：{raw}")
-    display = asdict(replace(action, impact=scope, diffs=()))
+        action = replace(action, reason=tools.context.present("approval.arguments", args=raw))
+    display = asdict(replace(action, diffs=()))
     display.pop("tool_use_id")
     display["diffs"] = [diff_to_json(diff) for diff in action.diffs]
     return display
+
+
+def scope_digest(scope):
+    # The exact action and preview are bound to the grant, not the language of the card.
+    if scope is None:
+        return digest(None)
+    return digest(
+        {key: [v.key, v.values] if isinstance(v, Caption) else v for key, v in scope.items()}
+    )
 
 
 def permission_request(key, name, owner, call, tools, reason):
@@ -101,13 +110,17 @@ def permission_request(key, name, owner, call, tools, reason):
             else path
         )
 
+    present = tools.context.present
+    detail = scope.get("reason")
     display = {
         **scope,
         "tool_use_id": call.call_id,
-        "title": f"{name}：{scope['title']}",
+        "title": present("approval.scope", label=name, detail=scope["title"]),
         "path": shown(scope["path"]),
         "diffs": [{**diff, "path": shown(diff["path"])} for diff in scope["diffs"]],
-        "reason": "；".join(part for part in (reason, scope.get("reason")) if part),
+        "reason": present("approval.with_detail", reason=reason, detail=detail)
+        if reason and detail
+        else reason or detail or "",
     }
     # Match the full canonical input, not the necessarily abbreviated UI preview.
     fingerprint = action_key(call)
@@ -120,7 +133,7 @@ def permission_request(key, name, owner, call, tools, reason):
         "version": version,
         "call": call.call_id,
         "display": display,
-        "scope": digest(scope),
+        "scope": scope_digest(scope),
     }
 
 

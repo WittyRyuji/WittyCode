@@ -24,6 +24,7 @@ from core.session.turn.record import Turn, TurnStatus
 from desktop.setting.catalog import Catalog, OWN_ENGINE, SPEED_PREFIX, speed_choice_id
 from core.session.meter.speed import speed_of
 from desktop.ui.page.timefmt import format_relative
+from desktop.localization.messages import message
 from desktop.ui.page.toolinfo import working_label
 from desktop.ui.page.viewmodel import (
     attachment_json,
@@ -37,26 +38,26 @@ from desktop.ui.page.display_cache import DisplayIndex
 from desktop.ui.history.expert_roster import ExpertRoster
 from desktop.ui.page.turn_projection import TurnProjection
 
-SESSION_STATE_LABELS: dict[SessionState, str] = {
-    SessionState.OPENING: "正在连接…",
-    SessionState.READY: "就绪",
-    SessionState.RUNNING: "运行中",
-    SessionState.DEAD: "连接已断开",
-    SessionState.CLOSED: "已关闭",
+SESSION_STATE_KEYS: dict[SessionState, str] = {
+    SessionState.OPENING: "working.opening",
+    SessionState.READY: "working.ready",
+    SessionState.RUNNING: "activity.running",
+    SessionState.DEAD: "working.disconnected",
+    SessionState.CLOSED: "working.closed",
 }
 
 
 def status_label(controller) -> str:
     if isinstance(controller, BrowseSession):
-        return "就绪 · 本地历史"
+        return message("working.local")
     if controller.engine == "factory":
         return (
-            "等待你的确认"
+            working_label("waiting_for_tool_confirmation")
             if controller.transcript.pending_prompts()
-            else SESSION_STATE_LABELS[controller.state]
+            else message(SESSION_STATE_KEYS[controller.state])
         )
     if controller.state is not SessionState.RUNNING:
-        return SESSION_STATE_LABELS[controller.state]
+        return message(SESSION_STATE_KEYS[controller.state])
     turn = controller.transcript.active_turn
     if turn is not None and turn.stopping:
         return working_label(None, stopping=True)
@@ -399,7 +400,7 @@ class SessionPresentation:
             "title": self._title(conv),
             "mark": self.mark(conv),
             "workingLabel": (
-                "正在生成会话名称…" if conv.first_title.running else "正在压缩并切换模型…"
+                message("working.naming" if conv.first_title.running else "working.switching")
             )
             if conv.preparation.task is not None
             else status_label(controller),

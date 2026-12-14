@@ -20,7 +20,7 @@ from functools import cache
 from pathlib import Path
 from typing import Protocol
 
-from core.error.base import WittyError
+from core.error.base import Caption, WittyError
 
 ROOT = Path(__file__).resolve().parent
 BASE = "en-US"
@@ -139,13 +139,6 @@ def message(key: str, *, language: str | None = None, **values: object) -> str:
         _LOG.warning("Missing catalog key %s", key)
         return key
     return ARG.sub(lambda match: str(values.get(match[1], match[0])), template)
-
-
-class Caption(str):
-    """A live label retains its inputs, while v1 history and JSON see just the original text."""
-
-    key: str
-    values: dict[str, object]
 
 
 def caption(key: str, **values: object) -> Caption:

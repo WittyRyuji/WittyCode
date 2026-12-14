@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from core.prompt.elicitation import plan_of, reply_for
 from core.provider.acp import items
+from core.error.base import message_key
 from core.provider.acp.errors import ACPRpcError
 from core.provider.acp.values import CANCELLED, option_views, outcome_for
 from core.prompt.interaction import ActionView
@@ -36,6 +37,7 @@ class AcpInteraction:
         changed,
         source_name,
         backend,
+        present=message_key,
         option_label=None,
         extensions: items.AcpExtensions = items.AcpExtensions(),
     ):
@@ -44,6 +46,7 @@ class AcpInteraction:
         self._backend = backend
         self._current, self._live, self._quiet = transcript, live, quiet
         self._open_url, self._changed = open_url, changed
+        self._present = present
         self._option_label = option_label
         self._pending = {}
 
@@ -71,7 +74,11 @@ class AcpInteraction:
         plan = plan_of({**params, "serverName": self._source_name})
         if plan is None:
             self.transcript.add_notice(
-                f"{self._source_name} 发来一种 WittyCode 不会显示的提问（{_text(params.get('mode')) or '未知'}），已拒绝。"
+                self._present(
+                    "acp.unsupported_question",
+                    backend=self._source_name,
+                    mode=_text(params.get("mode")) or self._present("acp.unknown_mode"),
+                )
             )
             self._changed()
             return {"action": "decline"}
@@ -93,9 +100,11 @@ class AcpInteraction:
             self._open_url(plan.url)
         tool = turn.tools.get(item_id)
         if tool is not None and not call_id and not tool.terminal:
-            done = {"accept": "已回答。", "decline": "已拒绝。", "cancel": "已跳过。"}[
-                reply["action"]
-            ]
+            done = self._present(
+                {"accept": "acp.answered", "decline": "acp.declined", "cancel": "acp.skipped"}[
+                    reply["action"]
+                ]
+            )
             self.transcript.finish_tool(
                 turn,
                 tool,
@@ -117,7 +126,7 @@ class AcpInteraction:
                 kind="execute",
                 tool_use_id=call_id,
                 tool_name=tool.name,
-                title="运行命令",
+                title=self._present("approval.action.execute"),
                 command=command,
                 reason=rule or None,
             )
@@ -126,7 +135,7 @@ class AcpInteraction:
                 kind="create",
                 tool_use_id=call_id,
                 tool_name=tool.name,
-                title=f"创建文件 {name}",
+                title=self._present("approval.action.create", name=name),
                 path=path or None,
                 diffs=tool.diffs,
                 reason=rule or None,
@@ -136,7 +145,7 @@ class AcpInteraction:
                 kind="edit",
                 tool_use_id=call_id,
                 tool_name=tool.name,
-                title=f"编辑文件 {name}",
+                title=self._present("approval.action.edit", name=name),
                 path=path or None,
                 diffs=tool.diffs,
                 reason=rule or None,
@@ -145,7 +154,7 @@ class AcpInteraction:
             kind="other",
             tool_use_id=call_id,
             tool_name=tool.name,
-            title=f"使用工具 {tool.name}",
+            title=self._present("approval.action.use", name=tool.name),
             path=path or None,
             diffs=tool.diffs,
             reason=rule or None,

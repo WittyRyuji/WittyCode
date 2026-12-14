@@ -3,6 +3,7 @@ import { Archive, ArchiveRestore, Brain, ChevronRight, ExternalLink, FolderPlus,
 import { useStore } from "../store";
 import type { Project, Session } from "../../types";
 import { MARK_TEXT } from "../lib/format";
+import { t } from "../lib/locale";
 import { sessionSourceLabel } from "../lib/models";
 import { pinnedOrder, sameSessionPartition } from "../../page/sessionOrder";
 import { formatRelative } from "../lib/time";
@@ -44,7 +45,7 @@ function SessionRow({ session, current, onMenu, dragging, projectName }: { sessi
   const from = sessionSourceLabel(session, models, providers);
   // Measured from this moment, not from the last tick: a row that has just arrived is never a tick behind.
   const when = session.modifiedAt ? formatRelative(session.modifiedAt, Date.now()) : session.modified;
-  const sub = [projectName, open ? MARK_TEXT[session.mark!] : "", when, from].filter(Boolean).join(" · ");
+  const sub = [projectName, open ? t(MARK_TEXT[session.mark!]) : "", when, from].filter(Boolean).join(" · ");
   const canDrop = (id: string | null) => !!id && id !== session.id && sameSessionPartition(useStore.getState().sessions[id], session);
   return (
     <div

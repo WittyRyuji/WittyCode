@@ -56,7 +56,7 @@ from core.tool.shell import (
     protected_argument,
 )
 from core.tool.registry import ToolContext, ToolError, ToolSpec
-from core.prompt.interaction import APPROVAL_OPTIONS, OPTION_LABELS, ActionView, OptionView
+from core.prompt.interaction import APPROVAL_OPTIONS, ActionView
 from core.session.turn.record import PromptStatus
 
 LEVELS = ("ask", "code", "full")
@@ -566,7 +566,12 @@ def action_view(tool_use_id: str, spec: ToolSpec, args: Any, ctx: ToolContext) -
     args = _args(args)
     base = {"tool_use_id": tool_use_id, "tool_name": spec.ui_name}
     if spec.kind == "exec":
-        return ActionView(kind="execute", title="运行命令", command=_command(args), **base)
+        return ActionView(
+            kind="execute",
+            title=ctx.present("approval.action.execute"),
+            command=_command(args),
+            **base,
+        )
     path = _shown_path(spec, args, ctx)
     if spec.name == "edit_file":
         diff = file_write.preview_diff(ctx, spec, args)
@@ -576,7 +581,11 @@ def action_view(tool_use_id: str, spec: ToolSpec, args: Any, ctx: ToolContext) -
                 path or "", old if isinstance(old, str) else "", new if isinstance(new, str) else ""
             )
         return ActionView(
-            kind="edit", title=f"编辑文件 {_name(path or '')}", path=path, diffs=(diff,), **base
+            kind="edit",
+            title=ctx.present("approval.action.edit", name=_name(path or "")),
+            path=path,
+            diffs=(diff,),
+            **base,
         )
     if spec.name == "create_file":
         diff = file_write.preview_diff(ctx, spec, args)
@@ -584,37 +593,31 @@ def action_view(tool_use_id: str, spec: ToolSpec, args: Any, ctx: ToolContext) -
             content = args.get("content")
             diff = diff_for_new_file(path or "", content if isinstance(content, str) else "")
         return ActionView(
-            kind="create", title=f"创建文件 {_name(path or '')}", path=path, diffs=(diff,), **base
+            kind="create",
+            title=ctx.present("approval.action.create", name=_name(path or "")),
+            path=path,
+            diffs=(diff,),
+            **base,
         )
     if spec.name == "read_file":
-        title = f"读取文件 {_name(path or '')}"
+        title = ctx.present("approval.action.read", name=_name(path or ""))
     elif spec.name == "list_dir":
-        title = f"列出文件夹 {_name(path or '')}"
+        title = ctx.present("approval.action.list", name=_name(path or ""))
     elif spec.name == "glob":
         patterns = args.get("patterns")
         shown = (
             ", ".join(str(item) for item in patterns) if isinstance(patterns, (list, tuple)) else ""
         )
-        title = f"查找文件 {shown}".strip()
+        title = (
+            ctx.present("approval.action.glob", patterns=shown)
+            if shown
+            else ctx.present("approval.action.find")
+        )
     elif spec.name == "grep":
-        title = f"搜索 “{_text(args, 'pattern') or ''}”"
+        title = ctx.present("approval.action.grep", pattern=_text(args, "pattern") or "")
     else:
-        title = f"使用工具 {spec.ui_name}"
+        title = ctx.present("approval.action.use", name=spec.ui_name)
     return ActionView(kind="other", title=title, path=path, **base)
-
-
-def permission_options(spec: ToolSpec, args: Any, ctx: ToolContext) -> tuple[OptionView, ...]:
-    """The three buttons of an approval card. ``proceed_always`` means: do not ask again this session for this key."""
-    return (
-        OptionView("proceed_once", OPTION_LABELS["proceed_once"], "Allow once", "primary"),
-        OptionView(
-            "proceed_always",
-            "允许，本会话内同类操作不再询问",
-            "Allow, and do not ask again this session",
-            "normal",
-        ),
-        OptionView("cancel", OPTION_LABELS["cancel"], "Deny", "danger"),
-    )
 
 
 class PendingAnswers:

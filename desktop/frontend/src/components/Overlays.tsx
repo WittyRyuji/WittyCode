@@ -8,7 +8,7 @@ import { CARRY_HOW, CARRY_KIND, carryOverage } from "../lib/carry";
 import { formatBytes } from "../lib/format";
 import { CHATGPT_USAGE_URL, chatgptReady } from "../lib/chatgpt";
 import { LogoVertical } from "./Brand";
-import { SUGGESTIONS } from "../lib/vocab";
+import { suggestions } from "../lib/vocab";
 import { TextInput } from "./formkit";
 
 /** What shows above the first message box while no conversation is open. */
@@ -30,7 +30,7 @@ export function EmptyPage() {
           </div>
         ) : (
           <div className="suggest">
-            {SUGGESTIONS.map((text) => (
+            {suggestions().map((text) => (
               <button key={text} type="button" className="chip-suggest" onClick={() => setLandingDraft(text)}>
                 {text}
               </button>

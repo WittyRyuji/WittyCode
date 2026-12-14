@@ -22,7 +22,7 @@ full      ``bypass``       Auto-approve all tool calls (unless the organization'
 
 Approvals arrive as ``session/request_permission`` with the options Devin offers for that tool call (``allow_once``,
 ``allow_session``, ``allow_always``, ``switch_bypass``, ``reject_once``; the names are English and say what the choice
-covers, e.g. "Yes, allow edits in D:\\x (this session)"). The page shows every option Devin gave, with Chinese wording for the
+covers, e.g. "Yes, allow edits in D:\\x (this session)"). The page shows every option Devin gave, with localized wording for the
 ids known, and answers with the id chosen; a prompt that expires unanswered (the turn was stopped, the session closed,
 the process gone) is answered ``cancelled``.
 """
@@ -44,14 +44,14 @@ MODE_OF_LEVEL: dict[str, str] = {
 LEVEL_OF_MODE: dict[str, str] = {mode: level for level, mode in MODE_OF_LEVEL.items()}
 DEFAULT_LEVEL = SOURCE_BY_ID["devin"].default_permission
 
-OPTION_LABELS: dict[str, str] = {
-    "allow_once": "允许（仅此一次）",
-    "allow_session": "允许，本会话内同类操作不再询问",
-    "allow_always": "允许，以后一律允许同类操作",
-    "allow_always_global": "允许，所有项目里以后一律允许同类操作",
-    "switch_bypass": "允许，并切换到完全访问",
-    "reject_once": "拒绝",
-    "reject_always": "拒绝，以后一律拒绝",
+_OPTION_KEYS = {
+    "allow_once": "approval.option.proceed_once",
+    "allow_session": "approval.option.allow_session",
+    "allow_always": "approval.option.allow_always",
+    "allow_always_global": "approval.option.allow_always_global",
+    "switch_bypass": "approval.option.switch_bypass",
+    "reject_once": "approval.option.cancel",
+    "reject_always": "approval.option.reject_always",
 }
 
 
@@ -73,14 +73,16 @@ def level_of(mode: Any) -> str | None:
     return LEVEL_OF_MODE.get(mode) if isinstance(mode, str) else None
 
 
-def option_label(option_id: str, name: str) -> str:
-    """Devin's own words say what the choice covers (which commands, which folder): they follow the Chinese ones."""
-    label = OPTION_LABELS.get(option_id, name)
+def option_label(option_id: str, name: str, *, present) -> str:
+    """Retain the native description of the exact command or folder being authorized."""
+    if option_id not in _OPTION_KEYS:
+        return name
+    label = present(_OPTION_KEYS[option_id])
     if option_id in SCOPED and name.strip():
         detail = name.strip()
         if detail.lower().startswith("yes, "):
             detail = detail[5:]
-        return f"{label}：{detail}"
+        return present("approval.scope", label=label, detail=detail)
     return label
 
 

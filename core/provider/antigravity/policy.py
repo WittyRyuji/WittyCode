@@ -31,7 +31,7 @@ def level_of(mode):
     return LEVEL_OF_MODE.get(mode) if isinstance(mode, str) else None
 
 
-def option_label(option_id, name):
+def option_label(option_id, name, *, present):
     return name
 
 

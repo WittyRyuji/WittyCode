@@ -1,56 +1,55 @@
 import type { ActivityBlock, Category, ToolItem } from "../../types";
 import { t } from "./locale.ts";
 
-// Same wording and rounding as desktop/core/toolinfo.py, so the page and recorded summaries read alike.
-
-export const CATEGORY_LABELS: Record<Category, string> = {
-  read: "读取",
-  edit: "编辑",
-  command: "命令",
-  plan: "计划",
-  ask: "提问",
-  memory: "记忆",
-  other: "其他",
+const CATEGORY_KEYS: Record<Category, string> = {
+  read: "activity.read",
+  edit: "activity.edit",
+  command: "activity.command",
+  plan: "activity.plan",
+  ask: "activity.ask",
+  memory: "activity.memory",
+  other: "activity.other",
 };
+export const categoryLabel = (category: Category) => t(CATEGORY_KEYS[category]);
 const CATEGORY_ORDER: Category[] = ["read", "edit", "command", "plan", "ask", "memory", "other"];
 
 export const TOOL_LABELS: Record<string, string> = {
-  Read: "读取",
-  ReadOutput: "读取完整输出",
-  LS: "列目录",
-  Glob: "找文件",
-  Grep: "搜索",
-  Execute: "命令",
-  Edit: "编辑",
-  MultiEdit: "多处编辑",
-  Create: "创建",
-  ApplyPatch: "补丁",
-  TodoWrite: "计划",
-  AskUser: "提问",
-  FetchUrl: "抓取网页",
-  WebSearch: "网络搜索",
-  Task: "Sub-Agent",
-  Skill: "技能",
-  ExitSpecMode: "提交方案",
+  Read: "activity.read",
+  ReadOutput: "activity.full_output",
+  LS: "activity.list",
+  Glob: "activity.glob",
+  Grep: "activity.grep",
+  Execute: "activity.command",
+  Edit: "activity.edit",
+  MultiEdit: "activity.multi_edit",
+  Create: "activity.create",
+  ApplyPatch: "activity.patch",
+  TodoWrite: "activity.plan",
+  AskUser: "activity.ask",
+  FetchUrl: "activity.fetch",
+  WebSearch: "activity.web",
+  Task: "activity.task",
+  Skill: "activity.skill",
+  ExitSpecMode: "activity.submit_plan",
 };
 
 export const STATUS_LABELS: Record<ToolItem["status"], string> = {
-  pending: "准备中",
-  awaiting_permission: "等待确认",
-  running: "运行中",
-  done: "完成",
-  error: "失败",
-  cancelled: "已取消",
+  pending: "activity.preparing",
+  awaiting_permission: "activity.waiting",
+  running: "activity.running",
+  done: "activity.done",
+  error: "activity.failed",
+  cancelled: "activity.cancelled",
 };
 
 /** The shared memory's tools: the engines each name an MCP tool their own way (`wittycode-memory___memory_write`,
  *  `wittycode-memory/memory_write`, `mcp__wittycode-memory__memory_write`), so it is the end of the name that counts. */
 const MEMORY_LABELS: [string, string][] = [
-  ["memory_search", "回忆"],
-  ["memory_read", "读取记忆"],
-  ["memory_write", "记住"],
-  ["memory_update", "修改记忆"],
-  ["memory_forget", "忘记"],
+  ["memory_search", "activity.recall"],
+  ["memory_read", "activity.read_memory"],
+  ["memory_write", "activity.remember"],
+  ["memory_update", "activity.update"],
+  ["memory_forget", "activity.forget"],
 ];
 
 /** The six Fusion work-order operations show their status from the desktop catalog (3.10), not fixed text. */
@@ -61,7 +60,11 @@ function workOrderLabel(name: string, meta?: Record<string, string>): string | u
   return key ? t(key) : undefined;
 }
 
-export const toolLabel = (name: string, meta?: Record<string, string>) => TOOL_LABELS[name] ?? workOrderLabel(name, meta) ?? (name.includes("wittycode-memory") ? MEMORY_LABELS.find(([tool]) => name.endsWith(tool))?.[1] : undefined) ?? name;
+export function toolLabel(name: string, meta?: Record<string, string>): string {
+  const key = Object.hasOwn(TOOL_LABELS, name) ? TOOL_LABELS[name] : name.includes("wittycode-memory")
+    ? MEMORY_LABELS.find(([tool]) => name.endsWith(tool))?.[1] : undefined;
+  return key ? t(key) : workOrderLabel(name, meta) ?? name;
+}
 
 export function groupStats(block: ActivityBlock) {
   const tools = block.entries.filter((e): e is ToolItem => e.kind === "tool");
@@ -79,27 +82,28 @@ export function groupStats(block: ActivityBlock) {
   };
 }
 
+const stepCount = (count: number) => t(count === 1 ? "activity.step" : "activity.steps", { count });
+
 export function groupSummary(block: ActivityBlock): string {
   const s = groupStats(block);
-  const detail = CATEGORY_ORDER.filter((c) => s.counts[c]).map((c) => `${CATEGORY_LABELS[c]} ${s.counts[c]}`).join(" · ");
-  let text = s.steps ? (detail ? `${s.steps} 步 · ${detail}` : `${s.steps} 步`) : s.thinking ? "思考" : "无操作";
-  if (s.errors) text += ` · ${s.errors} 个失败`;
-  if (s.cancelled) text += ` · ${s.cancelled} 个已取消`;
-  return text;
+  const detail = CATEGORY_ORDER.filter((c) => s.counts[c]).map((c) => `${categoryLabel(c)} ${s.counts[c]}`).join(" · ");
+  return [s.steps ? stepCount(s.steps) : t(s.thinking ? "activity.think" : "activity.none"), detail,
+    s.errors && t("activity.failures", { count: s.errors }), s.cancelled && t("activity.cancellations", { count: s.cancelled }),
+  ].filter(Boolean).join(" · ");
 }
 
 export function formatDuration(seconds: number | undefined): string {
   if (seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return "—";
-  if (seconds < 9.95) return `${seconds.toFixed(1)} 秒`;
+  if (seconds < 9.95) return t("activity.seconds", { seconds: seconds.toFixed(1) });
   const total = Math.round(seconds);
-  if (total < 60) return `${total} 秒`;
-  if (total < 3600) return `${Math.floor(total / 60)} 分 ${String(total % 60).padStart(2, "0")} 秒`;
-  return `${Math.floor(total / 3600)} 小时 ${String(Math.floor((total % 3600) / 60)).padStart(2, "0")} 分`;
+  if (total < 60) return t("activity.seconds", { seconds: total });
+  if (total < 3600) return t("activity.minutes", { minutes: Math.floor(total / 60), seconds: String(total % 60).padStart(2, "0") });
+  return t("activity.hours", { hours: Math.floor(total / 3600), minutes: String(Math.floor((total % 3600) / 60)).padStart(2, "0") });
 }
 
 export function turnSummary(seconds: number | undefined, steps: number | undefined): string {
-  const t = `用时 ${formatDuration(seconds)}`;
-  return steps ? `${t} · ${steps} 步` : t;
+  const elapsed = t("activity.elapsed", { duration: formatDuration(seconds) });
+  return steps ? `${elapsed} · ${stepCount(steps)}` : elapsed;
 }
 
 /** The token figures of the status bar: 0.4K, 4K, 17.6K, 91K, 1.2M (below 100 the number itself). */
@@ -147,9 +151,9 @@ export function clip(text: string, max: number): string {
 }
 
 export const MARK_TEXT: Record<string, string> = {
-  ready: "已打开",
-  running: "运行中",
-  attention: "等待你确认",
-  dead: "已断开",
-  opening: "连接中",
+  ready: "activity.open",
+  running: "activity.running",
+  attention: "activity.attention",
+  dead: "activity.dead",
+  opening: "activity.opening",
 };

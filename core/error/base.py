@@ -92,6 +92,13 @@ class WittyError(Exception):
         }
 
 
+class Caption(str):
+    """A live label retains its inputs, while v1 history and JSON see just the original text."""
+
+    key: str
+    values: dict[str, object]
+
+
 def message_key(key: str, **values: object) -> str:
     """Headless sessions report machine-readable reasons rather than choosing a UI language."""
     failure = values.get("failure")

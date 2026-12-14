@@ -20,6 +20,7 @@ import pytest
 
 from core.tool.builtin_tools import builtin_registry
 from core.tool import description as toolinfo
+from desktop.ui.page.toolinfo import describe_input
 from core.tool import file_access, file_patterns, file_read, file_write, files
 from core.tool.registry import (
     ToolContext,
@@ -227,12 +228,10 @@ def test_page_can_describe_every_ui_input(registry: ToolRegistry):
     for name, args in samples.items():
         spec = registry.get(name)
         assert spec is not None
-        text = toolinfo.describe_input(spec.ui_name, registry.ui_input(name, args))
+        text = describe_input(spec.ui_name, registry.ui_input(name, args))
         assert text, name
-    assert (
-        toolinfo.describe_input("Read", {"file_path": "a.py", "offset": 10}) == "a.py（从第 10 行）"
-    )
-    assert "**/*.py, *.md" in toolinfo.describe_input("Glob", {"patterns": ["**/*.py", "*.md"]})
+    assert describe_input("Read", {"file_path": "a.py", "offset": 10}) == "a.py（从第 10 行）"
+    assert "**/*.py, *.md" in describe_input("Glob", {"patterns": ["**/*.py", "*.md"]})
 
 
 def test_result_data_is_the_ui_input(registry: ToolRegistry, ctx: ToolContext):

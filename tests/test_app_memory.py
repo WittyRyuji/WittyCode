@@ -18,7 +18,8 @@ import pytest
 from desktop.ui.panel import memory_panel
 from core.memory.launch import MemoryLaunch
 from core.memory.store import MemoryStore, agent
-from core.tool.description import Category, describe_input, memory_tool, tool_category
+from core.tool.description import Category, memory_tool, tool_category
+from desktop.ui.page.toolinfo import describe_input
 from tests import chatgpt_support, devin_support
 from tests.fake_responses import fail, say
 from tests.app_support import make_core, ready_core, without_numbered_reply

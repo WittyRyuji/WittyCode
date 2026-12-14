@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.prompt.interaction import OPTION_LABELS
 from core.provider.sources import SOURCE_BY_ID
 
 MODE_OF_LEVEL = {
@@ -42,5 +41,26 @@ def level_of(mode: Any) -> str | None:
     return LEVEL_OF_MODE.get(mode) if isinstance(mode, str) else None
 
 
-def option_label(option_id: str, name: str) -> str:
-    return OPTION_LABELS.get(option_id, name)
+_OPTIONS = frozenset(
+    (
+        "proceed_once",
+        "proceed_always",
+        "proceed_always_file",
+        "proceed_always_tools",
+        "proceed_always_server",
+        "proceed_auto_run",
+        "proceed_auto_run_low",
+        "proceed_auto_run_medium",
+        "proceed_auto_run_high",
+        "proceed_new_session",
+        "proceed_new_session_low",
+        "proceed_new_session_medium",
+        "proceed_new_session_high",
+        "proceed_edit",
+        "cancel",
+    )
+)
+
+
+def option_label(option_id: str, name: str, *, present) -> str:
+    return present(f"approval.option.{option_id}") if option_id in _OPTIONS else name

@@ -331,7 +331,7 @@ class HarnessTools:
             return Verdict(ALLOW) if trusted and tool.read_only else Verdict(DENY, PLAN_REFUSAL)
         if level == "full" or trusted and tool.harmless or f"mcp:{call.name}" in remembered:
             return Verdict(ALLOW)
-        return Verdict(ASK, f"tool of the server {tool.server}")
+        return Verdict(ASK, self.context.present("approval.server", server=tool.server))
 
     def _decided(
         self,
@@ -545,7 +545,10 @@ class HarnessTools:
     def action(self, call: Call) -> ActionView:
         if call.name == asking.NAME:
             return ActionView(
-                kind="ask_user", tool_use_id=call.call_id, tool_name="AskUser", title="回答问题"
+                kind="ask_user",
+                tool_use_id=call.call_id,
+                tool_name="AskUser",
+                title=self.context.present("approval.action.ask"),
             )
         spec = self.registry.get(call.name)
         if spec is not None:
@@ -555,7 +558,7 @@ class HarnessTools:
             kind="mcp",
             tool_use_id=call.call_id,
             tool_name=call.name,
-            title=f"调用 MCP 工具 {tool.name}（{tool.server}）",
+            title=self.context.present("approval.action.mcp", name=tool.name, server=tool.server),
         )
 
     def servers(self) -> list[tuple[str, str]]:

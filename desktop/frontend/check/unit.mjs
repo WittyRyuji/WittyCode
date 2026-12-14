@@ -26,7 +26,7 @@ import { localTarget, parsePathRef } from "../src/lib/pathref.ts";
 import { normalizeMathSource } from "../src/lib/markdownMath.ts";
 import { carryOverage } from "../src/lib/carry.ts";
 import { API_EFFORTS, contextProblem, contextWindowOf, imagesAfterKindChange, imagesByDefault, modelSpecification, withRemoteFigures } from "../src/lib/providerDefaults.ts";
-import { CATEGORY_LABELS, groupSummary, toolLabel, usageTotal } from "../src/lib/format.ts";
+import { categoryLabel, groupSummary, toolLabel, usageTotal } from "../src/lib/format.ts";
 import { changeVerb, isUnseen, parseTags, samePath, scopeLabel, sourceLine, whoConversation, whoName } from "../src/lib/memory.ts";
 import { PRESETS } from "../src/lib/vocab.ts";
 import { engineLabel, engineOfSource, envHintOf, envNameOf, envNamesOf, envVarText, sameProviderEndpoint, sourceLabel, sourceTag } from "../src/lib/models.ts";
@@ -903,7 +903,7 @@ test("shared memory: its tools read the same whichever way the engine names them
   assert.deepEqual(names.map(toolLabel), ["记住", "记住", "记住"]);
   assert.deepEqual(["memory_search", "memory_read", "memory_update", "memory_forget"].map((t) => toolLabel(`wittycode-memory/${t}`)), ["回忆", "读取记忆", "修改记忆", "忘记"]);
   assert.equal(toolLabel("other-server/memory_write"), "other-server/memory_write", "only this server's tools");
-  assert.equal(CATEGORY_LABELS.memory, "记忆");
+  assert.equal(categoryLabel("memory"), "记忆");
   const block = { kind: "activity", id: "b1", entries: [{ kind: "tool", id: "t1", name: names[1], category: "memory", status: "done", description: "记住：x" }] };
   assert.match(groupSummary(block), /1 步 · 记忆 1/);
 });
@@ -1168,6 +1168,25 @@ test("chat math: backslash delimiters become dollars, display stays display, and
     "\\\\(" + "x".repeat(3000) + "\\)",
     "a pair further apart than the size cap reads as its literal source",
   );
+});
+
+test("tool labels, step counts and durations switch without reloading modules", async () => {
+  const { setLanguage } = await import("../src/lib/locale.ts");
+  const { turnSummary } = await import("../src/lib/format.ts");
+  const block = { entries: [{ kind: "tool", category: "edit", status: "error" }] };
+  try {
+    assert.equal(groupSummary(block), "1 步 · 编辑 1 · 1 个失败");
+    setLanguage("en-US");
+    assert.equal(groupSummary(block), "1 step · Edit 1 · 1 failed");
+    assert.equal(turnSummary(61, 3), "Elapsed: 1 min 01 s · 3 steps");
+    assert.equal(formatRelative(0, 300_000), "5 min ago");
+    assert.equal(toolLabel("Execute"), "Command");
+    assert.equal(toolLabel("mcp__wittycode-memory__memory_write"), "Remember");
+    assert.equal(toolLabel("custom"), "custom");
+  } finally {
+    setLanguage("zh-CN");
+  }
+  assert.equal(turnSummary(61, 3), "用时 1 分 01 秒 · 3 步");
 });
 
 test("the six work-order operations read their status from the desktop catalogs", async () => {

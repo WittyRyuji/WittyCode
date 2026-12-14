@@ -92,7 +92,8 @@ class RecoveryDecisions:
                     return "The previous authorization is not available. Do not repeat this exact action."
                 if tools.check(call).verdict == DENY:
                     return "Current policy no longer allows the action."
-                if ledger.digest(ledger.permission_scope(call, tools)) != row["scope"]:
+                scope = ledger.permission_scope(call, tools)
+                if row["scope"] not in (ledger.scope_digest(scope), ledger.digest(scope)):
                     return (
                         "The current action target or preview differs from what the user approved."
                     )

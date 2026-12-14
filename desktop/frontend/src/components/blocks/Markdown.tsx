@@ -1,6 +1,8 @@
+import { t } from "../../lib/locale";
 import { createContext, memo, useContext, useMemo, useState, type ReactElement } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import { chatPlugins, plugins, streamingPlugins } from "../../lib/chatMarkdown";
+import { useStore } from "../../store";
 import { Check, Copy } from "lucide-react";
 import { highlight, LANGUAGE_LABEL } from "../../lib/highlight";
 import { inlineMediaTarget, localVideoLink } from "../../lib/inlineMedia";
@@ -12,6 +14,7 @@ import { PathRef } from "./PathRef";
 import "../../styles/math.css";
 
 export const CodeBlock = memo(function CodeBlock({ code, language }: { code: string; language: string }) {
+  useStore((s) => s.uiLanguage);
   const [copied, setCopied] = useState(false);
   const html = useMemo(() => language ? highlight(code, language) : null, [code, language]);
   const copy = () => {
@@ -22,10 +25,10 @@ export const CodeBlock = memo(function CodeBlock({ code, language }: { code: str
   return (
     <div className="codeblock">
       <div className="codehead">
-        <span>{LANGUAGE_LABEL[language.toLowerCase()] ?? (language || "代码")}</span>
+        <span>{LANGUAGE_LABEL[language.toLowerCase()] ?? (language || t("transcript.code"))}</span>
         <button type="button" className="copy" onClick={copy} onMouseDown={(e) => e.preventDefault()}>
           {copied ? <Check size={13} /> : <Copy size={13} />}
-          {copied ? "已复制" : "复制"}
+          {t(copied ? "transcript.copied" : "common.copy")}
         </button>
       </div>
       <pre>
@@ -74,7 +77,7 @@ const components: Components = {
       const label = typeof children === "string" && children.trim() ? children : media.path.split(/[\\/]/).pop()!;
       return <InlineVideo key={media.path} sessionId={sessionId} path={media.path} label={label} />;
     }
-    if (sessionId && localVideoLink(href)) return <span className="img-link" title="正文视频只支持项目内的相对路径">{children}</span>;
+    if (sessionId && localVideoLink(href)) return <span className="img-link" title={t("transcript.video_relative")}>{children}</span>;
     const local = localTarget(href);
     if (local) return <PathRef text={local} label={children} />;
     return <a href={href} title={href} data-web-preview={webAddress(href) ? true : undefined} onClick={(e) => e.preventDefault()}>{children}</a>;
@@ -87,7 +90,7 @@ const components: Components = {
       const Embed = media.kind === "image" ? InlinePicture : InlineVideo;
       return <Embed key={media.path} sessionId={sessionId} path={media.path} label={label} />;
     }
-    return <span className="img-link">[图片：{alt || "未命名"}]</span>;
+    return <span className="img-link">{t("transcript.image", { name: alt || t("transcript.unnamed") })}</span>;
   },
 };
 
@@ -95,6 +98,7 @@ const components: Components = {
 export const Markdown = memo(function Markdown({ source, streaming, mediaSessionId, chat }: {
   source: string; streaming?: boolean; mediaSessionId?: string; chat?: boolean;
 }) {
+  useStore((s) => s.uiLanguage);
   const prepared = useMemo(() => normalizeMathSource(source), [source]);
   const remarkPlugins = !chat ? plugins : streaming ? streamingPlugins : chatPlugins;
   return (

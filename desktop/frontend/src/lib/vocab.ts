@@ -124,4 +124,4 @@ export const KIND_INFO: Record<ApiKind, { label: string; hint: string }> = {
 };
 
 /** What the first message box and an empty conversation offer to start from. */
-export const SUGGESTIONS = ["解释一下这个项目的结构", "找出最近改动里可能的 bug", "给最复杂的函数补测试"];
+export const suggestions = () => [t("transcript.suggest_structure"), t("transcript.suggest_review"), t("transcript.suggest_tests")];

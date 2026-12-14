@@ -2882,6 +2882,7 @@
       "test_manual_resume_inherits_a_simple_execution"
     ],
     "tests/test_fusion_recovery_decisions.py": [
+      "test_recovery_grant_binds_tool_and_arguments_across_a_live_language_switch",
       "test_recovery_permission_requires_the_live_owner_current_scope_and_one_unspent_grant",
       "test_stale_or_reserved_prerequisites_cannot_signal_recovery"
     ],
@@ -5125,6 +5126,7 @@
       "test_format_duration",
       "test_parse_todos_from_text_and_lists",
       "test_previews_normalize_newlines_and_report_clipping",
+      "test_render_existing_tool_and_time_facts_in_the_current_language",
       "test_tool_category",
       "test_turn_summary_text",
       "test_working_label"
@@ -5197,6 +5199,7 @@
       "test_an_explicitly_empty_todo_update_clears_the_plan_panel",
       "test_an_image_whose_size_cannot_be_read_sends_no_dimensions",
       "test_attachments_carry_a_thumbnail_only_for_pictures",
+      "test_factory_and_session_approval_scopes_do_not_share_a_caption",
       "test_fusion_feedback_is_separate_from_blocks_and_does_not_add_steps",
       "test_live_failure_and_reconnect_hint_follow_language_without_retaining_wire_data",
       "test_live_turn_error_keeps_only_public_facts_and_history_retains_the_v1_caption",

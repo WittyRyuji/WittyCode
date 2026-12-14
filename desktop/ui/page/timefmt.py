@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from desktop.localization.messages import message
+
 
 def format_relative(then: datetime, now: datetime | None = None) -> str:
     """``刚刚`` / ``5 分钟前`` / ``3 小时前`` / ``昨天 14:20`` / ``10-28 09:05`` / ``2025-12-31``.
@@ -27,15 +29,15 @@ def format_relative(then: datetime, now: datetime | None = None) -> str:
     if seconds < 0:
         seconds = 0
     if seconds < 60:
-        return "刚刚"
+        return message("relative.now")
     if seconds < 3600:
-        return f"{int(seconds // 60)} 分钟前"
+        return message("relative.minutes", count=int(seconds // 60))
     local_then, local_now = then.astimezone(), now.astimezone()
     days = (local_now.date() - local_then.date()).days
     if days == 0:
-        return f"{int(seconds // 3600)} 小时前"
+        return message("relative.hours", count=int(seconds // 3600))
     if days == 1:
-        return f"昨天 {local_then:%H:%M}"
+        return message("relative.yesterday", time=f"{local_then:%H:%M}")
     if local_then.year == local_now.year:
         return f"{local_then:%m-%d %H:%M}"
     return f"{local_then:%Y-%m-%d}"

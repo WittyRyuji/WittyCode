@@ -14,7 +14,6 @@ import pytest
 
 from core.tool.description import (
     Category,
-    describe_input,
     display_path,
     exit_code,
     first_line,
@@ -24,6 +23,7 @@ from core.tool.description import (
     tool_category,
 )
 from desktop.ui.page.toolinfo import (
+    describe_input,
     count_categories,
     counts_text,
     format_count,
@@ -100,6 +100,32 @@ def test_counts_text_uses_fixed_category_order_and_skips_zero():
 )
 def test_format_duration(seconds, text):
     assert format_duration(seconds) == text
+
+
+def test_render_existing_tool_and_time_facts_in_the_current_language():
+    from datetime import datetime, timedelta, timezone
+    from desktop.localization.messages import using_language
+    from desktop.setting.profile import AppSettings
+    from desktop.ui.page.timefmt import format_relative
+
+    profile = AppSettings()
+    now = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    args = {"file_path": "数据.py", "offset": 10}
+    with using_language(profile):
+        assert describe_input("Read", args) == "数据.py（从第 10 行）"
+        profile.ui_language = "en-US"
+        assert describe_input("Read", args) == "数据.py (from line 10)"
+        assert describe_input("Execute", {"command": "echo 中文"}) == "echo 中文"
+        assert (
+            describe_input("mcp__wittycode-memory__memory_search", {"query": ""})
+            == "Recall: recent memories"
+        )
+        assert working_label("waiting_for_tool_confirmation") == "Awaiting your approval"
+        assert steps_text(2, {Category.READ: 2}) == "2 steps · Read 2"
+        assert turn_summary_text(125, 1) == "Elapsed: 2 min 05 s · 1 step"
+        assert format_relative(now - timedelta(minutes=5), now) == "5 min ago"
+        profile.ui_language = "zh-CN"
+        assert turn_summary_text(125, 1) == "用时 2 分 05 秒 · 1 步"
 
 
 def test_turn_summary_text():

@@ -1,3 +1,4 @@
+import { t } from "../../lib/locale";
 import type { ReactNode } from "react";
 import { useStore } from "../../store";
 
@@ -16,7 +17,7 @@ export function PathRef({ text, label }: { text: string; label?: ReactNode }) {
       className="pathref"
       role="link"
       tabIndex={0}
-      title="点击在右侧打开 · Ctrl+点击用默认程序打开 · 右键选打开方式"
+      title={t("transcript.path_hint")}
       onClick={(e) => {
         const selection = window.getSelection();
         // A pointer drag ending on the reference is text selection, not file navigation.

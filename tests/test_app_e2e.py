@@ -470,6 +470,42 @@ def test_an_approval_is_answered_from_the_card(tmp_path):
             "the session is marked as waiting for you"
         )
         assert not (rig.project / "marker.txt").exists(), "nothing ran before the answer"
+        for language, heading, title, choices in (
+            (
+                "English",
+                "Appearance",
+                "Run command",
+                ["Allow once", "Allow similar actions for this session", "Deny"],
+            ),
+            (
+                "简体中文",
+                "外观",
+                "运行命令",
+                ["允许（仅此一次）", "允许，本会话内同类操作不再询问", "拒绝"],
+            ),
+        ):
+            await rig.press(",", modifiers=2)
+            await rig.wait_for(".settings")
+            await rig.click_text(".segc button", language)
+            await rig.wait_text(".settings-body h2", heading)
+            await rig.press("Escape")
+            await rig.wait_for(".settings", 0)
+            await rig.wait_text(".prompt.perm .atitle", title)
+            assert await rig.texts(".prompt.perm .pbtns button") == choices
+            await rig.wait_text(".prompt.perm .copy", "Copy" if language == "English" else "复制")
+            await rig.wait_text(
+                ".prompt.perm .phead",
+                "Approval required" if language == "English" else "需要你的确认",
+            )
+            assert "New-Item marker.txt" in await rig.text(".prompt.perm")
+            assert not (rig.project / "marker.txt").exists()
+            assert len(model.requests) == 1
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                locale = "en" if language == "English" else "zh"
+                await rig.js(
+                    "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
+                )
+                await rig.shot(".prompt.perm", Path(evidence) / f"approval-{locale}.png")
         await rig.click(".prompt.perm .btn.primary")
         await rig.wait_for(".prompt.perm", 0)
         await rig.wait_text(".statusbar .st-left", "就绪", timeout=15)

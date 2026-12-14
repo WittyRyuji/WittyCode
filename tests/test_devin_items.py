@@ -385,7 +385,11 @@ def offered():
 
 
 def test_the_buttons_keep_every_choice_devin_gave_with_a_chinese_label_and_its_scope():
-    views = option_views(offered(), label=option_label)
+    from desktop.ui.service.errors import session_message
+
+    views = option_views(
+        offered(), label=lambda ident, name: option_label(ident, name, present=session_message)
+    )
     assert [(v.value, v.tone) for v in views] == [
         ("allow_once", "primary"),
         ("allow_session", "normal"),

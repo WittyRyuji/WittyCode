@@ -53,6 +53,7 @@ export interface ToolItem {
   diffs?: FileDiff[];
   todos?: TodoEntry[];
   decision?: string; // what the user answered to the approval
+  decisionLabel?: string;
   seconds?: number;
 }
 

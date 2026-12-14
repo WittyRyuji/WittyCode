@@ -30,8 +30,9 @@ from core.prompt.attachment import (
 from core.prompt.handoff import AS_TEXT, CarryOption, attachment_text
 from core.provider.sources import SOURCE_BY_ID
 from desktop.localization.messages import current_text, message
+from desktop.ui.page.toolinfo import describe_input
 from core.tool.diffs import FileDiff
-from core.prompt.interaction import ActionView, QuestionView
+from core.prompt.interaction import APPROVAL_OPTIONS, ActionView, OptionView, QuestionView
 from core.tool.description import (
     Category,
     clip,
@@ -115,7 +116,9 @@ def diff_json(diff: FileDiff) -> dict[str, Any]:
     lines = [_line_json(line) for line in diff.lines]
     if diff.truncated:
         # the page renders gap rows but reads no flag: the count of the cut lines goes in a row of its own
-        lines.append({"t": "gap", "text": f"（已省略 {diff.truncated:,} 行）"})
+        lines.append(
+            {"t": "gap", "text": message("transcript.lines_omitted", count=f"{diff.truncated:,}")}
+        )
     return {
         "path": diff.path,
         "kind": "new" if diff.is_new_file else "edit",
@@ -139,7 +142,7 @@ def _clip_output(text: str, *, tail: bool) -> str:
     if len(text) <= OUTPUT_LIMIT:
         return text
     cut = len(text) - OUTPUT_LIMIT
-    note = f"（已省略 {cut:,} 个字符）"
+    note = message("transcript.chars_omitted", count=f"{cut:,}")
     return f"{note}\n{text[-OUTPUT_LIMIT:]}" if tail else f"{text[:OUTPUT_LIMIT]}\n{note}"
 
 
@@ -151,13 +154,13 @@ def _meta(item: ToolItem) -> dict[str, str] | None:
     return rows or None
 
 
-def tool_json(item: ToolItem) -> dict[str, Any]:
+def tool_json(item: ToolItem, decisions: Mapping[str, str] | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {
         "kind": "tool",
         "id": item.id,
         "name": item.name,
         "category": item.category.value,
-        "description": item.description,
+        "description": describe_input(item.name, item.input),
         "status": item.status.value,
     }
     command = item.input.get("command")
@@ -173,7 +176,8 @@ def tool_json(item: ToolItem) -> dict[str, Any]:
         questionnaire = item.input.get("questionnaire")
         questions = questionnaire_questions(questionnaire) if isinstance(questionnaire, str) else []
         out["meta"] = {
-            f"问题 {number}": question for number, question in enumerate(questions, 1)
+            message("transcript.question", number=number): question
+            for number, question in enumerate(questions, 1)
         } or _meta(item)
     elif not item.diffs:
         out["meta"] = _meta(item)
@@ -183,11 +187,13 @@ def tool_json(item: ToolItem) -> dict[str, Any]:
     if text and text.strip():
         out["output"] = _clip_output(current_text(text), tail=item.category is Category.COMMAND)
     elif item.result is not None and item.category is not Category.EDIT:
-        out["output"] = "（没有输出）"
+        out["output"] = message("transcript.no_output")
     if item.is_error:
         out["outputError"] = True
     if item.decision:
         out["decision"] = item.decision
+        if decisions and item.tool_use_id in decisions:
+            out["decisionLabel"] = decisions[item.tool_use_id]
     if item.started_at is not None and item.finished_at is not None:
         out["seconds"] = round(max(0.0, item.finished_at - item.started_at), 1)
     return {key: value for key, value in out.items() if value is not None}
@@ -197,7 +203,7 @@ def thinking_json(entry: ThinkingEntry) -> dict[str, Any]:
     out: dict[str, Any] = {
         "kind": "thinking",
         "id": entry.id,
-        "text": "（内容已隐藏）" if entry.redacted and not entry.text else entry.text,
+        "text": message("transcript.hidden") if entry.redacted and not entry.text else entry.text,
         "complete": entry.complete,
     }
     if entry.duration is not None:
@@ -205,7 +211,9 @@ def thinking_json(entry: ThinkingEntry) -> dict[str, Any]:
     return out
 
 
-def block_json(block: Any, thumbnail: Thumbnailer | None = None) -> dict[str, Any]:
+def block_json(
+    block: Any, thumbnail: Thumbnailer | None = None, decisions: Mapping[str, str] | None = None
+) -> dict[str, Any]:
     if isinstance(block, UserBlock):
         out: dict[str, Any] = {"kind": "user", "id": block.id, "text": block.text}
         if block.who:
@@ -231,7 +239,7 @@ def block_json(block: Any, thumbnail: Thumbnailer | None = None) -> dict[str, An
         }
     if isinstance(block, ActivityBlock):
         entries = [
-            thinking_json(e) if isinstance(e, ThinkingEntry) else tool_json(e)
+            thinking_json(e) if isinstance(e, ThinkingEntry) else tool_json(e, decisions)
             for e in block.entries
         ]
         return {"kind": "activity", "id": block.id, "entries": entries}
@@ -239,7 +247,9 @@ def block_json(block: Any, thumbnail: Thumbnailer | None = None) -> dict[str, An
         return {
             "kind": "qa",
             "id": block.id,
-            "pairs": [list(pair) for pair in block.pairs],
+            "pairs": [
+                [q, message("transcript.skipped") if block.cancelled else a] for q, a in block.pairs
+            ],
             "cancelled": block.cancelled,
         }
     if isinstance(block, ErrorBlock):
@@ -273,7 +283,7 @@ def block_json(block: Any, thumbnail: Thumbnailer | None = None) -> dict[str, An
 
 
 def _action_json(action: ActionView) -> dict[str, Any]:
-    out: dict[str, Any] = {"title": action.title, "toolName": action.tool_name}
+    out: dict[str, Any] = {"title": current_text(action.title), "toolName": action.tool_name}
     if action.path:
         out["path"] = action.path
     if action.command:
@@ -281,7 +291,7 @@ def _action_json(action: ActionView) -> dict[str, Any]:
     if action.impact:
         out["impact"] = str(action.impact).lower()
     if action.reason:
-        out["reason"] = action.reason
+        out["reason"] = current_text(action.reason)
     if action.diffs:
         out["diffs"] = [diff_json(diff) for diff in action.diffs]
     if action.markdown:
@@ -298,6 +308,13 @@ def _question_json(view: QuestionView) -> dict[str, Any]:
     }
 
 
+def _option_label(option: OptionView) -> str:
+    for known in APPROVAL_OPTIONS:
+        if (option.value, option.original) == (known.value, known.original):
+            return message(known.label)
+    return current_text(option.label)
+
+
 def prompt_json(prompt: Prompt) -> dict[str, Any]:
     status = "pending" if prompt.status is PromptStatus.PENDING else "resolved"
     if isinstance(prompt, PermissionPrompt):
@@ -307,7 +324,12 @@ def prompt_json(prompt: Prompt) -> dict[str, Any]:
             "status": status,
             "actions": [_action_json(action) for action in prompt.actions],
             "options": [
-                {"value": o.value, "label": o.label, "tone": o.tone} for o in prompt.options
+                {
+                    "value": o.value,
+                    "label": _option_label(o),
+                    "tone": o.tone,
+                }
+                for o in prompt.options
             ],
         }
         if prompt.selected:
@@ -341,10 +363,18 @@ _TURN_STATUS = {
 
 
 def turn_json(turn: Turn, thumbnail: Thumbnailer | None = None) -> dict[str, Any]:
+    decisions = {
+        tool: _option_label(option)
+        for prompt in turn.prompts
+        if isinstance(prompt, PermissionPrompt) and prompt.selected
+        for option in prompt.options
+        if option.value == prompt.selected
+        for tool in prompt.tool_use_ids
+    }
     out: dict[str, Any] = {
         "id": turn.id,
         "status": _TURN_STATUS[turn.status],
-        "blocks": [block_json(block, thumbnail) for block in turn.blocks],
+        "blocks": [block_json(block, thumbnail, decisions) for block in turn.blocks],
         "prompts": [
             prompt_json(prompt)
             for prompt in (*turn.prompts, *turn.recovery_prompts)

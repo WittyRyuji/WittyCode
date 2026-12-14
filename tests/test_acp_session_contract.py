@@ -65,7 +65,7 @@ def test_native_permission_modes_are_injected_for_configuration_restore_and_chan
         normalize_level=lambda value: {"review": "review", "edit": "edit"}.get(value),
         to_native=lambda value: {"review": "inspect-native", "edit": "change-native"}[value],
         level_of=lambda value: {"inspect-native": "review", "change-native": "edit"}.get(value),
-        option_label=lambda _id, name: name,
+        option_label=lambda _id, name, *, present: name,
     )
 
     profile = SimpleNamespace(

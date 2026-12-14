@@ -4,7 +4,7 @@ import type { Block, Session, Turn } from "../../types";
 import { useStore } from "../store";
 import { selectedChatText } from "../lib/copyChat";
 import { turnSummary } from "../lib/format";
-import { SUGGESTIONS } from "../lib/vocab";
+import { suggestions } from "../lib/vocab";
 import { t } from "../lib/locale";
 import { Markdown } from "./blocks/Markdown";
 import { Message } from "./Message";
@@ -26,7 +26,7 @@ function UserView({ block, sessionId, onCopyMenu }: { block: Extract<Block, { ki
   const [expanded, setExpanded] = useState(false);
   return (
     <div className={`block user${long && !expanded ? " clamp" : ""}${block.steer ? " steer" : ""}${block.pending ? " pending" : ""}`}>
-      <div className="who">{block.steer ? (block.pending ? "你 · 引导（等当前这一步结束后生效）" : "你 · 引导") : (block.who ?? "你")}</div>
+      <div className="who">{block.steer ? (block.pending ? t("transcript.steer_pending") : t("transcript.steer")) : (block.who ?? t("transcript.you"))}</div>
       {block.pending && block.retractable && (
         <button type="button" className="linkbtn native-retract" disabled={block.retracting} title={t("steer.withdraw_hint")} onClick={() => unqueue(sessionId, block.id)}>
           {t(block.retracting ? "steer.withdrawing" : "steer.withdraw")}
@@ -38,12 +38,12 @@ function UserView({ block, sessionId, onCopyMenu }: { block: Extract<Block, { ki
       </div>
       {block.handoff && (
         <div className="handoff-note">
-          <ArrowRightLeft size={11} /> 附带了之前 {block.handoff.carried} 条对话的文字{block.handoff.truncated ? "（节选）" : ""}
+          <ArrowRightLeft size={11} /> {t(block.handoff.truncated ? "transcript.excerpt" : "transcript.carried", { count: block.handoff.carried })}
         </div>
       )}
       {long && (
         <button type="button" className="linkbtn" onClick={() => setExpanded((v) => !v)}>
-          {expanded ? "收起" : "展开全文"}
+          {expanded ? t("common.collapse") : t("transcript.expand")}
         </button>
       )}
     </div>
@@ -58,7 +58,7 @@ function ErrorView({ block, sessionId }: { block: Extract<Block, { kind: "error"
       <div className="etext selectable"><Message value={block.error ?? block.message} caption={block.message} /></div>
       {block.recoverable && !block.resolved && (
         <button type="button" className="btn small" onClick={() => reconnect(sessionId)}>
-          <RotateCw size={13} /> 重新连接
+          <RotateCw size={13} /> {t("common.reconnect")}
         </button>
       )}
     </div>
@@ -68,6 +68,7 @@ function ErrorView({ block, sessionId }: { block: Extract<Block, { kind: "error"
 const BlockView = memo(function BlockView({ block, running, sessionId, inlineMedia, onCopyMenu }: {
   block: Block; running: boolean; sessionId: string; inlineMedia: boolean; onCopyMenu?: OpenCopyMenu;
 }) {
+  useStore((s) => s.uiLanguage);
   switch (block.kind) {
     case "user":
       return <UserView block={block} sessionId={sessionId} onCopyMenu={onCopyMenu} />;
@@ -82,7 +83,7 @@ const BlockView = memo(function BlockView({ block, running, sessionId, inlineMed
     case "qa":
       return (
         <div className={`block qa${block.cancelled ? " skipped" : ""}`}>
-          <div className="qa-head">{block.cancelled ? "已跳过提问" : "你的回答"}</div>
+          <div className="qa-head">{block.cancelled ? t("question.skipped") : t("question.answers")}</div>
           {block.pairs.map(([q, a], i) => (
             <div key={i} className="qa-pair">
               <div className="qa-q">{q}</div>
@@ -105,24 +106,20 @@ const BlockView = memo(function BlockView({ block, running, sessionId, inlineMed
 function SwitchView({ block }: { block: Extract<Block, { kind: "switch" }> }) {
   const kb = block.bytes < 1024 ? `${block.bytes} B` : `${(block.bytes / 1024).toFixed(block.bytes < 10240 ? 1 : 0)} KB`;
   return (
-    <div className="block engine-switch" role="separator" aria-label={`换到 ${block.to.model}`}>
+    <div className="block engine-switch" role="separator" aria-label={t("transcript.switch_to", { model: block.to.model })}>
       <div className="sw-rule">
         <span className="sw-tag">
-          <ArrowRightLeft size={12} /> 换引擎
+          <ArrowRightLeft size={12} /> {t("transcript.switch")}
         </span>
       </div>
       <div className="sw-main">
-        从 <b>{block.from.model}</b> <span className="sw-eng">{block.from.engine}</span> 换到 <b>{block.to.model}</b> <span className="sw-eng">{block.to.engine}</span>
+        {t("transcript.from")} <b>{block.from.model}</b> <span className="sw-eng">{block.from.engine}</span> {t("transcript.to")} <b>{block.to.model}</b> <span className="sw-eng">{block.to.engine}</span>
       </div>
       <div className="sw-sub">
-        {block.carried > 0 ? (
-          <>
-            之前 {block.truncated ? `最近 ${block.carried}（共 ${block.total}）` : block.carried} 条对话的文字（约 {kb}）会随下一条消息交给它{block.truncated ? "，更早的被省略" : ""}。
-          </>
-        ) : (
-          <>没有可交接的文字。</>
-        )}
-        工具调用、结果、思考和图片不会带过去；Context 从这里重新计，Token 用量接着累加。
+        {block.carried === 0 ? t("transcript.handoff_empty") : block.truncated
+          ? t("transcript.handoff_recent", { count: block.carried, total: block.total, size: kb })
+          : t("transcript.handoff_all", { count: block.carried, size: kb })}
+        {t("transcript.handoff_scope")}
       </div>
     </div>
   );
@@ -138,10 +135,10 @@ function Footer({ turn, label }: { turn: Turn; label: string }) {
     );
   }
   const base = turn.seconds !== undefined || turn.steps ? turnSummary(turn.seconds, turn.steps) : "";
-  const prefix = turn.fusionOutcome === "waiting_user" ? "等待用户 · 未完成"
-    : turn.fusionOutcome === "unverified" ? "验收未完成"
-    : turn.fusionOutcome === "cancelled" ? "已取消 · 未完成"
-    : turn.status === "interrupted" ? "已停止" : turn.status === "failed" ? "本轮失败" : "";
+  const prefix = turn.fusionOutcome === "waiting_user" ? t("transcript.waiting")
+    : turn.fusionOutcome === "unverified" ? t("transcript.unverified")
+    : turn.fusionOutcome === "cancelled" ? t("transcript.cancelled")
+    : turn.status === "interrupted" ? t("transcript.stopped") : turn.status === "failed" ? t("transcript.failed") : "";
   const text = [prefix, base].filter(Boolean).join(" · ");
   return text ? <div className={`turnfoot ${turn.status}`}>{text}</div> : null;
 }
@@ -149,6 +146,7 @@ function Footer({ turn, label }: { turn: Turn; label: string }) {
 export const TurnView = memo(function TurnView({ turn, sessionId, workingLabel = "", inlineMedia = false, fusionMain = false, onCopyMenu }: {
   turn: Turn; sessionId: string; workingLabel?: string; inlineMedia?: boolean; fusionMain?: boolean; onCopyMenu?: OpenCopyMenu;
 }) {
+  useStore((s) => s.uiLanguage);
   const feedback = turn.fusionFeedback;
   const grouped = fusionMain || !!feedback;
   const user = grouped && turn.blocks[0]?.kind === "user" ? turn.blocks[0] : undefined;
@@ -163,7 +161,7 @@ export const TurnView = memo(function TurnView({ turn, sessionId, workingLabel =
         <div className="block fusion-feedback">
           {feedback.opening && <div className="fusion-opening selectable"
             onContextMenuCapture={onCopyMenu && ((e) => onCopyMenu(e, feedback.opening))}>{feedback.opening}</div>}
-          {feedback.dispatches.length > 0 && <div className="fusion-dispatch" role="status">已交给 {feedback.dispatches.join("、")} 执行</div>}
+          {feedback.dispatches.length > 0 && <div className="fusion-dispatch" role="status">{t("transcript.assigned", { names: feedback.dispatches.join(t("common.list_separator")) })}</div>}
         </div>
       )}
       {turn.blocks.map((b) => b === user || grouped && b.kind === "activity" ? null : renderBlock(b))}
@@ -211,9 +209,9 @@ export function Transcript({ session, positions }: { session: Session; positions
   const writeCopy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      say("已复制。");
+      say(t("common.copied"));
     } catch {
-      say("无法写入剪贴板。");
+      say(t("common.copy_failed"));
     }
   };
 
@@ -365,16 +363,16 @@ export function Transcript({ session, positions }: { session: Session; positions
           {older.canLoad && <OlderTurns loading={older.loading} onLoad={loadOlder} />}
           {empty && session.historyNeedsPreparation ? (
             <div className="welcome">
-              <div className="welcome-title">历史记录尚未分页</div>
-              <p>可先建立本地索引。没有本地副本时，需要连接原引擎读取记录；不会发送消息。</p>
-              <button className="btn" type="button" onClick={() => useStore.getState().reconnect(session.id)}>准备历史记录</button>
+              <div className="welcome-title">{t("transcript.unindexed")}</div>
+              <p>{t("transcript.index_hint")}</p>
+              <button className="btn" type="button" onClick={() => useStore.getState().reconnect(session.id)}>{t("transcript.prepare")}</button>
             </div>
           ) : empty ? (
             <div className="welcome">
-              <div className="welcome-title">会话已就绪</div>
-              <p>在下方输入消息，按 Enter 发送，Shift+Enter 换行。可以粘贴图片，或把文件拖进来。</p>
+              <div className="welcome-title">{t("transcript.ready")}</div>
+              <p>{t("transcript.welcome")}</p>
               <div className="suggest">
-                {SUGGESTIONS.map((s) => (
+                {suggestions().map((s) => (
                   <button key={s} type="button" className="chip-suggest" onClick={() => setDraft(session.id, s)}>
                     {s}
                   </button>
@@ -409,8 +407,8 @@ export function Transcript({ session, positions }: { session: Session; positions
           anchor={copyMenu.anchor}
           minWidth={160}
           items={[
-            { id: "copy-chat", label: "复制", icon: <Copy size={14} />, onSelect: () => void writeCopy(copyMenu.text) },
-            { id: "ask-it", label: "Ask it", icon: <HelpCircle size={14} />, onSelect: () => askAboutChatText(session.id, copyMenu.text) },
+            { id: "copy-chat", label: t("common.copy"), icon: <Copy size={14} />, onSelect: () => void writeCopy(copyMenu.text) },
+            { id: "ask-it", label: t("transcript.ask_it"), icon: <HelpCircle size={14} />, onSelect: () => askAboutChatText(session.id, copyMenu.text) },
           ]}
           onClose={() => setCopyMenu(null)}
         />
@@ -424,7 +422,7 @@ export function Transcript({ session, positions }: { session: Session; positions
             toEnd(true);
           }}
         >
-          <ArrowDown size={14} /> 跳到最新
+          <ArrowDown size={14} /> {t("transcript.latest")}
         </button>
       )}
     </div>

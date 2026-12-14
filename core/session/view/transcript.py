@@ -652,7 +652,7 @@ class Transcript:
         prompt.status = PromptStatus.ANSWERED
         prompt.answers = None if answers is None else tuple(answers)
         if answers is None:
-            pairs = [(question.question, "（已跳过）") for question in prompt.questions]
+            pairs = [(question.question, "") for question in prompt.questions]
         else:
             pairs = [
                 (question.question, answer) for question, answer in zip(prompt.questions, answers)

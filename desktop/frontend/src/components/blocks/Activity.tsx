@@ -2,19 +2,20 @@ import { AlertCircle, Check, ChevronRight, Minus, X } from "lucide-react";
 import type { ActivityBlock, ActivityEntry, ThinkingEntry, ToolItem, Turn } from "../../../types";
 import { openKey, useStore } from "../../store";
 import { clip, formatDuration, groupStats, groupSummary, STATUS_LABELS, toolLabel } from "../../lib/format";
+import { t } from "../../lib/locale";
 import { Spinner } from "../ui";
 import { CodeBlock } from "./Markdown";
 import { Diff } from "./Diff";
 
 const DECISIONS: Record<string, string> = {
-  proceed_once: "允许（仅此一次）",
-  proceed_always: "允许，并始终允许低风险操作",
-  allow_once: "允许（仅此一次）",
-  allow_session: "允许，本会话内同类操作不再询问",
-  allow_always: "允许，以后一律允许同类操作",
-  allow_always_global: "允许，所有项目里以后一律允许同类操作",
-  switch_bypass: "允许，并切换到完全访问",
-  cancel: "拒绝",
+  proceed_once: "approval.option.proceed_once",
+  proceed_always: "approval.option.legacy_always",
+  allow_once: "approval.option.proceed_once",
+  allow_session: "approval.option.allow_session",
+  allow_always: "approval.option.allow_always",
+  allow_always_global: "approval.option.allow_always_global",
+  switch_bypass: "approval.option.switch_bypass",
+  cancel: "approval.option.cancel",
 };
 
 function StatusIcon({ status }: { status: ToolItem["status"] | "thinking" | "thinking-live" }) {
@@ -39,10 +40,10 @@ function StatusIcon({ status }: { status: ToolItem["status"] | "thinking" | "thi
 
 function Detail({ item }: { item: ToolItem }) {
   const has = item.meta || item.command || item.output || item.diffs?.length || item.todos?.length || item.decision;
-  if (!has) return <div className="idetail muted-text">没有更多内容。</div>;
+  if (!has) return <div className="idetail muted-text">{t("activity.empty")}</div>;
   const content = (
     <>
-      {item.decision && <div className="imeta">审批：{DECISIONS[item.decision] ?? item.decision}</div>}
+      {item.decision && <div className="imeta">{t("activity.decision", { decision: item.decisionLabel ?? (DECISIONS[item.decision] ? t(DECISIONS[item.decision]) : item.decision) })}</div>}
       {item.command && <CodeBlock code={item.command} language="powershell" />}
       {item.meta && !item.command && (
         <dl className="kv">
@@ -67,7 +68,7 @@ function Detail({ item }: { item: ToolItem }) {
       {item.diffs?.map((d, i) => <Diff key={i} diff={d} />)}
       {item.output && (
         <div className="sec">
-          <div className="seclabel">输出</div>
+          <div className="seclabel">{t("activity.output")}</div>
           <pre className={`out${item.outputError ? " err" : ""}`}>{item.output}</pre>
         </div>
       )}
@@ -75,7 +76,7 @@ function Detail({ item }: { item: ToolItem }) {
   );
   return (
     <div className="idetail selectable">
-      {item.todos ? <details className="plan-record"><summary>计划更新记录</summary>{content}</details> : content}
+      {item.todos ? <details className="plan-record"><summary>{t("activity.changes")}</summary>{content}</details> : content}
     </div>
   );
 }
@@ -84,7 +85,7 @@ function ToolRow({ item, sessionId }: { item: ToolItem; sessionId: string }) {
   const key = openKey(sessionId, item.id);
   const open = useStore((s) => !!s.openItems[key]);
   const toggle = useStore((s) => s.toggleItem);
-  const right = item.status === "done" ? (item.seconds !== undefined ? formatDuration(item.seconds) : "") : STATUS_LABELS[item.status];
+  const right = item.status === "done" ? (item.seconds !== undefined ? formatDuration(item.seconds) : "") : t(STATUS_LABELS[item.status]);
   return (
     <div className={`item st-${item.status}${open ? " open" : ""}`}>
       <button type="button" className="irow" aria-expanded={open} onClick={() => toggle(key)}>
@@ -110,9 +111,9 @@ function ThinkingRow({ entry, sessionId }: { entry: ThinkingEntry; sessionId: st
       <button type="button" className="irow" aria-expanded={open} onClick={() => toggle(key)}>
         <ChevronRight size={13} className="chev" />
         <span className="sticon">{entry.complete ? <span className="ic-dot" /> : <Spinner size={13} />}</span>
-        <span className="tname">思考</span>
+        <span className="tname">{t("activity.think")}</span>
         <span className="tdesc">{clip(entry.text, 80)}</span>
-        <span className="tstat num">{entry.complete ? formatDuration(entry.seconds) : "思考中"}</span>
+        <span className="tstat num">{entry.complete ? formatDuration(entry.seconds) : t("activity.thinking")}</span>
       </button>
       {open && (
         <div className="idetail selectable">
@@ -146,7 +147,9 @@ export function ActivityView({ block, turnRunning, sessionId }: { block: Activit
   const cls = ["block", "activity", open && "open", live && "live", awaiting && "awaiting", s.errors && "has-error", s.cancelled && "has-cancel"].filter(Boolean).join(" ");
   // The worst outcome wins; a plain check mark is only for groups where every step went through.
   const icon = awaiting ? <AlertCircle size={14} className="ic warn" /> : live ? <Spinner size={14} /> : s.errors ? <AlertCircle size={14} className="ic err" /> : s.cancelled ? <Minus size={14} className="ic warn" /> : <Check size={14} className="ic muted" />;
-  const now = !live ? null : s.active ? `${s.active.status === "awaiting_permission" ? "等待确认：" : s.active.status === "running" ? "正在运行：" : "准备："}${clip(`${toolLabel(s.active.name)} ${s.active.description}`.trim(), 90)}` : "正在思考…";
+  const now = !live ? null : s.active ? t(awaiting ? "activity.waiting_for" : s.active.status === "running" ? "activity.working" : "activity.starting", {
+    tool: clip(`${toolLabel(s.active.name)} ${s.active.description}`.trim(), 90),
+  }) : t("activity.thinking_now");
   return (
     <div className={cls}>
       <button type="button" className="gsum" aria-expanded={open} onClick={() => toggle(key)}>

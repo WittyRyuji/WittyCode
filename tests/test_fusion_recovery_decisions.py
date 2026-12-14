@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from core.fusion.recovery.decisions import RecoveryDecisions
 from core.harness.command_call import ASK, DENY, Call
 from core.prompt.interaction import ActionView
+from desktop.ui.service.errors import session_message
 
 
 def decisions(plan, changed):
@@ -29,7 +30,9 @@ def test_recovery_permission_requires_the_live_owner_current_scope_and_one_unspe
     controls = decisions(plan, changed)
     call = Call("item", "first", "example", {"path": "demo.txt"})
     rule = SimpleNamespace(verdict=ASK, reason="review")
-    tools = SimpleNamespace(context=SimpleNamespace(project=tmp_path), check=lambda _: rule)
+    tools = SimpleNamespace(
+        context=SimpleNamespace(project=tmp_path, present=session_message), check=lambda _: rule
+    )
     path = "demo.txt"
     tools.action = lambda c: ActionView("edit", c.call_id, c.name, "Edit example", path=path)
     controls.bind(tools, "plan", None, owner)
@@ -50,6 +53,44 @@ def test_recovery_permission_requires_the_live_owner_current_scope_and_one_unspe
     path = "demo.txt"
     assert tools.recovery_guard(call) == ""
     assert tools.recovery_guard(call) and tools.recovery_ask(call, rule) == "cancel"
+
+
+def test_recovery_grant_binds_tool_and_arguments_across_a_live_language_switch(tmp_path):
+    from desktop.localization.messages import using_language
+    from desktop.setting.profile import AppSettings
+    from desktop.ui.page.viewmodel import prompt_json
+
+    profile = AppSettings()
+    owner = {}
+    controls = decisions({"activated": True, "mainRecovery": owner, "cases": {}}, [])
+    call = Call("item", "first", "example", '{"path":"sample.txt"}', args={"path": "sample.txt"})
+    rule = SimpleNamespace(verdict=ASK, reason="review")
+    server = "sample"
+    tools = SimpleNamespace(
+        context=SimpleNamespace(project=tmp_path, present=session_message), check=lambda _: rule
+    )
+    tools.action = lambda c: ActionView(
+        "mcp",
+        c.call_id,
+        c.name,
+        session_message("approval.action.mcp", name="example", server=server),
+    )
+    with using_language(profile):
+        controls.bind(tools, "plan", None, owner)
+        assert tools.recovery_ask(call, rule) == "deferred"
+        (prompt,) = controls.questions()
+        assert "调用 MCP 工具" in prompt_json(prompt)["actions"][0]["title"]
+        profile.ui_language = "en-US"
+        rendered = prompt_json(prompt)
+        assert rendered["actions"][0]["title"] == "Main: Call MCP tool example (sample)"
+        assert 'Arguments: {"path": "sample.txt"}' in rendered["actions"][0]["reason"]
+        assert [o["label"] for o in rendered["options"]] == ["Allow once", "Deny"]
+        assert controls.answer_permission(prompt.id, "proceed_once")
+        server = "different"
+        assert tools.recovery_guard(call)
+        server = "sample"
+        assert tools.recovery_guard(call) == ""
+        assert tools.recovery_guard(call)
 
 
 def test_stale_or_reserved_prerequisites_cannot_signal_recovery():
