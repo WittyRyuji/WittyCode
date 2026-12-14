@@ -28,6 +28,7 @@ import logging
 from core.provider.acp.errors import ACPError, ACPProcessError, ACPRpcError, classify
 from core.provider.acp.history import Replay
 from core.provider.acp.values import _text
+from core.error.base import message_key
 from core.session.lifecycle import HandleLifecycle
 from core.session.state import SessionState
 from core.session.view.transcript import Transcript
@@ -115,7 +116,7 @@ class SessionManager(Protocol):
     hooks: Any
     settings: Any
     session_profile: SessionProfile
-    translate_error: Callable[..., str] | None
+    present: Callable[..., str]
     capabilities: Mapping[str, Any]
     enabled: bool
     account_service: Any
@@ -189,7 +190,7 @@ class NativeLifecycle:
 
     def __init__(self, host: Any) -> None:
         self.host = host
-        self.states = HandleLifecycle(host)
+        self.states = HandleLifecycle(host, present=host.manager.present)
 
     async def restore(self, *, show_history: bool = False) -> None:
         host = self.host
@@ -412,7 +413,7 @@ class NativeLifecycle:
         host.interaction.expire()
         # After an engine handoff the shared transcript may already belong to the destination's first turn.
         if host._turn is not None and host.transcript.active_turn is host._turn:
-            host.transcript.abort_turn("本轮已取消。")
+            host.transcript.abort_turn(host.manager.present("session.cancelled"))
         if host._turn is not None:
             host._end_turn(host._turn, quiet=True)
         await release_native(client, session_id, running=running)
@@ -480,7 +481,9 @@ class NativeLifecycle:
                     model=model, reasoning=reasoning, autonomy=autonomy, mode=mode
                 )
         except ACPError as error:
-            host.transcript.add_notice(f"设置更新失败：{host.describe_error(error)}", failure=error)
+            host.transcript.add_notice(
+                host.describe_error(error, "acp.update_failed"), failure=error
+            )
             host.changed()
             return False
         finally:
@@ -593,7 +596,7 @@ class AcpProcess:
 
     def __init__(self) -> None:
         self.endpoints = Endpoints()
-        self.translate_error: Callable[..., str] | None = None
+        self.present: Callable[..., str] = message_key
         self.active_client: OrderedRpcClient | None = None
         self._retired: list[OrderedRpcClient] = []
         """Processes that were let go (the path changed, they died): ``close_all`` sees to it that each is really gone."""

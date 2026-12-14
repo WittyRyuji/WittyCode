@@ -44,9 +44,9 @@ log = logging.getLogger(__name__)
 INTERRUPT_GRACE_SECONDS = 8.0
 
 STOP_NOTES = {
-    "max_tokens": "{backend} 因为达到输出上限而停止了这一轮。",
-    "max_turn_requests": "{backend} 因为这一轮的模型调用次数到了上限而停止。",
-    "refusal": "模型拒绝了这个请求。",
+    "max_tokens": "acp.max_tokens",
+    "max_turn_requests": "acp.max_requests",
+    "refusal": "acp.refusal",
 }
 
 
@@ -231,7 +231,9 @@ class NativeTurns:
         if host.delivery.pending:
             # ACP notifications carry the native session ID, not the originating prompt. A late
             # update from an unconfirmed stop must never be recorded against a new writable turn.
-            host.transcript.add_notice(f"{host.profile.name} 尚未确认上一轮结束；新消息没有发出。")
+            host.transcript.add_notice(
+                host.manager.present("acp.pending_turn", backend=host.profile.name)
+            )
             host.changed()
             return False
         host.transport.cancel_idle()
@@ -318,7 +320,7 @@ class NativeTurns:
         host = self.host
 
         if host._turn is turn:
-            host.transcript.abort_turn("本轮未发送，已停止。")
+            host.transcript.abort_turn(host.manager.present("session.unsent"))
             self.end_turn(turn)
 
     async def run_prompt(
@@ -353,10 +355,10 @@ class NativeTurns:
                 if host._turn is turn and not host.close_requested:
                     host.unsent_prompt = turn.id
                     if isinstance(error, asyncio.CancelledError):
-                        host.transcript.abort_turn("已停止恢复，消息没有发出。")
+                        host.transcript.abort_turn(host.manager.present("acp.restore_stopped"))
                     else:
                         host.transcript.fail_turn(
-                            f"恢复 {host.profile.name} 会话失败，消息没有发出：{host.describe_error(error)}",
+                            host.describe_error(error, "acp.restore_failed"),
                             failure=classify(error, backend=host.profile.source.id),
                         )
                     self.end_turn(turn)
@@ -388,7 +390,7 @@ class NativeTurns:
         except asyncio.CancelledError:
             prompts.settle()
             if host._turn is turn:
-                host.transcript.abort_turn("本轮已取消。")
+                host.transcript.abort_turn(host.manager.present("session.cancelled"))
                 self.end_turn(turn)
             raise
         except Exception as error:
@@ -419,9 +421,9 @@ class NativeTurns:
                 host._unadopted.append((steer.text, tuple(steer.attachments)))
                 failure = None if withdrawn else classify(error, backend=host.profile.source.id)
                 notice = (
-                    "引导已撤回，内容已放回输入框。"
+                    host.manager.present("steer.returned")
                     if failure is None
-                    else f"引导没有送达：{host.describe_error(failure)}"
+                    else host.describe_error(failure, "steer.failed")
                 )
             else:
                 host.transcript.settle_steer(turn, steer)
@@ -443,9 +445,8 @@ class NativeTurns:
         """Every prompt of the turn has been answered."""
         host = self.host
         reason = _text(host._stop.get("stopReason")) if host._stop else ""
-        note = STOP_NOTES.get(reason, "").format(backend=host.profile.name)
-        if note:
-            host.transcript.add_notice(note)
+        if key := STOP_NOTES.get(reason):
+            host.transcript.add_notice(host.manager.present(key, backend=host.profile.name))
         elif reason not in ("end_turn", "cancelled"):
             failure = ACPError("acp.prompt.incomplete", backend=host.profile.source.id, sent="yes")
             host.transcript.add_notice(host.describe_error(failure), failure=failure)
@@ -621,7 +622,9 @@ class NativeTurns:
                 return
             except ACPError as error:
                 host.transcript.clear_stopping()
-                host.transcript.add_notice(f"停止失败：{host.describe_error(error)}", failure=error)
+                host.transcript.add_notice(
+                    host.describe_error(error, "acp.stop_failed"), failure=error
+                )
                 host.changed()
                 return
         done = host._turn_done
@@ -634,6 +637,6 @@ class NativeTurns:
                 INTERRUPT_GRACE_SECONDS,
             )
             host.transcript.abort_turn(
-                f"停止超时：{host.profile.name} 没有及时结束这一轮，这里先停止显示。"
+                host.manager.present("acp.stop_timeout", backend=host.profile.name)
             )
             self.end_turn(turn)

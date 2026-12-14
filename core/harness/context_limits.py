@@ -31,30 +31,33 @@ def compaction_notice(
     window: int | None,
     overflow: bool,
     manual: bool = False,
+    *,
+    present,
 ) -> str:
     before, after = format_tokens(result.before), format_tokens(result.after)
     if manual:
-        return f"已按你的要求压缩：对话约 {before}，现在约 {after}。整段对话变成了一段摘要，下一条消息从摘要接着聊；上面的完整记录还在。"
+        return present("session.compact.manual", before=before, after=after)
     if overflow:
-        text = f"服务器说对话太长，「{name}」读不下（约 {before}）。已压缩到约 {after}"
+        text = present("session.compact.overflow", name=name, before=before, after=after)
     elif window and economic != window:
-        text = f"对话约 {before}，按「{name}」的长上下文价格分界提前压缩到约 {after}，减少后续请求的 Token 开销"
+        text = present("session.compact.economic", name=name, before=before, after=after)
     elif window:
-        text = f"对话约 {before}，快超出「{name}」的窗口（{format_tokens(window)}）。已压缩到约 {after}"
-    else:
-        text = f"对话约 {before}，已压缩到约 {after}"
-    if len(result.view) == 1:
-        text += "：到这里的对话（刚完成的这一步也在内）都变成了一段摘要"
-        text += (
-            "，你这一轮说的话原样附在摘要后面；上面的完整记录还在。"
-            if result.kept
-            else "；上面的完整记录还在。"
+        text = present(
+            "session.compact.window",
+            name=name,
+            window=format_tokens(window),
+            before=before,
+            after=after,
         )
     else:
-        text += "：更早的对话变成了一段摘要，最近的原样保留；上面的完整记录还在。"
-    if result.mechanical:
-        text += "摘要没写成，摘要里只有你说过的话的清单。"
-    return text
+        text = present("session.compact.reduced", before=before, after=after)
+    if len(result.view) == 1:
+        text = present(
+            "session.compact.kept" if result.kept else "session.compact.all", summary=text
+        )
+    else:
+        text = present("session.compact.earlier", summary=text)
+    return present("session.compact.mechanical", summary=text) if result.mechanical else text
 
 
 def too_big(

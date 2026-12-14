@@ -180,7 +180,9 @@ class HarnessSession(SessionHandle):
             notice=self._storage_notice,
             spawn=self.spawn,
         )
-        self.servers = McpHost(self.project, self.transcript.add_notice, self.changed)
+        self.servers = McpHost(
+            self.project, self.transcript.add_notice, self.changed, present=self.manager.present
+        )
 
     def spawn_rating(self, coroutine: Any) -> None:
         task = self.spawn(coroutine)
@@ -271,7 +273,9 @@ class HarnessSession(SessionHandle):
         return self.slot.blocked
 
     def _storage_notice(self, error: WittyHarnessError):
-        self.transcript.add_notice(self.manager.failure_message(error), failure=error)
+        self.transcript.add_notice(
+            self.manager.present("session.failure", failure=error), failure=error
+        )
         self.changed()
 
     def _adopt_outputs(self, outputs):
@@ -363,13 +367,13 @@ class HarnessSession(SessionHandle):
             return
         if self.mode == PLAN or self.slot.blocked:
             self.team.resume.clear()
-            self.transcript.add_notice("Fusion：已停止启动其余续作，原任务仍保留。")
+            self.transcript.add_notice(self.manager.present("session.followup_stopped"))
         else:
             try:
                 self.team.resume.advance(self.saved, self.send_prompt)
             except WittyHarnessError:
                 self.team.resume.clear()
-                self.transcript.add_notice("Fusion：续作未能启动，已保留原任务。")
+                self.transcript.add_notice(self.manager.present("session.followup_failed"))
         self.changed()
 
     def cancel_waiting_fusion(self) -> bool:
@@ -533,6 +537,7 @@ class HarnessSession(SessionHandle):
             self.project,
             threading.Event(),
             protected=self.manager.protected_tool_paths(),
+            present=self.manager.present,
             outputs=self.outputs,
             connections=getattr(self.manager, "connections", None),
         )
@@ -559,14 +564,10 @@ class HarnessSession(SessionHandle):
                 self.tool_context.secret_env = tuple(
                     set(environment()) - set(environment(minimal=True))
                 )
-                self.transcript.add_notice(
-                    "模型配置无法读取；本轮命令仅继承基础环境。会话仍可继续，请检查 API Provider 配置。"
-                )
+                self.transcript.add_notice(self.manager.present("session.config_unreadable"))
         if self.tools is None:
             if self.servers.missing_contracts:
-                self.transcript.add_notice(
-                    "部分 MCP 工具仍在启动；本次工具清单已固定。待服务器就绪后，重新打开会话可使用新工具。"
-                )
+                self.transcript.add_notice(self.manager.present("session.mcp_starting"))
             self.tools = HarnessTools(
                 self.manager.registry,
                 self.tool_context,
@@ -595,12 +596,14 @@ class HarnessSession(SessionHandle):
         if turn is None or item is None or item.terminal:
             return
         output = (
-            "暂未收到输出"
+            self.manager.present("session.no_output")
             if status.output_idle is None
-            else f"距最近输出约 {int(status.output_idle)} 秒"
+            else self.manager.present("session.last_output", seconds=int(status.output_idle))
         )
         self.transcript.tool_running(
-            turn, item, f"命令仍在运行：已用 {int(status.elapsed)} 秒；{output}。"
+            turn,
+            item,
+            self.manager.present("session.running", seconds=int(status.elapsed), output=output),
         )
         self.changed()
 
@@ -617,14 +620,17 @@ class HarnessSession(SessionHandle):
         if self.state not in (SessionState.READY, SessionState.RUNNING):
             return False
         if self.active_team is not None and model and str(model) != self.model:
-            self.transcript.add_notice("Fusion 主模型只能通过「更换主模型」明确确认。")
+            self.transcript.add_notice(self.manager.present("session.change_main"))
             self.changed()
             return False
         if autonomy is not None:
             level = normalize_level(autonomy)
             if level is None:
                 self.transcript.add_notice(
-                    f"设置更新失败：没有「{getattr(autonomy, 'value', autonomy)}」这个权限档位。"
+                    self.manager.present(
+                        "session.permission_invalid",
+                        value=str(getattr(autonomy, "value", autonomy)),
+                    )
                 )
                 self.changed()
                 return False
@@ -641,7 +647,9 @@ class HarnessSession(SessionHandle):
         if mode is not None:
             chosen = str(getattr(mode, "value", mode))
             if chosen not in MODES:
-                self.transcript.add_notice(f"设置更新失败：没有「{chosen}」这个模式。")
+                self.transcript.add_notice(
+                    self.manager.present("session.mode_invalid", value=chosen)
+                )
                 self.changed()
                 return False
             self.mode = chosen

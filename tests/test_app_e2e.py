@@ -128,11 +128,19 @@ def test_host_error_log_records_a_lost_service_once_in_the_window_profile(tmp_pa
     assert "Private conversation example" not in text and "Local reply" not in text
 
 
-def test_plan_quota_failure_keeps_the_login_and_hides_the_wire_message(tmp_path):
+@pytest.mark.parametrize("english", [False, True], ids=["zh-CN", "en-US"])
+def test_plan_quota_failure_keeps_the_login_and_hides_the_wire_message(tmp_path, english):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
             await new_conversation(rig)
+            if english:
+                await rig.press(",", modifiers=2)
+                await rig.wait_text(".settings-body h2", "外观")
+                await rig.click_text(".segc button", "English")
+                await rig.wait_text(".settings-body h2", "Appearance")
+                await rig.press("Escape")
+                await rig.wait_for(".settings", 0)
             rig.plan.script(
                 http_error(
                     429,
@@ -145,24 +153,45 @@ def test_plan_quota_failure_keeps_the_login_and_hides_the_wire_message(tmp_path)
                 )
             )
             await rig.send("检查套餐用量")
-            await rig.wait_text(".block.error", "ChatGPT 套餐用量到了上限")
+            caption = "ChatGPT plan usage limit reached" if english else "ChatGPT 套餐用量到了上限"
+            await rig.wait_text(".block.error", caption)
             text = await rig.text(".block.error")
-            assert "[429]" in text and "登录" not in text and "private wire sample" not in text
+            assert text.count("[429]") == 1 and "登录" not in text and "sign in" not in text.lower()
+            assert "private wire sample" not in text
+            prefix = "plan-quota-en" if english else "plan-quota"
             assert len(rig.plan.requests) == 1
             assert (await rig.core.call("chatgpt.account"))["auth"] == "signed-in"
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
                 await rig.js(
                     "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
                 )
-                await rig.shot(".block.error", Path(evidence) / "plan-quota-error.png")
+                await rig.shot(".block.error", Path(evidence) / f"{prefix}-error.png")
             await rig.click(".block.error .message-with-detail button")
             await rig.wait_for(".error-details:modal")
             assert json.loads(await rig.text(".error-details pre")) == {"status": 429}
             assert "private wire sample" not in await rig.text(".error-details")
+            assert caption in await rig.text(".error-details")
             if evidence:
-                await rig.shot(".error-details", Path(evidence) / "plan-quota-details.png")
+                await rig.shot(".error-details", Path(evidence) / f"{prefix}-details.png")
             await rig.click(".error-details button")
             await rig.wait_for(".error-details", 0)
+            await rig.press(",", modifiers=2)
+            await rig.wait_text(".settings-body h2", "Appearance" if english else "外观")
+            await rig.click_text(".segc button", "简体中文" if english else "English")
+            await rig.wait_text(".settings-body h2", "外观" if english else "Appearance")
+            await rig.press("Escape")
+            await rig.wait_for(".settings", 0)
+            translated = (
+                "ChatGPT 套餐用量到了上限" if english else "ChatGPT plan usage limit reached"
+            )
+            await rig.wait_text(".block.error", translated)
+            assert caption not in await rig.text(".block.error")
+            await rig.click(".block.error .message-with-detail button")
+            await rig.wait_for(".error-details:modal")
+            assert translated in await rig.text(".error-details")
+            assert json.loads(await rig.text(".error-details pre")) == {"status": 429}
+            if evidence:
+                await rig.shot(".error-details", Path(evidence) / f"{prefix}-switched.png")
             assert len(rig.plan.requests) == 1
         finally:
             await rig.finish()

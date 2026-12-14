@@ -31,7 +31,7 @@ from desktop.sidebar import Sidebar
 from desktop.ui.history.panel import HistoryPanel
 from desktop.ui.page.updates import PageUpdates
 from desktop.ui.session.presentation import SessionPresentation
-from desktop.ui.service.errors import error_text
+from desktop.ui.service.errors import session_message
 from desktop.ui.session.rows import SessionRows, open_rows
 from desktop.ui.session.tabs import SessionTab
 
@@ -80,7 +80,7 @@ def wire_sessions(
         mode=lambda session: app.catalog.binding_settings(session).get("mode"),
         unconfirmed=lambda session: session.frame.activity.discard_completion(),
         queue_seconds=QUEUE_SECONDS,
-        error_text=error_text,
+        present=session_message,
     )
     app.sessions = app.session.registry
     app.delivery, app.outbox = app.session.delivery, app.session.outbox

@@ -26,7 +26,7 @@ def controller(tmp_path):
     manager = SimpleNamespace(
         sessions=SessionStore(tmp_path / "archive"),
         notify_session=lambda *_: None,
-        failure_message=lambda error: error.to_payload()["ErrorMsg"],
+        present=lambda key, *, failure: failure.reason,
     )
     ctl = HarnessSession(manager, tmp_path / "project", state=SessionState.READY, session_id="demo")
     ctl.saved.turns = [SavedTurn(start=0, at=1, finished=2)]

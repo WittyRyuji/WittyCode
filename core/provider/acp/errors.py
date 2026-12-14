@@ -71,15 +71,3 @@ def classify(error: BaseException, *, backend: str) -> WittyError:
     if isinstance(error, TimeoutError):
         return ACPTimeoutError(backend=backend)
     return ACPError("acp.internal", backend=backend)
-
-
-def friendly_failure(error: BaseException, *, backend: str, name: str = "", translate=None) -> str:
-    failure = classify(error, backend=backend)
-    text = f"{name or backend} [{failure.code}] {failure.to_payload(translate)['ErrorMsg']}"
-    if failure.reason == "acp.connection.failed" and "exit_code" in failure.detail:
-        code = failure.detail["exit_code"]
-        diagnostic = (
-            translate("acp.exit_code", exit_code=code) if translate else f"exit_code={code}"
-        )
-        return f"{text} ({diagnostic})"
-    return text

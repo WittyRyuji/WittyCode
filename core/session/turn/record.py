@@ -40,10 +40,6 @@ _CANCEL_MARKERS = (
     "batch cancelled",
     "interrupted by user",
 )
-_ERROR_TRANSLATIONS = {
-    "Permission interaction handler failed": "审批处理出错，已按「拒绝」处理这一步。",
-    "Question interaction handler failed": "提问处理出错，已按「取消」处理这个问题。",
-}
 
 
 class ToolStatus(str, Enum):
@@ -109,10 +105,6 @@ def result_status(text: str, is_error: bool) -> ToolStatus:
     if any(marker in lowered for marker in _CANCEL_MARKERS):
         return ToolStatus.CANCELLED
     return ToolStatus.ERROR
-
-
-def friendly_error(message: str) -> str:
-    return _ERROR_TRANSLATIONS.get(message.strip(), message)
 
 
 # --------------------------------------------------------------------------- nodes

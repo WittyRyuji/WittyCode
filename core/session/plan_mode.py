@@ -30,6 +30,7 @@ class PlanMode:
         host = self.host
         if host.state is not SessionState.RUNNING or host.slot.turn is None or not host.slot.model:
             return
+        present = host.manager.present
         changes: list[str] = []
         if host.model != host.slot.model:
             now, was = (
@@ -37,18 +38,33 @@ class PlanMode:
                 host.manager.model_info(host.slot.model),
             )
             changes.append(
-                f"模型改为「{now.display_name if now else host.model}」（这一轮仍用「{was.display_name if was else host.slot.model}」）"
+                present(
+                    "session.pending.model",
+                    new=now.display_name if now else host.model,
+                    old=was.display_name if was else host.slot.model,
+                )
             )
         if (host.reasoning or "") != host.slot.reasoning:
             changes.append(
-                f"推理强度改为「{host.reasoning or '默认'}」（这一轮仍用「{host.slot.reasoning or '默认'}」）"
+                present(
+                    "session.pending.reasoning",
+                    new=host.reasoning or present("common.default"),
+                    old=host.slot.reasoning or present("common.default"),
+                )
             )
         if host.mode != host.slot.mode:
             changes.append(
-                f"模式改为「{'Plan' if host.mode == PLAN else 'Auto'}」（这一轮仍是「{'Plan' if host.slot.mode == PLAN else 'Auto'}」）"
+                present(
+                    "session.pending.mode",
+                    new="Plan" if host.mode == PLAN else "Auto",
+                    old="Plan" if host.slot.mode == PLAN else "Auto",
+                )
             )
         if changes:
-            host.transcript.add_notice("、".join(changes) + "，从下一条消息起生效。")
+            summary = changes[0]
+            for change in changes[1:]:
+                summary = present("session.pending.join", left=summary, right=change)
+            host.transcript.add_notice(present("session.pending.next", changes=summary))
 
     def submit(self, text: str) -> None:
         host = self.host
@@ -74,9 +90,7 @@ class PlanMode:
             and isinstance(bound, Mapping)
             and bound.get("plan") == plan_id
         ):
-            host.transcript.add_notice(
-                "旧版冻结计划仅供查阅，不能授权新工单。请修改方案或新建计划。"
-            )
+            host.transcript.add_notice(host.manager.present("session.plan_legacy"))
             host.changed()
             return False
         host.saved.plan = {
@@ -108,7 +122,7 @@ class PlanMode:
         if host.slot.task is not old_task and host.slot.task is not None:
             host.slot.task.cancel()
         if host.slot.turn is not None:
-            host.transcript.abort_turn("启动失败，计划仍等待确认。")
+            host.transcript.abort_turn(host.manager.present("session.plan_failed"))
         if signal := host.slot.release(host.slot.turn):
             signal.set()
         host.state = SessionState.READY

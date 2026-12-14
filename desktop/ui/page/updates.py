@@ -50,6 +50,13 @@ class PageUpdates:
         if self._sessions.owns(tab) and tab.frame.activity.settled(tab, had_goal=had_goal):
             self.changed(tab)
 
+    def retranslate(self):
+        for tab in self._sessions.values():
+            tab.frame.turns.retranslate()
+            tab.inspector.window.sent.clear()
+            tab.dirty = True
+        self.schedule()
+
     def reload(self):
         for tab in self._sessions.values():
             tab.frame.reload()

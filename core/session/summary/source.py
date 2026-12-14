@@ -163,10 +163,16 @@ async def compact_turn(
         fusion.metrics.compaction(source.session_id)
     source.publish_context(replace(source.context, used=None, compacted=True))
     notice = (
-        "已为模型切换压缩上下文；完整历史和执行证据仍保留。"
+        source.manager.present("session.compact.switch")
         if for_switch
         else compaction_notice(
-            name, source.economic_window(window), result, window, overflow, manual
+            name,
+            source.economic_window(window),
+            result,
+            window,
+            overflow,
+            manual,
+            present=source.manager.present,
         )
     )
     source.transcript.add_notice(notice)

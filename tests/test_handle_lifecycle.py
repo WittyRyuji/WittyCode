@@ -83,7 +83,9 @@ def test_a_lost_connection_fails_the_running_turn_or_notes_it_and_offers_reconne
 def test_reconnect_restores_once_and_a_failure_stays_dead_with_a_way_back(outcome):
     async def go():
         session = host(SessionState.DEAD)
-        life = HandleLifecycle(session)
+        from desktop.ui.service.errors import session_message
+
+        life = HandleLifecycle(session, present=session_message)
 
         async def restore():
             if outcome == "failed":

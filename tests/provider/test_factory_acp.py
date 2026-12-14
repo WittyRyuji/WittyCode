@@ -167,7 +167,7 @@ def test_factory_signed_out_starts_no_session_or_prompt(tmp_path, monkeypatch):
         try:
             controller = await engine.open_new(project)
             assert controller.state is SessionState.CLOSED
-            assert controller.last_error == "Factory [401] Native backend sign-in is required"
+            assert controller.last_error == "acp.auth.required"
             calls = peer_requests(tmp_path / "peer")
             assert [row["method"] for row in calls] == ["initialize", "auth/status"]
             assert not engine.running

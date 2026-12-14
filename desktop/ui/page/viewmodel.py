@@ -29,7 +29,7 @@ from core.prompt.attachment import (
 )
 from core.prompt.handoff import AS_TEXT, CarryOption, attachment_text
 from core.provider.sources import SOURCE_BY_ID
-from desktop.localization.messages import message
+from desktop.localization.messages import current_text, message
 from core.tool.diffs import FileDiff
 from core.prompt.interaction import ActionView, QuestionView
 from core.tool.description import (
@@ -181,7 +181,7 @@ def tool_json(item: ToolItem) -> dict[str, Any]:
         out["diffs"] = [diff_json(diff) for diff in item.diffs]
     text = item.result if item.result is not None else item.progress
     if text and text.strip():
-        out["output"] = _clip_output(text, tail=item.category is Category.COMMAND)
+        out["output"] = _clip_output(current_text(text), tail=item.category is Category.COMMAND)
     elif item.result is not None and item.category is not Category.EDIT:
         out["output"] = "（没有输出）"
     if item.is_error:
@@ -246,7 +246,7 @@ def block_json(block: Any, thumbnail: Thumbnailer | None = None) -> dict[str, An
         return {
             "kind": "error",
             "id": block.id,
-            "message": block.message,
+            "message": current_text(block.message),
             **({"error": block.diagnostic.to_payload(message)} if block.diagnostic else {}),
             "recoverable": block.recoverable,
             "resolved": block.resolved,
@@ -255,7 +255,7 @@ def block_json(block: Any, thumbnail: Thumbnailer | None = None) -> dict[str, An
         return {
             "kind": "notice",
             "id": block.id,
-            "text": block.text,
+            "text": current_text(block.text),
             **({"error": block.diagnostic.to_payload(message)} if block.diagnostic else {}),
         }
     if isinstance(block, SwitchBlock):

@@ -54,6 +54,7 @@ from core.limits import DEFAULT_MAX_STEPS, DEFAULT_RECONNECT_INTERVAL, DEFAULT_R
 from core.prompt.history import replayable
 from core.prompt.input import user_message
 from core.provider.contracts import Stream
+from core.error.base import message_key
 from core.harness.errors import WittyHarnessError
 from core.provider.errors import is_transient
 from core.provider.inference import (
@@ -165,6 +166,9 @@ class Observer:
 
     def release_answer(self) -> None:
         """Publish the staged final answer, if any: the turn settled without a continuation."""
+
+    def present(self, key: str, **values: object) -> str:
+        return message_key(key, **values)
 
     def notice(self, text: str) -> None: ...
 
@@ -428,7 +432,11 @@ class AgentLoop(ToolDispatcher):
                 ):
                     self._continuations += 1
                     self.observer.notice(
-                        f"连接中断，已保留收到的内容；用新请求接着做（第 {self._continuations}/{self._max_continuations} 次），不是重发上一请求。"
+                        self.observer.present(
+                            "retry.continue",
+                            count=self._continuations,
+                            limit=self._max_continuations,
+                        )
                     )
                     update = {
                         "type": "message",
@@ -483,7 +491,13 @@ class AgentLoop(ToolDispatcher):
                         limit,
                     )
                     self.observer.notice(
-                        f"{self._why(error)}，{delay:.0f} 秒后自动重试（第 {repeats}/{limit} 次）。"
+                        self.observer.present(
+                            "retry.scheduled",
+                            cause=self._why(error),
+                            delay=f"{delay:.0f}",
+                            count=repeats,
+                            limit=limit,
+                        )
                     )
                     await self._pause(delay)
 
@@ -494,15 +508,16 @@ class AgentLoop(ToolDispatcher):
             return min(max(float(asked), base), RETRY_LONGEST)
         return base * (1 + 0.25 * self._jitter())
 
-    @staticmethod
-    def _why(error: BaseException) -> str:
+    def _why(self, error: BaseException) -> str:
         status = getattr(error, "status", None)
         code = str(getattr(error, "provider_code", "") or "")
         if status == 429 or "rate" in code.lower() or "throttl" in code.lower():
-            return "请求太频繁" + (f"（HTTP {status}）" if status else "")
-        if code in ("network", "stream"):
-            return "连接中断了" if code == "network" else "回答被截断了"
-        return "服务暂时出错" + (f"（HTTP {status}）" if status else "")
+            cause = self.observer.present("retry.rate")
+        elif code in ("network", "stream"):
+            return self.observer.present("retry.network" if code == "network" else "retry.stream")
+        else:
+            cause = self.observer.present("retry.service")
+        return self.observer.present("retry.http", cause=cause, status=status) if status else cause
 
     async def _read(
         self, history: list[dict[str, Any]], request: dict[str, Any]

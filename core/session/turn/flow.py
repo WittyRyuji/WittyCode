@@ -56,9 +56,7 @@ def submit(
         return False
     if session.saved.plan.get("status") == "pending":
         if session.mode != PLAN:
-            session.transcript.add_notice(
-                "计划仍待确认；请切回 Plan 并明确执行或修改，切换模式和普通回复不会批准计划。"
-            )
+            session.transcript.add_notice(session.manager.present("session.plan_pending"))
             session.changed()
             return False
         previous = session.saved.plan

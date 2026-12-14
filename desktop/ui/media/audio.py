@@ -73,4 +73,4 @@ class DesktopAudio:
         try:
             self._platform.play_sound(sounds.validate_path(self.path(kind)))
         except (sounds.SoundProblem, OSError):
-            self._notice("提示音无法播放，请在设置 → 会话中检查声音路径。")
+            self._notice(str(AppError("media.sound.play")))

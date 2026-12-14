@@ -326,7 +326,7 @@ def test_qt_skill_switches_keep_sorted_rows_scroll_and_runtime_state_and_setting
             await rig.wait_for(".connection-row", len(shown))
             assert await rig.texts(".connection-info b") == shown
             await rig.click_text(".snav", "外观")
-            assert await rig.texts(".field-label") == ["主题", "文字大小"]
+            assert await rig.texts(".field-label") == ["主题", "文字大小", "界面语言"]
             assert not await rig.exists(".preview, .preview-k")
             assert "session_manager.py" not in await rig.text(".settings-scroll")
             await rig.click_text(".snav", "关于")

@@ -107,11 +107,15 @@ def start_compaction(source, *, for_switch: bool = False, window: int = 0) -> st
     the working state and the result; the stop button works) that adds nothing to the conversation but the summary.
     Why it cannot start (a sentence for the user), or ``None`` when it has started."""
     if source.state is not SessionState.READY:
-        return "会话还没就绪，或这一轮还在运行：结束后再压缩。"
+        return source.manager.present("session.compact.busy")
     if source.model.startswith("devin:") and not for_switch:
-        return None if source.send_prompt("/compact") else "ACP 会话暂不能压缩。"
+        return (
+            None
+            if source.send_prompt("/compact")
+            else source.manager.present("session.compact.native")
+        )
     if not source.saved.items:
-        return "还没有对话可以压缩。"
+        return source.manager.present("session.compact.empty")
     return start_summary_turn(source, for_switch, window)
 
 
@@ -132,7 +136,7 @@ async def run_manual(source, turn: Turn, *, for_switch: bool = False, window: in
         )
     except asyncio.CancelledError:
         if source.current_turn is turn:
-            source.transcript.abort_turn("压缩已停止，对话没有改动。")
+            source.transcript.abort_turn(source.manager.present("session.compact.stopped"))
             await settle(source, turn)
         raise
     except Exception as error:
@@ -143,16 +147,16 @@ async def run_manual(source, turn: Turn, *, for_switch: bool = False, window: in
         if not isinstance(failure, WittyError):
             failure = WittyHarnessError("harness.loop.internal")
         log.warning("a compaction the user asked for failed: %s", failure.reason)
-        reason = source.manager.failure_message(failure)
-        source.transcript.fail_turn(f"没有压缩，对话没有改动：{reason}", failure=failure)
+        source.transcript.fail_turn(
+            source.manager.present("session.compact.failed", failure=failure), failure=failure
+        )
     else:
         if not done:
             source.transcript.add_notice(
-                "没有压缩："
-                + (
-                    "这段对话已经是一段摘要了。"
+                source.manager.present(
+                    "session.compact.already"
                     if source.saved.compaction
-                    else "对话还太短，摘要不会比原文更小。"
+                    else "session.compact.short"
                 )
             )
         source.transcript.finish_turn(turn, TurnStatus.DONE)

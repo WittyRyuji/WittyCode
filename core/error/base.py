@@ -90,3 +90,9 @@ class WittyError(Exception):
             "ErrorMsg": message,
             "ErrorDetail": json.dumps(self.detail, sort_keys=True) if self.detail else "",
         }
+
+
+def message_key(key: str, **values: object) -> str:
+    """Headless sessions report machine-readable reasons rather than choosing a UI language."""
+    failure = values.get("failure")
+    return failure.reason if isinstance(failure, WittyError) else key

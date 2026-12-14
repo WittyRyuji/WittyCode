@@ -20,6 +20,11 @@ class TurnProjection:
         self.window = view_window()
         self._rendered: dict[str, tuple[Turn, int, dict]] = {}
 
+    def retranslate(self) -> None:
+        # Keep the paging cursor and all expanded turns; only their presentation changed.
+        self._rendered.clear()
+        self.window.sent.clear()
+
     def render(self, turn: Turn, encode: Callable[[Turn], dict]) -> dict:
         previous = self._rendered.get(turn.id)
         if previous is None or previous[0] is not turn or previous[1] != turn.version:

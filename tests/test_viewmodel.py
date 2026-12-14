@@ -76,6 +76,40 @@ def test_live_turn_error_keeps_only_public_facts_and_history_retains_the_v1_capt
     assert saved["message"] == "[403] refused"
 
 
+def test_live_failure_and_reconnect_hint_follow_language_without_retaining_wire_data(tmp_path):
+    from core.provider.acp.errors import ACPProcessError, ACPRpcError
+    from core.session.record.history import ConversationHistory
+    from desktop.localization.messages import using_language
+    from desktop.setting.profile import AppSettings
+    from desktop.ui.service.errors import session_message
+
+    profile = AppSettings()
+    transcript = Transcript()
+    history = ConversationHistory(tmp_path)
+    with using_language(profile):
+        turn = transcript.start_turn("sample")
+        rpc = ACPRpcError(-32602, "private reply", backend="devin")
+        note = session_message("session.failure", backend="Devin", failure=rpc)
+        assert "private reply" not in note and "private reply" not in repr(vars(note))
+        transcript.add_notice(note, failure=rpc)
+        failure = ACPProcessError(backend="devin", exit_code=12)
+        reason = session_message("session.failure", backend="Devin", failure=failure)
+        hint = session_message("session.lost", failure=reason)
+        transcript.fail_turn(hint, recoverable=True, failure=failure)
+        history.save("sample", {"turns": [turn]})
+        assert "退出码 12" in hint and "重新连接" in hint
+        profile.ui_language = "en-US"
+        notice, error = turn_json(turn)["blocks"][-2:]
+        assert notice["error"]["ErrorMsg"] in notice["text"] and "private reply" not in str(notice)
+        assert error["message"] == (
+            f"Devin [{failure.code}] Native backend connection failed (exit code 12) "
+            "Click Reconnect to restore the session."
+        )
+        assert error["error"]["ErrorDetail"] == '{"exit_code": 12}'
+        saved = turn_json(history.load("sample")["turns"][0])["blocks"][-1]
+        assert saved["message"] == hint and "error" not in saved
+
+
 def test_a_finished_turn_has_user_text_activity_and_a_summary():
     transcript = Transcript()
     transcript.start_turn("List the files")

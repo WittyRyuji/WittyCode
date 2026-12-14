@@ -56,7 +56,7 @@ from core.memory.launch import new_run
 from core.prompt.attachment import Attachment
 from core.prompt.handoff import Handoff
 from core.provider.acp import items
-from core.provider.acp.errors import ACPError, friendly_failure
+from core.provider.acp.errors import ACPError, classify
 from core.provider.acp.events import AcpEvents
 from core.provider.acp.history import Replay
 from core.provider.acp.interaction import AcpInteraction
@@ -165,13 +165,9 @@ class AcpSession(AcpEvents, SessionHandle):
             is True
         )
 
-    def describe_error(self, error: BaseException) -> str:
-        return friendly_failure(
-            error,
-            backend=self.profile.source.id,
-            name=self.profile.name,
-            translate=self.manager.translate_error,
-        )
+    def describe_error(self, error: BaseException, key: str = "session.failure") -> str:
+        failure = classify(error, backend=self.profile.source.id)
+        return self.manager.present(key, backend=self.profile.name, failure=failure)
 
     def __post_init__(self) -> None:
         self.interaction = AcpInteraction(

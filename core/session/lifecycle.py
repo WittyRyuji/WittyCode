@@ -21,7 +21,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from core.error.base import WittyError
+from core.error.base import WittyError, message_key
 from core.session.state import SessionState
 
 Step = Callable[[], None]
@@ -32,8 +32,9 @@ def _nothing() -> None:
 
 
 class HandleLifecycle:
-    def __init__(self, host: Any) -> None:
+    def __init__(self, host: Any, *, present: Callable[..., str] = message_key) -> None:
         self.host = host
+        self.present = present
         self._close_task: asyncio.Future[None] | None = None
 
     async def close(self, run: Callable[[], Awaitable[None]], *, first: Step = _nothing) -> None:
@@ -90,7 +91,7 @@ class HandleLifecycle:
         host = self.host
         host.state = SessionState.DEAD
         host.last_error = error_text
-        message = f"{error_text} 可以点击「重新连接」恢复会话。"
+        message = self.present("session.lost", failure=error_text)
         if turn is not None and host.transcript.active_turn is turn:
             host.transcript.fail_turn(message, recoverable=True, failure=failure)
         else:
@@ -116,7 +117,7 @@ class HandleLifecycle:
             host.changed()
             return
         host.transcript.resolve_recoverable_errors()
-        host.transcript.add_notice("正在重新连接…")
+        host.transcript.add_notice(self.present("session.reconnecting"))
         host.state = SessionState.OPENING
         host.notify("state")
         host.changed()
@@ -124,18 +125,18 @@ class HandleLifecycle:
             await restore()
         except asyncio.CancelledError:
             if not host.close_requested:
-                self.give_up("已取消重新连接。")
+                self.give_up(self.present("session.reconnect_cancelled"))
             raise
         except Exception as error:
             if not host.close_requested:
                 self.give_up(
-                    f"重新连接失败：{describe(error)}",
+                    self.present("session.reconnect_failed", failure=describe(error)),
                     failure=error if isinstance(error, WittyError) else None,
                 )
             return
         if host.close_requested:
             return
         host.state = SessionState.READY
-        host.transcript.add_notice("已重新连接，可以继续对话。")
+        host.transcript.add_notice(self.present("session.reconnected"))
         host.notify("state")
         host.changed()

@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from core.prompt.interaction import APPROVAL_OPTIONS
 from core.session.goal import goal as goals
 from core.session.state import SessionState
+from desktop.ui.service.errors import session_message
 from core.session.turn.record import (
     ErrorBlock,
     PermissionPrompt,
@@ -183,7 +184,7 @@ def test_a_goal_sent_first_waits_for_its_new_session_and_refuses_a_closed_one():
             unconfirmed=None,
             titled=None,
             released=None,
-            error_text=str,
+            present=session_message,
         )
 
         async def connect():

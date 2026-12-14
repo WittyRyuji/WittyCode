@@ -34,7 +34,7 @@ from core.provider.grok.transport import GrokTransport
 from core.provider.inference import Event, Shape
 from core.provider.chatgpt.account import AccountStore, TokenProvider
 from core.provider.chatgpt.models import ChatGPTModels, TurnServiceTier
-from core.error.base import WittyError
+from core.error.base import message_key
 from core.harness.errors import WittyHarnessError
 from core.provider.chatgpt.errors import GPTPlanError
 from core.provider.common.http import HttpClient
@@ -103,7 +103,7 @@ class ModelSessionEngine:
         grok: GrokTransport | None = None,
     ) -> None:
         self.settings = settings
-        self.translate_error: Callable[..., str] | None = None
+        self.present: Callable[..., str] = message_key
         self.api, self.grok = api, grok
         for source in SOURCES:
             if source.guarded:
@@ -187,13 +187,6 @@ class ModelSessionEngine:
                 callback(controller, kind)
             except Exception:
                 log.exception("WittyHarness listener failed")
-
-    def failure_message(self, error: BaseException) -> str:
-        if isinstance(error, WittyError):
-            return str(error.to_payload(self.translate_error)["ErrorMsg"])
-        return str(
-            WittyHarnessError("harness.loop.internal").to_payload(self.translate_error)["ErrorMsg"]
-        )
 
     async def stream(
         self, request: dict[str, Any], *, speed: TurnServiceTier | None = None

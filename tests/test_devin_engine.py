@@ -20,7 +20,7 @@ from core.provider.acp.errors import (
     ACPError,
     ACPProcessError,
     ACPRpcError,
-    friendly_failure,
+    classify,
 )
 from core.provider.devin.locate import DevinBinary, devin_candidates, locate, probe_version
 from core.provider.devin.models import (
@@ -371,10 +371,12 @@ def test_default_thought_suffixes_are_not_part_of_display_names():
 
 
 def test_failures_are_put_into_words_with_devins_name():
-    from desktop.localization.messages import message
+    from desktop.ui.service.errors import session_message
 
     def describe(error):
-        return friendly_failure(error, backend="Devin", translate=message)
+        return session_message(
+            "session.failure", backend="Devin", failure=classify(error, backend="devin")
+        )
 
     assert "Devin" in describe(ACPError("acp.cli.missing", backend="devin", sent="no"))
     assert "登录" in describe(ACPError("acp.auth.required", backend="devin", sent="no"))
@@ -415,8 +417,7 @@ def test_without_a_cli_the_account_is_missing_and_nothing_opens(tmp_path):
         assert await engine.account_service.account() == {"cli": "missing", "auth": "signed-out"}
         controller = await engine.open_new(tmp_path)
         assert (
-            controller.state is SessionState.CLOSED
-            and controller.last_error == "Devin [503] Native backend CLI was not found"
+            controller.state is SessionState.CLOSED and controller.last_error == "acp.cli.missing"
         )
         assert engine.controllers == [] and await engine.list_sessions(tmp_path) == []
 

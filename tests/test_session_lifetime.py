@@ -128,7 +128,7 @@ def test_a_delayed_stop_applies_only_to_the_observed_execution(change):
     source.busy, source.interrupt = True, AsyncMock()
     tab = LiveSession("test", source, "project", None)
     sessions.register(tab)
-    control = RunControl(sessions, spawn=pending.append, pause_goal=Mock())
+    control = RunControl(sessions, spawn=pending.append, pause_goal=Mock(), present=Mock())
     control.stop(tab)
     if change == "new-turn":
         source.transcript.active_turn = object()

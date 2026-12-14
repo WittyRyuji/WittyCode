@@ -59,4 +59,4 @@ class HostedServer:
     command: McpCommand
     instructions: str
     tools: tuple[McpTool, ...]
-    retry_label: str
+    retry_label_key: str

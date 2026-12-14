@@ -332,6 +332,9 @@ class TurnObserver(Observer):
         )
         self.ctl.changed()
 
+    def present(self, key: str, **values: object) -> str:
+        return self.ctl.manager.present(key, **values)
+
     def notice(self, text: str) -> None:
         if self.current:
             self._release_staged()

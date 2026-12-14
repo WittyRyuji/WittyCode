@@ -114,7 +114,7 @@ async def interrupt(session) -> None:
         release_steers(
             session, turn
         )  # (the loop never took them: back to the user, not into the next turn)
-        session.transcript.abort_turn("停止超时：这里先停止显示。")
+        session.transcript.abort_turn(session.manager.present("session.stop_timeout"))
         session.slot.record.finish("interrupted")
         # The loop of this turn is still winding down but no longer owns the conversation (``TurnObserver`` drops what it
         # reports). Its calls get their outputs here: the next turn must not send a history with a call that has none.
@@ -126,5 +126,5 @@ async def discard_unstarted(session, turn: Turn) -> None:
     """Close the local turn when cancellation wins before provider setup starts."""
 
     if session.slot.turn is turn:
-        session.transcript.abort_turn("本轮未发送，已停止。")
+        session.transcript.abort_turn(session.manager.present("session.unsent"))
         await settle(session, turn)

@@ -96,9 +96,7 @@ class SessionStore:
             _try_lock(handle)
         except OSError:
             handle.close()
-            raise OSError(
-                "这个会话正在另一个窗口中打开；请先关闭那个窗口里的会话，再重试。"
-            ) from None
+            raise OSError("harness.session.locked") from None
         return handle
 
     @staticmethod

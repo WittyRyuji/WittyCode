@@ -27,6 +27,7 @@ from copy import deepcopy
 from core.provider.sources import IMPORT_LABELS, OWN_ENGINE, native_model
 from core.harness.attempt import RunHandle
 from core.harness.permissions import normalize_level
+from core.error.base import WittyError
 from core.harness.errors import WittyHarnessError
 from core.session.record import replay as saved_history
 from core.session.checkpoint.repair import recover
@@ -120,7 +121,7 @@ class SessionService:
         apply_pending: Callable[..., Any],
         mode: Callable[[Any], Any],
         unconfirmed: Callable[[Any], Any],
-        error_text: Callable[[BaseException], str],
+        present: Callable[..., str],
         queue_seconds: float = QUEUE_SECONDS,
     ) -> None:
         def quiet(work):
@@ -177,11 +178,13 @@ class SessionService:
             spawn=quiet,
             changed=changed,
             unconfirmed=unconfirmed,
-            error_text=error_text,
+            present=present,
             titled=recorded,
             released=self.outbox.released,
         )
-        self.run_control = RunControl(sessions, spawn=spawn, pause_goal=self.goals.pause)
+        self.run_control = RunControl(
+            sessions, spawn=spawn, pause_goal=self.goals.pause, present=present
+        )
         self.submission = SessionSubmission(
             sessions,
             self.delivery,
@@ -259,7 +262,7 @@ class SessionLifecycle:
                 "id": uuid.uuid4().hex,
                 "text": saved.plan["text"],
                 "status": "pending",
-                "warning": "上次批准后会话在启动阶段中断，可能已有副作用；请先检查，再明确选择是否执行。",
+                "warning": host.manager.present("session.plan_interrupted"),
             }
             saved.mode = PLAN
         host.saved = saved
@@ -327,9 +330,7 @@ class SessionLifecycle:
             except OSError:
                 log.warning("could not save the repaired conversation", exc_info=True)
         if saved.goal:
-            host.transcript.add_notice(
-                "未完成目标已保留；重新打开后不会自动执行。用 /goal resume 明确继续，或 /goal off 清除。"
-            )
+            host.transcript.add_notice(host.manager.present("goal.retained"))
         self.ready()
 
     def ready(self) -> None:
@@ -350,7 +351,12 @@ class SessionLifecycle:
     def abandon(self, error: BaseException) -> None:
         host = self.host
         self.states.abandoned(
-            host.manager.failure_message(error),
+            host.manager.present(
+                "session.failure",
+                failure=error
+                if isinstance(error, WittyError)
+                else WittyHarnessError("harness.loop.internal"),
+            ),
             before=host.checkpoints.release,
             release=lambda: host.manager.owned.release(host),
         )

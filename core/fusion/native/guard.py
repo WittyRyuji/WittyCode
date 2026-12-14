@@ -148,9 +148,9 @@ class AcpRun(GuardedState):
         def rejected(error):
             self.host.steering.return_input(turn, steer, self.host.transcript)
             self.host.transcript.add_notice(
-                "引导已撤回，内容已放回输入框。"
-                if error is None
-                else "引导未被采纳：" + self.host.manager.failure_message(error),
+                self.host.manager.present(
+                    "steer.returned" if error is None else "steer.rejected", failure=error
+                ),
                 failure=error,
             )
             self.host.notify("steer")
@@ -183,7 +183,7 @@ class AcpRun(GuardedState):
                 self._stop()
                 failure = WittyFusionError(self.violation)
                 self.host.transcript.add_notice(
-                    self.host.manager.failure_message(failure), failure=failure
+                    self.host.manager.present("session.failure", failure=failure), failure=failure
                 )
                 self.host.changed()
 

@@ -120,7 +120,9 @@ class SubmittedTurn:
                 if turn_speed is None:
                     if session.speed == speed_choice:
                         session.speed = None
-                    session.transcript.add_notice("所选 ChatGPT 速度档已不可用；本轮使用普通速度。")
+                    session.transcript.add_notice(
+                        session.manager.present("session.speed_unavailable")
+                    )
                     session.changed()
             tools = await session.ensure_tools()
             receipt.ensure_current()
@@ -278,9 +280,7 @@ class SubmittedTurn:
                     # This hook runs after the answer; a veto must not reclassify completed actions as failed.
                     receipt.ensure_current()
                     session.slot.blocked = True
-                    session.transcript.add_notice(
-                        "Stop Hook 未通过；模型回合已完成，未自动重做。请检查 Hook 或继续给出要求。"
-                    )
+                    session.transcript.add_notice(session.manager.present("session.stop_hook"))
             if session.active_team is not None:
                 await session.active_team.metrics.sample(turn)
         except asyncio.CancelledError:
@@ -290,12 +290,12 @@ class SubmittedTurn:
                 receipt.ensure_current()
                 record_cancellation(session, turn)
                 release_steers(session, turn)
-                session.transcript.abort_turn("本轮已停止。")
+                session.transcript.abort_turn(session.manager.present("session.stopped"))
                 if session.execution is not None and session.execution.time_expired:
                     session.slot.end = TurnEnd(
                         "time_limit", steps=getattr(loop, "completed_steps", 0)
                     )
-                    self.record.finish("limit", note="Fusion 工单本轮时间已用完。")
+                    self.record.finish("limit", note=session.manager.present("session.time_limit"))
                 else:
                     self.record.finish("interrupted")
                 await settle(session, turn)
@@ -326,7 +326,7 @@ class SubmittedTurn:
         if end.reason == "observer":
             release_steers(session, turn)
             note = await watch.expert_watch.pause(receipt.ensure_current)
-            session.transcript.abort_turn("Observer 已暂停此专家。")
+            session.transcript.abort_turn(session.manager.present("session.observer_pause"))
             self.record.finish("interrupted", note=note)
             await settle(session, turn)
             return
@@ -356,9 +356,13 @@ class SubmittedTurn:
                 return
             receipt.ensure_current()
         note = (
-            f"Fusion 未验收：{end.detail}"
+            session.manager.present("session.unverified", detail=end.detail)
             if end.reason == "unverified"
-            else stop_note(end, session.execution.step_ceiling if session.execution else None)
+            else stop_note(
+                end,
+                session.execution.step_ceiling if session.execution else None,
+                session.manager.present,
+            )
         )
         if note:
             session.transcript.add_notice(note)
@@ -456,7 +460,7 @@ class SubmittedTurn:
         else:
             log.error("WittyHarness turn failed unexpectedly (source=%s)", session.running_source)
             failure = WittyHarnessError("harness.loop.internal")
-        message = session.manager.failure_message(failure)
+        message = session.manager.present("session.failure", failure=failure)
         self.receipt.keep()  # an ACP dispatch may have reached the native agent even when it did not answer
         if not (
             not self.receipt.retained and self.record.retract(written=session.checkpoints.written)

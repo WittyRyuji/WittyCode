@@ -279,8 +279,12 @@
       ]
     },
     "E": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
+        "tests/test_viewmodel.py::test_live_failure_and_reconnect_hint_follow_language_without_retaining_wire_data",
+        "tests/test_chatgpt_recovery_crash.py::test_unrecognized_incomplete_reason_never_becomes_a_transcript_or_archive_caption",
+        "tests/test_localization_catalogs.py::test_language_choice_and_missing_entries_fall_back",
+        "tests/test_llm_aws.py::test_the_headers_given_are_kept_and_the_secret_never_shows",
         "tests/test_grok_subscription.py::test_subscription_contracts_publish_only_the_current_catalog_and_allow_relogin",
         "tests/test_grok_subscription.py::test_rejected_subscription_never_sends_the_turn_to_an_api_key_route",
         "tests/error/test_codes.py",
@@ -1830,6 +1834,7 @@
       "test_a_turn_cut_off_between_two_requests_shows_as_cut_off_and_its_valid_history_is_left_as_it_was",
       "test_a_turn_that_ran_out_of_steps_is_saved_as_such_and_says_so_again_when_reopened",
       "test_an_answer_that_was_cut_short_is_saved_as_incomplete_and_says_so_again_when_reopened",
+      "test_unrecognized_incomplete_reason_never_becomes_a_transcript_or_archive_caption",
       "test_while_a_call_waits_the_file_is_a_valid_history_and_the_turn_is_marked_running"
     ],
     "tests/test_chatgpt_recovery_history.py": [
@@ -5193,6 +5198,7 @@
       "test_an_image_whose_size_cannot_be_read_sends_no_dimensions",
       "test_attachments_carry_a_thumbnail_only_for_pictures",
       "test_fusion_feedback_is_separate_from_blocks_and_does_not_add_steps",
+      "test_live_failure_and_reconnect_hint_follow_language_without_retaining_wire_data",
       "test_live_turn_error_keeps_only_public_facts_and_history_retains_the_v1_caption",
       "test_long_output_is_cut_at_the_end_for_commands_and_the_start_otherwise",
       "test_prompts_are_listed_while_pending_and_settled_ones_are_dropped",

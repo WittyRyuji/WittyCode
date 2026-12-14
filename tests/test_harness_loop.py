@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from core.harness.errors import WittyHarnessError
+from desktop.ui.service.errors import session_message
 from core.provider.common.http import response_failure
 from core.provider.common.responses import read_stream as responses_read_stream
 from core.harness.command_call import (
@@ -124,6 +125,8 @@ class Recorder(Observer):
 
     def usage(self, usage):
         self.log.append(("usage", usage.input_tokens))
+
+    present = staticmethod(session_message)
 
     def notice(self, text):
         self.log.append(("notice", text))

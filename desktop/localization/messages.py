@@ -139,3 +139,29 @@ def message(key: str, *, language: str | None = None, **values: object) -> str:
         _LOG.warning("Missing catalog key %s", key)
         return key
     return ARG.sub(lambda match: str(values.get(match[1], match[0])), template)
+
+
+class Caption(str):
+    """A live label retains its inputs, while v1 history and JSON see just the original text."""
+
+    key: str
+    values: dict[str, object]
+
+
+def caption(key: str, **values: object) -> Caption:
+    safe = {
+        name: value.to_payload(caption)["ErrorMsg"] if isinstance(value, WittyError) else value
+        for name, value in values.items()
+    }
+    text = Caption(message(key, **safe))
+    text.key, text.values = key, safe
+    return text
+
+
+def current_text(text: str) -> str:
+    if not isinstance(text, Caption):
+        return text
+    return message(
+        text.key,
+        **{k: current_text(v) if isinstance(v, Caption) else v for k, v in text.values.items()},
+    )

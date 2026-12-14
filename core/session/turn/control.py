@@ -13,8 +13,9 @@ from core.session.turn.record import TurnStatus
 
 
 class RunControl:
-    def __init__(self, sessions, *, spawn, pause_goal):
+    def __init__(self, sessions, *, spawn, pause_goal, present):
         self._sessions, self._spawn, self._pause_goal = sessions, spawn, pause_goal
+        self._present = present
 
     def stop(self, session) -> None:
         if not self._sessions.owns(session) or session.preparation.cancel():
@@ -34,7 +35,7 @@ class RunControl:
             self._spawn(interrupt())
         elif cancel := getattr(source, "cancel_waiting_fusion", None):
             if cancel() and session.goals.active is not None:
-                self._pause_goal(session, "目标已取消，未标记完成。")
+                self._pause_goal(session, self._present("goal.not_completed"))
 
     def reconnect(self, session) -> None:
         source = session.controller
@@ -54,11 +55,11 @@ class RunControl:
             turn.user_block is not None and turn.status is TurnStatus.DONE
             for turn in session.controller.transcript.turns
         ):
-            return "还没有对话可以压缩。"
+            return self._present("session.compact.empty")
         if session.queue:
-            return "还有排队的消息没有发出：它们发完后再压缩。"
+            return self._present("session.compact.queued")
         if session.goals.active is not None:
-            return "目标还在进行：先用「/goal off」取消它，或等它结束，再压缩。"
+            return self._present("session.compact.goal")
         return start()
 
     def approve(self, session, plan_id) -> bool:

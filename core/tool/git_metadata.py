@@ -495,7 +495,7 @@ def _folder_runs_programs(where: _GitFolder, settings: list[tuple[str, str]]) ->
     return hooks_key or str(hook)
 
 
-def git_runs_own_programs(cwd: Path) -> str | None:
+def git_runs_own_programs(cwd: Path) -> str | WittyError | None:
     """The first setting of the repository's own configuration, or hook of its own folder of hooks, that makes Git run
     a program the repository chose; None when there is none, and the reason when that cannot be established.
 
@@ -529,4 +529,4 @@ def git_runs_own_programs(cwd: Path) -> str | None:
             pending += _checked_out_submodules(where, settings)
         return None
     except GitMetadataUnknown as unknown:
-        return str(unknown.to_payload()["ErrorMsg"])
+        return unknown.public_copy()

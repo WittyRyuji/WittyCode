@@ -34,9 +34,9 @@ class GoalExecution:
         unconfirmed,
         titled,
         released,
-        error_text,
+        present,
     ):
-        self._error_text = error_text
+        self._present = present
         self._released = released
         self._sessions, self._delivery, self._apply, self._mode = (
             sessions,
@@ -140,7 +140,9 @@ class GoalExecution:
         if not resuming or getattr(source, "active_team", None) is None:
             self._titled(session, goal.text)
         source.transcript.add_notice(
-            f"目标已{'恢复' if resuming else '设定'}：{goal.text}\n模型会一轮轮做下去，每轮都把目标交给它对照结果判断，最多 {ROUNDS} 轮；完成或需要你时会停下，点「停止」随时结束。"
+            self._present(
+                "goal.resumed" if resuming else "goal.started", text=goal.text, rounds=ROUNDS
+            )
         )
         self._changed(session)
 
@@ -150,7 +152,7 @@ class GoalExecution:
         except GoalRefused as error:
             self._unconfirmed(session)
             failure = error
-            notice = f"目标已暂停，未确认完成：{self._error_text(error)}"
+            notice = self._present("goal.unconfirmed", failure=error)
         session.controller.transcript.add_notice(notice, failure=failure)
         self._changed(session)
 
@@ -187,11 +189,13 @@ class GoalExecution:
         async def follow():
             try:
                 if not await self._dispatch(session, source, goal, outcome.prompt, current):
-                    self.pause(session, "目标先停下了：下一轮没能发出（会话不能接收消息）。")
+                    self.pause(session, self._present("goal.not_ready"))
             except DeliveryUncertain as error:
                 # GoalRun retains an uncertain checkpoint. Pausing would replace it with a retryable one.
                 if self._sessions.for_handle(source) is session:
-                    source.transcript.add_notice(self._error_text(error), failure=error)
+                    source.transcript.add_notice(
+                        self._present("session.failure", failure=error), failure=error
+                    )
             except Exception as error:
                 if owns():
                     failure = (
@@ -199,7 +203,7 @@ class GoalExecution:
                     )
                     self.pause(
                         session,
-                        f"目标先停下了：下一轮没有发出；检查设置后可恢复目标。{self._error_text(failure)}",
+                        self._present("goal.failed", failure=failure),
                         failure=failure,
                     )
             finally:
@@ -211,7 +215,7 @@ class GoalExecution:
                 session.goals.detach(goal)
             else:
                 if task.cancelled() and owns():
-                    self.pause(session, "目标先停下了：下一轮的发送准备已停止。")
+                    self.pause(session, self._present("goal.preparation_stopped"))
                 self._released(session, source)
 
         session.preparation.start(lambda: self._spawn(follow()), finished)

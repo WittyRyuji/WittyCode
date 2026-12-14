@@ -191,7 +191,17 @@ def test_the_headers_given_are_kept_and_the_secret_never_shows():
         NOW,
     )
     assert sent["Content-Type"] == "application/json" and sent["X-Amz-Security-Token"] == "TOKEN"
-    assert SECRET not in repr(credentials) and "TOKEN" not in repr(credentials)
+    settings = BedrockSettings(
+        base_url="private endpoint",
+        auth_refresh="private refresh",
+        credential_export="private export",
+        metadata=(("private tag", "value"),),
+    )
+    diagnostic = repr((aws.Access(credentials=credentials), settings))
+    assert all(
+        value not in diagnostic
+        for value in (credentials.access_key, SECRET, credentials.token, "private")
+    )
 
 
 # ---------------------------------------------------------------------------------------------- credentials in JSON

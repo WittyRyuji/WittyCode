@@ -67,7 +67,7 @@ class AwsError(WittyError):
 
 @dataclass(frozen=True, slots=True)
 class Credentials:
-    access_key: str
+    access_key: str = field(repr=False)
     secret_key: str = field(repr=False)
     token: str = field(default="", repr=False)
     expires: float | None = None
@@ -92,10 +92,10 @@ class BedrockSettings:
     method: str = ""
     region: str = ""
     profile: str = ""
-    base_url: str = ""
-    auth_refresh: str = ""
-    credential_export: str = ""
-    metadata: tuple[tuple[str, str], ...] = ()
+    base_url: str = field(default="", repr=False)
+    auth_refresh: str = field(default="", repr=False)
+    credential_export: str = field(default="", repr=False)
+    metadata: tuple[tuple[str, str], ...] = field(default=(), repr=False)
 
 
 # ---------------------------------------------------------------------------------------------------- signing

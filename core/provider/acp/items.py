@@ -417,7 +417,9 @@ def prompt_blocks(
             )
         elif attachment.kind == PDF:
             if not (attachment.parsed_text or "").strip():
-                raise ValueError(f"PDF「{attachment.name}」里没有可读的文字")
+                raise InvalidInput(
+                    "input.attachments.pdf", params={"name": attachment.name}, sent="no"
+                )
             blocks.append(
                 {
                     "type": "text",

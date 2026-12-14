@@ -478,9 +478,9 @@ def _readable(path: Path | None, ctx: ToolContext) -> bool:
 
 def _base(level: str, spec: ToolSpec, args: Mapping[str, Any], ctx: ToolContext) -> Decision:
     if level == "full":
-        return Decision("allow", "完全访问：所有操作直接放行")
+        return Decision("allow", ctx.present("approval.full"))
     if spec.name in _NO_EFFECT:
-        return Decision("allow", "只记录待办清单，不碰文件也不运行命令")
+        return Decision("allow", ctx.present("approval.todo"))
     if spec.kind == "exec":
         if level == "code":
             cwd, _ = _locate(ctx, _text(args, "cwd"))
@@ -490,30 +490,31 @@ def _base(level: str, spec: ToolSpec, args: Mapping[str, Any], ctx: ToolContext)
                 if setting is not None:
                     return Decision(
                         "ask",
-                        f"这个仓库的 Git 配置或钩子（{setting}）可能让 Git 运行仓库自己的程序，需要确认",
+                        ctx.present("approval.git", setting=setting),
                     )
-                return Decision("allow", "只读命令，直接放行")
-        return Decision("ask", "运行命令需要确认")
+                return Decision("allow", ctx.present("approval.readonly"))
+        return Decision("ask", ctx.present("approval.exec"))
     touched = _touched(spec, args, ctx)
     inside = all(flag for _, flag in touched)
     if spec.kind == "read":
         if inside:
-            return Decision("allow", "读取项目目录内的文件")
+            return Decision("allow", ctx.present("approval.project"))
         if all(flag or _readable(path, ctx) for path, flag in touched):
-            return Decision("allow", "读取技能所在的文件夹")
-        return Decision("ask", "读取项目目录之外的位置需要确认")
+            return Decision("allow", ctx.present("approval.skill"))
+        return Decision("ask", ctx.present("approval.outside"))
     if spec.kind == "edit":
         if inside and level == "code":
             if _git_internals(spec, args, ctx) is not None:
                 return Decision(
                     "ask",
-                    "修改 Git 仓库内部（.git）的文件需要确认：那里的配置和钩子决定 Git 会运行什么",
+                    ctx.present("approval.internal"),
                 )
-            return Decision("allow", "写代码：项目目录内的修改直接放行")
+            return Decision("allow", ctx.present("approval.write"))
         return Decision(
-            "ask", "修改项目目录之外的文件需要确认" if not inside else "修改文件需要确认"
+            "ask",
+            ctx.present("approval.outside_edit") if not inside else ctx.present("approval.edit"),
         )
-    return Decision("ask", "需要确认")
+    return Decision("ask", ctx.present("approval.confirm"))
 
 
 def decide(
@@ -541,7 +542,7 @@ def decide_level(
     verdict = _base(level if level in LEVELS else "ask", spec, args, ctx)
     if verdict.verdict == "ask" and remembered and remember_key(spec, args, ctx) in remembered:
         if spec.kind != "exec" or _rememberable_command(_command(args)):
-            return Decision("allow", "本会话内已允许同类操作")
+            return Decision("allow", ctx.present("approval.remembered"))
     return verdict
 
 

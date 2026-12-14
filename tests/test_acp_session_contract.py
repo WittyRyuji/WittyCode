@@ -179,21 +179,28 @@ def test_profile_model_and_thought_keys_drive_configure_change_and_restore():
 @pytest.mark.parametrize("backend", ["devin", "factory", "antigravity"])
 def test_shared_failure_wording_uses_the_supplied_backend_name(backend, tmp_path):
     from core.error.log import ErrorLog
-    from core.provider.acp.errors import classify, friendly_failure
-    from desktop.localization.messages import message
+    from core.provider.acp.errors import classify
+    from desktop.localization.messages import using_language
+    from desktop.setting.profile import AppSettings
+    from desktop.ui.service.errors import session_message
 
     timeout = classify(TimeoutError(), backend=backend)
     assert (timeout.backend, timeout.code, timeout.sent) == (backend, 504, "unknown")
     rpc = ACPRpcError(-32000, "wire detail", {"raw": "private body"}, backend=backend)
     assert (rpc.sent, rpc.code, rpc.backend) == ("unknown", 502, backend)
-    english = friendly_failure(rpc, backend="Native test agent")
-    chinese = friendly_failure(rpc, backend="Native test agent", translate=message)
+    with using_language(AppSettings(ui_language="en-US")):
+        english = session_message("session.failure", backend="Native test agent", failure=rpc)
+    chinese = session_message("session.failure", backend="Native test agent", failure=rpc)
     assert english == "Native test agent [502] Native backend returned an RPC error"
     assert chinese == "Native test agent [502] 原生后端返回 RPC 错误"
     log = ErrorLog(tmp_path).write(rpc).read_text(encoding="utf-8")
     assert backend in log and "acp.rpc.failed" in log
     assert "wire detail" not in log and "private body" not in log
-    assert "wire detail" not in friendly_failure(ValueError("wire detail"), backend=backend)
+    assert "wire detail" not in session_message(
+        "session.failure",
+        backend=backend,
+        failure=classify(ValueError("wire detail"), backend=backend),
+    )
 
 
 def test_shared_permission_values_preserve_foreign_ids_names_and_native_kinds():

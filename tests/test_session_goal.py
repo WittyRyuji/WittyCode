@@ -18,6 +18,7 @@ from core.session.goal.execution import GoalExecution
 from core.session.binding.live import LiveSession
 from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState
+from desktop.ui.service.errors import session_message
 from core.session.input.messages import DeliveryRejected, DeliveryUncertain
 from core.session.turn.record import TurnStatus
 
@@ -117,7 +118,7 @@ def test_goal_continuation_checks_the_committed_turn_and_the_current_delivery_pe
             unconfirmed=Mock(),
             titled=Mock(),
             released=Mock(),
-            error_text=lambda e: str(e.to_payload()["ErrorMsg"]),
+            present=session_message,
         )
         driver.advance(session)
         task = session.preparation.task

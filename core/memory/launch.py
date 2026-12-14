@@ -115,7 +115,10 @@ class MemoryLaunch:
         if command is None:
             return None
         return HostedServer(
-            command, INSTRUCTIONS, tuple(parse_tools(command.name, list(TOOLS))), "共享记忆"
+            command,
+            INSTRUCTIONS,
+            tuple(parse_tools(command.name, list(TOOLS))),
+            "session.mcp.memory",
         )
 
     def brief_for(self, engine: str, project: str | os.PathLike[str]) -> str:

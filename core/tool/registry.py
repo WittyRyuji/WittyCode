@@ -42,7 +42,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from core.error.base import WittyError
+from core.error.base import WittyError, message_key
 from core.tool.diffs import FileDiff
 
 if TYPE_CHECKING:
@@ -146,6 +146,7 @@ class ToolContext:
     session's tool contract, while ``enabled`` says whether the archive can be read now."""
     connections: SkillSources | None = None
     """Injected registry used by the skill tool to respect profile switches."""
+    present: Callable[..., str] = message_key
     shell_watch: ShellWatch | None = None
     """Per-command monitor installed only by a Harness with an enclosing Runner deadline."""
 

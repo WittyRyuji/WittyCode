@@ -87,7 +87,9 @@ class Preferences:
         path_changed: Callable[[], None] | None,
         defaults: Callable[[], dict],
         emit: Callable[[str, dict], None],
+        language_changed: Callable[[], None] | None = None,
     ):
+        self._language_changed = language_changed
         self.settings, self.path, self.persist = settings, path, persist
         self.storage, self.audio = storage, audio
         self._recent, self._check_speed, self._find_model = recent, check_speed, find_model
@@ -220,7 +222,10 @@ class Preferences:
             s.think_chinese = value
             s.thinking_language = "zh-CN" if value else "auto"
         elif key == "uiLanguage" and isinstance(value, str) and value in catalogs():
-            s.ui_language = value
+            if s.ui_language != value:
+                s.ui_language = value
+                if self._language_changed is not None:
+                    self._language_changed()
         elif key in ("answerLanguage", "thinkingLanguage") and value in LANGUAGES:
             if key == "answerLanguage":
                 s.answer_language = value

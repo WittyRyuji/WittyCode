@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from core.error.base import WittyError
-from desktop.localization.messages import message
+from desktop.localization.messages import caption, message
 
 
 class AppError(WittyError):
@@ -45,5 +45,14 @@ def error_notice(error: BaseException, context: str = "") -> dict[str, object]:
     return {"text": f"[{payload['ErrorCode']}] {payload['ErrorMsg']}", "error": payload}
 
 
-def error_text(error: BaseException) -> str:
-    return str(error_notice(error)["text"])
+def session_message(key: str, **values: object) -> str:
+    """Render the caption used by the transcript and the v1 history reader."""
+    failure = values.get("failure")
+    if isinstance(failure, WittyError) and (backend := values.get("backend")):
+        summary = caption("acp.failure", backend=backend, code=failure.code, summary=failure)
+        if failure.reason == "acp.connection.failed" and "exit_code" in failure.detail:
+            summary = caption(
+                "acp.failure_exit", summary=summary, exit_code=failure.detail["exit_code"]
+            )
+        values["failure"] = summary
+    return caption(key, **values)

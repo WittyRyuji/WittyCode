@@ -515,6 +515,34 @@ def test_a_turn_that_ran_out_of_steps_is_saved_as_such_and_says_so_again_when_re
     run(go())
 
 
+def test_unrecognized_incomplete_reason_never_becomes_a_transcript_or_archive_caption(tmp_path):
+    from desktop.localization.messages import using_language
+    from desktop.setting.profile import AppSettings
+
+    async def go():
+        profile = AppSettings()
+        with FakeResponses(token=ACCESS_TOKEN) as fake, using_language(profile):
+            engine, controller = await opened(tmp_path, fake)
+            try:
+                for language, caption in (
+                    ("zh-CN", "回答没有说完。"),
+                    ("en-US", "The response was incomplete."),
+                ):
+                    profile.ui_language = language
+                    fake.script(cut("Visible answer", reason="private upstream text"))
+                    controller.send_prompt("continue")
+                    await finish_turn(controller)
+                    assert notices(controller.transcript.turns[-1]) == [caption]
+                    saved = engine.sessions.load(controller.session_id)
+                    assert (
+                        saved.turns[-1].status == "incomplete" and saved.turns[-1].note == caption
+                    )
+            finally:
+                await engine.close_all()
+
+    run(go())
+
+
 def test_an_answer_that_was_cut_short_is_saved_as_incomplete_and_says_so_again_when_reopened(
     tmp_path,
 ):

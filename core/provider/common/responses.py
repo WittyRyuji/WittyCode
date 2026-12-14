@@ -32,7 +32,7 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any
 
 from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, sniff_image
-from core.prompt.input import attachment_block
+from core.prompt.input import InvalidInput, attachment_block
 from core.provider.common.route import RESPONSES, Route, apply_reasoning_args, text_of
 from core.provider.inference import developer_message, forced_function
 
@@ -279,7 +279,9 @@ def user_item(text: str, attachments: Sequence[Attachment] = ()) -> dict[str, An
             )
         elif attachment.kind == PDF:
             if not (attachment.parsed_text or "").strip():
-                raise ValueError(f"PDF「{attachment.name}」里没有可读的文字")
+                raise InvalidInput(
+                    "input.attachments.harness_pdf", params={"name": attachment.name}, sent="no"
+                )
             content.append(
                 {
                     "type": "input_text",
