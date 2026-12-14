@@ -103,6 +103,31 @@ def test_bad_gateway_shows_the_30_second_retry_notice(tmp_path):
     run(scenario())
 
 
+def test_host_error_log_records_a_lost_service_once_in_the_window_profile(tmp_path):
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        model = await new_conversation(rig)
+        try:
+            model.next(say("Local reply"), hold=False)
+            await rig.send("Private conversation example")
+            await rig.wait_text(".transcript", "Local reply")
+            await rig.disconnect_service()
+            await rig.wait_text(".statusbar", "未重新发送")
+            assert await rig.exists(".input:disabled")
+            assert len(rig.plan.requests) == 1
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".statusbar", Path(evidence) / "host-disconnected.png")
+        finally:
+            await finish(rig, model)
+
+    run(scenario())
+    [path] = (tmp_path / "logs").glob("error.*.log")
+    text = path.read_text(encoding="utf-8")
+    [row] = [json.loads(line) for line in text.splitlines()]
+    assert (row["reason"], row["ErrorCode"], row["stage"]) == ("app.host.disconnected", 503, "host")
+    assert "Private conversation example" not in text and "Local reply" not in text
+
+
 def test_plan_quota_failure_keeps_the_login_and_hides_the_wire_message(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)

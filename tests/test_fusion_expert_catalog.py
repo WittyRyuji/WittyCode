@@ -92,7 +92,7 @@ def test_builtin_identities_are_visible_legacy_resolvable_and_protected(tmp_path
 
 
 @pytest.mark.parametrize("name", load(None).names)
-def test_builtin_text_edits_keep_canonical_capabilities_and_frozen_versions(tmp_path, name):
+def test_builtin_text_edits_keep_the_stable_id_and_frozen_versions(tmp_path, name):
     catalog = _catalog(tmp_path)
     factory = catalog.resolve(name)
     first = catalog.update(name.lower(), name="显示名", expected_version=0)

@@ -321,6 +321,10 @@ class Rig:
             await self._call("Input.dispatchDragEvent", type=stage, x=x, y=y, data=data)
         return await self.js("window.testDropEffect")
 
+    async def disconnect_service(self) -> None:
+        await self._call("disconnectService")
+        await self.closed.wait()
+
     async def close_window(self) -> None:
         await self._call("close")
 
@@ -475,7 +479,11 @@ async def _launch(
     server = await asyncio.start_server(admit, "127.0.0.1", 0)
     try:
         port = server.sockets[0].getsockname()[1]
-        environment = {**os.environ, "WITTYCODE_TEST_RIG_NONCE": nonce}
+        environment = {
+            **os.environ,
+            "WITTYCODE_TEST_RIG_NONCE": nonce,
+            "WITTYCODE_TEST_PYTHON": sys.executable,
+        }
         # Chromium opens its log and cache before the JavaScript entry can switch profiles.
         environment.pop("ELECTRON_LOG_FILE", None)
         switches = [f"--user-data-dir={log.parent / 'electron'}", "--enable-logging=stderr"]

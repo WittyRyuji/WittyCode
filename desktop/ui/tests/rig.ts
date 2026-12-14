@@ -6,6 +6,7 @@ import { writeSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
+import { writeHostError } from "../host/errorLog";
 import { desktopWindow, previewWindow } from "../host/main";
 
 const MAX_FRAME = 280 * 1024 * 1024;
@@ -80,9 +81,12 @@ async function testWindow(): Promise<void> {
     stdin, stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null,
     kill: () => { stdin.end(); return true; },
   });
+  let hostLog: Promise<void> | undefined;
   const opened = mode === "preview" ? previewWindow(resolve(page)) : desktopWindow(
     resolve(page), mode === "missing-preload" ? resolve(profile, "missing-preload.js") : resolve(__dirname, "../host/preload.js"),
-    peer, resolve(profile, "window.json"),
+    peer, resolve(profile, "window.json"), () => {
+      hostLog = writeHostError(process.env.WITTYCODE_TEST_PYTHON!, resolve(profile, "../settings.json"), "app.host.disconnected");
+    },
   );
   const { win, loaded } = opened;
   // A preview has no service pipe: release the rig's synthetic peer when its window closes.
@@ -125,6 +129,12 @@ async function testWindow(): Promise<void> {
     if (method === "close") return win.close();
     if (method === "resize") return win.setContentSize(Number(params.width), Number(params.height));
     if (method === "isAudioMuted") return win.webContents.isAudioMuted();
+    if (method === "disconnectService") {
+      stdin.end();
+      await copyCalls;
+      await hostLog;
+      return null;
+    }
     if (method === "consoleErrors") return consoleErrors;
     if (method === "nativeHandle") return `0x${win.getNativeWindowHandle().readBigUInt64LE().toString(16)}`;
     if (method === "windowState") return {

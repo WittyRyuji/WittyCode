@@ -184,6 +184,10 @@ async def _phase(root, phase):
             messages = [i for i in request["input"] if i.get("role") == "user"]
             for text in (_FIRST, _SECOND):
                 assert json.dumps(messages).count(text) == 1
+            await rig.wait_for(".transcript .turnfoot.live", 0)
+            await rig.js(
+                "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
+            )
             await rig.shot(
                 ".transcript", Path(os.environ["WITTYCODE_TEST_EVIDENCE"]) / "l1-resume.png"
             )

@@ -103,9 +103,13 @@ def test_local_windows_entry_builds_and_runs_every_module_excluded_by_ci():
         p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").glob("test_app*e2e*.py")
     } | explicit
     assert selected == expected
-    assert (
-        "tests/test_app_plan_e2e.py" in selected and "tests/test_app_connections_e2e.py" in selected
-    )
+    assert {
+        "tests/test_app_plan_e2e.py",
+        "tests/test_app_connections_e2e.py",
+        "tests/test_app_fusion_restart_e2e.py",
+        "tests/test_app_inline_media_e2e.py",
+        "tests/test_app_e2e.py",
+    } <= selected
 
 
 def test_clean_copy_leaves_out_ignored_build_and_dependency_directories(tmp_path):
