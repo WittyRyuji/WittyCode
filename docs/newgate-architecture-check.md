@@ -1,6 +1,6 @@
 # 第一阶段：架构与 Electron 源码验收
 
-以独立设计图的 F1.01–F1.14 为准。本表区分生产调用、已观察的行为和剩余差距；不把行数、测试总数或假对端当成真实服务验收。
+以下按 F1.01–F1.14 索引当前入口。历史编号不等同于[架构收尾计划](architecture-completion-plan.md)的 F 编号。2026-12-06 的合成测试、真实请求与未验项按原时间保留，不是当前候选的验收结果。
 
 | 项 | 实际入口 → 所有者 | 核对点（测试文件在 `tests/`） |
 | --- | --- | --- |
@@ -9,13 +9,13 @@
 | F1.03 会话 | `SessionLifetime`、`OwnedSessions`、`Replacement` → 归档、重开与候选提交 | `test_session_lifetime.py`、`test_session_replacement.py`：历史和用量在绑定提交时一起接管，不需要页面回调补写。 |
 | F1.04 回合 | Composer → Prompt → `SessionOutbox` / `TurnDispatch` → Harness | `test_submitted_turn_isolation.py`、`test_session_delivery.py`：旧流、旧速度查询、旧目标回调不能更新新绑定；静默 EOF 不重发。 |
 | F1.05 页面 | `desktop/frontend/page` 持有状态合同、首屏事件交付、归约、分页与导航；`store.ts` 只组装选中的动作集 | `page-startup.test.mjs`：快照前缓存会话增量，断线、拒收后丢弃迟到的快照及增量，窗口仍可关闭。`test_shell.py`：生产窗口缺 preload 只报错；显式预览无桥也能用演示数据发送。`test_app_turn_window_e2e.py` 实测首开 96–100、空闲无正文读、向上再读 91–95。 |
-| F1.06 账号/模型 | `core/provider` 管认证和发现；`openai/{directory,plan_transport}.py` 不创建会话 | `test_chatgpt_engine.py`、`test_app_speed_options.py`、`test_fusion_backend_contract.py`：过期目录不授权速度档；非套餐模型按实际后端查能力。 |
-| F1.07 换绑 | `core/harness/{backend_change,switcher}.py` → `core/session/replacement.py` | `test_backend_switcher.py`、`test_session_replacement.py`：候选失败或失去原绑定时不发布，不改原账本。 |
+| F1.06 账号/模型 | `core/provider` 管认证和发现；`core/provider/chatgpt/{models,transport}.py` 不创建会话 | `test_chatgpt_engine.py`、`test_app_speed_options.py`、`test_fusion_backend_contract.py`：过期目录不授权速度档；非套餐模型按实际后端查能力。 |
+| F1.07 换绑 | `core/harness/{backend_change,switcher}.py` → `core/session/binding/replacement.py` | `test_backend_switcher.py`、`test_session_replacement.py`：候选失败或失去原绑定时不发布，不改原账本。 |
 | F1.08 团队 | `core/fusion/task/protocol.py` → 六个操作；`SessionDriver` 绑定已有执行器 | `test_fusion_protocol.py`、`test_fusion_session_driver.py`：查询不启动。`plan_join` 在内部使用；`recovery/restore.py` 中旧委派的字面量用来识别存档回执，不是工具注册。此处不验算法。 |
 | F1.09 文件 | `desktop/ui/media/file_panel.py` 用户预览；`core/prompt` 附件；`core/tool` 工作区读写 | `test_app_files.py`、`test_attachments.py` 和 Electron 预览用例分开验证。 |
-| F1.10 设置 | `desktop/setting/preferences.py` 写配置，`engine_values.py` 在装配时为三种引擎提供各自的只读值 | `test_profile_data_layout.py`：生产引擎能看到后续设置变更，不能写回字段、修改团队席位列表或访问其他后端的路径和界面偏好；`test_desktop_preferences.py` 验证持久化。 |
+| F1.10 设置 | `desktop/setting/preferences.py` 写配置，`engine_values.py` 在装配时为自有循环与三个原生引擎提供各自的只读值 | `test_profile_data_layout.py`：生产引擎能看到后续设置变更，不能写回字段、修改团队席位列表或访问其他后端的路径和界面偏好；`test_desktop_preferences.py` 验证持久化。 |
 | F1.11 扩展 | `core/extension` 的发现、清单、主机和 Hook；桌面面板编辑配置 | `test_connections.py`、`test_app_connections_e2e.py`；扩展声明不代替工具授权。 |
-| F1.12 导入 | `core/importer` 协调候选；`core/{session,memory}/import_target.py` 持有各自写端 | `test_import_destinations.py`、`test_app_import.py` 区分预览、确认和撤销。 |
+| F1.12 导入 | `core/importer` 协调候选；`core/session/record/import_target.py` 与 `core/memory/import_target.py` 持有各自写端 | `test_import_destinations.py`、`test_app_import.py` 区分预览、确认和撤销。 |
 | F1.13 记忆 | `SessionCuration` 消费已结算会话，`TurnCapture` 每个逻辑会话只观察一次；桌面负责复核展示 | `test_app_memory_curate.py`、`test_app_api.py`：没有合适的旁路不借另一种后端；Fusion 回合不另开无预算请求。 |
 | F1.14 宿主 | `desktop/ui` 的 Electron 主进程、preload、私有 stdio 与音频；关闭页不回退到旧宿主 | `scripts/check_no_qt.py` 在独立解释器确认四种 Qt 绑定和 qasync 均不存在，再串行跑真窗用例，包括发送、流式、取消、历史、设置、预览、退出。 |
 
@@ -30,37 +30,39 @@
 - `fusion/registry`、`fusion/verification_case`、`fusion/expert_catalog`：恢复账本与冻结绑定 / 阶段证据、预算与正式结果 / 目录存储、身份与运行会话。
 - `connections`：来源、扩展清单、连接器身份验证、MCP 运行与会话 Hook。
 
-**第一阶段验收（合成）：** F1.05 的生产/预览分流已在无 Qt 真窗复验。F1.08 核对到生产 `bind_main` 只向 V1.2 分派工单；`bind_main_journal` 是无生产调用者的旧副作用回执绑定，不是派工口。F1.10 已在生产装配验证只读配置边界。静态复核启动入口、产品源码、依赖清单和构建脚本，没有 Qt、qasync 或 WebChannel 引用。
+**第一阶段验收（历史合成结果）：** F1.05 在无 Qt 真窗复验生产／预览分流；F1.08 的 `bind_main` 在 `core/fusion/turn/tools.py` 绑定工单操作，不经旧委派接口；F1.10 在生产装配验证只读配置边界。静态复核启动入口、产品源码、依赖清单和构建脚本，没有 Qt、qasync 或 WebChannel 引用。
 
 `test_app_source_entry_e2e.py` 还在无 Qt 解释器实际运行 `python -m desktop`：真实主进程、preload、私有 Python 子进程、生产装配和构建页面，只把模型端指向本机合成 HTTP。页面观察到回复并结束发送后才登记见证目录，检查恰好一个对话请求及整条进程链正常退出。这项与注入后端的 185 项真窗回归分开运行。到这里仅签架构阶段；模块合同、单模型矩阵、分层工单及真实验证不据此通过。
 
-## 对齐设计 HTML 的目标文件（2026-12-06）
+## 设计职责与当前实现
 
-用户定：HTML 写明的文件名照写，HTML 没写名字的解耦文件按职责归属；`docs/`、`scripts/`、`fixtures/`、`spikes/` 与 `tests/`、`evals/` 一样保留复数。
+旧图的平铺路径已被分层目录取代。`dev-tool/architecture/target.py` 记录迁移映射，`dev-tool/architecture/build.py` 从源码生成当前视图。F7 的历史节点编号仅作查找线索。
 
 | 设计要求 | 现在的所有者 |
 | --- | --- |
-| AppCore 不保留（F1） | `desktop/app_core.py` 已删除。`desktop/assembly.py` 只装配面板和命令桥，返回只列出所有者、按序关闭的 `Desktop`；会话的各个所有者由 `core/session/service.py` 的 `SessionService` 构建。 |
-| FusionRuntime 按 F7 拆分 | `core/fusion/runtime.py` 已删除。F7.01 `team/gates.py`（`TeamGates`）、F7.02 `budget/metrics.py`、F7.03 `team/expert.py`（`ExpertDirectory`）、F7.05/13 `routing/router.py`、F7.06 `check/review.py`、F7.07 `drive/drive_io.py`、F7.08 `context/map.py`、F7.09 `task/task_assemble.py`、F7.10 `core/harness/rating.py`（`RecordRatings`）、F7.11 `task/task_budget.py`（`TeamBudget`）、F7.12 `team/agent_team.py`（`TeamSettings`）与 `team/agent_model_selection.py`、F7.13 实例绑定 `core/harness/binding.py`、F7.14 检查点 `core/harness/checkpoint.py`、F7.16 `team/assembly.py`（`FusionTeam`）。没有生产调用的主代理恢复日志、`_commit_evidence`、`_actual_model` 连同只为它们存在的测试删除（G5）。 |
-| 授权归 Harness（F5.07、F6.04） | `core/tool/permissions.py` 移为 `core/harness/permissions.py`；工具审批等待 `ToolApprovals` 也在此，模型提问 `TurnQuestions` 在 `core/session/service.py`。 |
-| 首次投递与发前检查点（F5.09/12） | `core/session/turn_dispatch.py` 移为 `core/harness/checkpoint.py`，另含状态事务用的 `StateCheckpoint`。 |
-| 用量累计（F5.10、F6.05、F8.04） | `core/session/token_count.py`（原 `tokens`、`usage`、`turn_meter`）。 |
+| AppCore 不保留（F1） | `desktop/assembly.py` 只装配面板和命令桥，返回只列出所有者、按序关闭的 `Desktop`；会话的各个所有者由 `core/session/service.py` 的 `SessionService` 构建。 |
+| FusionRuntime 按 F7 拆分 | F7.01 `team/gates.py`（`TeamGates`）、F7.02 `budget/metrics.py`、F7.03 `team/expert.py`（`ExpertDirectory`）、F7.05/13 `routing/router.py`、F7.06 `check/review.py`、F7.07 `drive/drive_io.py`、F7.08 `context/map.py`、F7.09 `task/task_assemble.py`、F7.10 `core/harness/rating.py`（`RecordRatings`）、F7.11 `task/task_budget.py`（`TeamBudget`）、F7.12 `team/agent_team.py`（`TeamSettings`）与 `team/agent_model_selection.py`、F7.13 实例绑定 `core/harness/binding.py`、F7.14 检查点 `core/harness/checkpoint.py`、F7.16 `team/assembly.py`（`FusionTeam`）。没有生产调用的主代理恢复日志、`_commit_evidence`、`_actual_model` 连同只为它们存在的测试删除（G5）。 |
+| 授权归 Harness（F5.07、F6.04） | `core/harness/permissions.py` 管权限与 `ToolApprovals`，`core/session/service.py` 管 `TurnQuestions`。专家按 Main 当前权限和 Plan 状态执行，任务路径用于协调和记录，不是写入围栏。 |
+| 首次投递与发前检查点（F5.09/12） | `core/harness/checkpoint.py` 记录投递状态和状态事务检查点；是否收到服务端回执与是否已调度分开。 |
+| 用量累计（F5.10、F6.05、F8.04） | `core/usage.py` 定义 `Tokens`，`core/session/meter/token_count.py` 管会话基线和本轮计量。 |
 | Prompt 输入/输出（F8.10） | `core/prompt/input.py`（用户消息及其存档形态）、`core/prompt/output.py`（助手条目、共用工具名、命令结果）。 |
-| 导入转换 | `core/importer/convert.py`（原 `split.py` 加上 `Builder` 与工具行）。 |
-| ACP 连接与整轮（F8.06、F8.08） | `core/provider/acp/rpc.py`（原 `routing.py`、`warm.py`）、`core/provider/acp/turn.py`（原 `prompt_delivery.py`）。 |
+| 导入转换 | `core/importer/convert.py` 组装导入的轮次与工具记录。 |
+| ACP 连接与整轮（F8.06、F8.08） | `core/provider/acp/jsonrpc.py` 负责 stdio JSON-RPC，`connection.py` 管连接与生命周期，`session.py` 管原生会话，`turn.py` 管回合。受控席使用 `guarded.py`。 |
 | 目录 | React 页面工程在 `desktop/frontend/`；`desktop/asset/`；工程样例在 `dev-tool/`；受管测试运行器在 `core/test_runs.py`，`desktop/` 下不再有 `core/`。 |
 
-**尚未完全对齐（如实记录）：**
+**职责边界与历史检查范围：**
 
-- 会话句柄（F5.01/F5.02、F8.01/F8.03，2026-12-07 起）：两种引擎的会话都是 `core/session/handle.py` 的 `SessionHandle`（监听、后台任务、忙/开/被挤出、标题，以及经各自 `lifecycle` 的打开、关闭、重连和放弃），中立、不导入自有循环。状态迁移在 `core/session/lifecycle.py`（`HandleLifecycle`）；自有循环的步骤在 `core/session/service.py`（`SessionLifecycle`），ACP 的步骤在 `core/provider/acp/rpc.py`（`NativeLifecycle`：session/new、session/load、停放后恢复、设置、关闭、断线与重连）。HTML 的 F5/F8 归属已按此改写并重新生成。
-- `DevinController`（749 → 354 行）只剩 ACP 特有的字段、读数和一行入口；一轮原生回合及追加、停止归 `core/provider/acp/turn.py`（`NativeTurns`），停放与唤醒归 `engine.py`（`WarmConnection`）。`HarnessSession`（811 → 679 行）的计划模式归 `core/session/plan_mode.py`（`PlanMode`）；它仍是自有循环的会话记录、设置、工具与 Fusion 入口。`tests/test_acp_headless.py` 的隔离合同保持不变并通过。
-- 桌面装配：`desktop/assembly.py`（842 → 420 行）只留组合根（`Desktop` 及关闭顺序、`assemble_desktop`、`make_core`）；生产引擎在 `desktop/setting/backends.py`，会话所有者在 `desktop/ui/service/session_owners.py`，页面面板与命令桥在 `desktop/ui/service/page_wiring.py`，记忆整理与导入在 `desktop/ui/service/memory_wiring.py`。HTML 的 assembly 节点已同步。
-- `desktop/sandbox/` 的最终位置 HTML 写明另行评审，未动。原在 `desktop/` 根下的导入、记忆面板与错误文案已归 `desktop/ui/`，官方技能与受管测试提示归 `desktop/setting/`。
+- 会话句柄（F5.01/F5.02、F8.01/F8.03，2026-12-07 起）：两种引擎的会话都是 `core/session/handle.py` 的 `SessionHandle`（监听、后台任务、忙/开/被挤出、标题，以及经各自 `lifecycle` 的打开、关闭、重连和放弃），中立、不导入自有循环。状态迁移在 `core/session/lifecycle.py`（`HandleLifecycle`）；自有循环的步骤在 `core/session/service.py`（`SessionLifecycle`），ACP 的步骤在 `core/provider/acp/connection.py`（`NativeLifecycle`：session/new、session/load、停放后恢复、设置、关闭、断线与重连）。HTML 的 F5/F8 归属已按此改写并重新生成。
+- 原生会话为 `core/provider/acp/session.py` 的 `AcpSession`。`core/provider/devin/session.py` 提供 `DevinSessionProfile`，`NativeTurns` 管回合、追加与停止，`WarmConnection` 管停放与唤醒。自有循环的 `HarnessSession` 与 `PlanMode` 分别在 `core/session/conversation.py`、`core/session/plan_mode.py`。Devin 的隔离合同见 `tests/test_acp_headless.py`。
+- `desktop/assembly.py` 组合 `Desktop` 并管理关闭顺序；`desktop/setting/backends.py` 装配生产引擎。`desktop/ui/service/` 下的 `session_owners.py` 管会话所有者，`page_wiring.py` 绑定面板和命令桥，`memory_wiring.py` 接线记忆与导入。
+- OS 沙箱原型没有接入；不能把工单路径当作操作系统隔离。导入、记忆面板与错误展示在 `desktop/ui/`，官方技能与托管测试提示在 `desktop/setting/`。
 - 页面工程的构建与检查已分开：`desktop/frontend/build/` 只放构建工具，`desktop/frontend/check/` 放单元测试、页面检查和截图；`npm run build` 只构建，`npm run check` 做类型检查和单元测试，`npm run check:page` 做构建后的页面检查。
 
 验证：托管 Python 非整机 5479 过、14 跳；无 Qt 真窗 186 过；前端类型检查、构建、单测 186 过，页面检查三项通过；Ruff 检查与格式通过。
 
 ## 真实验证记录：原标准与新口径分列（2026-12-06）
+
+> **以下全为历史记录。** 当时的模型组合、工单限次、路径拒绝、手动复估、旧账本金额和对账操作不再是当前要求。现行[工单流程](fusion.md)按单轮额度收尾和续派；评测入口是托管的 `python -m evals.live fusion --group <组> --profile <资料目录>`，实现与合成检查见 `evals/live/fusion.py`、`tests/test_live_fusion_groups.py`。`evals/live/wire.py`、`evals/live/ledger.py` 与 `tests/test_live_ledger.py` 对应当前收据和累计总账：上限一亿 Token，有未结请求先停。不要拿历史行号操作当前总账。
 
 总账 `sandbox/live-work-order-budget.sqlite` 期初 1,000,000，上一轮结束累计 1,508,185，硬上限 1000 万，未重置、未放宽。本轮针对 ACP 回合/停放/关闭与自有会话生命周期的改动，按原场景、原模型复跑第三阶段 Devin SWE 2.1 与套餐 Luna 6，两项通过，累计 1,556,761。
 
@@ -74,11 +76,11 @@
 
 单列：第五阶段真实运行中 Adaptive 的步数停点与续作没有触发，这一项**未验证**；本地合成测试覆盖它，真实复验需要能稳定触发停点的场景，未扩大测试范围去构造。
 
-`evals/live_work_order` 的证据检查默认恢复为原标准；新口径只在显式加 `--allow-idle-plan-tasks` 时判定，并在结果里与原标准分开记录，等用户确认是否接受。
+当时的工单评测默认使用原标准，另按 `--allow-idle-plan-tasks` 单列新口径；此开关不属于现行入口。
 
 ## Fusion/Adaptive 真实矩阵（2026-12-06 夜）
 
-范围：Plan Luna 6、Devin SWE 2.1、DeepSeek Flash、经 Anthropic Messages 中转的 Sonnet 5.5；Grok 暂缓，Factory 跳过。入口 `python -m evals.live_fusion_pairs --group <组>`，合成一半在 `tests/test_fusion_pair_matrix.py`（8 组全过，所有闸门按产品默认全开；合成通过不算真实通过）。每组同一短任务：Main 用工单把 `evidence.txt` 里的随机代号写进 `notes/status.txt`；选席、结果评审和 Adaptive 全开。判定只看工单库、存档和文件：一个专家绑定、每个派发的 run 都已结算且被 Main 读到、评审通过（结果为 completed）、选中的席位在候选池里（有画像时必须是画像应选的那个）、代号写对；Adaptive 组还要求先停在步数额度、从检查点续跑后完成。
+范围：Plan Luna 6、Devin SWE 2.1、DeepSeek Flash、经 Anthropic Messages 中转的 Sonnet 5.5；Grok 暂缓，Factory 跳过。当时的配对评测另有合成矩阵（8 组全过，所有闸门按产品默认全开；合成通过不算真实通过）。每组同一短任务：Main 用工单把 `evidence.txt` 里的随机代号写进 `notes/status.txt`；选席、结果评审和 Adaptive 全开。判定只看工单库、存档和文件：一个专家绑定、每个派发的 run 都已结算且被 Main 读到、评审通过（结果为 completed）、选中的席位在候选池里（有画像时必须是画像应选的那个）、代号写对；Adaptive 组还要求先停在步数额度、从检查点续跑后完成。
 
 上次第五阶段只有一个候选，是因为那次策略把 Luna 同时设成 Main、唯一的 L2 和 L3，池子里本来就只有它。候选的排除规则：不在引擎目录里的模型、该角色不支持所配推理档的模型、没有供应商规格的 API 模型都不进候选；只看该席位自己配置的池（L2 没有可用候选才落到 L3）；按偏好用画像的分数/成本排序，缺画像时按配置顺序；实际模型相同的只留一个。起草计划只能由本会话能直接请求的 L1 或 L2 来做（Devin、Factory 自带循环，两边都是它们时 plan_init 返回 409）。Adaptive 的步数停点只发生在自有循环的专家上（停点在 step_limit 处取检查点），Devin 专家自己跑整轮，没有这个停点，所以 Adaptive 组用自有循环专家。
 
@@ -121,7 +123,7 @@
 
 **3. 中断请求按整笔 50 万计入（上一轮 c79b618 的改动，本轮没动）。**
 - 只影响评测用的测试总账 `sandbox/live-work-order-budget.sqlite`，产品应用本身没有这个账本。
-- 行为改在两处：`evals/live_single_model/wire.py` 的 `MeteredWire.stream_lines` 收尾时，没有回报用量的请求现在按整笔预留（50 万）结算；以前是让预留一直挂起，再由 `CampaignBudget._check` 拒绝下一笔请求。另一处是新增的 `evals/live_work_order/budget.py` 的 `charge_unsettled` 和命令行开关 `--charge-unsettled`，把已经挂起的预留按整笔计入。
+- 行为改在两处：旧版 `MeteredWire.stream_lines` 收尾时，没有回报用量的请求现在按整笔预留（50 万）结算；以前是让预留一直挂起，再由 `CampaignBudget._check` 拒绝下一笔请求。另一处是旧账本新增的 `charge_unsettled` 和命令行开关 `--charge-unsettled`，把已经挂起的预留按整笔计入。
 - 没变的部分：`CampaignBudget._check` 遇到挂起预留就拒绝，这条规则本身没改；第四阶段 Plan 工单用的 `WorkOrderWire`/`_MeteredHttp` 仍是"挂起并阻断"。所以现在两条线的处理方式不一样。
 - 实际数字：只有一笔受影响，是 pair-api-anthropic 第 1 次的第 13 笔请求（总账里唯一一笔恰好 50 万的记录）。该组已回报并结算的请求合计 122,862；被中断的那笔没有回报任何用量，保守计提 500,000；该组合计 622,862。这条规则改动之后，再没有出现按整笔计费的请求。
 - 账本规则由你决定：一是保留现状（按整笔计入、不阻断）；二是恢复为"挂起并阻断"，那笔记录保持已计入、不退回。
@@ -141,7 +143,7 @@
 
 **产品修复与夹具调整分开列：**
 - 产品修复：`core/session/lifecycle.py`（F8，中立生命周期）；空白对话的"目标"按钮（`desktop/frontend`，之后改成纯图标）；`core/harness/planning.py` 能读包在一层代码围栏里的计划（来自 Sonnet 当 Main 时连续 400 的证据）。本轮离线收尾没有改产品代码。
-- 夹具与评测调整：`evals/live_fusion_pairs`（单任务约束、恢复产品的单轮步数上限、无人值守时拒绝授权和提问、最多续跑三次、Adaptive 组换成 Luna 当 Main、记录 remaining/额度/步数/检查点等诊断字段）；`evals/live_single_model/wire.py` 与 `evals/live_work_order/budget.py`（上面第 3 点的账本处理）；`tests/fake_fusion_acp.py`（Devin 替身会写入代号）；`tests/test_app_e2e.py`（排队消息测试先等输入框清空）；`tests/test_fusion_pair_matrix.py`（合成矩阵和本轮新增的两条诊断回归）。
+- 夹具与评测调整：旧配对评测（单任务约束、恢复产品的单轮步数上限、无人值守时拒绝授权和提问、最多续跑三次、Adaptive 组换成 Luna 当 Main、记录 remaining/额度/步数/检查点等诊断字段）；旧传输与预算模块（上面第 3 点的账本处理）；`tests/fake_fusion_acp.py`（Devin 替身会写入代号）；`tests/test_app_e2e.py`（排队消息测试先等输入框清空）；旧配对测试（合成矩阵和本轮新增的两条诊断回归）。
 
 **未验清单（不能用 7/7 或 DONE 代替）：** Grok（暂缓）、Factory（跳过）；select 第 1 次的确切原因（被拒还是编辑失败）；真实 Adaptive 每段的额度和已用步数记录值（目前只有推断）；"DeepSeek 读到了通知"缺直接证据；质量偏好下的真实选择；DeepSeek 当 Main 的 Adaptive 组；Devin 专家的 Adaptive 停点（设计上不适用）；独立评审模型（V1.2 的评审只是证据核对）；Goal 与上下文预算的真实模型测试（未经批准）；账本规则的最终取舍（待你决定）。
 
@@ -150,7 +152,7 @@
 Ryuji 确认按严格口径收尾：只统一评测账本，不改产品计费；没有实测回执，就挂起并阻断后续真实请求。上一轮"被中断的流按整笔预留计入""charge_unsettled"已撤销。
 
 **1. 账本统一（只动评测账本 `sandbox/live-work-order-budget.sqlite`）。**
-- 现在三条线规则一致：没有回报用量的请求，预留保持挂起，`CampaignBudget` 拒绝之后的所有请求。第四阶段 Plan 工单线（`WorkOrderWire`/`_MeteredHttp`）一直如此；`evals/live_single_model/wire.py` 的 `MeteredWire`（单模型和 Fusion 配对用）已恢复为这样；Fusion 配对里的 Devin 运行结束后如果没有用量报告，也留下一笔挂起预留。
+- 现在三条线规则一致：没有回报用量的请求，预留保持挂起，`CampaignBudget` 拒绝之后的所有请求。第四阶段 Plan 工单线（`WorkOrderWire`/`_MeteredHttp`）一直如此；当时的 `MeteredWire`（单模型和 Fusion 配对用）已恢复为这样；Fusion 配对里的 Devin 运行结束后如果没有用量报告，也留下一笔挂起预留。
 - 移除了 `--charge-unsettled`。新增 `audit` 表；`reconcile(post, measured, source)` 只能用实测回执结清挂起，并记下回执来源；`--report` 把实测和无回执预留分开列出。不能把预留当作实测、手工解锁，也不能换一条路径绕过。
 - 第 105 笔：pair-api-anthropic 第 1 次运行的第 13 笔请求，在该组关闭时被中断，没有任何用量回执。上一轮它被按整笔 50 万计入；现在按两条审计记录（`charged-in-full-without-receipt`、`restored-to-pending`）恢复为挂起。总额 4,028,307 不变，没有冲回也没有重置。分列为：期初（经核实的历史上界）1,000,000，本次活动实测 2,528,307，无回执预留 500,000。
 - 第 105 笔是哪个模型发出的没有记录。从该组前几笔的大小（DeepSeek 主约 7–10k，Sonnet 专家约 14–16k）和当时第二个任务的专家已开始运行来看，最可能是经 OpenOX 中转的 Sonnet 请求，这是推断。
@@ -164,11 +166,11 @@ Ryuji 确认按严格口径收尾：只统一评测账本，不改产品计费�
 - (b) `select-quality`：质量偏好 100，按测试画像应选 Sonnet；记录候选、实际选择和理由，单独成组，不拿成本偏好的结果顶替。
 - (c) `adaptive-deepseek`：DeepSeek 当主、Sonnet 当专家；记录通知里的 run_turn 和 Main 实际读取的 run_turn，用来区分模型误读和产品缺陷。
 
-**4. 解锁需要什么。** 需要第 105 笔请求的实测用量回执（推断应查 OpenOX 中转上的 Sonnet 用量记录，查不到再看 DeepSeek 的用量记录），然后用 `python -m evals.live_work_order.budget --reconcile 105 --measured <实测值> --source "<回执来源>"` 结清，审计会留痕。不能用预留值顶替。
+**4. 当时的对账缺口。** 第 105 笔缺实测用量回执，需要先核对提供方与该次请求，再凭回执结清并保留审计来源。不能用预留值顶替。
 
 **5. 分类汇总。**
 - 真实通过：第三阶段四个后端（Plan Luna 6、DeepSeek Flash、Sonnet 5.5、Devin SWE 2.1）；第四阶段 explicit、natural（第 3 次，按原标准）；第五阶段三开关全开（单模型池）；Fusion 六组两两配对、select（成本偏好）、Luna→Sonnet Adaptive。
-- 合成通过：`tests/test_fusion_pair_matrix.py` 的 10 组（含 select-quality 和 adaptive-deepseek）及 3 条诊断/阻断回归；Goal、换模窗口、生命周期、账本审计等本地回归。
+- 合成通过：当时配对矩阵的 10 组（含 select-quality 和 adaptive-deepseek）及 3 条诊断/阻断回归；Goal、换模窗口、生命周期、账本审计等本地回归。
 - 未验：三项补测（被阻断）、Grok、Factory、select 第 1 次失败的确切原因、DeepSeek 读到通知的直接证据、独立评审模型、Goal 与上下文的真实测试、Devin 专家的 Adaptive 停点（设计上不适用）。
 - 历史失败：pair-api-anthropic 第 1 次、pair-api-plan 第 1 次、pair-anthropic-plan 第 1–2 次、select 第 1 次、DeepSeek 当主的 adaptive 第 1 次、Luna 当主的 adaptive 第 2 次、第四阶段 natural 第 1–2 次。
 
@@ -182,11 +184,11 @@ Ryuji 确认按严格口径收尾：只统一评测账本，不改产品计费�
 - 供应商请求 ID：没有记录。旧计量既不存响应 ID，`message_start` 也没到。缺少这一项。
 - 相邻请求的大小、该组的总量、历史上那 50 万预留，都不能当作这一笔的实测用量。
 
-**去后台定位这一笔需要的最少信息。** 用 WittyCode 里配置的那把 OpenOX API Key，查模型 `claude-sonnet-5-5`、Anthropic Messages 协议、流式请求，时间窗 UTC 2026-12-06 13:13:09–13:13:45，大概率是窗口里最后一笔、在约 13:13:44 被客户端中断的请求。需要拿回：该请求的 ID，以及输入、输出、缓存读写的 Token 数（可能是 0 或部分计费）。OpenOX 查不到时，再在同一时间窗查 DeepSeek（`deepseek-flash`，Chat Completions）。拿到之后，用 `python -m evals.live_work_order.budget --reconcile 105 --measured <实测值> --source "<供应商与请求 ID>"` 结清，审计会留痕。
+**去后台定位这一笔需要的最少信息。** 用 WittyCode 里配置的那把 OpenOX API Key，查模型 `claude-sonnet-5-5`、Anthropic Messages 协议、流式请求，时间窗 UTC 2026-12-06 13:13:09–13:13:45，大概率是窗口里最后一笔、在约 13:13:44 被客户端中断的请求。需要拿回：该请求的 ID，以及输入、输出、缓存读写的 Token 数（可能是 0 或部分计费）。OpenOX 查不到时，再在同一时间窗查 DeepSeek（`deepseek-flash`，Chat Completions）。这里的编号只指当时的账本。
 
 **回执门槛的核查与收紧。** 原来的 `UsageTally` 会在流里任何位置找名为 `usage` 的字典，并取各字段的最大值。这会把部分用量当成完整回执：Anthropic 流只收到 `message_start` 就断开时，会按"输入 + 1"结算；Chat Completions 的 usage 只有 prompt_tokens 时也会结算；没有 type 的 Responses 事件也会被读到。工单结果里自带的 `usage`（tokens/steps）虽然不会产生用量，但也会被当成"见过 usage"。现在按后端的实际字段，只认终止回执：
 - Responses：`response.completed` 或 `response.incomplete`，且有 input_tokens 和 output_tokens；
 - Messages：`message_start` 的输入（含缓存）加上 `message_delta` 的输出；
 - Chat Completions：带 `choices` 的 chunk（可以为空，也可以同时带最后一个 choice）加上同时含 prompt_tokens 和 completion_tokens 的 usage。
 
-规则细节：各字段明确给出 0 是合法的，可选字段缺失或为 null 按 0 计；缺失、null、空对象、部分 usage、布尔值都不算回执。工单步数这类 `usage` 不会被读入，Adaptive 的步数回执和供应商用量分开记录。总数为 0 的完整回执，账本仍不能结算（门槛未改），预留继续挂起。今后再有请求挂起时，审计表会记下请求开始时间（UTC）、主机与路径、模型和已收到的响应 ID，供人工对账。合成回归在 `tests/test_live_single_model.py`。按旧逻辑，已结算的各笔都来自正常结束的流，没有发现按部分用量结算的记录。第四阶段 Plan 工单线（`plan_meter`）本来就只认 `response.completed`/`incomplete` 里完整的 input 和 output，这次没有改。
+规则细节：各字段明确给出 0 是合法的，可选字段缺失或为 null 按 0 计；缺失、null、空对象、部分 usage、布尔值都不算回执。工单步数这类 `usage` 不会被读入，Adaptive 的步数回执和供应商用量分开记录。总数为 0 的完整回执，账本仍不能结算（门槛未改），预留继续挂起。今后再有请求挂起时，审计表会记下请求开始时间（UTC）、主机与路径、模型和已收到的响应 ID，供人工对账。当前回执回归见 `tests/test_live_ledger.py`。按旧逻辑，已结算的各笔都来自正常结束的流，没有发现按部分用量结算的记录。第四阶段 Plan 工单线（`plan_meter`）本来就只认 `response.completed`/`incomplete` 里完整的 input 和 output，这次没有改。

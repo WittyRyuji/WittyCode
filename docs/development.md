@@ -4,14 +4,22 @@
 
 ## 命令
 
-- 本地与 CI 验收使用 Python 3.11.9、Node 24.22.3；Python 入口：`.\.venv\Scripts\python.exe`（`_pyguard` 会拒绝其他版本）。
-- **提交前与 CI 对齐**：`.\.venv\Scripts\python.exe scripts/check_ci.py --clean`。在仓库外建立一次性的副本、独立 Git 根与 venv，安装 `requirements-dev.txt -c constraints.txt` 和 `npm ci`，再调用 CI / release 共用的构建、单测、页面检查和 Python 测试。退出时自动回收本次副本和依赖，结果留在 `outputs/test-runs/<本次运行>/result.json`。`--part frontend|python` 可只跑一个 CI 作业；`--part windows` 会重建页面并运行全部被 CI 排除的整机模块（按同一个 glob 自动选取），不要只跑主 e2e 文件。
+- 本地与 CI 验收使用 Python 3.11.9、Node 24.22.3。以下命令从仓库根执行，`python` 指 `.\.venv\Scripts\python.exe`。`desktop/_pyguard.py` 检查 3.11 大小版本；`scripts/check_ci.py` 还检查 Python 补丁版本，构建界面时检查 Node 版本。
+- **完整验收要分两次**：以下入口各自托管，不要嵌套 `core/test_runs.py`。`--clean` 建独立副本和 Git 根；Python 与 Windows 分组使用临时 venv，涉及界面时用 `npm ci`。每次结果和清理状态见 `outputs/test-runs/<本次运行>/result.json`。
+
+  ```powershell
+  .\.venv\Scripts\python.exe scripts/check_ci.py --clean --part all
+  .\.venv\Scripts\python.exe scripts/check_ci.py --clean --part windows
+  ```
+
+  `all` 合并 `frontend` 与 `python`，不包含 Windows 整机用例。`windows` 重建页面和宿主，收集 `tests/test_app*e2e*.py` 与 `WINDOW_TESTS`，包含进程重开、断连日志和文件链接。
 - **格式与静态检查**：`ruff check .` 和 `ruff format --check .`（行宽 100，配置在 `pyproject.toml`），`check_ci.py --part python` 先跑这两项，只检查不改文件。推送前检查：每个克隆执行一次 `git config core.hooksPath .githooks`，`.githooks/pre-push` 会跑同样两项；要改格式时手动运行 `.\.venv\Scripts\python.exe -m ruff format .`。`evals/tasks/` 是题目数据，按源文件校验字节，不参与格式化。
-- 本地 Python 测试（不调用模型）：`.\.venv\Scripts\python.exe scripts/check_ci.py --clean --part python`。定向测试走 `core/test_runs.py -- <Python> -m pytest <用例>`，默认 `-n 16`，可显式传 `-n 0` 串行或 `-n 8` 降低并发。已有 `.venv` 如需补装插件，用 `-m pip install -r requirements-dev.txt -c constraints.txt`。整机测试用上面的 `--part windows`，构建锁定版本的 Electron，使用真实窗口、preload 和本机假服务。变异测试也只在本地跑。尚未定位的测试失败见[已知问题](known-issues.md)。
+- **Python 分组**：`.\.venv\Scripts\python.exe scripts/check_ci.py --clean --part python`，依次做 Ruff、`dev-tool/architecture/checks.py`、`dev-tool/architecture/catalog.py` 和非整机 pytest。新增用例后用托管运行器执行 `python dev-tool/architecture/catalog.py --refresh` 刷新 `tests/catalog.json` 的清单；关联需求和证据需另行核对，最终验收另跑 `--complete`。
+- **定向测试**：`python core/test_runs.py -- python -m pytest tests/test_ci_entry.py -n 0 -q -p no:cacheprovider`。直接托管 `python -m pytest` 默认 `-n 16`，可指定 `-n 8` 或 `-n 0`。临时文件放 `WITTYCODE_TEST_WORK`，只将选定证据写到 `WITTYCODE_TEST_EVIDENCE`。不要跨运行复用或清理工作目录。尚未定位的测试失败见[已知问题](known-issues.md)。
 - 构建页面（改 `desktop/frontend/` 后必须做，否则应用和 e2e 跑的是旧页面）：`cd desktop/frontend; npm run build:app`。构建只构建；检查另跑：`npm run check`（类型检查 + 单元测试），页面检查在 `check/`（构建工具在 `build/`）。`scripts/check_ci.py --part frontend` 构建锁定版本的 Electron，再运行 `check-page-readiness.mjs`、`check.mjs`（设计页）和 `check-live.mjs`（真实 Electron 渲染器、模拟 preload）。这组前端检查不依赖 Qt、不调用真实模型；私有管道和生产 preload 另由 Electron 整机用例覆盖。前端还可单独运行 `npm run unit` 和 `npm run typecheck`。
-- 源码启动与安装包使用同一个 Electron 主机。先按下文构建前端和锁定版本的 `desktop/ui`，再从仓库根运行 `.\.venv\Scripts\python.exe -m desktop`；无控制台用 `.\.venv\Scripts\pythonw.exe WittyCode.pyw`。`--debug` 在控制台显示后台日志；`--preview` 打开不带应用桥的设计预览。
+- **源码启动**：按[README 的源码构建步骤](../README.zh-CN.md)准备依赖。在 `desktop/frontend/` 运行 `npm ci`、`npm run build:app`；切到同级的 `desktop/ui/` 运行 `npm ci`、`node node_modules/electron/install.js`、`npm run build`。回到仓库根运行 `.\.venv\Scripts\python.exe -m desktop`；无控制台用 `.\.venv\Scripts\pythonw.exe WittyCode.pyw`。`--debug` 输出后台日志；`--preview` 打开不带应用桥的设计预览。
 - 自己开窗口试用时把设置指到 `sandbox/`：`.\.venv\Scripts\python.exe -m desktop --settings sandbox/try/settings.json --project .`（不动 `%APPDATA%\WittyCode\`）。
-- 发布包预检：在托管运行中执行 `python scripts/smoke_release.py <发布目录>`。使用包内 Python，验证私有管道 `app.init` 和正常退出；不用 Qt，也不代替安装后的 G9。
+- 发布包预检：在托管运行中执行 `python scripts/smoke_release.py <发布目录>`。核对打包路径和残留，使用包内 Python 验证 PDF／图片预览、私有管道 `app.init` 和正常退出；不用 Qt，也不代替安装后的 G9。
 - 真实窗口冒烟包含在 `scripts/check_ci.py --clean --part windows`：检查原生窗口状态、图标和关闭；不调用真实模型，不使用系统剪贴板。
 - README 截图重拍（演示数据，不含真实对话）：`cd desktop/frontend; npm run build; node check/readme-shots.mjs`
 - 发布候选：在 `desktop/frontend/` 执行 `npm ci` 和 `npm run build:app`；在 `desktop/ui/` 执行 `npm ci`、`node node_modules/electron/install.js` 和 `npm run build`。回到仓库根运行 `.\.venv\Scripts\python.exe scripts\build_release.py`（`--no-smoke` / `--no-zip` / `--keep-work`）。产物在 `dist/`，包结构见 [项目概况](project.md)。安装及窗口验收都用隔离的合成数据根；安装器 `--install-only` 只安装，不启动 Electron。
@@ -37,8 +45,8 @@
 - 整机用例用 `tests/electron_support.py` 的 `Rig`，等待可观察的页面、模型或窗口状态，不假定服务回执和 React 提交同帧发生。测试剪贴板由 renderer 夹具接管。
 - 无 Qt 的源码验收（Windows）：先构建前端和 Electron 宿主，在仓库根目录用托管测试运行器执行 `python -m scripts.check_no_qt`（这里的 `python` 是项目 venv）。它只在本次工作目录创建环境，复制测试所需白名单包，确认没有 Qt 绑定或 qasync，再串行跑 CI 的整机用例；不下载依赖或打开真实账号。
 - 聊天公式（`desktop/frontend/src/lib/markdownMath.ts` 的分隔符归一化）改后跑 `cd desktop/frontend; npm run unit`；Electron 排版回归在 `tests/test_app_math_e2e.py`（需构建前端和 Electron 主机，KaTeX 输出的 MathML 由 Chromium 原生绘制），公式截图留在 `WITTYCODE_TEST_EVIDENCE/math-chat.png`。
-- 测试**不许碰用户的目录**：`tests/conftest.py` 的 autouse `_no_files_of_the_real_user` 把每个测试的 `WITTYCODE_SETTINGS` 指到临时目录；测默认位置的测试自己再 `monkeypatch` `WITTYCODE_SETTINGS` 和 `Path.home`（见 `docs/knowledge.md` 第 67 条）。
-- 往工具声明或系统提示里加东西会抬高每个请求的固定 token，按窗口大小调好的压缩测试可能要跟着调（`test_chatgpt_compaction.roomy`）。
+- 测试**不许碰用户的目录**：`tests/conftest.py` 的 autouse `_no_files_of_the_real_user` 把每个测试的 `WITTYCODE_SETTINGS` 指到临时目录；测默认位置的测试自己再 `monkeypatch` `WITTYCODE_SETTINGS` 和 `Path.home`（见[知识库](knowledge.md)的测试隔离记录）。
+- 往工具声明或系统提示里加东西会抬高每个请求的固定 token，按窗口大小调好的压缩测试可能要跟着调（`tests/test_chatgpt_compaction.py` 的 `roomy`）。
 
 ## 环境
 

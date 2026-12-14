@@ -1,5 +1,7 @@
 # Provider 与 Fusion 分层评估（含恢复根因、GPT 显示与错误定义）
 
+> **历史评估，非现行规范。** [第八版计划](architecture-completion-plan.md)取代了本文的目录草案、恢复限制、权限和引导建议。六来源注册在 `core/provider/sources.py`，三个原生引擎共用 ACP；标题和旁路推理归 Harness。恢复要核对原始证据，不按旧表的角色范围排除 L1 检查席，也不因句柄丢失而重派。路径见[项目概况](project.md)，原个案与安装包须另验。
+
 基线：`dev · 5cde312`（代码与 `5a5c5dc` 相同），2026-12-10。本文只做静态评估，加一次离线复现；没有改代码、没有读用户存档、没有调用真实模型。和 `docs/wittyharness-fusion-impact-assessment.md` 配合阅读：那份讲引擎身份与错误契约，本文补目录分层、Fusion 与 provider 的边界，并更正那份文档里关于恢复的一处约束（§5.1）。
 
 ## 0. 结论

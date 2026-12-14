@@ -1,5 +1,7 @@
 # WittyHarness 与 WittyFusion：全链路修正评估
 
+> **历史评估，非现行规范。** 身份、恢复、错误分类与验收按[第八版计划](architecture-completion-plan.md)及后续裁定执行。`wittyharness` 是运行引擎，只在引擎字段兼容 `chatgpt`；来源、模型 ID 和历史作者不批量改名。L1 检查席可有 `main` 角色。新错误使用 `WittyError` 和[原因码表](error-codes.md)，不能用旧异常、展示文案或 HTTP 状态猜是否已投递。下列规模、路径与例子只解释评估基线。
+
 基线：`dev · 5a5c5dc`，2026-12-10。本文是静态影响评估，不是实施记录。没有访问用户存档、查凭证、运行产品测试或调用真实模型。
 
 ## 1. 结论与规模
