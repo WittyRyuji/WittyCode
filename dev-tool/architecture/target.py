@@ -14,6 +14,8 @@ after its phase, and no import may name it.
 
 from __future__ import annotations
 
+BASELINE = "33782ea"
+
 GROUPS: dict[str, tuple[str, str]] = {
     # target directory: (category, what belongs there)
     "core": (
@@ -154,6 +156,9 @@ GROUPS: dict[str, tuple[str, str]] = {
     "desktop/ui/media": ("桌面 · 文件与媒体", "文件定位与预览、图片、PDF、SVG、视频、提示音。"),
     "desktop/ui/panel": ("桌面 · 面板", "导入、记忆、项目面板。"),
     "workspace": ("工作区", "项目登记与路径范围。"),
+    "config/agents/professors": ("身份配置", "迁移清单中的内置专家身份。"),
+    "docs": ("参考文档", "迁移清单中的生成文档。"),
+    "tests": ("测试与验收", "迁移清单指定的用例、协议替身和用例库，不含其他测试。"),
 }
 
 CHANGES: list[dict] = []
@@ -407,7 +412,7 @@ new(f"{P}/factory/policy.py", "Factory 权限档到 ACP 模式的映射。")
 rewrite(
     f"{F}/factory_guard.py",
     f"{P}/factory/guarded.py",
-    "Factory 受控执行的配置，建在 acp/guarded.py 之上；Windows 启动环境检查留在这里，工具守卫的 Fusion 部分移到 fusion/native/guard.py。其中写死的旧模块路径 desktop.core.fusion.acp_server 是已有的残留。",
+    "Factory 受控会话使用 acp/guarded.py，传入项目目录与启动环境。Fusion 侧由 fusion/native/guard.py 处理回执与许可；F12 取消旧的 Windows 写入围栏，不再启动独立的工具守卫进程。",
 )
 
 # ---------------------------------------------------------------- provider: Antigravity (thin, over ACP)
@@ -430,7 +435,7 @@ new(
 )
 new(
     f"{P}/antigravity/session.py",
-    "agy 的 ACP 会话配置：cwd 用真实项目根、--add-dir、挂 HTTP MCP 时加 --process-per-session、按权限档加 --sandbox；不用 --dangerously-skip-permissions；引导能力按 initialize 声明。",
+    "agy 的 ACP 会话配置：cwd 用真实项目根、--add-dir、挂 HTTP MCP 时加 --process-per-session；按第八版不接沙箱。中途引导只认 agy 自己的 initialize 声明。",
 )
 new(
     f"{P}/antigravity/policy.py",
