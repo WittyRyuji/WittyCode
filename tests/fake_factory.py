@@ -37,6 +37,8 @@ def write(**message):
 
 
 def update(sid, session_update, **data):
+    if session_update == "usage_update":
+        sessions[sid]["usage_update"] = data
     write(
         method="session/update",
         params={"sessionId": sid, "update": {"sessionUpdate": session_update, **data}},

@@ -23,13 +23,10 @@ SKIP = ("sandbox/", "outputs/", "spikes/", "fixtures/", "evals/tasks/")
 FIELDS = ("Info", "Author", "Date", "Guide", "Version", "Changelog")
 LIMIT = 1000
 
-CORE_FORBIDDEN = re.compile(
-    r"(desktop\.(ui|setting|localization|assembly|sandbox)|PySide6|pytest|tests)(\.|$)"
-)
-NEW_CORE_FORBIDDEN = re.compile(r"(desktop|PySide[26]|PyQt[56]|qasync|pytest|tests)(\.|$)")
+CORE_FORBIDDEN = re.compile(r"(desktop|PySide[26]|PyQt[56]|qasync|pytest|tests)(\.|$)")
 MODEL_PROTOCOL_FORBIDDEN = re.compile(r"core\.(harness|fusion|tool)(\.|$)")
 HARNESS_FORBIDDEN = re.compile(
-    r"(?:desktop\.)?core\.(provider\.(chatgpt|api|acp|factory|grok)|llm|devin|factory|chatgpt)(\.|$)"
+    r"core\.(provider\.(chatgpt|api|acp|factory|devin|grok|antigravity)|llm|devin|factory|chatgpt)(\.|$)"
 )
 
 
@@ -77,18 +74,18 @@ def _imports(path: str, source: str | None = None) -> list[tuple[int, str]]:
 @pytest.mark.parametrize(
     ("path", "source", "rule"),
     [
-        ("core/prompt/input.py", "from desktop import ui as host", NEW_CORE_FORBIDDEN),
+        ("core/prompt/input.py", "from desktop import ui as host", CORE_FORBIDDEN),
         ("core/harness/runtime.py", "from ..provider import acp", HARNESS_FORBIDDEN),
         (
             "core/harness/runtime.py",
             "from core.provider.grok.account import GrokAccount",
             HARNESS_FORBIDDEN,
         ),
-        ("desktop/core/harness/builtin_tools.py", "from .. import factory", HARNESS_FORBIDDEN),
+        ("core/harness/toolset.py", "from ..provider import factory", HARNESS_FORBIDDEN),
         (
             "core/tool/registry.py",
-            "from desktop.core.harness import builtin_tools",
-            NEW_CORE_FORBIDDEN,
+            "from desktop.ui.page import toolinfo",
+            CORE_FORBIDDEN,
         ),
     ],
 )
@@ -135,9 +132,9 @@ def test_the_core_imports_no_desktop_host_window_or_test_code():
     wrong = [
         f"{path}:{line} {name}"
         for path in _sources()
-        if path.startswith(("core/", "desktop/core/"))
+        if path.startswith("core/")
         for line, name in _imports(path)
-        if (NEW_CORE_FORBIDDEN if path.startswith("core/") else CORE_FORBIDDEN).match(name)
+        if CORE_FORBIDDEN.match(name)
     ]
     assert not wrong, wrong
 
@@ -172,7 +169,7 @@ def test_the_harness_imports_no_provider_adapter():
     wrong = [
         f"{path}:{line} {name}"
         for path in _sources()
-        if path.startswith(("core/harness/", "desktop/core/harness/"))
+        if path.startswith("core/harness/")
         for line, name in _imports(path)
         if HARNESS_FORBIDDEN.match(name)
     ]

@@ -1,5 +1,5 @@
 // What other applications have to bring, for the design page: a few memory notes and conversations in the shape Python
-// sends (desktop/core/importers, the desktop `import.*` commands). Importing here changes nothing but the page.
+// sends (core/importer, the desktop `import.*` commands). Importing here changes nothing but the page.
 
 import type { Bridge } from "../../bridge";
 import type { ImportMemory, ImportSession, ImportSource } from "../../types";

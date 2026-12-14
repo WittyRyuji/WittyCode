@@ -966,7 +966,7 @@ test("window, notice, closeRequested and unknown events", () => {
 
 // ----------------------------------------------------------------------------------------------- relative times
 
-test("formatRelative words times the way desktop/core/timefmt.py does", () => {
+test("formatRelative words times the way desktop/ui/page/timefmt.py does", () => {
   const at = (y, mo, d, h, mi, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime();
   const now = at(2026, 10, 29, 15, 30);
   assert.equal(formatRelative(now - 59_000, now), "刚刚");

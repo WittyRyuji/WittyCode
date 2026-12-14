@@ -1,6 +1,6 @@
 # ChatGPT Plan 引擎（自有 harness）设计
 
-状态：2026-11-04 开始实现。本文是实现约定，也是模块之间的接口合同。
+状态：2026-11-04 的设计记录。下文的授权调查、伪代码和待核实清单保留原始语境，不作为当前接口合同。当前代码位置见第 3 节，开发入口见 [开发说明](development.md)。
 
 ## 1. 决定（用户，2026-11-04）
 
@@ -30,33 +30,19 @@
   - Plus 的五小时额度由所有应用共用。用户在 `https://chatgpt.com/settings/usage` 给每个应用设上限。
 - 界面要求：按钮文字 **Continue with ChatGPT**（官方品牌样式）；首次登录后弹一次「You're using your ChatGPT plan / Got it」；输入框或模型选择附近显示 **Using ChatGPT plan** + **Manage usage** 链接；额度用尽时主操作是「Manage usage」；设置里说明与应用自己的计费是两回事。
 
-## 3. 模块
+## 3. 当前模块与原设计的对应关系
 
-引擎标识 `chatgpt`，页面模型 id 前缀 `chatgpt:`，侧栏会话行前缀 `cg:`，显示名「ChatGPT Plan」。
+`chatgpt` 是模型来源，运行引擎是 `wittyharness`。页面模型 id 仍用 `chatgpt:`，历史行仍用 `cg:`，见 `core/provider/sources.py`。
 
-```
-desktop/core/chatgpt/        与 OpenAI 打交道（不含代理循环）
-  errors.py     ChatGPTError / AuthError，friendly_failure（中文提示）
-  http.py       标准库 urllib 在线程里跑的异步 HTTP（JSON、表单、SSE 行流）；系统代理自动生效
-  jwt.py        解 JWT、用 JWK 验 RS256（纯 Python，没有 cryptography）
-  oauth.py      SIWC：Endpoints、SignIn（回环监听 + 浏览器 + 换码 + 校验）、refresh、revoke
-  accounts.py   AccountRecord、AccountStore（凭据 + 主机 ID）、TokenProvider（到期前刷新，串行）
-  models.py     /v1/models 的解析 + 内置兜底清单
-  responses.py  Responses 请求构造 + SSE 事件解析成中立事件
-  engine.py     ChatGPTEngine：账号、模型、会话列表、打开/关闭（对 AppCore 的接口，仿 DevinEngine）
-  controller.py ChatGPTController：一个会话（仿 DevinController 的公开面）
-  history.py    已存会话 -> Transcript 回合
-desktop/core/harness/        引擎无关的代理循环
-  tools.py      ToolSpec / ToolContext / ToolResult / ToolRegistry
-  fs_tools.py   Read / LS / Glob / Grep / Create / Edit
-  shell.py      Execute（PowerShell）
-  permissions.py 权限档与决定、ActionView
-  mcp.py        最小 MCP stdio 客户端（接记忆服务器）
-  loop.py       代理循环
-  store.py      会话存档
-```
+| 职责 | 当前实现 |
+| --- | --- |
+| 订阅登录、账号、模型与传输 | `core/provider/chatgpt/` 的 `auth.py`、`account.py`、`models.py`、`transport.py` |
+| 共享 HTTP 与 Responses 协议 | `core/provider/common/http.py`、`core/provider/common/responses.py` |
+| 套餐错误与循环错误 | `core/provider/chatgpt/errors.py` 的 `GPTPlanError`、`core/harness/errors.py` 的 `WittyHarnessError`；原因见 [错误码](error-codes.md) |
+| 引擎、会话、历史与转录 | `core/session/harness_engine.py`、`core/session/conversation.py`、`core/session/record/history.py`、`core/session/view/transcript.py` |
+| 循环、权限、工具与 MCP | `core/harness/runtime.py`、`core/harness/permissions.py`、`core/tool/registry.py`、`core/extension/mcp.py` |
 
-### 3.1 合同：`core/chatgpt`（登录与令牌）
+### 3.1 原设计：登录与令牌（历史伪代码）
 
 ```python
 # errors.py

@@ -212,10 +212,11 @@
       ]
     },
     "P5": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
         "tests/provider/test_factory_acp.py::test_factory_native_usage_window_overrides_directory_metadata",
-        "tests/test_app_connections_e2e.py::test_qt_factory_menu_uses_the_native_peer_and_not_the_own_loop"
+        "tests/test_app_connections_e2e.py::test_qt_factory_menu_uses_the_native_peer_and_not_the_own_loop",
+        "tests/test_packaged_about.py::test_packaged_factory_uses_reported_context_instead_of_catalog"
       ]
     },
     "P6": {
@@ -316,6 +317,9 @@
       "state": "partial",
       "cases": [
         "tests/test_localization_catalogs.py",
+        "tests/test_app_e2e.py::test_an_approval_is_answered_from_the_card",
+        "tests/test_viewmodel.py::test_factory_and_session_approval_scopes_do_not_share_a_caption",
+        "tests/test_toolinfo.py::test_render_existing_tool_and_time_facts_in_the_current_language",
         "tests/test_about.py::test_language_switch_preserves_the_draft_and_applies_to_service_errors_and_restart",
         "tests/test_settings.py::test_display_language_round_trip_is_separate_from_model_languages",
         "tests/test_desktop_app.py::test_application_settings_are_validated_and_announced",
@@ -383,10 +387,11 @@
       ]
     },
     "R": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
         "tests/architecture/test_residue.py",
         "tests/architecture/test_layers.py",
+        "tests/architecture/test_runtime_layout.py",
         "tests/test_fusion_preference.py::test_public_session_policy_snapshots_the_selected_seats_and_reports_invalid_settings",
         "tests/test_fusion_switch.py",
         "tests/test_fusion_titles.py",
@@ -587,6 +592,10 @@
       "test_backend_file_to_package_does_not_report_valid_submodules_as_legacy",
       "test_residue_does_not_grow",
       "test_residue_includes_engineering_consumers"
+    ],
+    "tests/architecture/test_runtime_layout.py": [
+      "test_packaged_runtime_layout",
+      "test_source_runtime_layout"
     ],
     "tests/error/test_codes.py": [
       "test_domain_errors_keep_model_repair_text_out_of_the_desktop_payload",
@@ -4557,7 +4566,8 @@
       "test_scope_checked_before_repair_and_before_returning_a_live_owner"
     ],
     "tests/test_packaged_about.py": [
-      "test_packaged_about"
+      "test_packaged_about",
+      "test_packaged_factory_uses_reported_context_instead_of_catalog"
     ],
     "tests/test_pdfview.py": [
       "test_a_changed_file_is_read_again_and_an_open_one_can_still_be_replaced",

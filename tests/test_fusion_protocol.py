@@ -30,7 +30,7 @@ BRIEF = {
     "goal": "Handle expired sessions.",
     "constraints": "Keep the existing interface.",
     "acceptance": "Run the session tests.",
-    "paths": ["desktop/core/session.py"],
+    "paths": ["core/session/conversation.py"],
     "budget": {"steps": 12, "seconds": 90},
 }
 REPORT = {

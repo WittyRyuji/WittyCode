@@ -656,7 +656,7 @@ export interface MemoryReviewSummary {
   next: number;
 }
 
-/** The other applications whose memories and conversations can be brought in (desktop/core/importers). */
+/** The other applications whose memories and conversations can be brought in (core/importer). */
 export type ImportApp = "claude" | "codex" | "devin" | "factory";
 
 /** What one application has to bring: found on this computer or not, and how much (`import.scan`). */

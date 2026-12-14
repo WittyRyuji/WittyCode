@@ -1,6 +1,6 @@
 // The accounts, providers and window part of the contract between this page and the Python side (the whole protocol is
 // in protocol.ts). The page starts no processes and does not retain credentials after editing. In the real app `bridge` is `liveBridge`
-// (liveBridge.ts: calls through the Electron preload); in the design page it is the mock in `mock/bridge.ts`.
+// (src/liveBridge.ts: calls through the Electron preload); in the design page it is the mock in `src/mock/bridge.ts`.
 //
 // Python side, in short:
 //   providers.*  read and write `customModels` in WittyCode's own models file (models.json) and the provider names that
@@ -12,7 +12,7 @@
 //                The title bar is drawn by the page.
 //   devin.*      the Devin CLI (`devin auth status|login|logout`, `devin acp` for the sessions). Desktop authentication may
 //                be separate; tokens remain CLI-owned and are never read or copied by this application.
-//   chatgpt.*    the ChatGPT plan as an engine run by WittyCode's own agent loop (desktop/core/chatgpt): OpenAI's "Sign in with
+//   chatgpt.*    the ChatGPT Plan source for WittyHarness (core/provider/chatgpt): OpenAI's "Sign in with
 //                ChatGPT" for open-source apps (browser, PKCE, loopback callback). The tokens stay in WittyCode's own folder.
 //   memory.*     the shared memory (core/memory): notes that the own loop, Devin and the user read and write. The page lists,
 //                edits, forgets and restores them; every change is journalled and `undo` takes one back.
@@ -67,7 +67,7 @@ export interface Bridge {
     review(): Promise<Calls["memory.review"]["result"]>;
     reviewApply(verdict: Calls["memory.reviewApply"]["params"]): Promise<Calls["memory.reviewApply"]["result"]>;
   };
-  /** bringing in what other applications keep: memory files and conversations (desktop/core/importers) */
+  /** bringing in what other applications keep: memory files and conversations (core/importer) */
   importer: {
     scan(): Promise<Calls["import.scan"]["result"]>;
     memories(apps: Calls["import.memories"]["params"]["apps"]): Promise<Calls["import.memories"]["result"]>;

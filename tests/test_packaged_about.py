@@ -1,5 +1,5 @@
 # --------------------------------------------------------------------------
-# Info      :   Open the built Windows package and verify its real About page.
+# Info      :   Verify release identity, media and Factory window usage in the packaged desktop.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-12-09
 # Guide     :   Set WITTYCODE_ABOUT_BUILD_DIR and use the managed test runner.
@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -31,7 +32,7 @@ pytestmark = [
 
 # Use the pinned Node's WebSocket client. Connect only to the port published by the
 # WittyCode.exe started below, and only to that copy's production file URL.
-_ABOUT = """
+_CDP = """
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -93,6 +94,37 @@ try {
   await waitFor(() => evaluate(`!!document.querySelector('.titlebar') && !document.querySelector('.boot')`), 'desktop app.init');
   const projects = await evaluate(`wittycode.commands['app.init']().then(({ value }) => value.projects.map(p => p.name))`);
   assert.deepEqual(projects, [project]);
+"""
+
+_FACTORY = """
+  await waitFor(() => evaluate(`document.querySelector('.chip-model')?.textContent.includes('Factory Demo')`), 'the isolated Factory model');
+  await evaluate(`document.querySelector('.input').focus()`);
+  await send('Input.insertText', {text: 'Check the window meter'});
+  await waitFor(() => evaluate(`!!document.querySelector('button.send:enabled')`), 'the send button');
+  await evaluate(`document.querySelector('button.send').click()`);
+  await waitFor(() => evaluate(`document.querySelector('.transcript')?.textContent.includes('Factory local answer.')`), 'the ACP answer');
+  const point = await waitFor(() => evaluate(`(() => {
+    const meter = document.querySelector('.ctxmeter');
+    if (meter?.querySelector('.v')?.textContent !== '130/99K') return null;
+    const {left, top, width, height} = meter.getBoundingClientRect();
+    return {x: left + width / 2, y: top + height / 2};
+  })()`), 'the ACP window, not the 64K catalog estimate');
+  await send('Input.dispatchMouseEvent', {type:'mouseMoved', ...point});
+  const clip = await waitFor(() => evaluate(`(() => {
+    const meter = document.querySelector('.ctxmeter');
+    const tip = meter?.querySelector('.tip');
+    if (!tip || !tip.textContent.includes((98765).toLocaleString()) || !tip.textContent.includes('130')) return null;
+    if (tip.getAnimations().some(a => a.pending || a.playState === 'running')) return null;
+    const box = tip.getBoundingClientRect(), bar = meter.getBoundingClientRect();
+    const x = Math.max(0, Math.min(box.left, bar.left) - 8), y = Math.max(0, box.top - 8);
+    return {x, y, width: Math.min(innerWidth, Math.max(box.right, bar.right) + 8) - x,
+      height: Math.min(innerHeight, bar.bottom + 6) - y, scale:1};
+  })()`), 'exact usage in the context tooltip');
+  const png = await send('Page.captureScreenshot', {format:'png', clip});
+  writeFileSync(screenshot, Buffer.from(png.data, 'base64'));
+"""
+
+_ABOUT = """
   if (chart) {
     await waitFor(() => evaluate(`(() => {
       const row = [...document.querySelectorAll('.srow')].find(e => e.textContent.includes('Chart sample'));
@@ -151,6 +183,9 @@ try {
     const png = await send('Page.captureScreenshot', { format: 'png', clip });
     writeFileSync(screenshot, Buffer.from(png.data, 'base64'));
   }
+"""
+
+_CLOSE = """
   await evaluate(`void wittycode.commands['window.close']()`);
 } finally {
   socket.close();
@@ -171,15 +206,16 @@ def _package_root() -> Path:
     return packages[0].resolve(strict=True)
 
 
-def _about(
+def _window(
     bundle: Path,
     data: Path,
     project: Path,
-    expected: str,
+    expected: str = "",
     screenshot: Path | None = None,
     *,
     without_git: bool = False,
     chart: Path | None = None,
+    factory: bool = False,
 ) -> None:
     node = shutil.which("node")
     assert node, "install the pinned Node before running the packaged window check"
@@ -207,6 +243,30 @@ def _about(
         path = data / key.lower()
         path.mkdir()
         env[key] = str(path)
+    if factory:
+        from desktop.setting.profile import AppSettings, save_settings
+
+        peer = data / "peer.cmd"
+        peer.write_text(
+            '@"%FAKE_FACTORY_PYTHON%" -B "%FAKE_FACTORY_SCRIPT%" %*\n', encoding="ascii"
+        )
+        env.update(
+            FAKE_FACTORY_PYTHON=str(bundle / "python" / "python.exe"),
+            FAKE_FACTORY_SCRIPT=str(Path(__file__).with_name("fake_factory.py").resolve()),
+            FAKE_FACTORY_HOME=str(data / "peer"),
+            FAKE_FACTORY_WINDOW="98765",
+        )
+        save_settings(
+            AppSettings(
+                factory_enabled=True,
+                factory_path=str(peer),
+                default_model="factory:demo-model",
+                devin_enabled=False,
+                chatgpt_enabled=False,
+                memory_enabled=False,
+            ),
+            data / "settings.json",
+        )
     if without_git:
         env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
         assert not shutil.which("git.exe", path=env["PATH"])
@@ -250,7 +310,7 @@ def _about(
                 node,
                 "--input-type=module",
                 "-e",
-                _ABOUT,
+                _CDP + (_FACTORY if factory else _ABOUT) + _CLOSE,
                 listening[1].decode("ascii"),
                 listening[2].decode("ascii"),
                 str(page),
@@ -278,6 +338,29 @@ def _about(
             process.wait(timeout=8)
 
 
+def test_packaged_factory_uses_reported_context_instead_of_catalog(tmp_path):
+    assert tmp_path.resolve().is_relative_to(Path(os.environ["WITTYCODE_TEST_WORK"]).resolve())
+    evidence = Path(os.environ["WITTYCODE_TEST_EVIDENCE"])
+    project = tmp_path / "meter-demo"
+    project.mkdir()
+    data = tmp_path / "isolated"
+    _window(
+        _package_root(),
+        data,
+        project,
+        screenshot=evidence / "factory-context-packaged.png",
+        factory=True,
+        without_git=True,
+    )
+    (record,) = (data / "peer").glob("demo-*.json")
+    session = json.loads(record.read_text(encoding="utf-8"))
+    assert Path(session["cwd"]) == project
+    assert session["settings"]["model"] == "demo-model"
+    usage = session["usage_update"]
+    assert (usage["used"], usage["size"]) == (130, 98765)
+    (evidence / "factory-context-packaged.json").write_text(json.dumps(usage), encoding="utf-8")
+
+
 def test_packaged_about(tmp_path):
     work = Path(os.environ["WITTYCODE_TEST_WORK"]).resolve()
     assert tmp_path.resolve().is_relative_to(work), "use the managed test runner"
@@ -287,7 +370,7 @@ def test_packaged_about(tmp_path):
     expected = f"{info['branch']} · {info['commit'][:7]}"
     project = tmp_path / "inventory-api"
     project.mkdir()
-    _about(
+    _window(
         bundle,
         tmp_path / "original",
         project,
@@ -331,10 +414,10 @@ def test_packaged_about(tmp_path):
     )
     moved = tmp_path / "relocated bundle"
     shutil.copytree(bundle, moved)
-    _about(moved, tmp_path / "moved", project, expected)
+    _window(moved, tmp_path / "moved", project, expected)
     manifest = moved / "BUILD-INFO.json"
     manifest.write_text("{", encoding="utf-8")
-    _about(moved, tmp_path / "corrupt", project, "", evidence / "about-packaged-corrupt.png")
+    _window(moved, tmp_path / "corrupt", project, "", evidence / "about-packaged-corrupt.png")
     manifest.unlink()
-    _about(moved, tmp_path / "missing", project, "")
+    _window(moved, tmp_path / "missing", project, "")
     assert read_build_info(bundle) == info

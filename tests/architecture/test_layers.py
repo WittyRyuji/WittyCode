@@ -83,8 +83,8 @@ class Other:
 def test_package_cycles_include_type_only_imports_between_different_modules():
     texts = {
         "core/fusion/__init__.py": "",
-        "core/fusion/host.py": "if TYPE_CHECKING:\n    from core.session.record import Turn\n",
-        "core/session/record.py": "class Turn: pass\n",
+        "core/fusion/host.py": "if TYPE_CHECKING:\n    from core.session.turn.record import Turn\n",
+        "core/session/turn/record.py": "class Turn: pass\n",
         "core/session/engine.py": "from core.fusion import FusionTeam\n",
     }
     assert layers(texts) == {"L5.package|core/fusion/|core/session/"}
