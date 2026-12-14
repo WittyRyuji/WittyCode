@@ -326,6 +326,7 @@
         "tests/test_ci_entry.py::test_check_list_checks_and_builds_apart_and_checks_both_real_pages",
         "tests/test_team_turn_boundary.py::test_unnamed_resume_choices_relabel_without_changing_the_selected_task",
         "tests/test_app_session_titles.py::test_untitled_sidebar_text_is_not_a_saved_name",
+        "tests/test_app_sidebar_e2e.py::test_reopening_an_unlisted_row_keeps_the_unnamed_tab_translatable",
         "tests/test_chatgpt_controller.py::test_a_message_gets_an_answer_and_the_conversation_is_saved",
         "tests/test_harness_outputs.py::test_retention_reports_the_specific_cause_without_replaying_or_exposing_output",
         "tests/test_app_e2e.py::test_retained_output_limit_explains_the_pause_in_both_languages",
@@ -1381,6 +1382,7 @@
       "test_concurrent_thinking_does_not_move_real_rows_but_each_final_answer_does",
       "test_dragging_the_real_sidebar_saves_order_and_survives_a_page_reload",
       "test_local_messages_settings_and_usage_are_visible_before_devin_connects_and_after_failure",
+      "test_reopening_an_unlisted_row_keeps_the_unnamed_tab_translatable",
       "test_two_projects_share_one_pinned_strip_above_them"
     ],
     "tests/test_app_source_entry_e2e.py": [

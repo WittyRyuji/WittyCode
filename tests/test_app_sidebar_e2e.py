@@ -60,6 +60,34 @@ def test_dragging_the_real_sidebar_saves_order_and_survives_a_page_reload(tmp_pa
     run(scenario())
 
 
+def test_reopening_an_unlisted_row_keeps_the_unnamed_tab_translatable(tmp_path):
+    async def scenario():
+        rig = await open_rig(tmp_path, saved=[("empty", "", 5)])
+        try:
+            await rig.wait_text(".srow .stitle", "（无标题）")
+            rig.core.sidebar.replace_saved(rig.project, [])
+            await rig.click(".srow")
+            await rig.wait_text(".tab.current .tab-title", "新会话")
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".tab.current", Path(evidence) / "unnamed-zh.png")
+            await rig.press(",", modifiers=2)
+            await rig.wait_text(".settings-body h2", "外观")
+            await rig.click_text(".segc button", "English")
+            await rig.wait_text(".settings-body h2", "Appearance")
+            await rig.press("Escape")
+            await rig.wait_for(".settings", 0)
+            await rig.wait_text(".tab.current .tab-title", "New conversation")
+            if evidence:
+                await rig.shot(".tab.current", Path(evidence) / "unnamed-en.png")
+            (tab,) = rig.core.order
+            await rig.core.tabs.activate(tab)
+            assert not tab.controller._snapshot().title
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
 def test_concurrent_thinking_does_not_move_real_rows_but_each_final_answer_does(tmp_path):
     from tests.fake_responses import say
 

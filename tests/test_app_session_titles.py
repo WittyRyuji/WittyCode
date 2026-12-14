@@ -21,7 +21,8 @@ from tests.fakes import until
 from tests.test_desktop_app import idle, new_session, saved, talk
 
 
-def test_untitled_sidebar_text_is_not_a_saved_name(tmp_path, desktop_language):
+@pytest.mark.parametrize("listed", [True, False], ids=["listed", "disk-only"])
+def test_untitled_sidebar_text_is_not_a_saved_name(tmp_path, desktop_language, listed):
     async def scenario():
         core, _, events, _, _ = await ready_core(tmp_path, projects=False)
         try:
@@ -29,6 +30,8 @@ def test_untitled_sidebar_text_is_not_a_saved_name(tmp_path, desktop_language):
             project, side = await saved(core, events, tmp_path, ("empty", "", 5))
             row = side["sessions"]["cg:empty"]
             assert row["title"] == "(Untitled)"
+            if not listed:
+                core.sidebar.replace_saved(project, [])
             opened = await core.call(
                 "session.openSaved",
                 {"id": row["id"], "projectId": str(project), "title": row["title"]},

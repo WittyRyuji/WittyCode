@@ -449,7 +449,7 @@ export interface Calls {
   "project.reorder": { params: { id: string; targetId: string; after: boolean }; result: { ok: boolean } };
   /** `fromId`: the conversation whose project to use when there is no `projectId` */
   "session.new": { params: { projectId?: string; modelId?: string; fromId?: string; settings?: SessionSettings; fusion?: boolean }; result: { id: string | null } };
-  "session.openSaved": { params: { id: string; projectId: string; title?: string }; result: { id: string | null } };
+  "session.openSaved": { params: { id: string; projectId: string }; result: { id: string | null } };
   "session.olderTurns": { params: { id: string; agentId?: string; generation: number; before: string }; result: { loaded: boolean } };
   "session.reorder": { params: { projectId: string; id: string; targetId: string; after: boolean }; result: { ok: boolean } };
   "session.pin": { params: { projectId: string; id: string; pinned: boolean }; result: { ok: boolean } };

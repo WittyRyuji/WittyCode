@@ -560,7 +560,7 @@ function fakeBackend(config) {
       const already = S.order.find((cid) => S.convs[cid].savedId === p.id);
       if (already) return { id: already };
       const row = S.saved.find((r) => r.id === p.id);
-      const c = open(p.projectId, row?.engine === "devin" ? "devin:swe-2-high" : "api:gw:claude-haiku-5-5", { title: p.title || row?.title || "（无标题）", savedId: p.id, nativeId: p.id, usedAt: row?.modifiedAt ?? Date.now() });
+      const c = open(p.projectId, row?.engine === "devin" ? "devin:swe-2-high" : "api:gw:claude-haiku-5-5", { title: row?.title || "（无标题）", savedId: p.id, nativeId: p.id, usedAt: row?.modifiedAt ?? Date.now() });
       // Python sends the restored history before the conversation's first session event
       c.turns = [{ id: nid("t"), status: "done", seconds: 4.2, blocks: [{ kind: "user", id: nid("b"), text: "上次的问题" }, { kind: "text", id: nid("b"), markdown: "上次的回答，见 `docs/notes.md:5`，另有 `docs/report.pdf`、`docs/long.pdf`、`docs/broken.pdf` 和 `shots/ui.png`。" + (config.office ? " 样例：`sample.docx`、`sample.xlsx`、`sample.pptx`。安全测试：`hostile.docx`、`hostile.xlsx`、`hostile.pptx`。" : "") + (config.pictures ? " 图片：`sample.gif`、`sample.apng`、`sample.webp`。" : "") + (config.video ? " 视频：`sample.mp4`、`sample.webm`、`broken.mov`。" : ""), streaming: false }], prompts: [] }];
       later(20, () => emitTurns(c, c.turns));

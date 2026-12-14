@@ -284,7 +284,13 @@ def test_installed_factory_lists_local_metadata_but_requires_login_to_attach(tmp
             status = await client.request("auth/status", {}, timeout=30)
             assert status["state"] == "unauthenticated"
             query = {"cwd": str(project)}
-            result = await client.request("session/list", query, timeout=30)
+            # A cold Droid home can return an empty page before its local index is ready.
+            async with asyncio.timeout(30):
+                while True:
+                    result = await client.request("session/list", query, timeout=30)
+                    if result["sessions"]:
+                        break
+                    await asyncio.sleep(0.1)
             (entry,) = result["sessions"]
             assert entry["sessionId"] == sid and entry["title"] == title
             assert Path(entry["cwd"]) == project and entry["updatedAt"]

@@ -1252,6 +1252,8 @@ def test_a_waiting_message_can_be_looked_at_changed_and_sent_now_from_its_line(t
         await rig.focus_composer()
         await rig.type("then do this")
         await rig.press("Enter")
+        await rig.wait_text(".qs-row .qs-text", "then do this")
+        await wait_for(lambda: rig.js("document.querySelector('.input').value === ''"), 10, "box")
         await rig.type("and that")
         await rig.press("Enter")
         await rig.wait_for(".qs-row", 2)

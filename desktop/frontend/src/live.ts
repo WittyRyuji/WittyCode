@@ -247,7 +247,7 @@ export function desktopPage(store: StoreApi<Store<File>>) {
         opening.add(id);
         const movedBefore = moved;
         try {
-          const r = await attempt(liveCall("session.openSaved", { id, projectId: row.projectId, title: row.title }));
+          const r = await attempt(liveCall("session.openSaved", { id, projectId: row.projectId }));
           if (r !== FAILED && r.id) showOpened(r.id, movedBefore);
         } finally {
           opening.delete(id);
