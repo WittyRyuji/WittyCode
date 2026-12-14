@@ -88,7 +88,7 @@ from typing import Any
 
 from core.error.base import WittyError
 
-from core.provider.common.aws_sigv4 import BEARER_VARIABLE, AwsError, BedrockSettings, Resolver
+from core.provider.common.aws_sigv4 import AwsError, BedrockSettings, Resolver
 from core.provider.common.http import StreamGroup
 from core.provider.contracts import AccountEvents
 from core.provider.api import is_api_model
@@ -497,14 +497,12 @@ class ApiAccount(AccountEvents):
         resolver = self._aws
         try:
             region = resolver.region(settings)
-        except AwsError:
-            raise ProviderError("api.setup.region") from None
-        try:
             access = resolver.access(settings)
-        except AwsError:
-            if settings.method == "environment-api-key":
-                raise ProviderError("api.setup.variable", name=BEARER_VARIABLE) from None
-            raise ProviderError("api.setup.credentials") from None
+        except AwsError as error:
+            params = dict(error.params)
+            if "profile" in params and raw.profile:
+                params["profile"] = raw.profile
+            raise ProviderError(error.reason, **params) from error
         return BedrockPlan(region, settings.base_url, access, dict(metadata))
 
     def api_headers(self, spec: ApiModelSpec) -> dict[str, str]:

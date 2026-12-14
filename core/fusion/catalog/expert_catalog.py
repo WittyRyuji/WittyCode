@@ -265,7 +265,7 @@ def _ceiling(work_type: str) -> Identity:
     if (
         base is None
     ):  # Guarded by WORK_TYPES; a broken built-in is a programming error, not user input.
-        raise ExpertStorageError("A built-in Fusion identity is missing.")
+        raise ExpertStorageError("fusion.catalog.builtin")
     return base
 
 
@@ -363,7 +363,7 @@ class ExpertCatalog:
             )
             != base
         ):
-            raise ProtectedExpertError("Built-in Fusion capabilities are protected.")
+            raise ProtectedExpertError("fusion.catalog.capabilities_protected")
         return replace(parsed, display_name=name if name != builtin else "")
 
     def _document(self, name: str, work_type: str, markdown: str, builtin: str = "") -> _Document:
@@ -450,7 +450,7 @@ class ExpertCatalog:
         stable_key, name_key = stable_id.casefold(), name.casefold()
         reserved = self._builtin_keys() - {_lookup_key(current)}
         if stable_key in reserved or name_key in reserved:
-            raise ProtectedExpertError("Built-in Fusion identities are protected.")
+            raise ProtectedExpertError("fusion.catalog.protected")
         row = db.execute("SELECT id FROM experts WHERE id_key = ?", (stable_key,)).fetchone()
         if row is not None and row["id"] != current:
             raise ValueError("stable_id is already reserved.")
@@ -487,7 +487,7 @@ class ExpertCatalog:
         identity = load(None).get(name)
         markdown = builtin_markdown(name)
         if identity is None or markdown is None:
-            raise ExpertStorageError("A built-in Fusion identity is missing.")
+            raise ExpertStorageError("fusion.catalog.builtin")
         data = markdown.encode("utf-8")
         digest = body_hash(data)
         return ExpertSummary(
@@ -672,18 +672,18 @@ class ExpertCatalog:
             elif stable_id.casefold() in self._builtin_keys():
                 old = self._builtin_summary(stable_id)
             else:
-                raise UnknownExpertError("No enabled or disabled expert has this stable id.")
+                raise UnknownExpertError("fusion.catalog.missing")
             if expected_version is not None and (
                 type(expected_version) is not int or expected_version != old.version
             ):
-                raise ExpertConflictError("The expert version changed; refresh before saving.")
+                raise ExpertConflictError("fusion.catalog.conflict")
             new_name = _name(name) if name is not None else old.name
             new_work_type = _work_type(work_type) if work_type is not None else old.work_type
             new_tags = split_tags(tags) if tags is not None else old.tags
             new_enabled = _enabled(enabled) if enabled is not None else old.enabled
             metadata = (new_work_type, new_tags, new_enabled)
             if old.builtin and metadata != (old.work_type, old.tags, old.enabled):
-                raise ProtectedExpertError("Built-in Fusion identities are protected.")
+                raise ProtectedExpertError("fusion.catalog.protected")
             if markdown is None:
                 markdown = self._resolved(old).markdown
             if new_work_type != old.work_type:
@@ -711,13 +711,13 @@ class ExpertCatalog:
         """Enable or disable the current expert. The exact frozen versions remain resolvable."""
         stable_id, enabled = _stable_id(stable_id), _enabled(enabled)
         if stable_id.casefold() in self._builtin_keys():
-            raise ProtectedExpertError("Built-in Fusion identities are protected.")
+            raise ProtectedExpertError("fusion.catalog.protected")
         with self._storage.write() as db:
             row = db.execute(
                 "SELECT * FROM experts WHERE id_key = ? AND deleted = 0", (stable_id.casefold(),)
             ).fetchone()
             if row is None:
-                raise UnknownExpertError("No expert has this stable id.")
+                raise UnknownExpertError("fusion.catalog.missing")
             if bool(row["enabled"]) == enabled:
                 return _row_summary(row)
             now, version = self._clock(), int(row["version"]) + 1
@@ -749,7 +749,7 @@ class ExpertCatalog:
         """Hide an expert as a tombstone while retaining every prior immutable version. Returns whether it changed."""
         stable_id = _stable_id(stable_id)
         if stable_id.casefold() in self._builtin_keys():
-            raise ProtectedExpertError("Built-in Fusion identities are protected.")
+            raise ProtectedExpertError("fusion.catalog.protected")
         with self._storage.write() as db:
             row = db.execute(
                 "SELECT * FROM experts WHERE id_key = ?", (stable_id.casefold(),)
@@ -798,11 +798,9 @@ class ExpertCatalog:
         """Resolve the current visible expert. Disabled and deleted experts are not runnable through this API."""
         summary = self.get(key)
         if summary is None:
-            raise UnknownExpertError("No visible expert matches this stable id or name.")
+            raise UnknownExpertError("fusion.catalog.missing")
         if not summary.enabled:
-            raise ExpertCatalogError(
-                "This expert is disabled; resolve a previously frozen version explicitly instead."
-            )
+            raise ExpertCatalogError("fusion.catalog.disabled")
         return self._resolved(summary)
 
     def resolve_version(self, key: str, version: int) -> ResolvedExpert:
@@ -821,8 +819,8 @@ class ExpertCatalog:
                 "SELECT * FROM versions WHERE id = ? AND version = ?", (stable_id, version)
             ).fetchone()
         if row is None:
-            raise UnknownExpertError("No such expert version.")
+            raise UnknownExpertError("fusion.catalog.version")
         summary = _version_summary(row)
         if summary.deleted:
-            raise ExpertCatalogError("This version is a deletion tombstone, not a runnable expert.")
+            raise ExpertCatalogError("fusion.catalog.tombstone")
         return self._resolved(summary)

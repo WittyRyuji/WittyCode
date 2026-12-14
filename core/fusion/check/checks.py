@@ -249,7 +249,7 @@ class Checks:
                 task_join(api, check, internal=True)
                 task_budget(api, check, 1)
             except DomainError as error:
-                started.append((check, [error.code, str(error)]))
+                started.append((check, error.receipt()))
                 continue
             started.append((check, await api.task_push(check)))
         return started
@@ -300,7 +300,7 @@ class Checks:
                 ):
                     return [409, "No configured model other than the task's author can check it"]
         except DomainError as error:
-            return [error.code, str(error)]
+            return error.receipt()
         started = await self.start(api, task_id, only=check_id)
         receipt = started[0][1] if started else [409, "The check could not be prepared"]
         return [0, {"task_id": check_id}] if receipt == 0 else receipt

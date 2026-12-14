@@ -19,6 +19,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from core.fusion.errors import WittyFusionError
+
 MAX_MARKDOWN_BYTES = 64 * 1024
 SCHEMA_VERSION = "1"
 _CONTENT_HASH = re.compile(r"sha256:[0-9a-f]{64}")
@@ -71,7 +73,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
-class ExpertCatalogError(Exception):
+class ExpertCatalogError(WittyFusionError):
     """The catalog cannot complete the requested operation."""
 
 
@@ -103,7 +105,7 @@ def _reject_link(path: Path) -> None:
     except FileNotFoundError:
         return
     if _is_link(info):
-        raise ExpertStorageError("Expert catalog storage links are not allowed.")
+        raise ExpertStorageError("fusion.catalog.links")
 
 
 class CatalogStorage:
@@ -112,9 +114,9 @@ class CatalogStorage:
         try:
             _reject_link(raw)  # lstat also catches a broken symlink; exists() alone would miss it.
             if raw.exists() and not raw.is_dir():
-                raise ExpertStorageError("Expert catalog root must be a directory.")
+                raise ExpertStorageError("fusion.catalog.root")
         except OSError as error:
-            raise ExpertStorageError("Cannot inspect the expert catalog root.") from error
+            raise ExpertStorageError("fusion.catalog.inspect") from error
         self._root = raw.resolve()
         self._database = self._root / "experts.sqlite"
         self._bodies = self._root / "bodies"
@@ -123,10 +125,10 @@ class CatalogStorage:
             _reject_link(self._root)
             _reject_link(self._bodies)
             if self._bodies.exists() and not self._bodies.is_dir():
-                raise ExpertStorageError("Expert catalog bodies must be a directory.")
+                raise ExpertStorageError("fusion.catalog.bodies")
             self._bodies.mkdir(exist_ok=True)
         except OSError as error:
-            raise ExpertStorageError("Cannot create the expert catalog folder.") from error
+            raise ExpertStorageError("fusion.catalog.create") from error
         self._initialize()
 
     def _initialize(self) -> None:
@@ -152,7 +154,7 @@ COMMIT;
                             db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()[0]
                             != SCHEMA_VERSION
                         ):
-                            raise ExpertStorageError("Unsupported expert catalog schema version.")
+                            raise ExpertStorageError("fusion.catalog.schema")
                         return
             except sqlite3.OperationalError as error:
                 if (error.sqlite_errorcode & 0xFF) not in (
@@ -164,7 +166,7 @@ COMMIT;
             delay = min(0.02, deadline - time.monotonic())
             if delay > 0:
                 time.sleep(delay)
-        raise ExpertStorageError("Could not initialize the expert catalog index.") from last_lock
+        raise ExpertStorageError("fusion.catalog.index") from last_lock
 
     @contextmanager
     def connect(self, *, timeout: float = _TIMEOUT) -> Iterator[sqlite3.Connection]:
@@ -192,14 +194,14 @@ COMMIT;
 
     def _body_path(self, content_hash: str, md_path: str) -> Path:
         if not _CONTENT_HASH.fullmatch(content_hash) or md_path != body_relpath(content_hash):
-            raise ExpertStorageError("The controlled expert body path is invalid.")
+            raise ExpertStorageError("fusion.catalog.path_invalid")
         path = self._bodies / _body_file(content_hash)
         for part in (self._root, self._bodies, path):
             _reject_link(part)
         try:
             path.resolve(strict=False).relative_to(self._root)
         except (OSError, ValueError) as error:
-            raise ExpertStorageError("The controlled expert body escapes the catalog.") from error
+            raise ExpertStorageError("fusion.catalog.outside") from error
         return path
 
     def read_body(self, content_hash: str, md_path: str) -> tuple[str, bytes]:
@@ -207,31 +209,31 @@ COMMIT;
         try:
             info = path.lstat()
             if not stat.S_ISREG(info.st_mode):
-                raise ExpertStorageError("The controlled expert body is missing.")
+                raise ExpertStorageError("fusion.catalog.body_missing")
             with path.open("rb") as stream:
                 data = stream.read(MAX_MARKDOWN_BYTES + 1)
         except FileNotFoundError as error:
-            raise ExpertStorageError("The controlled expert body is missing.") from error
+            raise ExpertStorageError("fusion.catalog.body_missing") from error
         except OSError as error:
-            raise ExpertStorageError("Cannot read the controlled expert body.") from error
+            raise ExpertStorageError("fusion.catalog.read") from error
         if len(data) > MAX_MARKDOWN_BYTES:
-            raise ExpertStorageError("The controlled expert body is too large.")
+            raise ExpertStorageError("fusion.catalog.too_large")
         if body_hash(data) != content_hash:
-            raise ExpertStorageError("The controlled expert body failed its integrity check.")
+            raise ExpertStorageError("fusion.catalog.integrity")
         try:
             return data.decode("utf-8"), data
         except UnicodeError as error:
-            raise ExpertStorageError("The controlled expert body must be UTF-8.") from error
+            raise ExpertStorageError("fusion.catalog.encoding") from error
 
     def publish(self, content_hash: str, md_path: str, data: bytes) -> None:
         if len(data) > MAX_MARKDOWN_BYTES or body_hash(data) != content_hash:
-            raise ExpertStorageError("Cannot publish bytes under a different expert body identity.")
+            raise ExpertStorageError("fusion.catalog.hash")
         path = self._body_path(content_hash, md_path)
         if path.exists():
             _, previous = self.read_body(content_hash, md_path)
             if previous == data:
                 return
-            raise ExpertStorageError("An immutable expert body already has different content.")
+            raise ExpertStorageError("fusion.catalog.changed")
         fd, temporary = tempfile.mkstemp(dir=self._bodies, prefix=".e-", suffix=".tmp")
         try:
             with os.fdopen(fd, "wb") as stream:

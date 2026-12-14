@@ -51,8 +51,6 @@ from core.importer.base import (
 from core.importer.convert import Builder, subject_of
 from core.importer.convert import split_markdown, tidy
 
-LOCKED = "Devin 的会话数据库正被占用（database is locked），请稍后再试，或先关掉 Devin 再导入。"
-UNREADABLE = "Devin 的会话数据库读不了：{error}"
 QUIET_TOOLS = frozenset({"get_output", "sleep", "wait"})
 BATCH = 400
 _DUMP = re.compile(r"^=== MESSAGE \d+ - \w+ ===")
@@ -67,12 +65,11 @@ _COLUMNS = (
 )
 
 
-def _problem(error: sqlite3.Error) -> str:
-    text = str(error)
-    return (
-        LOCKED
-        if "locked" in text.lower() or "busy" in text.lower()
-        else UNREADABLE.format(error=text)
+def _problem(error: sqlite3.Error) -> ImportFailed:
+    code = getattr(error, "sqlite_errorcode", None)
+    busy = code is not None and code & 0xFF in (sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_BUSY)
+    return ImportFailed(
+        "import.devin.locked" if busy else "import.devin.read", detail={"status": code}
     )
 
 
@@ -228,7 +225,7 @@ class DevinSource:
         try:
             columns = {row[1] for row in connection.execute("pragma table_info('sessions')")}
             if not {"id", "main_chain_id"} <= columns:
-                self.report.problems.append(UNREADABLE.format(error="不认识的数据库结构"))
+                self.report.problems.append(ImportFailed("import.devin.schema"))
                 return []
             wanted = [column if column in columns else f"null as {column}" for column in _COLUMNS]
             rows = connection.execute(f"select {', '.join(wanted)} from sessions").fetchall()
@@ -269,20 +266,20 @@ class DevinSource:
     def read(self, info: SessionInfo) -> list[Message]:
         self.report = Report()
         if not self.database.is_file():
-            raise ImportFailed("找不到 Devin 的会话数据库了。")
+            raise ImportFailed("import.devin.database")
         try:
             connection = self._connect()
         except sqlite3.Error as error:
-            raise ImportFailed(_problem(error)) from None
+            raise _problem(error) from None
         try:
             row = connection.execute(
                 "select main_chain_id from sessions where id = ?", (info.native_id,)
             ).fetchone()
             if row is None:
-                raise ImportFailed("Devin 里已经没有这个会话了（可能已被删除）。")
+                raise ImportFailed("import.devin.missing")
             return self._messages(connection, info.native_id, row[0], self.report)
         except sqlite3.Error as error:
-            raise ImportFailed(_problem(error)) from None
+            raise _problem(error) from None
         finally:
             connection.close()
 

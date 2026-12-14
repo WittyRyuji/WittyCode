@@ -48,6 +48,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from core.harness.errors import WittyHarnessError
 from core.provider.contracts import Stream
 from core.provider.errors import is_transient
 from core.provider.inference import (
@@ -127,7 +128,7 @@ PIECE_LABEL = 40
 """Tokens set aside for the label of one piece of a long message of the user."""
 
 
-class CompactionFailed(Exception):
+class CompactionFailed(WittyHarnessError):
     """The summary could not be written (the request failed, or the answer was empty or cut short)."""
 
 
@@ -643,10 +644,10 @@ async def ask(
                     if event.usage is not None and on_usage is not None:
                         on_usage(event.usage)
                     if event.incomplete:
-                        raise CompactionFailed(f"the summary was cut short ({event.incomplete})")
+                        raise CompactionFailed("harness.summary.truncated", sent="yes")
                     break
             if not finished:
-                raise CompactionFailed("the summary ended without a terminal response")
+                raise CompactionFailed("harness.summary.unfinished", sent="unknown")
             failed = False
         except CompactionFailed:
             raise
@@ -690,7 +691,7 @@ async def ask(
                         await close()
         text = "\n".join(texts).strip()
         if not text:
-            raise CompactionFailed("the summary came back empty")
+            raise CompactionFailed("harness.summary.empty", sent="yes")
         return text
 
 
@@ -714,9 +715,7 @@ async def summarise(
         overhead = _request_tokens(empty)
         available = min(budget, ceiling - overhead - 16) if ceiling is not None else budget
         if available < PIECE_LABEL + 8:
-            raise CompactionFailed(
-                "The previous summary and instructions leave no room for more evidence; use a larger context window."
-            )
+            raise CompactionFailed("harness.summary.previous", sent="no")
         group: list[str] = []
         used = 0
         while pending:
@@ -735,9 +734,7 @@ async def summarise(
             used += cost
         request = _request(model, reasoning, summary, group)
         if ceiling is not None and _request_tokens(request) > ceiling:
-            raise CompactionFailed(
-                "The complete summary request exceeds the model's context budget; no request was sent."
-            )
+            raise CompactionFailed("harness.summary.large", sent="no")
         summary = await ask(
             stream,
             model,
@@ -814,7 +811,7 @@ async def compact(
     cut: int | None
     if handoff:
         if not boundary_ok(view, len(view), after_turn=True):
-            raise CompactionFailed("The conversation contains an unfinished tool call.")
+            raise CompactionFailed("harness.summary.pending", sent="no")
         cut = len(view)
     elif whole and ends_whole(view, synthetic):
         cut = len(view)
@@ -863,7 +860,7 @@ async def compact(
     parts = summary_parts(covered, chunk)
     if handoff and not parts:
         if not told.strip():
-            raise CompactionFailed("There is no conversation text to summarise.")
+            raise CompactionFailed("harness.summary.blank", sent="no")
         # Refit an already complete summary when the destination has a smaller window.
         parts, told = pieces(told, chunk), ""
     problem = ""

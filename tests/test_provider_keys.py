@@ -316,7 +316,7 @@ def test_dpapi_failure_never_persists_plaintext_or_falls_back_to_other_sources(
     old_sidecar = store.sidecar.read_bytes()
 
     def unavailable(*args, **kwargs):
-        raise secret_protection.ProtectionError("failure detail " + NEXT_KEY)
+        raise secret_protection.ProtectionError("protection.failed", detail={"body": NEXT_KEY})
 
     monkeypatch.setattr(secret_protection, "crypt", unavailable)
     unsaved = make_store(tmp_path / "new")

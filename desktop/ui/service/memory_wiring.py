@@ -23,7 +23,6 @@ from core.session import side_request as harness_side
 from core.session.record.import_target import ImportedHistory
 from desktop.ui.panel.import_panel import import_defaults
 from desktop.ui.panel.memory_view import MemoryBridge
-from desktop.ui.service.errors import error_text
 
 
 def wire_memory(
@@ -56,7 +55,7 @@ def wire_memory(
         changed=core.memory_panel.changed,
     )
     core.import_panel.workflow = ImportWorkflow(
-        ImportedNotes(bridge.store, rejection_text=error_text),
+        ImportedNotes(bridge.store),
         ImportedHistory(history_store, lambda: import_defaults(menu.catalog, settings))
         if history_store is not None
         else None,

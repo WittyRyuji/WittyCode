@@ -63,9 +63,10 @@ def _apply_user_limits(
             remaining = previous["remaining"] if previous else [task_view(task)["goal"]]
             usage = f"at least {spent}, total unknown" if unknown else str(spent)
             raise DomainError(
-                409,
-                f"User limit {dimension}: used {usage} of {limit}. Remaining: {'; '.join(remaining)}. "
+                "fusion.order.user_limit",
+                model_message=f"User limit {dimension}: used {usage} of {limit}. Remaining: {'; '.join(remaining)}. "
                 f"Ask the user to revise the {dimension} limit before continuing.",
+                receipt_code=409,
             )
         if dimension != "continuations":
             left = limit - spent
@@ -107,7 +108,7 @@ def continuation_brake(db, task, result, project) -> str:
         try:
             _apply_user_limits(db, task, result, total_usage(db, task["id"]), {})
         except DomainError as error:
-            return str(error)
+            return error.model_message
     if not result.get("checkpoint"):
         return "No verified checkpoint. Inspect the stopped attempt."
     if no_progress(db, task["id"], project):
@@ -139,9 +140,7 @@ def estimate_for(
             for k, v in estimate.items()
         )
     ):
-        raise DomainError(
-            500, "Budget estimator did not return finite nonnegative resource amounts"
-        )
+        raise DomainError("fusion.order.estimator")
     estimated = dict(estimate)
     if task["user_limits"] is not None:
         _apply_user_limits(db, task, previous, used, estimated)
@@ -159,7 +158,7 @@ def existing_estimate(
 
     cached = json.loads(task["estimate"]) if task["estimate"] else None
     if cached is None or cached["stamp"] != estimate_stamp(api, task, previous):
-        raise DomainError(409, "A current task budget estimate is required before push")
+        raise DomainError("fusion.order.estimate")
     return cached["estimated"]
 
 
@@ -173,26 +172,22 @@ def task_budget(
 
     key(task_id, "task_id")
     if type(is_newrun) not in (int, bool) or is_newrun not in (0, 1):
-        raise DomainError(400, "is_newrun must be 0 or 1")
+        raise DomainError("fusion.order.newrun")
     with api.store.transaction(write=True) as db:
         task = task_of(db, api.owner, task_id)
         if task["user_turn"] != api.user_turn or task["held"]:
-            raise DomainError(409, "Reconcile this plan before changing its task budget")
+            raise DomainError("fusion.order.budget_held")
         previous = latest_result(db, task_id, api.project)
         if is_newrun:
             if task["state"] != "queued" or previous is not None:
-                raise DomainError(
-                    409, "Initial estimation requires an enqueued task with no prior turns"
-                )
+                raise DomainError("fusion.order.initial")
         else:
             if last_run_result is None:
-                raise DomainError(400, "last_run_result is required for a repeat estimate")
+                raise DomainError("fusion.order.last_required")
             if previous is None or encode(last_run_result) != encode(previous):
-                raise DomainError(
-                    409, "last_run_result does not match this task's latest formal result"
-                )
+                raise DomainError("fusion.order.last_mismatch")
             if task["state"] not in ("queued", "paused"):
-                raise DomainError(409, "The task cannot be re-estimated in its current state")
+                raise DomainError("fusion.order.estimate_state")
         estimated = estimate_for(db, api, task, previous)
     return [0, estimated]
 

@@ -367,7 +367,7 @@ def test_an_empty_or_cut_short_summary_stops_without_a_request_only_digest():
         run(
             compact.compact(view, stream=Script(say("   ")), model="m", reasoning=None, window=4000)
         )
-    with pytest.raises(compact.CompactionFailed, match="cut short"):
+    with pytest.raises(compact.CompactionFailed, match="harness.summary.truncated"):
         run(
             compact.compact(
                 view,

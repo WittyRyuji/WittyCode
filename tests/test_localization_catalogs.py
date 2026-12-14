@@ -86,10 +86,10 @@ def _write(root, name, text):
 def test_a_release_refuses_mismatched_keys_or_arguments(tmp_path):
     _write(tmp_path, BASE, 'a.b: "Hi {name}"\nc.d: "Bye"')
     _write(tmp_path, "zh-CN", 'a.b: "你好 {name}"')
-    with pytest.raises(CatalogError, match="keys differ"):
+    with pytest.raises(CatalogError, match="catalog.keys"):
         catalogs.__wrapped__(tmp_path)
     _write(tmp_path, "zh-CN", 'a.b: "你好 {user}"\nc.d: "再见"')
-    with pytest.raises(CatalogError, match="arguments of a.b"):
+    with pytest.raises(CatalogError, match="catalog.arguments"):
         catalogs.__wrapped__(tmp_path)
     _write(
         tmp_path, "zh-CN", 'a.b: "{name}，你好"\nc.d: "再见"'

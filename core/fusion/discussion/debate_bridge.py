@@ -40,6 +40,7 @@ from core.fusion.discussion.debate import (
     debate_band,
     run_debate,
 )
+from core.error.base import WittyError
 from core.fusion.errors import WittyFusionError
 from core.harness.diagnostics import MAX_RECORDS
 
@@ -357,7 +358,7 @@ async def discuss(controller: TeamHost, topic: str) -> DebateResult:
         )
 
     if not alive():
-        raise DebateError("The debate was stopped.")
+        raise DebateError("fusion.debate.stopped")
     entries = _ledger(controller)
     key = _request_key(controller) or _pending_key(entries) or "t:" + _norm(topic)
     entry = entries.pop(
@@ -398,7 +399,7 @@ async def discuss(controller: TeamHost, topic: str) -> DebateResult:
 
     async def seat(seat: str, instructions: str, text: str) -> str:
         if not alive():
-            raise DebateError("The debate was stopped.")
+            raise DebateError("fusion.debate.stopped")
         model, effort = seats[seat]
         native = model.startswith(GUARDED)
         items = [user_message(_bound(text))]
@@ -428,11 +429,11 @@ async def discuss(controller: TeamHost, topic: str) -> DebateResult:
                     elif isinstance(event, TextDelta):
                         body += event.text
                         if len(body) > MAX_OUTPUT:
-                            raise DebateError("The debate seat exceeded the reply limit.")
+                            raise DebateError("fusion.debate.size", sent="yes")
                     elif isinstance(event, TextDone):
                         body = event.text or body
                         if len(body) > MAX_OUTPUT:
-                            raise DebateError("The debate seat exceeded the reply limit.")
+                            raise DebateError("fusion.debate.size", sent="yes")
                     elif isinstance(event, (CallBegun, CallDone)):
                         tool_call = True  # A debate seat has no declarations and no executor.
                     elif isinstance(event, Finished):
@@ -446,13 +447,16 @@ async def discuss(controller: TeamHost, topic: str) -> DebateResult:
                 and body.strip()
             ):
                 return body
-            raise DebateError("The debate seat did not produce a usable reply.")
+            raise DebateError("fusion.debate.reply", sent="yes")
         except (DebateError, asyncio.CancelledError):
             raise
         except Exception as error:
             if getattr(error, "sent", None) == "no":
                 requested = False  # A proven local failure cannot have consumed tokens.
-            raise DebateError(f"The debate seat failed: {type(error).__name__}.") from error
+            raise DebateError(
+                "fusion.debate.failed",
+                sent=error.sent if isinstance(error, WittyError) else "unknown",
+            ) from error
         finally:
             if not requested:
                 registry.calls -= 1

@@ -129,7 +129,7 @@ def _path(value):
 
 def packet_limit(packet):
     if estimate_text(packet) > inject.PACK_TOKENS:
-        raise DomainError(409, "The work-order packet exceeds its initial context limit")
+        raise DomainError("fusion.order.context", receipt_code=409)
 
 
 class TaskAssembly:

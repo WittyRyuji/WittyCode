@@ -340,7 +340,7 @@ def test_a_damaged_compressed_rollout_is_skipped_and_cannot_be_read(home):
     )
     with pytest.raises(ImportFailed) as failure:
         src.read(info)
-    assert "解压" in failure.value.message
+    assert failure.value.reason == "import.codex.compression"
 
 
 def test_a_thread_list_that_is_not_a_database_is_ignored(home):

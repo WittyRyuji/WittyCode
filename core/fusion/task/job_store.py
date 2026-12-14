@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from core.error.base import Sent
+from core.fusion.errors import WittyFusionError
 from core.fusion.routing.affinity import CHECK_IDENTITIES
 from core.fusion.task.job_schema import migrate
 
@@ -82,15 +84,27 @@ BEGIN SELECT RAISE(ABORT, 'formal result is immutable'); END;
 """
 
 
-class DomainError(Exception):
-    """Return a protocol error without exposing local storage paths or transport details."""
+class DomainError(WittyFusionError):
+    """Keep work-order repair instructions separate from the localized desktop payload."""
 
-    def __init__(self, code: int, message: str, *, reason: str = "") -> None:
-        """Retain the nonzero code and concrete failure cause."""
+    def __init__(
+        self,
+        reason: str,
+        *,
+        model_message: str = "",
+        receipt_code: int | None = None,
+        sent: Sent = "unknown",
+        params: Mapping[str, object] | None = None,
+        detail: Mapping[str, object] | None = None,
+        backend: str = "",
+    ) -> None:
+        super().__init__(reason, params=params, detail=detail, sent=sent, backend=backend)
+        self.model_message = model_message or str(self.to_payload()["ErrorMsg"])
+        self.receipt_code = self.code if receipt_code is None else receipt_code
 
-        super().__init__(message)
-        self.code = code
-        self.reason = reason
+    def receipt(self) -> list[int | str]:
+        """The V1.2 model protocol uses its own status for some storage and start failures."""
+        return [self.receipt_code, self.model_message]
 
 
 def encode(value: object) -> str:
@@ -101,7 +115,7 @@ def encode(value: object) -> str:
             value, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":")
         )
     except (TypeError, ValueError) as error:
-        raise DomainError(400, "Expected finite JSON data") from error
+        raise DomainError("fusion.order.json") from error
 
 
 def identifier() -> str:
@@ -114,7 +128,9 @@ def key(value: object, label: str) -> str:
     """Reject malformed public object identifiers."""
 
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9]{16}", value):
-        raise DomainError(400, f"{label} must contain 16 ASCII letters or digits")
+        raise DomainError(
+            "fusion.order.id", model_message=f"{label} must contain 16 ASCII letters or digits"
+        )
     return value
 
 
@@ -161,7 +177,7 @@ class JobStore:
 
         self.path = path.absolute()
         if self.path.resolve() != self.path:
-            raise DomainError(500, "Fusion ledger path is not a local file")
+            raise DomainError("fusion.order.ledger_path", receipt_code=500)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
             with closing(self._connect()) as db:
@@ -172,7 +188,7 @@ class JobStore:
         except sqlite3.Error as error:
             _LOG.warning("Fusion task store migration failed", exc_info=True)
             raise DomainError(
-                507, "Failed to migrate Fusion task state", reason="fusion.store.migration_failed"
+                "fusion.store.migration_failed", model_message="Failed to migrate Fusion task state"
             ) from error
 
     def _connect(self) -> _Connection:
@@ -207,7 +223,7 @@ class JobStore:
                 getattr(error, "sqlite_errorname", type(error).__name__),
                 exc_info=True,
             )
-            raise DomainError(500, "Failed to persist or read Fusion task state") from error
+            raise DomainError("fusion.order.ledger_io", receipt_code=500) from error
 
 
 def plan_of(db: sqlite3.Connection, owner: str, plan_id: str) -> sqlite3.Row:
@@ -215,7 +231,7 @@ def plan_of(db: sqlite3.Connection, owner: str, plan_id: str) -> sqlite3.Row:
 
     row = db.execute("SELECT * FROM plans WHERE id=? AND owner=?", (plan_id, owner)).fetchone()
     if row is None:
-        raise DomainError(404, f"Plan {plan_id} not found")
+        raise DomainError("fusion.order.plan_missing", model_message=f"Plan {plan_id} not found")
     return row
 
 
@@ -223,7 +239,7 @@ def bind_identity(
     db: sqlite3.Connection, task: str, identity: str, versions: Mapping[str, int]
 ) -> None:
     if not isinstance(identity, str) or identity not in versions:
-        raise DomainError(400, "Task identity must be an enabled expert's stable id")
+        raise DomainError("fusion.order.identity")
     db.execute(
         """INSERT INTO task_identity(task,identity,version) VALUES(?,?,?)
            ON CONFLICT(task) DO UPDATE SET identity=excluded.identity,version=excluded.version""",
@@ -242,7 +258,7 @@ def task_of(db: sqlite3.Connection, owner: str, task_id: str) -> sqlite3.Row:
         (task_id, owner),
     ).fetchone()
     if row is None:
-        raise DomainError(404, f"Task {task_id} not found")
+        raise DomainError("fusion.order.task_missing", model_message=f"Task {task_id} not found")
     return row
 
 

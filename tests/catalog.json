@@ -566,6 +566,7 @@
       "test_residue_includes_engineering_consumers"
     ],
     "tests/error/test_codes.py": [
+      "test_domain_errors_keep_model_repair_text_out_of_the_desktop_payload",
       "test_error_payload_translates_only_at_the_desktop_boundary",
       "test_error_reference_is_generated_from_the_only_code_catalog"
     ],
@@ -1153,6 +1154,7 @@
     "tests/test_app_import.py": [
       "test_a_confirmed_conversation_is_added_to_its_project_and_the_sidebar_reloads",
       "test_import_continues_on_the_same_row_with_one_native_plan_request",
+      "test_import_translates_source_and_item_failures_only_in_the_panel",
       "test_the_wizard_is_created_with_the_shared_memory",
       "test_the_wizard_reads_the_preview_through_the_core",
       "test_undo_of_an_import_returns_the_memory_state",
@@ -2976,6 +2978,7 @@
       "test_cancelling_the_push_waiter_holds_only_an_unconfirmed_delivery",
       "test_late_start_receipt_cannot_confirm_a_different_binding_after_reconciliation",
       "test_old_dispatch_without_baseline_uses_its_editor_receipt",
+      "test_order_repairs_stay_on_the_model_channel_and_preserve_the_v12_status",
       "test_order_seat_survives_amendment_takeover_and_revocation",
       "test_overlapping_write_leases_survive_reopen_until_the_original_delivery_settles",
       "test_real_process_restart_never_replays_the_native_start",

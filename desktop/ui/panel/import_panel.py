@@ -18,7 +18,7 @@ from desktop.setting.catalog import Catalog
 from core.provider.sources import native_model
 from desktop.setting.profile import AppSettings
 from core.session.binding.identity import CHATGPT_ROW_PREFIX
-from desktop.ui.service.errors import AppError
+from desktop.ui.service.errors import AppError, error_payload
 from workspace.project import Workspace
 
 
@@ -63,7 +63,14 @@ class ImportPanel:
     async def _call(self, method: str, params: dict[str, Any]) -> dict:
         if self.workflow is None:
             raise AppError("app.import.unavailable")
-        return await asyncio.to_thread(getattr(self.workflow, method), params)
+        result = await asyncio.to_thread(getattr(self.workflow, method), params)
+        for items, field in (("sources", "error"), ("skipped", "reason")):
+            for row in result.get(items, []):
+                if error := row.pop("error", None):
+                    payload = error_payload(error)
+                    row.update(payload)
+                    row[field] = f"[{payload['ErrorCode']}] {payload['ErrorMsg']}"
+        return result
 
     async def commit(self, params: dict[str, Any]) -> dict:
         result = await self._call("commit", params)

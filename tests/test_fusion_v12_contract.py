@@ -35,6 +35,23 @@ from core.tool.shell import run_shell
 from tests.test_fusion_detail_flow import proposal
 
 
+def test_order_repairs_stay_on_the_model_channel_and_preserve_the_v12_status():
+    from core.fusion.errors import WittyFusionError
+    from desktop.localization.messages import message
+
+    repair = "User limit tokens: remaining private task text"
+    error = DomainError("fusion.order.user_limit", model_message=repair, receipt_code=409)
+    assert isinstance(error, WittyFusionError)
+    assert error.receipt() == [409, repair]
+    assert str(error) == "fusion.order.user_limit"
+    assert error.to_payload(message) == {
+        "ErrorCode": 429,
+        "ErrorMsg": message("error.fusion.order.user_limit"),
+        "ErrorDetail": "",
+    }
+    assert repair not in str(error.to_payload())
+
+
 class _Driver:
     """Count each dispatch and independently simulate authoritative native observations."""
 
@@ -593,7 +610,7 @@ def test_a_refusal_raised_mid_read_leaves_the_ledger_writable(tmp_path) -> None:
     def refuse_while_reading(db: sqlite3.Connection) -> None:
         rows = db.execute("SELECT id FROM plans")  # A named read, as a lease check holds it.
         for _row in rows:
-            raise DomainError(409, "refused while reading")
+            raise DomainError("fusion.order.writable", model_message="refused while reading")
 
     with pytest.raises(DomainError) as refused:
         with store.transaction(write=True) as db:

@@ -118,7 +118,7 @@ def _import_relations(project, files):
 
 def calculate(detail, tasks, quality, project=None):
     def fail(message):
-        raise DomainError(400, message)
+        raise DomainError("fusion.order.complexity", model_message=message)
 
     if not isinstance(detail, dict) or set(detail) != {"files", "relations", "acceptance"}:
         fail("complexity_detail requires files, relations and acceptance lists")

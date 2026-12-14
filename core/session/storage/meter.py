@@ -43,6 +43,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from core.error.base import WittyError
 from core.session.archive import io
 from core.session.storage.reclaim import reclaim
 
@@ -69,7 +70,7 @@ CLEANUP_SCOPE = {
 """What an autoclean pass may touch today, per category (reported to the Storage page as-is)."""
 
 
-class QuotaExceeded(RuntimeError):
+class QuotaExceeded(WittyError, RuntimeError):
     """A gated archive write did not fit the storage policy; raised before anything is committed.
 
     ``verdict`` is the ``storage_policy.check_write`` verdict (``allowed``/``reason``/
@@ -77,7 +78,7 @@ class QuotaExceeded(RuntimeError):
 
     def __init__(self, verdict: Mapping[str, Any]):
         self.verdict = dict(verdict)
-        super().__init__(f"Archive write refused: {self.verdict.get('reason', 'over_quota')}")
+        super().__init__("storage." + self.verdict["reason"])
 
 
 def _file_bytes(path: Path) -> int:

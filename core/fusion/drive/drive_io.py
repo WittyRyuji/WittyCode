@@ -97,7 +97,7 @@ class TeamDrive:
                 lambda: self._store().read_for_session(pointer, shared=shared)
             )
         except DriveError as error:
-            return Outcome(str(error), True)
+            return Outcome(str(error.to_payload()["ErrorMsg"]), True)
         except (OSError, sqlite3.Error):
             self.warn()
             return Outcome("Fusion Drive is unavailable.", True)

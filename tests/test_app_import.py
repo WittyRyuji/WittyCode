@@ -22,7 +22,7 @@ from core.session.record.store import SessionStore
 from core.importer.workflow import ImportWorkflow
 from core.session.record.import_target import ImportedHistory
 from core.memory.import_target import ImportedNotes
-from core.importer import Message, SessionInfo
+from core.importer import ImportFailed, Message, SessionInfo
 from core.session.record.import_target import saved_id
 from core.memory.launch import MemoryLaunch
 from core.memory.store import MemoryStore
@@ -69,6 +69,22 @@ def core_with(tmp_path: Path, source: FakeSource):
     )
     core.import_panel.workflow = made
     return core, events, made
+
+
+def test_import_translates_source_and_item_failures_only_in_the_panel(tmp_path):
+    async def scenario():
+        failure = ImportFailed("import.devin.locked", detail={"body": "private database content"})
+        core, _, _ = core_with(tmp_path, FakeSource("devin", problem=failure))
+        try:
+            row = (await core.call("import.scan"))["sources"][0]
+            assert row["ErrorCode"] == 423 and row["ErrorDetail"] == ""
+            assert "[423] Devin 的会话数据库正被占用" in row["error"]
+            skipped = (await core.call("import.commit", {"memories": ["gone"]}))["skipped"][0]
+            assert skipped["ErrorCode"] == 404 and "找不到这条了" in skipped["reason"]
+        finally:
+            await core.shutdown()
+
+    run(scenario())
 
 
 def test_the_wizard_is_created_with_the_shared_memory(tmp_path):

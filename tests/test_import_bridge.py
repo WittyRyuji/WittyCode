@@ -15,6 +15,7 @@ from typing import Any
 
 from core.session.record.store import SessionStore
 from core.importer.workflow import ImportWorkflow
+from core.importer import ImportFailed
 from core.importer import (
     MemoryCandidate,
     Message,
@@ -40,7 +41,7 @@ class FakeSource:
         sessions: list[SessionInfo] | None = None,
         messages: dict[str, list[Message]] | None = None,
         available: bool = True,
-        problem: str = "",
+        problem: ImportFailed | None = None,
     ) -> None:
         self.app = app
         self.label = label or app
@@ -122,7 +123,7 @@ def test_scan_says_what_each_app_has_and_why_it_cannot_be_read(tmp_path):
         ],
         sessions=[conversation("claude:n1", tmp_path)],
     )
-    locked = FakeSource("devin", available=True, problem="Devin 的会话库正被另一个程序占用。")
+    locked = FakeSource("devin", available=True, problem=ImportFailed("import.devin.locked"))
     missing = FakeSource("codex", available=False)
     made = ImportWorkflow(
         ImportedNotes(MemoryStore(tmp_path / "memory")),
@@ -139,7 +140,7 @@ def test_scan_says_what_each_app_has_and_why_it_cannot_be_read(tmp_path):
         "sessions": 1,
     }
     assert (
-        sources["devin"]["error"] == "Devin 的会话库正被另一个程序占用。"
+        sources["devin"]["error"].reason == "import.devin.locked"
         and sources["devin"]["memories"] == 0
     )
     assert sources["codex"]["available"] is False and "error" not in sources["codex"]
@@ -255,7 +256,7 @@ def test_what_is_already_in_the_memory_is_skipped_with_a_sentence(tmp_path):
         title="构建", text="构建用 make。", scope="global", kind="fact", tags=(), by="user"
     )
     result = made.commit({"memories": ["a"]})
-    assert result["notes"] == [] and result["skipped"][0]["reason"] == "记忆里已经有同样的内容了。"
+    assert result["notes"] == [] and result["skipped"][0]["error"].reason == "import.memory.exists"
     assert len(store.entries()) == 1
 
 
@@ -322,7 +323,10 @@ def test_a_conversation_with_no_project_is_skipped_rather_than_saved_out_of_sigh
     source = FakeSource("claude", sessions=[info], messages={info.key: [Message("user", "你好")]})
     made, _, conversations = bridge(tmp_path, source)
     result = made.commit({"sessions": ["claude:n2"]})
-    assert result["sessions"] == [] and "不知道它在哪个项目里" in result["skipped"][0]["reason"]
+    assert (
+        result["sessions"] == []
+        and result["skipped"][0]["error"].reason == "import.session.project"
+    )
     assert conversations.load(saved_id("claude:n2")) is None
 
 
@@ -336,7 +340,7 @@ def test_import_failure_names_the_local_archive_not_a_subscription(tmp_path, mon
 
     monkeypatch.setattr(made.histories, "add", failed)
     result = made.commit({"sessions": [info.key]})
-    assert not result["sessions"] and "WittyHarness" in result["skipped"][0]["reason"]
+    assert not result["sessions"] and result["skipped"][0]["error"].reason == "import.session.save"
 
 
 def test_without_a_harness_conversations_are_skipped_with_a_sentence(tmp_path):
@@ -346,7 +350,10 @@ def test_without_a_harness_conversations_are_skipped_with_a_sentence(tmp_path):
         ImportedNotes(MemoryStore(tmp_path / "memory")), None, make_sources=lambda: [source]
     )
     result = made.commit({"sessions": ["claude:n1"]})
-    assert result["sessions"] == [] and "没有 WittyHarness" in result["skipped"][0]["reason"]
+    assert (
+        result["sessions"] == []
+        and result["skipped"][0]["error"].reason == "import.session.unavailable"
+    )
 
 
 def test_undo_forgets_what_the_import_made_and_it_can_be_restored(tmp_path):
@@ -370,6 +377,6 @@ def test_a_key_whose_file_changed_is_skipped(tmp_path):
     result = made.commit({"memories": ["gone"]})
     assert (
         result["notes"] == []
-        and "找不到这条了" in result["skipped"][0]["reason"]
+        and result["skipped"][0]["error"].reason == "import.memory.gone"
         and store.entries() == []
     )

@@ -61,7 +61,7 @@ class PreparedOrder:
         parent_tools = await parent.ensure_tools()
         tools = await child.ensure_tools()
         if not current():
-            raise StartRefused(409, "The expert's Main session changed during setup")
+            raise StartRefused("fusion.order.main_changed", sent="no")
         proposed = resolve_write_paths(project, requested)
         paths = tuple(path.relative_to(project).as_posix() for path in proposed)
         packet = self.packet
@@ -80,10 +80,10 @@ class PreparedOrder:
                 packed_hooks=PromptContext(),
                 on_provider_accept=accept,
             ):
-                raise StartRefused(409, "The expert session did not submit the work-order prompt")
+                raise StartRefused("fusion.order.not_submitted", sent="no")
             handle = child.execution
             if handle is None:
-                raise DomainError(409, "The submitted expert did not expose its execution handle")
+                raise DomainError("fusion.order.no_handle", sent="yes", receipt_code=409)
             return handle
 
         async def retain(run, report):
@@ -128,5 +128,5 @@ def _main_for(owner: str, work: PreparedOrder) -> TeamHost:
         or origin.get("parent") != owner
         or origin.get("expert") != work.professor_id
     ):
-        raise StartRefused(409, "The prepared expert is not available to this Main session")
+        raise StartRefused("fusion.order.expert_unavailable", sent="no")
     return parent

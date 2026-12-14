@@ -206,7 +206,10 @@ def freeze(tasks, ids, reasons, project):
                 path = item["artifact"]
                 digest = fingerprint(project, path)
                 if not digest:
-                    raise DomainError(409, f"Cannot verify existing contract file {path}")
+                    raise DomainError(
+                        "fusion.order.contract_read",
+                        model_message=f"Cannot verify existing contract file {path}",
+                    )
                 existing.setdefault(ids[t["id"]], {})[path] = digest
     return {
         "state": "frozen",

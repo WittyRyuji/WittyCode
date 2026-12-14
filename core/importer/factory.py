@@ -233,11 +233,11 @@ class FactorySource:
         self.report = Report()
         path = Path(info.path)
         if not path.is_file():
-            raise ImportFailed("找不到这个 Droid 会话的文件了（可能已被删除）。")
+            raise ImportFailed("import.factory.missing")
         reading = _Reading(self.report)
         try:
             for record in records(lines(path), self.report):
                 reading.feed(record)
         except OSError as error:
-            raise ImportFailed(f"读不了这个 Droid 会话的文件：{error.strerror or error}") from None
+            raise ImportFailed("import.factory.read", detail={"errno": error.errno}) from None
         return reading.builder.messages

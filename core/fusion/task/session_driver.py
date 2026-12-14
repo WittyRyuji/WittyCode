@@ -123,7 +123,7 @@ class SessionDriver:
 
     async def draft(self, goal: str, constraints: Any) -> object:
         if self._retired:
-            raise DomainError(409, "The work-order driver has been closed")
+            raise DomainError("fusion.order.closed")
         return await self._policy.draft(goal, constraints)
 
     def estimate(
@@ -144,7 +144,7 @@ class SessionDriver:
     async def start(self, delivery: DeliveryHandle, task: Mapping[str, Any]) -> Binding:
         """Own setup before its first await, even if Main stops waiting for acknowledgement."""
         if self._retired:
-            raise StartRefused(409, "The work-order driver has been closed")
+            raise StartRefused("fusion.order.closed", sent="no")
         setup = asyncio.create_task(self._start(delivery, task))
         self._starting[setup] = delivery.user_turn
         try:
@@ -159,13 +159,11 @@ class SessionDriver:
         try:
             launch = await work.stage(delivery.owner, delivery.ticket.task, requested)
             if self._retired or not launch.current():
-                raise StartRefused(
-                    409, "The work-order binding changed while assembling its packet"
-                )
+                raise StartRefused("fusion.order.assembling", sent="no")
             project = launch.project
             proposed = resolve_write_paths(project, requested)
             if proposed != launch.proposed:
-                raise StartRefused(409, "The work-order paths changed during preparation")
+                raise StartRefused("fusion.order.paths_changed", sent="no")
             binding = launch.binding
             budget = delivery.begin(binding, writes=proposed, root=project)
         except BaseException:
@@ -191,7 +189,7 @@ class SessionDriver:
             # It ended before any provider accepted it: its settlement records that run's failure.
             await asyncio.wait({settlement})
             if delivery.accepted_run is None:
-                raise DomainError(409, "The expert ended without an authoritative start receipt")
+                raise DomainError("fusion.order.receipt", receipt_code=409)
         return binding
 
     async def observe(self, ticket: Ticket, binding: Binding | None) -> Observation:

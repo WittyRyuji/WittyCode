@@ -87,7 +87,7 @@ def _proposal(raw: object) -> list[dict[str, Any]]:
 
 def _user_limits(api: TaskContext, value: object) -> tuple[str, str, str]:
     if not isinstance(value, dict):
-        raise DomainError(400, "user_limits requires an object with the user's quote")
+        raise DomainError("fusion.order.limits_object")
     amounts = dict(value)
     quote = amounts.pop("quote", None)
     if (
@@ -95,14 +95,12 @@ def _user_limits(api: TaskContext, value: object) -> tuple[str, str, str]:
         or amounts.keys() - {"steps", "seconds", "tokens", "continuations"}
         or any(type(n) is not int or n < 0 for n in amounts.values())
     ):
-        raise DomainError(
-            400, "Specify user_limits as nonnegative steps, seconds, tokens or continuations"
-        )
+        raise DomainError("fusion.order.limits_values")
     if not isinstance(quote, str) or not quote.strip() or api.user_quote_turn is None:
-        raise DomainError(400, "user_limits requires a verbatim quote from this conversation")
+        raise DomainError("fusion.order.limits_quote")
     source = api.user_quote_turn(quote)
     if not source:
-        raise DomainError(400, "user_limits quote not found in a user message in this conversation")
+        raise DomainError("fusion.order.limits_source")
     return encode(amounts), quote, source
 
 
@@ -152,16 +150,16 @@ async def plan_init(
     """Prepare a proposal and commit it only to a still-writable plan of this user turn."""
 
     if not isinstance(goal, str) or not goal.strip() or len(goal) > 32_000:
-        raise DomainError(400, "goal must be nonempty text of at most 32000 characters")
+        raise DomainError("fusion.order.goal")
     if type(preview) is not bool:
-        raise DomainError(400, "preview must be a boolean")
+        raise DomainError("fusion.order.preview")
     candidates = api.plan_candidates() if api.plan_candidates is not None else []
     if preview:
         return [0, {"candidates": candidates}]
     managed = api.plan_quality is not None
     encoded = encode(constraints)
     if len(encoded) > 32_000:
-        raise DomainError(400, "constraints are too long")
+        raise DomainError("fusion.order.constraints_size", receipt_code=400)
     limits = None
     if isinstance(constraints, Mapping) and "user_limits" in constraints:
         constraints = dict(constraints)
@@ -170,9 +168,7 @@ async def plan_init(
     if managed and (
         not isinstance(constraints, dict) or set(constraints) - {"tasks", "complexity_detail"}
     ):
-        raise DomainError(
-            400, "constraints may contain only tasks, complexity_detail and user_limits"
-        )
+        raise DomainError("fusion.order.constraints_fields")
     if plan_id is not None:
         key(plan_id, "plan_id")
         with api.store.transaction() as db:
@@ -181,7 +177,7 @@ async def plan_init(
     try:
         own = constraints.get("tasks") if isinstance(constraints, Mapping) else None
         if managed and not isinstance(own, list):
-            raise DomainError(400, "Submit explicit tasks")
+            raise DomainError("fusion.order.tasks")
         # Main plans and passes its tasks; only a goal without tasks is drafted by the planner.
         proposal = (
             {"tasks": own} if isinstance(own, list) else await api.driver.draft(goal, constraints)
@@ -216,9 +212,12 @@ async def plan_init(
             tasks, reasons = plan_graph.with_checks(tasks, reasons)
             for producer in producers:
                 if not any(t.get("target") == producer for t in tasks):
-                    raise DomainError(409, f"No contract check is available for {producer}")
+                    raise DomainError(
+                        "fusion.order.contract_check",
+                        model_message=f"No contract check is available for {producer}",
+                    )
     except ValueError as error:
-        raise DomainError(400, str(error)) from error
+        raise DomainError("fusion.order.constraints", model_message=str(error)) from error
     versions = await asyncio.to_thread(api.identity_versions)
     with api.store.transaction(write=True) as db:
         if plan_id is None:
@@ -237,7 +236,7 @@ async def plan_init(
                     (plan_id,),
                 ).fetchone()
             ):
-                raise DomainError(409, "Cannot revise a contract graph during an active delivery")
+                raise DomainError("fusion.order.active_graph")
             db.execute(
                 "UPDATE plans SET goal=?, constraints_json=? WHERE id=?",
                 (goal.strip(), encoded, plan_id),
@@ -293,7 +292,10 @@ async def plan_init(
                 if not withdrawn and prior["specification"] == facts and not rebind:
                     continue
                 if not withdrawn and prior["state"] != "planned":
-                    raise DomainError(409, f"Task {prior['id']} already has an execution binding")
+                    raise DomainError(
+                        "fusion.order.bound",
+                        model_message=f"Task {prior['id']} already has an execution binding",
+                    )
                 db.execute(
                     "UPDATE tasks SET specification=?, state='planned', estimate=NULL WHERE id=?",
                     (facts, ids[name]),
@@ -313,7 +315,10 @@ async def plan_init(
                     reseat=prior is not None,
                 )
                 if not inserted and (managed or prior is not None):
-                    raise DomainError(409, f"No independent seat for required check {name}")
+                    raise DomainError(
+                        "fusion.order.independent",
+                        model_message=f"No independent seat for required check {name}",
+                    )
                 continue
             if prior is None:
                 db.execute(
@@ -346,7 +351,10 @@ async def plan_init(
                     (prior["id"],),
                 ).fetchone()
             ):
-                raise DomainError(409, f"Task {prior['id']} is still in flight")
+                raise DomainError(
+                    "fusion.order.active_delivery",
+                    model_message=f"Task {prior['id']} is still in flight",
+                )
             if prior["state"] not in ("completed", "failed", "cancelled"):
                 db.execute(
                     """UPDATE dispatch SET phase='void'
@@ -376,6 +384,4 @@ def _amendable(plan: sqlite3.Row, user_turn: str) -> None:
         or plan["state"] not in ("planning", "active")
         or plan["held"]
     ):
-        raise DomainError(
-            409, "Plan is not writable in this user turn; reconcile or resume it first"
-        )
+        raise DomainError("fusion.order.writable")

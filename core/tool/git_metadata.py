@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.error.base import WittyError
 from core.tool.paths import is_remote_path
 
 _GIT_RUNS_PROGRAM: dict[str, frozenset[str] | None] = {
@@ -79,21 +80,13 @@ _GITLINK_MODE = _GITLINK.to_bytes(4, "big")
 """That mode as the index stores it. An index file without these four bytes anywhere records no submodule, which
 spares reading its entries one by one."""
 
-_GIT_UNREADABLE = "unreadable Git metadata"
-_GIT_REMOTE = "a network or device path in the repository's Git metadata"
-_GIT_TOO_MANY = "more Git folders than one check looks at"
 
-
-class GitMetadataUnknown(Exception):
+class GitMetadataUnknown(WittyError):
     """What the repository makes Git run cannot be established, so the command is asked about.
 
     Raised rather than returned so that no caller can read "this could not be checked" as "nothing of the
-    repository's runs"; ``reason`` is what the user is told.
+    repository's runs".
     """
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -120,11 +113,11 @@ def _metadata_path(told: str, base: Path) -> Path:
     it is as untrusted as a path the model wrote.
     """
     if is_remote_path(told):
-        raise GitMetadataUnknown(_GIT_REMOTE)
+        raise GitMetadataUnknown("tool.git.remote")
     path = Path(told)
     joined = path if path.is_absolute() else base / path
     if is_remote_path(str(joined)):
-        raise GitMetadataUnknown(_GIT_REMOTE)
+        raise GitMetadataUnknown("tool.git.remote")
     return joined
 
 
@@ -132,25 +125,25 @@ def _git_stat(path: Path) -> os.stat_result | None:
     """What one file of Git metadata is, or None when there is no such file. Not ``Path.exists`` or ``is_dir``, which
     answer False to failures of some kinds: here that would be an answer about what Git runs that nobody has."""
     if is_remote_path(str(path)):
-        raise GitMetadataUnknown(_GIT_REMOTE)
+        raise GitMetadataUnknown("tool.git.remote")
     try:
         return os.stat(path)
     except (FileNotFoundError, NotADirectoryError):
         return None
     except (OSError, ValueError):
-        raise GitMetadataUnknown(_GIT_UNREADABLE) from None
+        raise GitMetadataUnknown("tool.git.unreadable") from None
 
 
 def _git_bytes(path: Path) -> bytes | None:
     """The bytes of one file of Git metadata, or None when there is no such file."""
     if is_remote_path(str(path)):
-        raise GitMetadataUnknown(_GIT_REMOTE)
+        raise GitMetadataUnknown("tool.git.remote")
     try:
         return path.read_bytes()
     except (FileNotFoundError, NotADirectoryError):
         return None
     except (OSError, ValueError):
-        raise GitMetadataUnknown(_GIT_UNREADABLE) from None
+        raise GitMetadataUnknown("tool.git.unreadable") from None
 
 
 def _git_text(path: Path) -> str | None:
@@ -204,7 +197,7 @@ def _submodule_folders(shared: Path) -> list[Path]:
     """
     folder = shared / "modules"
     if is_remote_path(str(folder)):
-        raise GitMetadataUnknown(_GIT_REMOTE)
+        raise GitMetadataUnknown("tool.git.remote")
     try:
         with os.scandir(folder) as entries:
             return [
@@ -215,7 +208,7 @@ def _submodule_folders(shared: Path) -> list[Path]:
     except (FileNotFoundError, NotADirectoryError):
         return []
     except OSError:
-        raise GitMetadataUnknown(_GIT_UNREADABLE) from None
+        raise GitMetadataUnknown("tool.git.unreadable") from None
 
 
 def _git_config_files(own: Path, shared: Path) -> list[Path]:
@@ -244,7 +237,7 @@ def _git_folder(tree: Path, git_dir: Path) -> tuple[_GitFolder, list[tuple[str, 
 def _shared_indexes(git_dir: Path) -> list[Path]:
     """The ``sharedindex.<hash>`` files beside a split index, which hold most of its entries."""
     if is_remote_path(str(git_dir)):
-        raise GitMetadataUnknown(_GIT_REMOTE)
+        raise GitMetadataUnknown("tool.git.remote")
     try:
         with os.scandir(git_dir) as entries:
             return [
@@ -255,7 +248,7 @@ def _shared_indexes(git_dir: Path) -> list[Path]:
     except (FileNotFoundError, NotADirectoryError):
         return []
     except OSError:
-        raise GitMetadataUnknown(_GIT_UNREADABLE) from None
+        raise GitMetadataUnknown("tool.git.unreadable") from None
 
 
 def _varint(data: bytes, at: int) -> tuple[int, int]:
@@ -337,9 +330,9 @@ def _gitlinks(git_dir: Path, settings: list[tuple[str, str]]) -> list[str]:
                 )
             )
         except (ValueError, IndexError, struct.error):  # a UnicodeDecodeError is a ValueError
-            raise GitMetadataUnknown(_GIT_UNREADABLE) from None
+            raise GitMetadataUnknown("tool.git.unreadable") from None
         if len(links) > _GIT_LINKS:
-            raise GitMetadataUnknown(_GIT_TOO_MANY)
+            raise GitMetadataUnknown("tool.git.folders")
     return list(links)
 
 
@@ -524,7 +517,7 @@ def git_runs_own_programs(cwd: Path) -> str | None:
                 continue
             seen.add(key)
             if len(seen) > _GIT_FOLDERS:
-                raise GitMetadataUnknown(_GIT_TOO_MANY)
+                raise GitMetadataUnknown("tool.git.folders")
             where, settings = _git_folder(tree, git_dir)
             program = _folder_runs_programs(where, settings)
             if program is not None:
@@ -536,4 +529,4 @@ def git_runs_own_programs(cwd: Path) -> str | None:
             pending += _checked_out_submodules(where, settings)
         return None
     except GitMetadataUnknown as unknown:
-        return unknown.reason
+        return str(unknown.to_payload()["ErrorMsg"])

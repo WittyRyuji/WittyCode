@@ -318,7 +318,7 @@ def test_reading_a_transcript_that_is_gone_is_an_import_failure(home):
     path.unlink()
     with pytest.raises(ImportFailed) as failure:
         src.read(info)
-    assert "找不到" in failure.value.message
+    assert failure.value.reason == "import.claude.missing"
 
 
 def test_no_folder_means_not_available_and_nothing_found(tmp_path):

@@ -487,7 +487,7 @@ def test_deleting_a_session_removes_only_its_retained_outputs(tmp_path):
 def test_an_oversized_previous_summary_sends_no_request():
     async def go():
         script = Script(say("not sent"))
-        with pytest.raises(compact.CompactionFailed, match="previous summary"):
+        with pytest.raises(compact.CompactionFailed, match="harness.summary.previous"):
             await compact.summarise(
                 script, "demo", None, "x" * 30000, ["evidence"], 4000, window=4096
             )

@@ -637,7 +637,7 @@ class ProjectMaps:
         drive = self._open_drive()
         with file_lock(drive.map_lock_target):
             if not self.available():
-                raise DriveError("Project map access is no longer enabled.")
+                raise DriveError("fusion.drive.map")
             chosen = drive.meta("map_location")
             location = chosen or selection or "local"
             portable = location == "project"
@@ -647,7 +647,7 @@ class ProjectMaps:
                 actual = read(self.project, strict=True) if portable else None
                 updated = edit(actual or cached)
                 if not self.available():
-                    raise DriveError("Project map access is no longer enabled.")
+                    raise DriveError("fusion.drive.map")
                 if portable and actual != updated:
                     write(self.project, updated)
                 if cached != updated:

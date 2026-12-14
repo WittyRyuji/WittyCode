@@ -34,6 +34,21 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `acp.steer.unknown` | 502 | acp | `error.acp.steer.unknown` | — | Steering delivery is uncertain. The message was not sent again. |
 | `acp.summary.incomplete` | 502 | acp | `error.acp.summary.incomplete` | — | The native summary did not finish. The original model and history were retained. |
 | `acp.summary.tool_requested` | 502 | acp | `error.acp.summary.tool_requested` | — | The summary attempted to use a tool. The original model and history were retained. |
+| `api.aws.credentials` | 502 | api | `error.api.aws.credentials` | profile, status | AWS SSO returned no role credentials (HTTP {status}). Check the account and role in profile “{profile}”. |
+| `api.aws.expired` | 401 | api | `error.api.aws.expired` | profile | The AWS SSO session expired. Run aws sso login --profile {profile}. |
+| `api.aws.export` | 500 | api | `error.api.aws.export` | — | The awsCredentialExport command failed. |
+| `api.aws.fields` | 422 | api | `error.api.aws.fields` | command | {command} did not provide AccessKeyId and SecretAccessKey. |
+| `api.aws.json` | 422 | api | `error.api.aws.json` | command | {command} must print JSON containing Credentials (AccessKeyId, SecretAccessKey and SessionToken). |
+| `api.aws.login` | 401 | api | `error.api.aws.login` | profile | Sign in to AWS SSO with aws sso login --profile {profile}. |
+| `api.aws.missing` | 404 | api | `error.api.aws.missing` | profile | No profile named “{profile}” was found in ~/.aws. |
+| `api.aws.named` | 401 | api | `error.api.aws.named` | profile | No credentials were found in profile “{profile}”. Configure awsAuthRefresh, awsCredentialExport or a Bedrock API key. |
+| `api.aws.process` | 500 | api | `error.api.aws.process` | profile | The credential_process command failed for profile “{profile}”. |
+| `api.aws.rejected` | 401 | api | `error.api.aws.rejected` | profile | AWS SSO rejected this login. Run aws sso login --profile {profile}. |
+| `api.aws.role` | 400 | api | `error.api.aws.role` | profile | Profile “{profile}” uses role_arn. Configure credentials-command with aws configure export-credentials. |
+| `api.aws.session` | 404 | api | `error.api.aws.session` | name | No [sso-session {name}] was found in ~/.aws/config. |
+| `api.aws.settings` | 400 | api | `error.api.aws.settings` | profile | Profile “{profile}” needs sso_session or sso_start_url, sso_region, sso_account_id and sso_role_name. |
+| `api.aws.timeout` | 504 | api | `error.api.aws.timeout` | — | AWS did not respond in time. |
+| `api.aws.unavailable` | 503 | api | `error.api.aws.unavailable` | — | Cannot connect to AWS. |
 | `api.bedrock.access` | 403 | harness | `error.api.bedrock.access` | model, provider | Check Bedrock Model access and the region for {model} on {provider}. |
 | `api.bedrock.command` | 400 | api | `error.api.bedrock.command` | — | Configure awsCredentialExport before using exported credentials for Bedrock. |
 | `api.bedrock.empty` | 422 | api | `error.api.bedrock.empty` | command | {command} returned no output. |
@@ -116,7 +131,7 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `api.settings.sidecar` | 507 | api | `error.api.settings.sidecar` | — | Cannot save provider names. |
 | `api.settings.write` | 507 | api | `error.api.settings.write` | — | Cannot write the model configuration. Another program may be using it. |
 | `api.setup.config` | 400 | harness | `error.api.setup.config` | — | Could not prepare the API credentials or headers. Check the provider settings. |
-| `api.setup.credentials` | 401 | harness | `error.api.setup.credentials` | — | No AWS credentials are available. Check the Bedrock configuration. |
+| `api.setup.credentials` | 401 | harness | `error.api.setup.credentials` | — | No AWS credentials were found in the environment or default profile. Configure awsAuthRefresh, awsCredentialExport or a Bedrock API key. |
 | `api.setup.decrypt` | 400 | harness | `error.api.setup.decrypt` | — | Could not decrypt the saved API key. Use the original Windows account and endpoint or enter the key again. |
 | `api.setup.header` | 400 | harness | `error.api.setup.header` | — | Remove the Host, Authorization or API key header that conflicts with the saved key. |
 | `api.setup.metadata` | 400 | harness | `error.api.setup.metadata` | — | Check the number, length and characters of the Bedrock requestMetadata entries. |
@@ -143,13 +158,9 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `app.engine.devin` | 503 | app | `error.app.engine.devin` | — | Devin CLI not found. Install it and sign in under Settings → Accounts and models. |
 | `app.engine.factory` | 503 | app | `error.app.engine.factory` | — | This build does not include Factory CLI support. |
 | `app.engine.harness` | 503 | app | `error.app.engine.harness` | — | WittyCode's own agent loop is unavailable in this build. |
-| `app.expert.conflict` | 409 | app | `error.app.expert.conflict` | — | A newer expert version exists. Refresh before editing. Changes were not saved. |
 | `app.expert.enabled` | 400 | app | `error.app.expert.enabled` | — | Invalid expert activation setting. |
 | `app.expert.id` | 400 | app | `error.app.expert.id` | — | Invalid expert ID. |
-| `app.expert.missing` | 404 | app | `error.app.expert.missing` | — | Expert not found. It may have been deleted elsewhere. |
-| `app.expert.protected` | 403 | app | `error.app.expert.protected` | — | Built-in expert IDs are protected. You can edit the display name, description, role prompt and tools. |
 | `app.expert.settings` | 400 | app | `error.app.expert.settings` | — | Invalid expert settings. |
-| `app.expert.storage` | 507 | app | `error.app.expert.storage` | — | Cannot safely access the expert catalog. Changes were not saved. |
 | `app.expert.tags` | 400 | app | `error.app.expert.tags` | — | Invalid expert tags. |
 | `app.expert.version` | 400 | app | `error.app.expert.version` | — | Invalid expert version. |
 | `app.factory.settings` | 400 | app | `error.app.factory.settings` | — | Invalid Factory path or activation setting. |
@@ -267,6 +278,13 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `budget.seconds` | 409 | fusion | `error.budget.seconds` | — | Expert round reached its time budget |
 | `budget.steps` | 409 | fusion | `error.budget.steps` | — | Expert round reached its step budget |
 | `budget.tokens` | 409 | fusion | `error.budget.tokens` | — | The user-specified token limit was reached |
+| `catalog.arguments` | 422 | catalog | `error.catalog.arguments` | base, entry, locale | {locale}: arguments of {entry} differ from {base} |
+| `catalog.base` | 404 | catalog | `error.catalog.base` | base | The base catalog {base} is missing. |
+| `catalog.json` | 422 | catalog | `error.catalog.json` | line | Invalid JSON string on line {line} |
+| `catalog.key` | 422 | catalog | `error.catalog.key` | line | Invalid or duplicate key on line {line} |
+| `catalog.keys` | 422 | catalog | `error.catalog.keys` | base, locale | {locale}: keys differ from {base} |
+| `catalog.name` | 422 | catalog | `error.catalog.name` | locale | Invalid catalog name: {locale} |
+| `catalog.text` | 422 | catalog | `error.catalog.text` | line | Invalid text or placeholder on line {line} |
 | `connection.args` | 400 | connection | `error.connection.args` | — | MCP args must be an array of strings. |
 | `connection.changed` | 409 | connection | `error.connection.changed` | — | The source changed after preview. Review and confirm it again. |
 | `connection.command` | 400 | connection | `error.connection.command` | — | MCP requires a command or HTTPS service URL. |
@@ -335,6 +353,18 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `connection.source_changed` | 409 | connection | `error.connection.source_changed` | — | The connection source changed. Preview and confirm the import again. |
 | `connection.stdio` | 400 | connection | `error.connection.stdio` | — | Unsupported stdio MCP option or transport. The server was not enabled. |
 | `connection.variable` | 400 | connection | `error.connection.variable` | variable | MCP environment variable {variable} is not set. |
+| `data.busy` | 423 | data | `error.data.busy` | — | Another installer is preparing the profile layout. |
+| `data.changed` | 409 | data | `error.data.changed` | — | Original profile data changed during migration. |
+| `data.changed_before_commit` | 409 | data | `error.data.changed_before_commit` | — | Profile data changed before layout commit. |
+| `data.conflict` | 409 | data | `error.data.conflict` | — | Legacy expert overrides conflict with the expert catalog. |
+| `data.copy_conflict` | 409 | data | `error.data.copy_conflict` | — | Existing candidate profile data do not match the original. |
+| `data.folder` | 400 | data | `error.data.folder` | — | A dedicated profile directory is required. |
+| `data.invalid_layout` | 422 | data | `error.data.invalid_layout` | — | Cannot confirm the active profile data layout. |
+| `data.link` | 409 | data | `error.data.link` | — | The profile root must not resolve through a link. |
+| `data.new_link` | 409 | data | `error.data.new_link` | — | The new profile path resolves through a link. |
+| `data.override_link` | 409 | data | `error.data.override_link` | — | The expert override directory resolves through a link. |
+| `data.special` | 409 | data | `error.data.special` | — | Profile migration encountered a link or a special file. |
+| `data.verify` | 507 | data | `error.data.verify` | — | A copied profile directory failed verification. |
 | `fusion.allocation.ambiguous` | 409 | fusion | `error.fusion.allocation.ambiguous` | — | Several experts match this workstream; use a unique workstream before resuming. |
 | `fusion.allocation.assigned` | 409 | fusion | `error.fusion.allocation.assigned` | model, role | This workstream is already assigned to {model} ({role}); reuse it or ask before transferring it. |
 | `fusion.allocation.bound` | 409 | fusion | `error.fusion.allocation.bound` | — | This scope already owns a different frozen work item. |
@@ -356,12 +386,55 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `fusion.allocation.unknown` | 404 | fusion | `error.fusion.allocation.unknown` | — | Unknown frozen unit or stage. |
 | `fusion.allocation.unverified` | 409 | fusion | `error.fusion.allocation.unverified` | — | This unit waits on unverified dependencies. |
 | `fusion.allocation.workstream` | 422 | fusion | `error.fusion.allocation.workstream` | — | Provide a short, stable responsibility or deliverable name, not one expert per file. |
+| `fusion.catalog.bodies` | 507 | fusion | `error.fusion.catalog.bodies` | — | Expert catalog bodies must be a directory. |
+| `fusion.catalog.body_missing` | 422 | fusion | `error.fusion.catalog.body_missing` | — | The controlled expert body is missing. |
+| `fusion.catalog.builtin` | 422 | fusion | `error.fusion.catalog.builtin` | — | A built-in Fusion identity is missing. |
+| `fusion.catalog.capabilities_protected` | 403 | fusion | `error.fusion.catalog.capabilities_protected` | — | Built-in Fusion capabilities are protected. |
+| `fusion.catalog.changed` | 409 | fusion | `error.fusion.catalog.changed` | — | An immutable expert body already has different content. |
+| `fusion.catalog.conflict` | 409 | fusion | `error.fusion.catalog.conflict` | — | The expert version changed; refresh before saving. |
+| `fusion.catalog.create` | 507 | fusion | `error.fusion.catalog.create` | — | Cannot create the expert catalog folder. |
+| `fusion.catalog.disabled` | 409 | fusion | `error.fusion.catalog.disabled` | — | This expert is disabled; resolve a previously frozen version explicitly instead. |
+| `fusion.catalog.encoding` | 422 | fusion | `error.fusion.catalog.encoding` | — | The controlled expert body must be UTF-8. |
+| `fusion.catalog.hash` | 422 | fusion | `error.fusion.catalog.hash` | — | Cannot publish bytes under a different expert body identity. |
+| `fusion.catalog.index` | 507 | fusion | `error.fusion.catalog.index` | — | Could not initialize the expert catalog index. |
+| `fusion.catalog.inspect` | 507 | fusion | `error.fusion.catalog.inspect` | — | Cannot inspect the expert catalog root. |
+| `fusion.catalog.integrity` | 422 | fusion | `error.fusion.catalog.integrity` | — | The controlled expert body failed its integrity check. |
+| `fusion.catalog.links` | 403 | fusion | `error.fusion.catalog.links` | — | Expert catalog storage links are not allowed. |
+| `fusion.catalog.missing` | 404 | fusion | `error.fusion.catalog.missing` | — | No visible expert matches this stable id. |
+| `fusion.catalog.outside` | 403 | fusion | `error.fusion.catalog.outside` | — | The controlled expert body escapes the catalog. |
+| `fusion.catalog.path_invalid` | 422 | fusion | `error.fusion.catalog.path_invalid` | — | The controlled expert body path is invalid. |
+| `fusion.catalog.protected` | 403 | fusion | `error.fusion.catalog.protected` | — | Built-in Fusion identities are protected. |
+| `fusion.catalog.read` | 507 | fusion | `error.fusion.catalog.read` | — | Cannot read the controlled expert body. |
+| `fusion.catalog.root` | 507 | fusion | `error.fusion.catalog.root` | — | Expert catalog root must be a directory. |
+| `fusion.catalog.schema` | 422 | fusion | `error.fusion.catalog.schema` | — | Unsupported expert catalog schema version. |
+| `fusion.catalog.tombstone` | 409 | fusion | `error.fusion.catalog.tombstone` | — | This version is a deletion tombstone, not a runnable expert. |
+| `fusion.catalog.too_large` | 413 | fusion | `error.fusion.catalog.too_large` | — | The controlled expert body is too large. |
+| `fusion.catalog.version` | 404 | fusion | `error.fusion.catalog.version` | — | No such expert version. |
+| `fusion.debate.empty` | 502 | fusion | `error.fusion.debate.empty` | — | L2 returned an empty challenge. |
+| `fusion.debate.failed` | 502 | fusion | `error.fusion.debate.failed` | — | The debate seat failed. |
+| `fusion.debate.fields` | 502 | fusion | `error.fusion.debate.fields` | — | L1 must return only hypothesis and open_issue. |
+| `fusion.debate.json` | 502 | fusion | `error.fusion.debate.json` | — | L1 returned no JSON decision. |
+| `fusion.debate.object` | 502 | fusion | `error.fusion.debate.object` | — | L1 returned a non-object decision. |
+| `fusion.debate.reply` | 502 | fusion | `error.fusion.debate.reply` | — | The debate seat did not produce a usable reply. |
+| `fusion.debate.size` | 413 | fusion | `error.fusion.debate.size` | — | The debate seat exceeded the reply limit. |
+| `fusion.debate.stopped` | 499 | fusion | `error.fusion.debate.stopped` | — | The debate was stopped. |
+| `fusion.debate.values` | 502 | fusion | `error.fusion.debate.values` | — | L1 decision fields must be strings. |
 | `fusion.detail.inference` | 502 | fusion | `error.fusion.detail.inference` | — | Evidence request failed |
 | `fusion.detail.protocol` | 502 | fusion | `error.fusion.detail.protocol` | — | Evidence response did not match the requested protocol |
 | `fusion.discussion.inactive` | 409 | fusion | `error.fusion.discussion.inactive` | — | A debate only runs in Fusion mode. |
 | `fusion.discussion.main` | 409 | fusion | `error.fusion.discussion.main` | — | The configured L1 is unavailable for discussion. |
 | `fusion.discussion.topic` | 422 | fusion | `error.fusion.discussion.topic` | — | A debate needs a topic. |
 | `fusion.discussion.workers` | 409 | fusion | `error.fusion.discussion.workers` | — | No configured L2 is available for discussion. |
+| `fusion.drive.aliases` | 409 | fusion | `error.fusion.drive.aliases` | — | This session's storage path aliases another session. |
+| `fusion.drive.cleaned` | 404 | fusion | `error.fusion.drive.cleaned` | — | Drive page was cleaned. |
+| `fusion.drive.index` | 507 | fusion | `error.fusion.drive.index` | — | Could not initialize the Drive index. |
+| `fusion.drive.links` | 403 | fusion | `error.fusion.drive.links` | — | Drive storage links are not allowed. |
+| `fusion.drive.map` | 403 | fusion | `error.fusion.drive.map` | — | Project map access is no longer enabled. |
+| `fusion.drive.missing_or_integrity` | 422 | fusion | `error.fusion.drive.missing_or_integrity` | — | Drive page is missing or failed its integrity check. |
+| `fusion.drive.other` | 403 | fusion | `error.fusion.drive.other` | — | This Drive record belongs to another conversation. |
+| `fusion.drive.other_private` | 403 | fusion | `error.fusion.drive.other_private` | — | This Drive record belongs to another conversation and sharing is off. |
+| `fusion.drive.page_missing` | 404 | fusion | `error.fusion.drive.page_missing` | — | Unknown Drive page. |
+| `fusion.drive.record_missing` | 404 | fusion | `error.fusion.drive.record_missing` | — | Unknown Drive record. |
 | `fusion.expert.archive` | 409 | fusion | `error.fusion.expert.archive` | — | The expert archive is unavailable or its binding changed. No replacement was created. |
 | `fusion.expert.changed` | 409 | fusion | `error.fusion.expert.changed` | — | The original expert changed while reading its archive. |
 | `fusion.expert.model_unavailable` | 409 | fusion | `error.fusion.expert.model_unavailable` | — | The requested expert model is unavailable; no fallback was selected. |
@@ -389,7 +462,115 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `fusion.native.unavailable` | 503 | fusion | `error.fusion.native.unavailable` | — | The native seat is unavailable. No substitute model was selected. |
 | `fusion.observer.repeat` | 409 | fusion | `error.fusion.observer.repeat` | — | Expert paused after repeated identical calls |
 | `fusion.observer.stuck` | 409 | fusion | `error.fusion.observer.stuck` | — | Expert paused because progress has stalled |
+| `fusion.order.acknowledgement` | 409 | fusion | `error.fusion.order.acknowledgement` | — | The acknowledgement does not match the reserved native binding |
+| `fusion.order.active_delivery` | 409 | fusion | `error.fusion.order.active_delivery` | — | A task is still in flight. |
+| `fusion.order.active_graph` | 409 | fusion | `error.fusion.order.active_graph` | — | Cannot revise a contract graph during an active delivery |
+| `fusion.order.adapter` | 409 | fusion | `error.fusion.order.adapter` | — | The adapter could not confirm the existing expert and session |
+| `fusion.order.allowance` | 409 | fusion | `error.fusion.order.allowance` | — | Task exceeds the current authorization or execution allowance |
+| `fusion.order.approach` | 409 | fusion | `error.fusion.order.approach` | — | Use resume(1, task_id, approach=...) to change the expert's approach |
+| `fusion.order.artifact` | 409 | fusion | `error.fusion.order.artifact` | — | A contract artifact is missing or changed. |
+| `fusion.order.assembling` | 409 | fusion | `error.fusion.order.assembling` | — | The work-order binding changed while assembling its packet |
+| `fusion.order.auto_check` | 403 | fusion | `error.fusion.order.auto_check` | — | WittyCode starts this check itself, on another model, once the task it checks completes; wait for its work-order notification |
+| `fusion.order.batch_changed` | 409 | fusion | `error.fusion.order.batch_changed` | — | The enqueue batch no longer owns this task |
+| `fusion.order.batch_mismatch` | 409 | fusion | `error.fusion.order.batch_mismatch` | — | This task is not running in the supplied execution batch |
+| `fusion.order.binding` | 409 | fusion | `error.fusion.order.binding` | — | The existing expert binding could not be verified |
+| `fusion.order.bound` | 409 | fusion | `error.fusion.order.bound` | — | This task already has an execution binding. |
+| `fusion.order.budget_held` | 409 | fusion | `error.fusion.order.budget_held` | — | Reconcile this plan before changing its task budget |
+| `fusion.order.busy` | 409 | fusion | `error.fusion.order.busy` | — | The native session still owns a different delivery |
+| `fusion.order.check_pending` | 409 | fusion | `error.fusion.order.check_pending` | — | A required contract check has not passed. |
+| `fusion.order.checkpoint` | 409 | fusion | `error.fusion.order.checkpoint` | — | The paused task checkpoint is not valid for dispatch |
+| `fusion.order.checkpoint_missing` | 409 | fusion | `error.fusion.order.checkpoint_missing` | — | The original work-order checkpoint is unavailable |
+| `fusion.order.closed` | 409 | fusion | `error.fusion.order.closed` | — | The work-order driver has been closed |
+| `fusion.order.complexity` | 400 | fusion | `error.fusion.order.complexity` | — | Task complexity details are invalid. |
+| `fusion.order.constraints` | 400 | fusion | `error.fusion.order.constraints` | — | The plan constraints are invalid. |
+| `fusion.order.constraints_fields` | 400 | fusion | `error.fusion.order.constraints_fields` | — | constraints may contain only tasks, complexity_detail and user_limits |
+| `fusion.order.constraints_size` | 413 | fusion | `error.fusion.order.constraints_size` | — | constraints are too long |
+| `fusion.order.context` | 413 | fusion | `error.fusion.order.context` | — | The work-order packet exceeds its initial context limit |
+| `fusion.order.contract_changed` | 409 | fusion | `error.fusion.order.contract_changed` | — | An existing contract changed. Obtain new evidence. |
+| `fusion.order.contract_check` | 409 | fusion | `error.fusion.order.contract_check` | — | No check is available for a contract producer. |
+| `fusion.order.contract_read` | 409 | fusion | `error.fusion.order.contract_read` | — | An existing contract file could not be verified. |
+| `fusion.order.contradiction` | 409 | fusion | `error.fusion.order.contradiction` | — | The declared absence contradicts an accepted execution |
+| `fusion.order.dependency` | 409 | fusion | `error.fusion.order.dependency` | — | A dependency is not complete. |
+| `fusion.order.enqueue_first` | 409 | fusion | `error.fusion.order.enqueue_first` | — | Join this task before sending a push |
+| `fusion.order.estimate` | 409 | fusion | `error.fusion.order.estimate` | — | A current task budget estimate is required before push |
+| `fusion.order.estimate_state` | 409 | fusion | `error.fusion.order.estimate_state` | — | The task cannot be re-estimated in its current state |
+| `fusion.order.estimator` | 500 | fusion | `error.fusion.order.estimator` | — | Budget estimator did not return finite nonnegative resource amounts |
+| `fusion.order.expert_changed` | 409 | fusion | `error.fusion.order.expert_changed` | — | An in-flight expert changed during reconciliation |
+| `fusion.order.expert_unavailable` | 409 | fusion | `error.fusion.order.expert_unavailable` | — | The prepared expert is not available to this Main session |
+| `fusion.order.finding_committed` | 409 | fusion | `error.fusion.order.finding_committed` | — | The Observer finding for this turn has already been committed. |
+| `fusion.order.generation` | 409 | fusion | `error.fusion.order.generation` | — | An inactive enqueue generation cannot acquire a new task turn |
+| `fusion.order.goal` | 400 | fusion | `error.fusion.order.goal` | — | goal must be nonempty text of at most 32000 characters |
+| `fusion.order.graph` | 409 | fusion | `error.fusion.order.graph` | — | No computed dependency graph for this plan; submit a verified plan |
+| `fusion.order.graph_stale` | 409 | fusion | `error.fusion.order.graph_stale` | — | The dependency graph is missing or stale. |
+| `fusion.order.handoff_committed` | 409 | fusion | `error.fusion.order.handoff_committed` | — | The handoff for this turn has already been committed. |
+| `fusion.order.handoff_result` | 400 | fusion | `error.fusion.order.handoff_result` | — | A budget handoff must match its paused result |
+| `fusion.order.id` | 400 | fusion | `error.fusion.order.id` | — | An identifier must contain 16 ASCII letters or digits. |
+| `fusion.order.identity` | 400 | fusion | `error.fusion.order.identity` | — | Task identity must be an enabled expert's stable id |
+| `fusion.order.immutable` | 409 | fusion | `error.fusion.order.immutable` | — | The formal result for this turn has already been committed. |
+| `fusion.order.independent` | 409 | fusion | `error.fusion.order.independent` | — | A required check has no independent seat. |
+| `fusion.order.initial` | 409 | fusion | `error.fusion.order.initial` | — | Initial estimation requires an enqueued task with no prior turns |
+| `fusion.order.invalid_batch` | 409 | fusion | `error.fusion.order.invalid_batch` | — | The enqueue batch is no longer valid or must be reconciled |
+| `fusion.order.json` | 400 | fusion | `error.fusion.order.json` | — | Expected finite JSON data |
+| `fusion.order.last_mismatch` | 409 | fusion | `error.fusion.order.last_mismatch` | — | last_run_result does not match this task's latest formal result |
+| `fusion.order.last_required` | 400 | fusion | `error.fusion.order.last_required` | — | last_run_result is required for a repeat estimate |
+| `fusion.order.ledger_io` | 507 | fusion | `error.fusion.order.ledger_io` | — | Failed to persist or read Fusion task state |
+| `fusion.order.ledger_path` | 507 | fusion | `error.fusion.order.ledger_path` | — | Fusion ledger path is not a local file |
+| `fusion.order.limits_object` | 400 | fusion | `error.fusion.order.limits_object` | — | user_limits requires an object with the user's quote |
+| `fusion.order.limits_quote` | 400 | fusion | `error.fusion.order.limits_quote` | — | user_limits requires a verbatim quote from this conversation |
+| `fusion.order.limits_source` | 400 | fusion | `error.fusion.order.limits_source` | — | user_limits quote not found in a user message in this conversation |
+| `fusion.order.limits_values` | 400 | fusion | `error.fusion.order.limits_values` | — | Specify user_limits as nonnegative steps, seconds, tokens or continuations |
 | `fusion.order.lost_run` | 502 | fusion | `error.fusion.order.lost_run` | — | Expert execution was interrupted |
+| `fusion.order.main_changed` | 409 | fusion | `error.fusion.order.main_changed` | — | The expert's Main session changed during setup |
+| `fusion.order.newrun` | 400 | fusion | `error.fusion.order.newrun` | — | is_newrun must be 0 or 1 |
+| `fusion.order.no_candidate` | 409 | fusion | `error.fusion.order.no_candidate` | — | No configured expert is eligible for this work order |
+| `fusion.order.no_handle` | 502 | fusion | `error.fusion.order.no_handle` | — | The submitted expert did not expose its execution handle |
+| `fusion.order.no_planner` | 409 | fusion | `error.fusion.order.no_planner` | — | Neither the L1 nor the L2 model can be requested directly to draft the plan |
+| `fusion.order.no_progress` | 409 | fusion | `error.fusion.order.no_progress` | — | Two handoffs without progress. Decide on a changed approach before resuming. |
+| `fusion.order.no_result` | 409 | fusion | `error.fusion.order.no_result` | — | A task ended without a formal result. |
+| `fusion.order.no_seat` | 409 | fusion | `error.fusion.order.no_seat` | — | This work order has no frozen seat; create a new plan |
+| `fusion.order.not_accepting` | 409 | fusion | `error.fusion.order.not_accepting` | — | This plan cannot accept queued work now |
+| `fusion.order.not_joined` | 409 | fusion | `error.fusion.order.not_joined` | — | Task is not joined to its plan |
+| `fusion.order.not_queued` | 409 | fusion | `error.fusion.order.not_queued` | — | Only queued tasks may be pushed |
+| `fusion.order.not_submitted` | 409 | fusion | `error.fusion.order.not_submitted` | — | The expert session did not submit the work-order prompt |
+| `fusion.order.observation` | 400 | fusion | `error.fusion.order.observation` | — | An observation needs a call, path, fingerprint and evidence reference |
+| `fusion.order.observations_committed` | 409 | fusion | `error.fusion.order.observations_committed` | — | The observations for this turn have already been committed. |
+| `fusion.order.observer` | 400 | fusion | `error.fusion.order.observer` | — | An Observer report requires its pause reason and Drive reference |
+| `fusion.order.outcome` | 400 | fusion | `error.fusion.order.outcome` | — | Formal result requires an execution outcome and concrete reason |
+| `fusion.order.overlap` | 409 | fusion | `error.fusion.order.overlap` | — | Write paths overlap with a running task. Nothing was sent. Wait for completion before queuing again. |
+| `fusion.order.paths` | 409 | fusion | `error.fusion.order.paths` | — | Work-order paths must be contained in the project |
+| `fusion.order.paths_changed` | 409 | fusion | `error.fusion.order.paths_changed` | — | The work-order paths changed during preparation |
+| `fusion.order.paused` | 409 | fusion | `error.fusion.order.paused` | — | Only a paused task with a valid checkpoint may continue |
+| `fusion.order.permission` | 409 | fusion | `error.fusion.order.permission` | — | This task does not match the current authorization. |
+| `fusion.order.plan_missing` | 404 | fusion | `error.fusion.order.plan_missing` | — | Plan not found. |
+| `fusion.order.preview` | 400 | fusion | `error.fusion.order.preview` | — | preview must be a boolean |
+| `fusion.order.queue_state` | 409 | fusion | `error.fusion.order.queue_state` | — | The current task state does not permit queuing. |
+| `fusion.order.receipt` | 502 | fusion | `error.fusion.order.receipt` | — | The expert ended without an authoritative start receipt |
+| `fusion.order.reconcile` | 409 | fusion | `error.fusion.order.reconcile` | — | This plan must be reconciled and writable before dispatch |
+| `fusion.order.reservation` | 409 | fusion | `error.fusion.order.reservation` | — | The reserved enqueue batch is no longer available |
+| `fusion.order.result_fields` | 400 | fusion | `error.fusion.order.result_fields` | — | Formal result has unsupported fields |
+| `fusion.order.result_list` | 400 | fusion | `error.fusion.order.result_list` | — | A formal result field requires a list of strings. |
+| `fusion.order.result_size` | 413 | fusion | `error.fusion.order.result_size` | — | Formal result is too large; retain large evidence by reference |
+| `fusion.order.resume_approach` | 400 | fusion | `error.fusion.order.resume_approach` | — | Describe the changed approach before continuing an Observer pause |
+| `fusion.order.resume_state` | 409 | fusion | `error.fusion.order.resume_state` | — | Resume requires a paused execution with a formal result |
+| `fusion.order.resume_type` | 400 | fusion | `error.fusion.order.resume_type` | — | typeid must be 0 for a plan or 1 for a task |
+| `fusion.order.review` | 400 | fusion | `error.fusion.order.review` | — | A check's review needs a passed or failed status and a result |
+| `fusion.order.running` | 409 | fusion | `error.fusion.order.running` | — | The requested turn is still running. Wait for its work-order notification. |
+| `fusion.order.seat_unavailable` | 409 | fusion | `error.fusion.order.seat_unavailable` | — | The frozen work-order model or reasoning level is no longer available |
+| `fusion.order.stopped` | 499 | fusion | `error.fusion.order.stopped` | — | The Main turn that requested this dispatch was stopped |
+| `fusion.order.takeover` | 409 | fusion | `error.fusion.order.takeover` | — | Only a planning or active plan can be taken over |
+| `fusion.order.takeover_required` | 409 | fusion | `error.fusion.order.takeover_required` | — | Take over the plan before joining in another user turn |
+| `fusion.order.task_missing` | 404 | fusion | `error.fusion.order.task_missing` | — | Task not found. |
+| `fusion.order.tasks` | 400 | fusion | `error.fusion.order.tasks` | — | Submit explicit tasks |
+| `fusion.order.ticket` | 409 | fusion | `error.fusion.order.ticket` | — | Dispatch ticket no longer exists |
+| `fusion.order.turn` | 400 | fusion | `error.fusion.order.turn` | — | run_turn must be a nonnegative integer |
+| `fusion.order.turn_missing` | 404 | fusion | `error.fusion.order.turn_missing` | — | Turn not found. Check the task and turn in the work-order notification. |
+| `fusion.order.uncommitted` | 409 | fusion | `error.fusion.order.uncommitted` | — | This batch has no committed execution turn |
+| `fusion.order.unconfirmed` | 409 | fusion | `error.fusion.order.unconfirmed` | — | An in-flight expert is unconfirmed; new dispatch remains paused |
+| `fusion.order.undelivered` | 409 | fusion | `error.fusion.order.undelivered` | — | A dependency has not delivered for this graph version. |
+| `fusion.order.usage` | 400 | fusion | `error.fusion.order.usage` | — | Formal result usage must have nonnegative integer amounts |
+| `fusion.order.user_limit` | 429 | fusion | `error.fusion.order.user_limit` | — | The user-specified limit is exhausted or usage cannot be confirmed. Review the limit before continuing. |
+| `fusion.order.wrapup` | 400 | fusion | `error.fusion.order.wrapup` | — | Wrapup usage must have nonnegative integer amounts |
+| `fusion.order.writable` | 409 | fusion | `error.fusion.order.writable` | — | Plan is not writable in this user turn; reconcile or resume it first |
 | `fusion.policy.effort` | 422 | fusion | `error.fusion.policy.effort` | — | The configured Fusion reasoning level is no longer supported by this model. |
 | `fusion.policy.invalid` | 422 | fusion | `error.fusion.policy.invalid` | — | The Fusion model or seat settings are invalid. |
 | `fusion.policy.light` | 422 | fusion | `error.fusion.policy.light` | — | Choose at least one valid lightweight model. |
@@ -507,6 +688,7 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `harness.archive.prepare` | 507 | harness | `error.harness.archive.prepare` | — | Could not stage the archive for summarization. Original history was kept. |
 | `harness.archive.unavailable` | 507 | harness | `error.harness.archive.unavailable` | — | The session archive is unavailable. Original history was kept. Check storage settings. |
 | `harness.archive.write_failed` | 507 | harness | `error.harness.archive.write_failed` | — | Could not write to the session archive. Compaction is paused. Check storage settings and disk space. |
+| `harness.binding.archive` | 409 | harness | `error.harness.binding.archive` | — | The saved expert context is missing or belongs to another conversation. |
 | `harness.checkpoint.changed` | 409 | harness | `error.harness.checkpoint.changed` | — | The work order checkpoint changed. Cannot resume. |
 | `harness.checkpoint.closed` | 409 | harness | `error.harness.checkpoint.closed` | — | The replacement session closed. The switch was not committed. |
 | `harness.checkpoint.unsettled` | 409 | harness | `error.harness.checkpoint.unsettled` | — | The work order checkpoint has unsettled actions. Cannot resume. |
@@ -536,11 +718,64 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `harness.stream.interrupted` | 502 | harness | `error.harness.stream.interrupted` | — | The response stream ended before completion. The request was not resent. |
 | `harness.stream.items` | 502 | harness | `error.harness.stream.items` | — | The server opened too many output items. Reception stopped. |
 | `harness.stream.length` | 502 | harness | `error.harness.stream.length` | — | Invalid Bedrock stream frame length. |
+| `harness.summary.blank` | 400 | harness | `error.harness.summary.blank` | — | There is no conversation text to summarize. |
+| `harness.summary.empty` | 502 | harness | `error.harness.summary.empty` | — | The summary came back empty. |
 | `harness.summary.failed` | 502 | harness | `error.harness.summary.failed` | — | Summarization paused. History and evidence were kept. Retry or use a larger context window. |
 | `harness.summary.handoff` | 413 | harness | `error.harness.summary.handoff` | — | The handoff summary could not fit the target window or cover history. The original model and history were kept. |
+| `harness.summary.large` | 413 | harness | `error.harness.summary.large` | — | The summary request exceeds the model context budget. Nothing was sent. |
 | `harness.summary.not_ready` | 409 | harness | `error.harness.summary.not_ready` | — | The session is not ready. The model was not switched. |
+| `harness.summary.pending` | 409 | harness | `error.harness.summary.pending` | — | There is an unfinished tool call in the conversation. |
+| `harness.summary.previous` | 413 | harness | `error.harness.summary.previous` | — | The previous summary and instructions leave no room for more evidence. Use a larger context window. |
+| `harness.summary.truncated` | 502 | harness | `error.harness.summary.truncated` | — | The summary was cut short. |
+| `harness.summary.unfinished` | 502 | harness | `error.harness.summary.unfinished` | — | The summary ended without a terminal response. |
 | `harness.thinking.effort` | 400 | harness | `error.harness.thinking.effort` | effort | The model does not support {effort} reasoning. Choose low, medium, high or max. |
 | `harness.thinking.required` | 400 | harness | `error.harness.thinking.required` | — | This model requires thinking. Choose low reasoning effort or another model. |
+| `import.claude.missing` | 404 | import | `error.import.claude.missing` | — | The Claude Code conversation file was not found. Its retention period may have expired. |
+| `import.claude.read` | 507 | import | `error.import.claude.read` | — | Could not read the Claude Code conversation file. |
+| `import.codex.compression` | 422 | import | `error.import.codex.compression` | — | Could not decompress this Codex conversation. Its data may be incomplete or use an unsupported format. |
+| `import.codex.missing` | 404 | import | `error.import.codex.missing` | — | The Codex conversation file was archived, compressed or deleted. Refresh the list. |
+| `import.codex.read` | 507 | import | `error.import.codex.read` | — | Could not read the Codex conversation file. |
+| `import.devin.database` | 404 | import | `error.import.devin.database` | — | The Devin conversation database was not found. |
+| `import.devin.locked` | 423 | import | `error.import.devin.locked` | — | The Devin conversation database is busy. Try again later or close Devin before importing. |
+| `import.devin.missing` | 404 | import | `error.import.devin.missing` | — | This conversation is no longer in Devin. It may have been deleted. |
+| `import.devin.read` | 507 | import | `error.import.devin.read` | — | Could not read the Devin conversation database. |
+| `import.devin.schema` | 422 | import | `error.import.devin.schema` | — | The Devin conversation database has an unrecognized schema. |
+| `import.factory.missing` | 404 | import | `error.import.factory.missing` | — | The Droid conversation file was not found. It may have been deleted. |
+| `import.factory.read` | 507 | import | `error.import.factory.read` | — | Could not read the Droid conversation file. |
+| `import.memory.busy` | 423 | import | `error.import.memory.busy` | — | Another process is writing to memory. Try again later. |
+| `import.memory.duplicate` | 409 | import | `error.import.memory.duplicate` | — | This matches another note in this import. |
+| `import.memory.exists` | 409 | import | `error.import.memory.exists` | — | An identical memory already exists. |
+| `import.memory.gone` | 404 | import | `error.import.memory.gone` | — | The source changed. This note was not found. |
+| `import.session.exists` | 409 | import | `error.import.session.exists` | — | This conversation has already been imported. The existing record was kept. |
+| `import.session.gone` | 404 | import | `error.import.session.gone` | — | The source changed. This conversation was not found. |
+| `import.session.project` | 422 | import | `error.import.session.project` | — | No project was found for this conversation. It would not appear in the sidebar. |
+| `import.session.save` | 507 | import | `error.import.session.save` | — | Could not save the local WittyHarness conversation archive. Try again later. |
+| `import.session.unavailable` | 503 | import | `error.import.session.unavailable` | — | WittyHarness is not included in this build. Imported conversations cannot be saved. |
+| `import.zstd.bit` | 422 | import | `error.import.zstd.bit` | — | Invalid Zstandard stream: a frame with a reserved bit set. |
+| `import.zstd.block` | 422 | import | `error.import.zstd.block` | — | Invalid Zstandard stream: a block too large. |
+| `import.zstd.dictionary` | 422 | import | `error.import.zstd.dictionary` | — | Invalid Zstandard stream: a frame that needs a dictionary. |
+| `import.zstd.end` | 422 | import | `error.import.zstd.end` | — | Invalid Zstandard stream: a bit stream without its end mark. |
+| `import.zstd.format` | 422 | import | `error.import.zstd.format` | — | Invalid Zstandard stream: not zstd data. |
+| `import.zstd.frame` | 422 | import | `error.import.zstd.frame` | — | Invalid Zstandard stream: the data ends in the middle of a frame. |
+| `import.zstd.fse` | 422 | import | `error.import.zstd.fse` | — | Invalid Zstandard stream: a damaged FSE table. |
+| `import.zstd.fse_size` | 422 | import | `error.import.zstd.fse_size` | — | Invalid Zstandard stream: an FSE table too large. |
+| `import.zstd.huffman_end` | 422 | import | `error.import.zstd.huffman_end` | — | Invalid Zstandard stream: a Huffman stream without its end mark. |
+| `import.zstd.huffman_stream` | 422 | import | `error.import.zstd.huffman_stream` | — | Invalid Zstandard stream: a damaged Huffman stream. |
+| `import.zstd.literal_size` | 422 | import | `error.import.zstd.literal_size` | — | Invalid Zstandard stream: literals past the end of the block. |
+| `import.zstd.literals` | 422 | import | `error.import.zstd.literals` | — | Invalid Zstandard stream: damaged literals. |
+| `import.zstd.match` | 422 | import | `error.import.zstd.match` | — | Invalid Zstandard stream: a match before the start of the data. |
+| `import.zstd.sequence` | 422 | import | `error.import.zstd.sequence` | — | Invalid Zstandard stream: a damaged sequence. |
+| `import.zstd.sequence_size` | 422 | import | `error.import.zstd.sequence_size` | — | Invalid Zstandard stream: a sequence past the end of the literals. |
+| `import.zstd.sequences` | 422 | import | `error.import.zstd.sequences` | — | Invalid Zstandard stream: a block without its sequences. |
+| `import.zstd.stream` | 422 | import | `error.import.zstd.stream` | — | Invalid Zstandard stream: a damaged sequence stream. |
+| `import.zstd.table` | 422 | import | `error.import.zstd.table` | — | Invalid Zstandard stream: a damaged sequence table. |
+| `import.zstd.table_missing` | 422 | import | `error.import.zstd.table_missing` | — | Invalid Zstandard stream: sequences that reuse a table there is none of. |
+| `import.zstd.tree` | 422 | import | `error.import.zstd.tree` | — | Invalid Zstandard stream: a damaged Huffman tree. |
+| `import.zstd.tree_depth` | 422 | import | `error.import.zstd.tree_depth` | — | Invalid Zstandard stream: a Huffman tree too deep. |
+| `import.zstd.tree_missing` | 422 | import | `error.import.zstd.tree_missing` | — | Invalid Zstandard stream: literals that reuse a Huffman tree there is none of. |
+| `import.zstd.tree_size` | 422 | import | `error.import.zstd.tree_size` | — | Invalid Zstandard stream: a Huffman tree past the end of the block. |
+| `import.zstd.type` | 422 | import | `error.import.zstd.type` | — | Invalid Zstandard stream: a reserved block type. |
+| `import.zstd.window` | 422 | import | `error.import.zstd.window` | — | Invalid Zstandard stream: a frame with a window too large. |
 | `input.attachments.changed` | 409 | input | `error.input.attachments.changed` | — | The selected attachments changed. Confirm them again before sending. |
 | `input.attachments.closed` | 409 | input | `error.input.attachments.closed` | — | The session closed or changed. No attachments were added. |
 | `input.attachments.harness_pdf` | 422 | input | `error.input.attachments.harness_pdf` | name | WittyHarness could not extract text from “{name}”. Send images or a text file instead. |
@@ -782,6 +1017,8 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `project.order.missing` | 409 | project | `error.project.order.missing` | — | Only projects in the list can be moved. |
 | `project.path.invalid` | 400 | project | `error.project.path.invalid` | — | Invalid project path. |
 | `project.removing` | 409 | project | `error.project.removing` | — | The project is being removed. |
+| `protection.failed` | 507 | protection | `error.protection.failed` | — | Windows could not protect or recover this credential. |
+| `protection.unavailable` | 503 | protection | `error.protection.unavailable` | — | Windows credential protection is unavailable. |
 | `rules.changed` | 409 | rules | `error.rules.changed` | — | Another program changed the file. Reload it before saving. |
 | `rules.content` | 413 | rules | `error.rules.content` | — | Rules must not exceed 32 KiB. |
 | `rules.encoding` | 422 | rules | `error.rules.encoding` | — | The rules file must be UTF-8 or UTF-16 with a BOM. The original was not converted. |
@@ -845,12 +1082,19 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `session.switch.rebound` | 409 | session | `error.session.switch.rebound` | — | The candidate identity changed. The model was not switched. |
 | `session.switch.record` | 409 | session | `error.session.switch.record` | — | The new binding did not use this switch's session record. |
 | `session.switch.start` | 503 | session | `error.session.switch.start` | — | The model switch failed. The new session did not start. |
+| `storage.over_category` | 507 | storage | `error.storage.over_category` | — | The archive exceeds this category’s storage allocation. |
+| `storage.over_global` | 507 | storage | `error.storage.over_global` | — | The archive exceeds the total storage allocation. |
+| `storage.unknown_category` | 400 | storage | `error.storage.unknown_category` | — | The storage category or write size is invalid. |
+| `storage.usage_unknown` | 507 | storage | `error.storage.usage_unknown` | — | Cannot verify storage usage. The archive was not written. |
 | `tool.arguments` | 400 | tool | `error.tool.arguments` | — | Check the tool arguments and try again. |
 | `tool.cancelled` | 499 | tool | `error.tool.cancelled` | — | Tool execution was stopped. |
 | `tool.conflict` | 409 | tool | `error.tool.conflict` | — | The file or selection has changed. Read it again before editing. |
 | `tool.denied` | 403 | tool | `error.tool.denied` | — | The tool does not have permission for this operation. |
 | `tool.failed` | 500 | tool | `error.tool.failed` | — | The tool failed to complete. |
 | `tool.format` | 400 | tool | `error.tool.format` | — | The file type or encoding does not match the operation. |
+| `tool.git.folders` | 413 | tool | `error.tool.git.folders` | — | more Git folders than one check looks at |
+| `tool.git.remote` | 403 | tool | `error.tool.git.remote` | — | a network or device path in the repository's Git metadata |
+| `tool.git.unreadable` | 507 | tool | `error.tool.git.unreadable` | — | unreadable Git metadata |
 | `tool.io` | 507 | tool | `error.tool.io` | — | The tool could not access local storage. |
 | `tool.not_found` | 404 | tool | `error.tool.not_found` | — | The requested file or folder was not found. |
 | `tool.output.integrity` | 422 | tool | `error.tool.output.integrity` | — | The retained output failed verification. |

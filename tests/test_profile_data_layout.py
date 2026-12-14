@@ -62,7 +62,7 @@ def test_migration_refuses_occupied_new_root_and_installer_preserves_edited_defa
     modern = layout(profile, modern=True)
     modern.memories.mkdir()
     (modern.memories / "conflict").write_bytes(b"independent data")
-    with pytest.raises(MigrationError, match="do not match"):
+    with pytest.raises(MigrationError, match="data.copy_conflict"):
         migrate(profile)
     assert active_paths(profile) == layout(profile, modern=False)
     assert (modern.memories / "conflict").read_bytes() == b"independent data"

@@ -15,10 +15,7 @@ from typing import Any
 from core.fusion import (
     CatalogSource,
     ExpertCatalogError,
-    ExpertConflictError,
-    ExpertStorageError,
     ExpertSummary,
-    ProtectedExpertError,
     UnknownExpertError,
     WORK_TYPES,
     WORK_TYPE_LABELS,
@@ -68,14 +65,8 @@ class ExpertPanel:
 
     @staticmethod
     def _expert_error(error: Exception) -> AppError:
-        if isinstance(error, ExpertConflictError):
-            return AppError("app.expert.conflict")
-        if isinstance(error, ProtectedExpertError):
-            return AppError("app.expert.protected")
-        if isinstance(error, UnknownExpertError):
-            return AppError("app.expert.missing")
-        if isinstance(error, ExpertStorageError):
-            return AppError("app.expert.storage")
+        if isinstance(error, ExpertCatalogError):
+            return AppError.from_error(error)
         return AppError("app.expert.settings")
 
     async def _experts_call(self, operation: Callable[[], Any]) -> dict[str, Any]:
@@ -99,7 +90,7 @@ class ExpertPanel:
         def read() -> dict[str, Any]:
             summary = self.source.open().get(stable_id)
             if summary is None:
-                raise UnknownExpertError("No visible expert matches this stable id.")
+                raise UnknownExpertError("fusion.catalog.missing")
             resolved = self.source.open().resolve_version(summary.stable_id, summary.version)
             return {
                 "expert": self._expert_json(resolved.summary),

@@ -16,6 +16,8 @@ import re
 from functools import cache
 from pathlib import Path
 
+from core.error.base import WittyError
+
 ROOT = Path(__file__).resolve().parent
 BASE = "en-US"
 KEY = re.compile(r"([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*): (.+)")
@@ -24,7 +26,7 @@ LANGUAGE = re.compile(r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*")
 _LOG = logging.getLogger(__name__)
 
 
-class CatalogError(ValueError):
+class CatalogError(WittyError, ValueError):
     """A catalog that a release must not ship."""
 
 
@@ -38,17 +40,19 @@ def read_catalog(text: str) -> dict[str, str]:
             continue
         match = KEY.fullmatch(line)
         if match is None or match[1] in result:
-            raise CatalogError(f"Invalid or duplicate key on line {number}")
+            raise CatalogError("catalog.key", params={"line": number}, detail={"line": number})
         try:
             value = json.loads(match[2])
         except ValueError as error:
-            raise CatalogError(f"Invalid JSON string on line {number}") from error
+            raise CatalogError(
+                "catalog.json", params={"line": number}, detail={"line": number}
+            ) from error
         if (
             not isinstance(value, str)
             or not value.strip()
             or any(c in ARG.sub("", value) for c in "{}")
         ):
-            raise CatalogError(f"Invalid text or placeholder on line {number}")
+            raise CatalogError("catalog.text", params={"line": number}, detail={"line": number})
         result[match[1]] = value
     return result
 
@@ -66,16 +70,18 @@ def catalogs(root: Path = ROOT) -> dict[str, dict[str, str]]:
         for path in sorted(root.glob("*.md"))
     }
     if BASE not in tables:
-        raise CatalogError(f"The base catalog {BASE} is missing")
+        raise CatalogError("catalog.base", params={"base": BASE})
     base = tables[BASE]
     for language, table in tables.items():
         if not LANGUAGE.fullmatch(language):
-            raise CatalogError(f"Invalid catalog name: {language}")
+            raise CatalogError("catalog.name", params={"locale": language})
         if table.keys() != base.keys():
-            raise CatalogError(f"{language}: keys differ from {BASE}")
+            raise CatalogError("catalog.keys", params={"locale": language, "base": BASE})
         for key, value in table.items():
             if arguments(value) != arguments(base[key]):
-                raise CatalogError(f"{language}: arguments of {key} differ from {BASE}")
+                raise CatalogError(
+                    "catalog.arguments", params={"locale": language, "entry": key, "base": BASE}
+                )
     return tables
 
 

@@ -69,7 +69,7 @@ async def reduce_context(
                 on_request=on_request,
             )
         except compact.CompactionFailed as error:
-            raise WittyHarnessError("harness.summary.failed") from error
+            raise WittyHarnessError("harness.summary.failed", sent=error.sent) from error
         finally:
             if current():
                 thinking()

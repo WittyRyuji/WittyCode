@@ -12,10 +12,13 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import re
 import json
 from pathlib import Path
 
 import pytest
+
+from desktop.localization.messages import message
 
 from core.provider.common import aws_sigv4 as aws
 from core.provider.common.aws_sigv4 import Access, AwsError, BedrockSettings, Credentials, Resolver
@@ -289,8 +292,9 @@ def test_the_region_is_the_models_then_the_environments_then_the_profiles_and_ne
     setup,
 ):
     resolver = setup.resolver()
-    with pytest.raises(AwsError, match="区域"):
+    with pytest.raises(AwsError, match="api.setup.region") as problem:
         resolver.region(BedrockSettings())
+    assert re.search("区域", problem.value.to_payload(message)["ErrorMsg"])
     setup.write(
         "config", "[default]\nregion = eu-west-1\n\n[profile work]\nregion = ap-southeast-2\n"
     )
@@ -307,8 +311,9 @@ def test_the_region_is_the_models_then_the_environments_then_the_profiles_and_ne
 
 def test_a_bedrock_api_key_in_the_environment_is_sent_as_a_bearer_token(setup):
     resolver = setup.resolver()
-    with pytest.raises(AwsError, match="AWS_BEARER_TOKEN_BEDROCK"):
+    with pytest.raises(AwsError, match="api.setup.variable") as problem:
         resolver.access(BedrockSettings(method="environment-api-key"))
+    assert re.search("AWS_BEARER_TOKEN_BEDROCK", problem.value.to_payload(message)["ErrorMsg"])
     setup.env["AWS_BEARER_TOKEN_BEDROCK"] = "bedrock-api-key-123"
     assert resolver.access(BedrockSettings(method="environment-api-key")) == Access(
         bearer="bedrock-api-key-123"
@@ -333,8 +338,9 @@ def test_without_a_method_the_bearer_token_comes_first_and_aws_credentials_follo
 
 def test_the_environment_keys_need_both_halves(setup):
     setup.env["AWS_ACCESS_KEY_ID"] = "AK"
-    with pytest.raises(AwsError, match="找不到 AWS 凭据"):
+    with pytest.raises(AwsError, match="api.setup.credentials") as problem:
         setup.resolver().access(BedrockSettings(method="aws-credentials"))
+    assert re.search("找不到 AWS 凭据", problem.value.to_payload(message)["ErrorMsg"])
 
 
 def test_a_named_profile_is_read_from_the_credentials_file_and_ignores_the_environment(setup):
@@ -365,8 +371,9 @@ def test_a_named_profile_is_read_from_the_credentials_file_and_ignores_the_envir
 
 
 def test_a_profile_that_is_not_there_is_an_error_when_the_model_names_it(setup):
-    with pytest.raises(AwsError, match="没有 profile「ghost」"):
+    with pytest.raises(AwsError, match="api.aws.missing") as problem:
         setup.resolver().access(BedrockSettings(method="aws-credentials", profile="ghost"))
+    assert re.search("没有 profile「ghost」", problem.value.to_payload(message)["ErrorMsg"])
 
 
 def test_a_profile_may_get_its_credentials_from_a_process(setup):
@@ -384,8 +391,9 @@ def test_a_profile_may_get_its_credentials_from_a_process(setup):
     assert (found.access_key, found.token) == ("PK", "PT") and setup.ran == ["fetch-keys --role x"]
     setup.outputs["fetch-keys --role x"] = "garbage"
     setup.now += 7200
-    with pytest.raises(AwsError, match="JSON"):
+    with pytest.raises(AwsError, match="api.aws.json") as problem:
         setup.resolver().access(BedrockSettings(profile="proc"))
+    assert re.search("JSON", problem.value.to_payload(message)["ErrorMsg"])
 
 
 def test_credentials_are_remembered_until_they_near_their_end(setup):
@@ -466,19 +474,25 @@ def test_an_sso_login_that_is_missing_expired_or_refused_says_to_log_in_again(se
         "config",
         "[profile corp]\nsso_session = s\nsso_account_id = 1\nsso_role_name = R\n\n[sso-session s]\nsso_region = us-east-1\nsso_start_url = https://x/start\n",
     )
-    with pytest.raises(AwsError, match="aws sso login --profile corp"):
+    with pytest.raises(AwsError, match="api.aws.login") as problem:
         setup.resolver().access(BedrockSettings(profile="corp"))
+    assert re.search("aws sso login --profile corp", problem.value.to_payload(message)["ErrorMsg"])
     setup.sso_token("s", expires="2026-11-11T10:00:00Z")
-    with pytest.raises(AwsError, match="过期.*aws sso login --profile corp"):
+    with pytest.raises(AwsError, match="api.aws.expired") as problem:
         setup.resolver().access(BedrockSettings(profile="corp"))
+    assert re.search(
+        "过期.*aws sso login --profile corp", problem.value.to_payload(message)["ErrorMsg"]
+    )
     assert setup.fetched == []
     setup.sso_token("s", expires="2026-11-11T20:00:00Z")
     setup.answer = (401, {"message": "no"})
-    with pytest.raises(AwsError, match="不认这个登录"):
+    with pytest.raises(AwsError, match="api.aws.rejected") as problem:
         setup.resolver().access(BedrockSettings(profile="corp"))
+    assert re.search("不认这个登录", problem.value.to_payload(message)["ErrorMsg"])
     setup.answer = (200, {"unexpected": True})
-    with pytest.raises(AwsError, match="没有给出角色凭据"):
+    with pytest.raises(AwsError, match="api.aws.credentials") as problem:
         setup.resolver().access(BedrockSettings(profile="corp"))
+    assert re.search("没有给出角色凭据", problem.value.to_payload(message)["ErrorMsg"])
 
 
 def test_an_incomplete_sso_profile_and_a_missing_session_section_are_named(setup):
@@ -486,18 +500,21 @@ def test_an_incomplete_sso_profile_and_a_missing_session_section_are_named(setup
         "config",
         "[profile bad]\nsso_session = nowhere\nsso_account_id = 1\nsso_role_name = R\n\n[profile half]\nsso_start_url = https://x/start\n",
     )
-    with pytest.raises(AwsError, match=r"\[sso-session nowhere\]"):
+    with pytest.raises(AwsError, match="api.aws.session") as problem:
         setup.resolver().access(BedrockSettings(profile="bad"))
-    with pytest.raises(AwsError, match="SSO 设置不完整"):
+    assert re.search(r"\[sso-session nowhere\]", problem.value.to_payload(message)["ErrorMsg"])
+    with pytest.raises(AwsError, match="api.aws.settings") as problem:
         setup.resolver().access(BedrockSettings(profile="half"))
+    assert re.search("SSO 设置不完整", problem.value.to_payload(message)["ErrorMsg"])
 
 
 def test_a_profile_that_assumes_a_role_is_said_to_be_unsupported(setup):
     setup.write(
         "config", "[profile assume]\nrole_arn = arn:aws:iam::1:role/x\nsource_profile = default\n"
     )
-    with pytest.raises(AwsError, match="role_arn.*credentials-command"):
+    with pytest.raises(AwsError, match="api.aws.role") as problem:
         setup.resolver().access(BedrockSettings(profile="assume"))
+    assert re.search("role_arn.*credentials-command", problem.value.to_payload(message)["ErrorMsg"])
 
 
 def test_the_credential_export_command_prints_credentials_and_is_remembered(setup):
@@ -516,13 +533,15 @@ def test_the_credential_export_command_prints_credentials_and_is_remembered(setu
     assert resolver.access(settings).credentials.access_key == "XK"
     resolver.access(settings)
     assert setup.ran == ["export-keys"]
-    with pytest.raises(AwsError, match="awsCredentialExport"):
+    with pytest.raises(AwsError, match="api.bedrock.command") as problem:
         setup.resolver().access(BedrockSettings(method="credentials-command"))
+    assert re.search("awsCredentialExport", problem.value.to_payload(message)["ErrorMsg"])
     setup.outputs.clear()
-    with pytest.raises(AwsError, match="命令没有成功"):
+    with pytest.raises(AwsError, match="api.aws.export") as problem:
         setup.resolver().access(
             BedrockSettings(method="credentials-command", credential_export="other")
         )
+    assert re.search("命令没有成功", problem.value.to_payload(message)["ErrorMsg"])
 
 
 def test_without_a_method_the_export_command_is_tried_after_the_chain(setup):
@@ -553,15 +572,18 @@ def test_the_login_command_runs_when_nothing_was_found_and_the_chain_is_tried_ag
     assert resolver.access(settings).credentials.access_key == "AFTER" and setup.ran == [
         "aws sso login"
     ]
-    with pytest.raises(AwsError, match="找不到 AWS 凭据"):
+    with pytest.raises(AwsError, match="api.setup.credentials") as problem:
         setup.env.clear()
         Resolver(setup.env.get, setup.run, lambda command: "", home=setup.home).access(settings)
+    assert re.search("找不到 AWS 凭据", problem.value.to_payload(message)["ErrorMsg"])
 
 
 def test_a_missing_credential_says_where_it_looked_and_what_to_do(setup):
     with pytest.raises(AwsError) as plain:
         setup.resolver().access(BedrockSettings(method="aws-credentials"))
-    assert "环境变量" in str(plain.value) and "awsAuthRefresh" in str(plain.value)
+    text = plain.value.to_payload(message)["ErrorMsg"]
+    assert "环境变量" in text and "awsAuthRefresh" in text
     setup.write("credentials", "[named]\naws_access_key_id = A\n")
-    with pytest.raises(AwsError, match="profile「named」"):
+    with pytest.raises(AwsError, match="api.aws.named") as problem:
         setup.resolver().access(BedrockSettings(method="aws-credentials", profile="named"))
+    assert re.search("profile「named」", problem.value.to_payload(message)["ErrorMsg"])

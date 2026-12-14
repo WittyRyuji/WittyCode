@@ -27,7 +27,7 @@ async def resume(api: TaskContext, typeid: int, id: str, *, approach: str = "") 
     """Dispatch only explicitly paused tasks; plan takeover is a read-and-rebind operation."""
 
     if type(typeid) is not int or typeid not in (0, 1):
-        raise DomainError(400, "typeid must be 0 for a plan or 1 for a task")
+        raise DomainError("fusion.order.resume_type")
     ident = key(id, "plan_id" if typeid == 0 else "task_id")
     if typeid == 0:
         return await _resume_plan(api, ident)
@@ -41,13 +41,11 @@ async def _resume_task(api: TaskContext, task_id: str, approach: str) -> int:
         task = task_of(db, api.owner, task_id)
         previous = latest_result(db, task_id, api.project)
         if task["state"] != "paused" or previous is None or previous["outcome"] != "paused":
-            raise DomainError(409, "Resume requires a paused execution with a formal result")
+            raise DomainError("fusion.order.resume_state")
         if not isinstance(approach, str) or (
             previous["reason"].startswith("fusion.observer.") and not approach.strip()
         ):
-            raise DomainError(
-                400, "Describe the changed approach before continuing an Observer pause"
-            )
+            raise DomainError("fusion.order.resume_approach")
         estimated = estimate_for(db, api, task, previous, refresh=True)
         verify(db, api, task, estimated, previous)
         if (
@@ -55,9 +53,7 @@ async def _resume_task(api: TaskContext, task_id: str, approach: str) -> int:
             and not approach.strip()
             and no_progress(db, task_id, api.project)
         ):
-            raise DomainError(
-                409, "Two handoffs without progress. Decide on a changed approach before resuming."
-            )
+            raise DomainError("fusion.order.no_progress")
         enqueue(db, task)
         command = Ticket(task_id, task["generation"] + 1)
     api.notices("task_queued", task["plan"], task_id)
@@ -72,7 +68,7 @@ async def _resume_plan(api: TaskContext, plan_id: str) -> int:
         if source["successor"] is not None:
             return 0
         if source["state"] not in ("planning", "active"):
-            raise DomainError(409, "Only a planning or active plan can be taken over")
+            raise DomainError("fusion.order.takeover")
         db.execute("UPDATE plans SET held=1 WHERE id=?", (plan_id,))
         # Reserving a batch does not let it cross the transport boundary. Fence reservations in
         # this same transaction so their preparing senders cannot act after an absence check.
@@ -95,9 +91,7 @@ async def _resume_plan(api: TaskContext, plan_id: str) -> int:
             "running",
             "ended",
         ):
-            raise DomainError(
-                409, "An in-flight expert is unconfirmed; new dispatch remains paused"
-            )
+            raise DomainError("fusion.order.unconfirmed")
         seen[ticket] = observed
     notices = []
     settled = []
@@ -109,25 +103,28 @@ async def _resume_plan(api: TaskContext, plan_id: str) -> int:
         for row in _in_flight(db, plan_id):
             ticket = Ticket(row["task"], row["generation"])
             if ticket not in seen:
-                raise DomainError(409, "An in-flight expert changed during reconciliation")
+                raise DomainError("fusion.order.expert_changed")
             observation = seen[ticket]
             if observation.state == "absent":
                 if row["run_turn"] is not None:
-                    raise DomainError(409, "The declared absence contradicts an accepted execution")
+                    raise DomainError("fusion.order.contradiction")
                 void_claim(db, ticket)
                 continue
             task = task_of(db, api.owner, ticket.task)
             attached = Binding(row["professor"], row["session"]) if row["professor"] else None
             binding = observation.binding or attached
             if binding is None or attached is not None and binding != attached:
-                raise DomainError(409, "The existing expert binding could not be verified")
+                raise DomainError("fusion.order.binding")
             turn, activated_now, started = commit_start(db, task, ticket, binding)
             activated |= activated_now
             if started:
                 notices.append(("turn_started", plan_id, ticket.task, turn))
             if observation.state == "ended":
                 if observation.result is None:
-                    raise DomainError(409, f"Task {ticket.task} ended without a formal result")
+                    raise DomainError(
+                        "fusion.order.no_result",
+                        model_message=f"Task {ticket.task} ended without a formal result",
+                    )
                 current = task_of(db, api.owner, ticket.task)
                 _, new = settle(db, ticket, current, observation.result, project=api.project)
                 if new:

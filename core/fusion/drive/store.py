@@ -30,6 +30,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from core.fusion.drive.filter import scrub
+
+from core.fusion.errors import WittyFusionError
 from core.fusion.drive.retention import Retention, in_use, next_q, temperature
 from core.prompt.estimate import estimate_text
 from core.harness.command_call import clip_tokens
@@ -77,7 +79,7 @@ FROM records
 """
 
 
-class DriveError(Exception):
+class DriveError(WittyFusionError):
     """A stored record or page cannot be used."""
 
 
@@ -162,7 +164,7 @@ def _reject_link(path: Path) -> None:
     except FileNotFoundError:
         return
     if _is_link(info):
-        raise DriveError("Drive storage links are not allowed.")
+        raise DriveError("fusion.drive.links")
 
 
 def _is_link(info: os.stat_result) -> bool:
@@ -221,7 +223,7 @@ class Drive:
         _reject_link(self._root)
         self._root.mkdir(parents=True, exist_ok=True)
         if project is None and self._root.resolve().name != key:
-            raise DriveError("This session's storage path aliases another session.")
+            raise DriveError("fusion.drive.aliases")
         self._initialize()
 
     @property
@@ -253,7 +255,7 @@ class Drive:
             delay = min(0.02, deadline - time.monotonic())
             if delay > 0:
                 time.sleep(delay)
-        raise DriveError("Could not initialize the Drive index.") from last_lock
+        raise DriveError("fusion.drive.index") from last_lock
 
     @contextmanager
     def _connect(self, *, timeout: float = _TIMEOUT) -> Iterator[sqlite3.Connection]:
@@ -426,7 +428,7 @@ class Drive:
 
     def _read_page_record(self, pointer: str, *, shared: bool | None) -> tuple[str, str]:
         if not isinstance(pointer, str) or not _POINTER.fullmatch(pointer):
-            raise DriveError("Unknown Drive page.")
+            raise DriveError("fusion.drive.page_missing")
         with self._connect() as db, db:
             db.execute("BEGIN")
             rows = db.execute(
@@ -438,7 +440,7 @@ class Drive:
                 known = db.execute(
                     "SELECT 1 FROM pages WHERE pointer = ? LIMIT 1", (pointer,)
                 ).fetchone()
-                raise DriveError("Drive page was cleaned." if known else "Unknown Drive page.")
+                raise DriveError("fusion.drive.cleaned" if known else "fusion.drive.page_missing")
         if shared is not None:
             rows = [
                 row
@@ -448,10 +450,7 @@ class Drive:
                 or (shared and row["kind"] in FACT_KINDS)
             ]
             if not rows:
-                raise DriveError(
-                    "This Drive record belongs to another conversation"
-                    + ("." if shared else " and sharing is off.")
-                )
+                raise DriveError("fusion.drive.other" if shared else "fusion.drive.other_private")
         warning = _WARNING if any(row["status"] == "suspect" for row in rows) else ""
         owners: dict[str, str] = {}
         for row in rows:
@@ -463,7 +462,7 @@ class Drive:
                     return warning + data.decode("utf-8"), record_id
             except (OSError, UnicodeError, DriveError):
                 continue
-        raise DriveError("Drive page is missing or failed its integrity check.")
+        raise DriveError("fusion.drive.missing_or_integrity")
 
     def owner_of(self, pointer: str) -> str | None:
         """Resolve a live page to its record, preferring this session and then the newest revision."""
@@ -485,7 +484,7 @@ class Drive:
         with self._write() as db:
             row = db.execute("SELECT q FROM records WHERE id = ?", (record_id,)).fetchone()
             if row is None:
-                raise DriveError("Unknown Drive record.")
+                raise DriveError("fusion.drive.record_missing")
             q = next_q(row["q"], score)
             db.execute("UPDATE records SET q = ? WHERE id = ?", (q, record_id))
             db.execute(

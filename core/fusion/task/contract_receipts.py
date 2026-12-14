@@ -25,9 +25,7 @@ def current_graph(db, api, task, *, continuing=False):
     graph = graph_of(db, task)
     if graph is None:
         if api.plan_quality is not None and not continuing:
-            raise DomainError(
-                409, "No computed dependency graph for this plan; submit a verified plan"
-            )
+            raise DomainError("fusion.order.graph")
         return None
     spec = json.loads(task["specification"])
     supplemental = (
@@ -40,7 +38,10 @@ def current_graph(db, api, task, *, continuing=False):
     if graph.get("state") != "frozen" or (
         not supplemental and graph["deps"].get(task["id"]) != spec["deps"]
     ):
-        raise DomainError(409, f"Dependency graph missing or stale for task {task['id']}")
+        raise DomainError(
+            "fusion.order.graph_stale",
+            model_message=f"Dependency graph missing or stale for task {task['id']}",
+        )
     return graph
 
 
@@ -105,7 +106,10 @@ def verify_inputs(db, api, task, graph):
     version, task_id = graph["version"], task["id"]
     for path, stamp in graph["existing"].get(task_id, {}).items():
         if fingerprint(api.project, path) != stamp:
-            raise DomainError(409, f"Existing contract changed: {path}; obtain new evidence")
+            raise DomainError(
+                "fusion.order.contract_changed",
+                model_message=f"Existing contract changed: {path}; obtain new evidence",
+            )
     spec = json.loads(task["specification"])
     if spec.get("check"):
         return  # A check must be able to report a missing delivery, but cannot certify it.
@@ -115,7 +119,10 @@ def verify_inputs(db, api, task, graph):
         parent = edge["from"]
         stamps, result = _record(db, parent, version)
         if result.get("outcome") != "completed":
-            raise DomainError(409, f"Dependency {parent} has no delivery for this graph version")
+            raise DomainError(
+                "fusion.order.undelivered",
+                model_message=f"Dependency {parent} has no delivery for this graph version",
+            )
         outputs = json.loads(
             db.execute("SELECT specification FROM tasks WHERE id=?", (parent,)).fetchone()[0]
         )["outputs"]
@@ -125,7 +132,8 @@ def verify_inputs(db, api, task, graph):
             stamp = stamps.get(path)
             if not stamp or fingerprint(api.project, path) != stamp:
                 raise DomainError(
-                    409, f"Missing or changed contract artifact: {path} ({item['contract']})"
+                    "fusion.order.artifact",
+                    model_message=f"Missing or changed contract artifact: {path} ({item['contract']})",
                 )
             for candidate in graph["deps"][task_id]:
                 check = json.loads(
@@ -141,6 +149,6 @@ def verify_inputs(db, api, task, graph):
                     or judged.get("review", {}).get("status") != "passed"
                 ):
                     raise DomainError(
-                        409,
-                        f"Contract check {candidate} has not passed for {path} ({item['contract']})",
+                        "fusion.order.check_pending",
+                        model_message=f"Contract check {candidate} has not passed for {path} ({item['contract']})",
                     )

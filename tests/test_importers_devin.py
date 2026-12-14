@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from core.importer import ImportFailed, sources
-from core.importer.devin import LOCKED, DevinSource
+from core.importer.devin import DevinSource
 from tests.importer_support import DevinDb, chain, devin_call, devin_chat, write
 
 
@@ -241,10 +241,10 @@ def test_a_locked_database_gives_no_sessions_and_says_why(places):
         src = DevinSource(devin)
         src.wait = 0.05
         assert src.sessions() == []
-        assert src.report.problems == [LOCKED]
+        assert [error.reason for error in src.report.problems] == ["import.devin.locked"]
         with pytest.raises(ImportFailed) as failure:
             src.read(_info("s-main", devin))
-        assert failure.value.message == LOCKED
+        assert failure.value.reason == "import.devin.locked" and failure.value.code == 423
     finally:
         writer.execute("rollback")
         writer.close()
@@ -285,7 +285,7 @@ def test_a_session_deleted_since_the_list_cannot_be_read(places):
     build_db(devin)
     with pytest.raises(ImportFailed) as failure:
         DevinSource(devin).read(_info("s-gone", devin))
-    assert "没有这个会话" in failure.value.message
+    assert failure.value.reason == "import.devin.missing"
 
 
 def test_no_folder_means_not_available(tmp_path):

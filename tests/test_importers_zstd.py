@@ -166,7 +166,7 @@ def test_a_huffman_stream_off_by_a_bit_is_damaged_not_wrong():
     framed[224] ^= (
         0x80  # (inside the first Huffman literals stream: now its bits no longer add up exactly)
     )
-    with pytest.raises(zstd.ZstdError, match="damaged Huffman stream"):
+    with pytest.raises(zstd.ZstdError, match="import.zstd.huffman_stream"):
         decode(bytes(framed))
 
 

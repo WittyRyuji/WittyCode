@@ -429,19 +429,15 @@ class CodexSource:
         self.report = Report()
         path = Path(info.path)
         if not path.is_file():
-            raise ImportFailed(
-                "找不到这个 Codex 会话的文件了（可能已被归档、压缩或删除，请刷新列表）。"
-            )
+            raise ImportFailed("import.codex.missing")
         reading = _Reading(self.report)
         try:
             for record in records(lines(path), self.report):
                 reading.feed(record)
         except zstd.ZstdError:
-            raise ImportFailed(
-                "这个 Codex 会话的文件是压缩过的，但解压失败了（文件不完整，或用了不支持的压缩方式）。"
-            ) from None
+            raise ImportFailed("import.codex.compression") from None
         except OSError as error:
-            raise ImportFailed(f"读不了这个 Codex 会话的文件：{error.strerror or error}") from None
+            raise ImportFailed("import.codex.read", detail={"errno": error.errno}) from None
         return reading.builder.messages
 
 

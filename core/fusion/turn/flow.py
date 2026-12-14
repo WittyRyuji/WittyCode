@@ -117,7 +117,7 @@ class TurnFlow:
                     if row["user_turn"] != self.api.user_turn:
                         return ""
             except DomainError as error:
-                return str(error)
+                return error.model_message
             return "Only an earlier frozen plan may be taken over."
         if name == "plan_init" or not (dispatch or editing or plan_only):
             return ""
@@ -128,7 +128,7 @@ class TurnFlow:
                         "Call plan_init to bind a plan to this turn before editing or dispatching."
                     )
         except DomainError as error:
-            return str(error)
+            return error.model_message
         if plan_only:
             return ""
         if dispatch:

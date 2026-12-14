@@ -199,7 +199,7 @@ async def prepare_order(
     parent = runtime.parent
     placement = task.get("placement")
     if not placement:
-        raise StartRefused(409, "This work order has no frozen seat; create a new plan")
+        raise StartRefused("fusion.order.no_seat", sent="no")
     seat, model, effort = placement["seat"], placement["model"], placement["effort"]
     role = SEAT_ROLES.get(seat, "")
     try:
@@ -208,9 +208,7 @@ async def prepare_order(
             or parent.manager.model_info(native_model(model)) is None
             or runtime.experts.reasoning_for(model, role) != effort
         ):
-            raise StartRefused(
-                409, "The frozen work-order model or reasoning level is no longer available"
-            )
+            raise StartRefused("fusion.order.seat_unavailable", sent="no")
         stable_id = task.get("identity", default_identity(task))
         expert = runtime.registry.assign_workstream(
             task["task_id"],
@@ -223,11 +221,18 @@ async def prepare_order(
             reuse=True,
         )
     except WittyFusionError as error:
-        raise StartRefused(409, str(error.to_payload()["ErrorMsg"]), reason=error.reason) from error
+        raise StartRefused(
+            error.reason,
+            params=error.params,
+            detail=error.detail,
+            backend=error.backend,
+            sent="no",
+            receipt_code=409,
+        ) from error
     resume_check = None
     if previous is not None:
         if not order_checkpoint.valid(runtime, previous):
-            raise StartRefused(409, "The original work-order checkpoint is unavailable")
+            raise StartRefused("fusion.order.checkpoint_missing", sent="no")
         checkpoint = previous["checkpoint"]
         resume_check = lambda saved: order_checkpoint.matches(parent, expert, saved, checkpoint)
     goal = str(task.get("goal", ""))

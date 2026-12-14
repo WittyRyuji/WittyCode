@@ -22,11 +22,14 @@ def enqueue(db: sqlite3.Connection, task: sqlite3.Row) -> bool:
     """Queue once per generation and join the plan inside the same transaction."""
 
     if task["held"] or task["plan_state"] not in ("planning", "active"):
-        raise DomainError(409, "This plan cannot accept queued work now")
+        raise DomainError("fusion.order.not_accepting")
     if task["state"] == "queued":
         return False
     if task["state"] not in ("planned", "paused"):
-        raise DomainError(409, f"Task {task['id']} is {task['state']} and cannot be enqueued")
+        raise DomainError(
+            "fusion.order.queue_state",
+            model_message=f"Task {task['id']} is {task['state']} and cannot be enqueued",
+        )
     generation = task["generation"] + 1
     db.execute("UPDATE tasks SET state='queued', generation=? WHERE id=?", (generation, task["id"]))
     db.execute(
@@ -44,13 +47,9 @@ def task_join(api: TaskContext, task_id: str, *, internal: bool = False) -> int:
     with api.store.transaction(write=True) as db:
         task = task_of(db, api.owner, task_id)
         if task["user_turn"] != api.user_turn:
-            raise DomainError(409, "Take over the plan before joining in another user turn")
+            raise DomainError("fusion.order.takeover_required")
         if not internal and json.loads(task["specification"]).get("check"):
-            raise DomainError(
-                403,
-                "WittyCode starts this check itself, on another model, once the task it checks "
-                "completes; wait for its work-order notification",
-            )
+            raise DomainError("fusion.order.auto_check")
         if task["state"] == "paused":
             from core.fusion.task.task_budget import no_progress
             from core.fusion.task.task_get_result import latest_result
@@ -60,9 +59,7 @@ def task_join(api: TaskContext, task_id: str, *, internal: bool = False) -> int:
                 previous["reason"].startswith("fusion.observer.")
                 or (previous.get("handoff") and no_progress(db, task_id, api.project))
             ):
-                raise DomainError(
-                    409, "Use resume(1, task_id, approach=...) to change the expert's approach"
-                )
+                raise DomainError("fusion.order.approach")
         from core.fusion.task.contract_receipts import current_graph
 
         current_graph(db, api, task)

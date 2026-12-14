@@ -14,8 +14,10 @@ import ctypes
 import sys
 from ctypes import wintypes
 
+from core.error.base import WittyError
 
-class ProtectionError(Exception):
+
+class ProtectionError(WittyError):
     pass
 
 
@@ -25,7 +27,7 @@ class _Blob(ctypes.Structure):
 
 def crypt(data: bytes, *, decrypt: bool = False, entropy: bytes | None = None) -> bytes:
     if sys.platform != "win32":
-        raise ProtectionError("Windows DPAPI is unavailable.")
+        raise ProtectionError("protection.unavailable")
     source_buffer = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
     source, result = _Blob(len(data), source_buffer), _Blob()
     context = None
@@ -50,10 +52,10 @@ def crypt(data: bytes, *, decrypt: bool = False, entropy: bytes | None = None) -
         kernel32.LocalFree.restype = ctypes.c_void_p
         # CRYPTPROTECT_UI_FORBIDDEN only: no prompt, and no machine-wide protection.
         if not operation(ctypes.byref(source), None, context, None, None, 1, ctypes.byref(result)):
-            raise ProtectionError("Windows DPAPI could not protect or recover the credential.")
+            raise ProtectionError("protection.failed")
         return ctypes.string_at(result.data, result.size)
     except OSError:
-        raise ProtectionError("Windows DPAPI is unavailable.") from None
+        raise ProtectionError("protection.unavailable") from None
     finally:
         ctypes.memset(source_buffer, 0, len(data))
         if result.data:

@@ -415,7 +415,6 @@ def _commit(main, receipt: dict) -> Outcome:
 
 async def _route_topic(main, discussion: bool, intent: str, topic: str, reason: str) -> Outcome:
     from core.fusion.discussion import debate_bridge
-    from core.fusion.discussion.debate import DebateError
 
     if main.active_team is None:
         return Outcome("Fusion mode is not active.", True)
@@ -424,8 +423,6 @@ async def _route_topic(main, discussion: bool, intent: str, topic: str, reason: 
             result = await debate_bridge.discuss(main, topic)
         except WittyFusionError as error:
             text = f"Preliminary discussion did not complete: {error.to_payload()['ErrorMsg']}"
-        except DebateError as error:
-            text = f"Preliminary discussion did not complete: {error}"
         else:
             text = debate_bridge.result_text(result)
     else:

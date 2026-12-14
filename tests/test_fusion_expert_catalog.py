@@ -87,7 +87,7 @@ def test_builtin_identities_are_visible_legacy_resolvable_and_protected(tmp_path
     ):
         with pytest.raises(ProtectedExpertError, match="protected"):
             operation()
-    with pytest.raises(UnknownExpertError, match="No such expert version"):
+    with pytest.raises(UnknownExpertError, match="fusion.catalog.version"):
         catalog.resolve_version("Coder", 1)
 
 
@@ -439,7 +439,7 @@ def test_immutable_body_tampering_and_controlled_path_tampering_are_rejected(tmp
     with sqlite3.connect(tmp_path / "second" / "experts.sqlite") as db:
         db.execute("UPDATE experts SET md_path = '../outside.md' WHERE id = 'path-check'")
         db.execute("UPDATE versions SET md_path = '../outside.md' WHERE id = 'path-check'")
-    with pytest.raises(ExpertStorageError, match="path is invalid"):
+    with pytest.raises(ExpertStorageError, match="fusion.catalog.path_invalid"):
         catalog2.resolve("path-check")
     assert summary2.md_path.startswith("bodies/")
 
@@ -461,7 +461,7 @@ def test_body_directory_symlink_escape_is_rejected(tmp_path):
             pytest.skip(
                 f"this Windows account cannot create a directory link: {error}; {linked.stderr.strip()}"
             )
-    with pytest.raises(ExpertStorageError, match="links are not allowed"):
+    with pytest.raises(ExpertStorageError, match="fusion.catalog.links"):
         catalog.resolve("linked")
 
 

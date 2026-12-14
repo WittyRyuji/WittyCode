@@ -24,6 +24,8 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.fusion.errors import WittyFusionError
+
 __all__ = [
     "DEBATE_SEATS",
     "L1_INSTRUCTIONS",
@@ -80,7 +82,7 @@ def debate_band(slider: int) -> tuple[int, int]:
     return (3, 5)
 
 
-class DebateError(Exception):
+class DebateError(WittyFusionError):
     """A seat reply broke the debate protocol (e.g. L1 returned no JSON decision)."""
 
 
@@ -125,18 +127,18 @@ def _decision(text: str) -> tuple[str, str]:
     except ValueError:
         start, end = raw.find("{"), raw.rfind("}")
         if not 0 <= start < end:
-            raise DebateError("L1 returned no JSON decision.") from None
+            raise DebateError("fusion.debate.json", sent="yes") from None
         try:
             data = json.loads(raw[start : end + 1])
         except ValueError:
-            raise DebateError("L1 returned no JSON decision.") from None
+            raise DebateError("fusion.debate.json", sent="yes") from None
     if not isinstance(data, dict):
-        raise DebateError("L1 returned a non-object decision.")
+        raise DebateError("fusion.debate.object", sent="yes")
     if data.keys() != {"hypothesis", "open_issue"}:
-        raise DebateError("L1 must return only hypothesis and open_issue.")
+        raise DebateError("fusion.debate.fields", sent="yes")
     hypothesis, issue = data["hypothesis"], data["open_issue"]
     if not isinstance(hypothesis, str) or not isinstance(issue, str):
-        raise DebateError("L1 decision fields must be strings.")
+        raise DebateError("fusion.debate.values", sent="yes")
     return hypothesis.strip(), issue.strip()
 
 
@@ -187,7 +189,7 @@ async def run_debate(
             on_round(round_no)
         challenge = await response(SEAT_L2, L2_INSTRUCTIONS, _round_input(topic, result.transcript))
         if not isinstance(challenge, str) or not challenge.strip():
-            raise DebateError("L2 returned an empty challenge.")
+            raise DebateError("fusion.debate.empty", sent="yes")
         hypothesis, issue = _decision(
             await response(
                 SEAT_L1, L1_INSTRUCTIONS, _round_input(topic, result.transcript, challenge.strip())

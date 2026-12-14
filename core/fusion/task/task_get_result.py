@@ -190,7 +190,7 @@ def task_get_result(api: TaskContext, task_id: str, run_turn: int) -> list[Any]:
 
     key(task_id, "task_id")
     if type(run_turn) is not int or not 0 <= run_turn < 2**53:
-        raise DomainError(400, "run_turn must be a nonnegative integer")
+        raise DomainError("fusion.order.turn")
     with api.store.transaction() as db:
         task = task_of(db, api.owner, task_id)
         row = db.execute(
@@ -203,11 +203,12 @@ def task_get_result(api: TaskContext, task_id: str, run_turn: int) -> list[Any]:
         ).fetchone()
         if started:
             raise DomainError(
-                409, f"Turn {run_turn} is still running; wait for its work-order notification"
+                "fusion.order.running",
+                model_message=f"Turn {run_turn} is still running; wait for its work-order notification",
             )
     raise DomainError(
-        404,
-        f"Turn {run_turn} not found for task {task_id}; read a result only for the task_id and "
+        "fusion.order.turn_missing",
+        model_message=f"Turn {run_turn} not found for task {task_id}; read a result only for the task_id and "
         "run_turn that a work-order notification names",
     )
 
@@ -224,7 +225,7 @@ def settle(
 
     record = dispatch_of(db, ticket)
     if record is None or record["run_turn"] is None:
-        raise DomainError(409, "This batch has no committed execution turn")
+        raise DomainError("fusion.order.uncommitted")
     run_turn = record["run_turn"]
     data = dict(facts)
     handoff = data.pop("handoff", None)
@@ -243,14 +244,14 @@ def settle(
         "watch_report",
         "observations",
     }:
-        raise DomainError(400, "Formal result has unsupported fields")
+        raise DomainError("fusion.order.result_fields")
     judged = data.get("review")
     if judged is not None and (
         not isinstance(judged, dict)
         or judged.get("status") not in ("passed", "failed")
         or not isinstance(judged.get("result"), str)
     ):
-        raise DomainError(400, "A check's review needs a passed or failed status and a result")
+        raise DomainError("fusion.order.review")
     outcome, reason, usage = (data.get(k) for k in ("outcome", "reason", "usage"))
     if (
         not isinstance(outcome, str)
@@ -258,11 +259,11 @@ def settle(
         or not isinstance(reason, str)
         or not reason.strip()
     ):
-        raise DomainError(400, "Formal result requires an execution outcome and concrete reason")
+        raise DomainError("fusion.order.outcome")
     if not isinstance(usage, dict) or any(
         not isinstance(k, str) or type(v) is not int or v < 0 for k, v in usage.items()
     ):
-        raise DomainError(400, "Formal result usage must have nonnegative integer amounts")
+        raise DomainError("fusion.order.usage")
     for field in (
         "completed",
         "remaining",
@@ -271,7 +272,10 @@ def settle(
         if not isinstance(data.get(field), list) or not all(
             isinstance(v, str) for v in data[field]
         ):
-            raise DomainError(400, f"Formal result requires a string list for {field}")
+            raise DomainError(
+                "fusion.order.result_list",
+                model_message=f"Formal result requires a string list for {field}",
+            )
     if handoff is not None and (
         outcome != "paused"
         or not isinstance(handoff, dict)
@@ -281,11 +285,11 @@ def settle(
         or sorted(handoff.get("completed", [])) != sorted(data["completed"])
         or type(handoff.get("confirmed")) is not bool
     ):
-        raise DomainError(400, "A budget handoff must match its paused result")
+        raise DomainError("fusion.order.handoff_result")
     if wrapup is not None and (
         not isinstance(wrapup, dict) or not all(type(n) is int and n >= 0 for n in wrapup.values())
     ):
-        raise DomainError(400, "Wrapup usage must have nonnegative integer amounts")
+        raise DomainError("fusion.order.wrapup")
     if wrapup is not None:
         wrapup = _wrapup_usage(wrapup)
     if "watch_report" in data and (
@@ -294,7 +298,7 @@ def settle(
         or not isinstance(data["watch_report"], str)
         or not data["watch_report"]
     ):
-        raise DomainError(400, "An Observer report requires its pause reason and Drive reference")
+        raise DomainError("fusion.order.observer")
     observations = data.pop("observations", [])
     if observations:
         if not isinstance(observations, list) or not all(
@@ -306,14 +310,12 @@ def settle(
             and (row.get("before") is None or isinstance(row["before"], str))
             for row in observations
         ):
-            raise DomainError(
-                400, "An observation needs a call, path, fingerprint and evidence reference"
-            )
+            raise DomainError("fusion.order.observation")
         observations = sorted(observations, key=lambda row: (row["call"], row["path"]))
     document = {"task_id": task["id"], "run_turn": run_turn, **data}
     if len(encode(document)) > 32_000:
         if handoff is None:
-            raise DomainError(400, "Formal result is too large; retain large evidence by reference")
+            raise DomainError("fusion.order.result_size", receipt_code=400)
         # The full lists are in the same transaction's handoff. Keep a readable legacy receipt.
         document["remaining"] = [
             f"Verify the handoff for {ticket.task} turn {run_turn} before continuing."
@@ -337,26 +339,37 @@ def settle(
             int(usage.get("tokens_known") == 1),
             usage.get("approval_seconds", 0),
         ):
-            raise DomainError(409, f"Formal result for turn {run_turn} has already been committed")
+            raise DomainError(
+                "fusion.order.immutable",
+                model_message=f"Formal result for turn {run_turn} has already been committed",
+            )
         saved = _result_view(db, task, run_turn, project, previous)
         if saved.get("handoff") != handoff or saved.get("wrapup") != wrapup:
-            raise DomainError(409, f"Handoff for turn {run_turn} has already been committed")
+            raise DomainError(
+                "fusion.order.handoff_committed",
+                model_message=f"Handoff for turn {run_turn} has already been committed",
+            )
         if saved.get("observations", []) != observations:
-            raise DomainError(409, f"Observations for turn {run_turn} have already been committed")
+            raise DomainError(
+                "fusion.order.observations_committed",
+                model_message=f"Observations for turn {run_turn} have already been committed",
+            )
         if saved.get("watch_report") != data.get("watch_report"):
             raise DomainError(
-                409, f"Observer finding for turn {run_turn} has already been committed"
+                "fusion.order.finding_committed",
+                model_message=f"Observer finding for turn {run_turn} has already been committed",
             )
         if project is not None:
             recorded = {(project / path).resolve() for path in saved.get("out_of_scope", [])}
             reported = {(project / path).resolve() for path in data.get("out_of_scope", [])}
             if recorded != reported:
                 raise DomainError(
-                    409, f"Formal result for turn {run_turn} has already been committed"
+                    "fusion.order.immutable",
+                    model_message=f"Formal result for turn {run_turn} has already been committed",
                 )
         return run_turn, False
     if task["generation"] != ticket.generation or task["state"] != "running":
-        raise DomainError(409, "This task is not running in the supplied execution batch")
+        raise DomainError("fusion.order.batch_mismatch")
     db.execute(
         "INSERT INTO results(task,run_turn,facts) VALUES(?,?,?)", (ticket.task, run_turn, encoded)
     )

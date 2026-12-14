@@ -110,8 +110,8 @@ class RuntimeWorkPolicy:
             else:
                 if bindings:
                     code = "fusion.seat.no_eligible_affinity"
-                    raise DomainError(409, code, reason=code)
-                raise DomainError(409, "No configured expert is eligible for this work order")
+                    raise DomainError(code, model_message=code)
+                raise DomainError("fusion.order.no_candidate")
         return seat, model, requested_effort(policy.reasoning, model, SEAT_ROLES[seat]), reason
 
     def planner(self) -> str:
@@ -120,9 +120,7 @@ class RuntimeWorkPolicy:
         policy = self._policy()
         model = next((m for m in (policy.main, *policy.workers) if not m.startswith(GUARDED)), "")
         if not model:
-            raise DomainError(
-                409, "Neither the L1 nor the L2 model can be requested directly to draft the plan"
-            )
+            raise DomainError("fusion.order.no_planner")
         return model
 
     async def draft(self, goal: str, constraints: Any) -> str:

@@ -43,7 +43,7 @@ def capture(api: TaskContext, task_id: str) -> Ticket:
     with api.store.transaction() as db:
         task = task_of(db, api.owner, task_id)
         if not task["generation"]:
-            raise DomainError(409, "Join this task before sending a push")
+            raise DomainError("fusion.order.enqueue_first")
         return Ticket(task_id, task["generation"])
 
 
@@ -69,7 +69,7 @@ def _check_binding(task: sqlite3.Row, binding: Binding) -> None:
         or task["professor"] not in (None, binding.professor_id)
         or task["session"] not in (None, binding.session_id)
     ):
-        raise DomainError(409, "The adapter could not confirm the existing expert and session")
+        raise DomainError("fusion.order.adapter")
 
 
 def _shown(path: Path, root: Path | None) -> str:
@@ -94,10 +94,11 @@ def _lease_writes(
         )
         if mine is not None:
             raise DomainError(
-                409,
-                f"Write path {_shown(mine, root)} overlaps {_shown(active, root)} of task {owner}, "
+                "fusion.order.overlap",
+                model_message=f"Write path {_shown(mine, root)} overlaps {_shown(active, root)} of task {owner}, "
                 "which is still running; nothing was sent. Wait for that task's work-order "
                 "notification, then task_join, task_budget and task_push this task again",
+                sent="no",
             )
     db.executemany(
         "INSERT INTO delivery_writes(task,generation,path) VALUES(?,?,?)",
@@ -136,7 +137,7 @@ class Delivery:
                 or task["generation"] != ticket.generation
                 or task["user_turn"] != api.user_turn
             ):
-                raise DomainError(409, "The enqueue batch no longer owns this task")
+                raise DomainError("fusion.order.batch_changed")
             return latest_result(db, ticket.task, api.project)
 
     def begin(
@@ -154,7 +155,7 @@ class Delivery:
                 or task["generation"] != ticket.generation
                 or task["state"] != "queued"
             ):
-                raise DomainError(409, "The reserved enqueue batch is no longer available")
+                raise DomainError("fusion.order.reservation")
             previous = latest_result(db, ticket.task, api.project)
             estimate = existing_estimate(api, task, previous)
             verify(db, api, task, estimate, previous)
@@ -166,7 +167,7 @@ class Delivery:
                 (binding.session_id,),
             ).fetchone()
             if occupied is not None:
-                raise DomainError(409, "The native session still owns a different delivery")
+                raise DomainError("fusion.order.busy")
             db.execute(
                 "INSERT INTO delivery_bindings(task,generation,professor,session) VALUES(?,?,?,?)",
                 (ticket.task, ticket.generation, binding.professor_id, binding.session_id),
@@ -223,16 +224,16 @@ def commit_start(
 
     record = dispatch_of(db, ticket)
     if record is None:
-        raise DomainError(409, "Dispatch ticket no longer exists")
+        raise DomainError("fusion.order.ticket")
     # Reconciliation may have committed this ticket while its acknowledgement was in flight.
     _check_binding(task, binding)
     fixed = pending_binding(db, ticket)
     if fixed is not None and fixed != binding:
-        raise DomainError(409, "The acknowledgement does not match the reserved native binding")
+        raise DomainError("fusion.order.acknowledgement")
     if record["run_turn"] is not None:
         return record["run_turn"], False, False
     if task["generation"] != ticket.generation or record["phase"] != "claimed":
-        raise DomainError(409, "An inactive enqueue generation cannot acquire a new task turn")
+        raise DomainError("fusion.order.generation")
     run_turn = db.execute(
         "SELECT COALESCE(MAX(run_turn),-1)+1 FROM dispatch WHERE task=?", (ticket.task,)
     ).fetchone()[0]
@@ -278,9 +279,9 @@ async def task_push(api: TaskContext, ticket: Ticket, *, approach: str = "") -> 
         if record is not None and record["run_turn"] is not None:
             return 0  # Return the original successful receipt; never start again.
         if record is None or record["phase"] != "queued" or ticket.generation != task["generation"]:
-            raise DomainError(409, "The enqueue batch is no longer valid or must be reconciled")
+            raise DomainError("fusion.order.invalid_batch")
         if task["state"] != "queued":
-            raise DomainError(409, "Only queued tasks may be pushed")
+            raise DomainError("fusion.order.not_queued")
         previous = latest_result(db, ticket.task, api.project)
         verify(db, api, task, existing_estimate(api, task, previous), previous)
         db.execute(

@@ -688,13 +688,13 @@ def test_an_index_that_cannot_be_read_is_asked_about(made):
     (made / ".git" / "index").write_bytes(
         whole[: len(whole) // 2]
     )  # the gitlink's mode is there, its name is not
-    assert git_runs_own_programs(made) == git_metadata._GIT_UNREADABLE
+    assert git_runs_own_programs(made) == "unreadable Git metadata"
     assert verdict("code", {"command": "git status"}, ToolContext(project=made)) == "ask"
 
 
 def test_a_submodule_path_that_is_not_utf8_is_asked_about(made):
     (made / ".git" / "index").write_bytes(index_file(b"vendor/\xe9"))
-    assert git_runs_own_programs(made) == git_metadata._GIT_UNREADABLE
+    assert git_runs_own_programs(made) == "unreadable Git metadata"
 
 
 def test_a_checked_out_submodule_found_through_a_hand_made_index_is_examined(made):
@@ -812,7 +812,7 @@ def test_a_network_path_in_the_git_metadata_is_never_entered_and_is_asked_about(
         remembered=set(),
     )
     assert watcher.reached == [], named
-    assert found == git_metadata._GIT_REMOTE, named
+    assert found == "a network or device path in the repository's Git metadata", named
     assert decision.verdict == "ask" and "network" in decision.reason, named
 
 
@@ -821,10 +821,12 @@ def test_a_working_tree_on_a_share_is_asked_about_without_being_entered(monkeypa
     watcher = Watcher()
     watcher.install(monkeypatch)
     assert (
-        git_runs_own_programs(Path("\\\\review.invalid\\share\\proj")) == git_metadata._GIT_REMOTE
+        git_runs_own_programs(Path("\\\\review.invalid\\share\\proj"))
+        == "a network or device path in the repository's Git metadata"
     )
     assert (
-        git_runs_own_programs(Path("//review.invalid/share/proj/sub")) == git_metadata._GIT_REMOTE
+        git_runs_own_programs(Path("//review.invalid/share/proj/sub"))
+        == "a network or device path in the repository's Git metadata"
     )
     assert watcher.reached == []
 
@@ -849,13 +851,13 @@ def test_a_configuration_that_cannot_be_read_is_asked_about_not_passed(made):
     config = made / ".git" / "config"
     config.unlink()
     config.mkdir()  # reading a folder fails with something other than "no such file"
-    assert git_runs_own_programs(made) == git_metadata._GIT_UNREADABLE
+    assert git_runs_own_programs(made) == "unreadable Git metadata"
     assert verdict("code", {"command": "git status --short"}, ToolContext(project=made)) == "ask"
 
 
 def test_a_commondir_that_cannot_be_read_is_asked_about(made):
     (made / ".git" / "commondir").mkdir()
-    assert git_runs_own_programs(made) == git_metadata._GIT_UNREADABLE
+    assert git_runs_own_programs(made) == "unreadable Git metadata"
 
 
 def test_a_hook_that_cannot_be_looked_at_is_asked_about(made, monkeypatch):
@@ -867,5 +869,5 @@ def test_a_hook_that_cannot_be_looked_at_is_asked_about(made, monkeypatch):
         return original(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "stat", refusing)
-    assert git_runs_own_programs(made) == git_metadata._GIT_UNREADABLE
+    assert git_runs_own_programs(made) == "unreadable Git metadata"
     assert verdict("code", {"command": "git status --short"}, ToolContext(project=made)) == "ask"

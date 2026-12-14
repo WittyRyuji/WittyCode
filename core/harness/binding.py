@@ -21,8 +21,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from core.harness.errors import WittyHarnessError
 
-class BindingError(Exception):
+
+class BindingError(WittyHarnessError):
     """The saved context is missing or no longer belongs to this binding."""
 
 
@@ -77,7 +79,5 @@ async def load_bound(
         or not binding.matches(saved.id, saved.origin)
         or not same_folder(saved.project, project)
     ):
-        raise BindingError(
-            "The expert's saved context is unavailable or does not belong to this conversation."
-        )
+        raise BindingError("harness.binding.archive", sent="no")
     return saved
