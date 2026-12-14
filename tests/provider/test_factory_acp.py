@@ -9,14 +9,17 @@
 import asyncio
 import json
 import os
+import subprocess
+from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
 from core.provider.acp.session import AcpSession, AcpSessions
+from core.provider.contracts import GuardedState
 from core.provider.factory import policy
-from core.provider.factory.engine import FactoryEngine
+from core.provider.factory.engine import ACP_ARGS, FactoryEngine
 from core.session.meter.token_count import Tokens, UsageLedger
 from core.session.state import SessionState
 from tests.fakes import until
@@ -210,12 +213,24 @@ def test_factory_signed_out_starts_no_session_or_prompt(tmp_path, monkeypatch):
     asyncio.run(scenario())
 
 
-@pytest.mark.skipif(
+@pytest.mark.parametrize("injected", [False, True])
+def test_guarded_factory_passes_launch_options_only_to_the_requested_process(tmp_path, injected):
+    peer, settings, project = engine_for(tmp_path)
+    engine = peer if injected else FactoryEngine(settings, tmp_path / "index")
+    default = engine.client(project).argv
+    args = ("--no-cloud-sync", "--only-tools", "Read,Grep")
+    client = asyncio.run(engine.guarded_profile.create_client(project, {}, {}, acp_args=args))
+    assert client.argv == [*default, *args]
+    assert engine.client(project).argv == default
+
+
+installed_droid = pytest.mark.skipif(
     os.getenv("WITTYCODE_FACTORY_ACP_E2E") != "1", reason="requires an isolated installed Droid CLI"
 )
-def test_installed_factory_lists_local_metadata_but_requires_login_to_attach(tmp_path_factory):
-    from core.provider.acp.connection import CLIENT_INFO
-    from core.provider.acp.errors import ACPRpcError
+
+
+@pytest.fixture
+def droid(tmp_path_factory):
     from desktop.setting.profile import AppSettings
 
     root = tmp_path_factory.mktemp("acp")
@@ -236,6 +251,58 @@ def test_installed_factory_lists_local_metadata_but_requires_login_to_attach(tmp
         LOCALAPPDATA=str(home / "local"),
         PATH=str(Path(env["SYSTEMROOT"]) / "System32") if os.name == "nt" else os.defpath,
     )
+    return FactoryEngine(AppSettings(factory_enabled=True), root / "index"), project, env
+
+
+@installed_droid
+def test_installed_factory_tool_profiles_match_guarded_launch_arguments(droid):
+    engine, project, env = droid
+    profile = engine.guarded_profile
+
+    async def tools(*options):
+        args = ("--no-cloud-sync", *options)
+        result = subprocess.run(
+            [engine.binary(), "exec", *args, "--list-tools", "--output-format", "json"],
+            cwd=project,
+            env=env,
+            capture_output=True,
+            check=True,
+            timeout=30,
+        )
+        rows = json.loads(result.stdout)
+        runner = profile.create_runner(GuardedState())
+        try:
+            await runner.start_process(
+                profile, root=project, environment=env, configuration={}, acp_args=args
+            )
+            assert runner.state.client.argv == [engine.binary(), *ACP_ARGS, *args]
+            assert runner.state.can_load and runner.can_steer
+            status = await runner.state.client.request("auth/status", {}, timeout=30)
+            assert status["state"] == "unauthenticated"
+        finally:
+            await runner.close_process()
+        return {row["llmId"] for row in rows if row["currentlyAllowed"]}
+
+    async def scenario():
+        default = await tools()
+        assert {"Execute", "Read", "Grep"} <= default
+        assert await tools("--only-tools", "Read,Grep") == {
+            "Read",
+            "Grep",
+            "Script",
+            "WaitForScript",
+        }
+        assert await tools("--remove-tools", "Execute") == default - {"Execute"}
+
+    asyncio.run(scenario())
+
+
+@asynccontextmanager
+async def _inventory_session(droid, *, authenticated=False, on_notification=None):
+    from core.provider.acp.connection import CLIENT_INFO
+
+    engine, project, env = droid
+    home = Path(env["HOME"])
     project_key = project.as_posix().replace(":", "").replace("/", "-")
     folder = home / ".factory" / "sessions" / ("-" + project_key.lstrip("-"))
     folder.mkdir(parents=True)
@@ -255,48 +322,70 @@ def test_installed_factory_lists_local_metadata_but_requires_login_to_attach(tmp
             "timestamp": stamp,
             "message": {"role": "user", "content": [{"type": "text", "text": "Synthetic record"}]},
         },
+        {
+            "type": "message",
+            "id": str(uuid4()),
+            "timestamp": stamp,
+            "message": {"role": "assistant", "content": [{"type": "text", "text": "Recorded"}]},
+        },
     ]
     (folder / (sid + ".jsonl")).write_text(
         "".join(json.dumps(row) + "\n" for row in records), encoding="utf-8"
     )
 
-    async def scenario():
-        engine = FactoryEngine(AppSettings(factory_enabled=True), root / "index")
-        client = engine.client(str(project), env=env)
-        try:
-            await client.start()
-            info = await client.request(
-                "initialize",
-                {
-                    "protocolVersion": 1,
-                    "clientInfo": dict(CLIENT_INFO),
-                    "clientCapabilities": {
-                        "fs": {"readTextFile": False, "writeTextFile": False},
-                        "terminal": False,
-                        "elicitation": {"form": {}},
-                    },
+    if authenticated:
+        env = {**env, "FACTORY_API_KEY": os.environ["FACTORY_API_KEY"]}
+    client = engine.client(
+        project, env=env, acp_args=("--no-cloud-sync",), on_notification=on_notification
+    )
+    try:
+        await client.start()
+        info = await client.request(
+            "initialize",
+            {
+                "protocolVersion": 1,
+                "clientInfo": dict(CLIENT_INFO),
+                "clientCapabilities": {
+                    "fs": {"readTextFile": False, "writeTextFile": False},
+                    "terminal": False,
+                    "elicitation": {"form": {}},
                 },
-                timeout=30,
-            )
-            caps = info["agentCapabilities"]
-            assert caps["loadSession"] and caps["_meta"]["factory"]["modelsList"]
-            assert {"list", "resume", "fork", "close"} <= caps["sessionCapabilities"].keys()
-            status = await client.request("auth/status", {}, timeout=30)
-            assert status["state"] == "unauthenticated"
-            query = {"cwd": str(project)}
-            # A cold Droid home can return an empty page before its local index is ready.
-            async with asyncio.timeout(30):
-                while True:
-                    result = await client.request("session/list", query, timeout=30)
-                    if result["sessions"]:
-                        break
-                    await asyncio.sleep(0.1)
-            (entry,) = result["sessions"]
-            assert entry["sessionId"] == sid and entry["title"] == title
-            assert Path(entry["cwd"]) == project and entry["updatedAt"]
-            assert entry["_meta"]["messageCount"] == 1
+            },
+            timeout=30,
+        )
+        assert info["protocolVersion"] == 1
+        caps = info["agentCapabilities"]
+        assert caps["loadSession"] and caps["_meta"]["factory"]["modelsList"]
+        assert {"list", "resume", "fork", "close"} <= caps["sessionCapabilities"].keys()
+        status = await client.request("auth/status", {}, timeout=30)
+        assert status["state"] == ("authenticated" if authenticated else "unauthenticated")
+        query = {"cwd": str(project)}
+        # A cold Droid home can return an empty page before its local index is ready.
+        async with asyncio.timeout(30):
+            while True:
+                result = await client.request("session/list", query, timeout=30)
+                if result["sessions"]:
+                    break
+                await asyncio.sleep(0.1)
+        (entry,) = result["sessions"]
+        assert entry["sessionId"] == sid and entry["title"] == title
+        assert Path(entry["cwd"]) == project and entry["updatedAt"]
+        assert entry["_meta"]["messageCount"] == 2
+        if not authenticated:
             assert not {"model", "createdAt", "usage"}.intersection(entry)
-            attach = {**query, "sessionId": sid, "mcpServers": []}
+        yield client, {**query, "sessionId": sid, "mcpServers": []}
+    finally:
+        await client.close()
+    assert not client.running
+
+
+@installed_droid
+def test_installed_factory_lists_local_metadata_but_requires_login_to_attach(droid):
+    from core.provider.acp.errors import ACPRpcError
+
+    async def scenario():
+        async with _inventory_session(droid) as (client, attach):
+            sid = attach["sessionId"]
             for method in (
                 "_factory/models/list",
                 "session/load",
@@ -311,11 +400,56 @@ def test_installed_factory_lists_local_metadata_but_requires_login_to_attach(tmp
             with pytest.raises(ACPRpcError) as detached:
                 await client.request("session/close", {"sessionId": sid}, timeout=30)
             assert detached.value.rpc_code == -32602 and detached.value.data["sessionId"] == sid
-            after = await client.request("session/list", query, timeout=30)
+            after = await client.request("session/list", {"cwd": attach["cwd"]}, timeout=30)
             assert [row["sessionId"] for row in after["sessions"]] == [sid]
-        finally:
-            await client.close()
-        assert not client.running
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.skipif(
+    os.getenv("WITTYCODE_FACTORY_ACP_AUTH_E2E") != "1" or not os.getenv("FACTORY_API_KEY"),
+    reason="requires explicit opt-in and a dedicated Factory test key",
+)
+def test_installed_factory_authorized_replay_resume_and_fork_without_a_prompt(droid):
+    messages = []
+
+    def receive(method, params):
+        if method == "session/update":
+            update = params["update"]
+            kind = update["sessionUpdate"]
+            if kind in ("user_message_chunk", "agent_message_chunk"):
+                messages.append((params["sessionId"], kind, update["content"]["text"]))
+
+    async def scenario():
+        async with _inventory_session(droid, authenticated=True, on_notification=receive) as (
+            client,
+            attach,
+        ):
+            models = await client.request("_factory/models/list", {}, timeout=30)
+            assert any(row.get("id") and not row.get("disabled") for row in models["models"])
+            sid = attach["sessionId"]
+
+            async def replay(session_id):
+                await client.request(
+                    "session/load", {**attach, "sessionId": session_id}, timeout=30
+                )
+                assert messages == [
+                    (session_id, "user_message_chunk", "Synthetic record"),
+                    (session_id, "agent_message_chunk", "Recorded"),
+                ]
+                messages.clear()
+                await client.request("session/close", {"sessionId": session_id}, timeout=30)
+
+            await replay(sid)
+            await client.request("session/resume", attach, timeout=30)
+            assert not messages
+            fork = await client.request("session/fork", attach, timeout=30)
+            branch = fork["sessionId"]
+            assert branch and branch != sid
+            for session_id in (branch, sid):
+                await client.request("session/close", {"sessionId": session_id}, timeout=30)
+            await replay(branch)
+            await replay(sid)
 
     asyncio.run(scenario())
 

@@ -223,7 +223,10 @@
       "state": "partial",
       "cases": [
         "tests/provider/test_factory_acp.py::test_factory_signed_out_starts_no_session_or_prompt",
+        "tests/provider/test_factory_acp.py::test_guarded_factory_passes_launch_options_only_to_the_requested_process",
+        "tests/provider/test_factory_acp.py::test_installed_factory_tool_profiles_match_guarded_launch_arguments",
         "tests/provider/test_factory_acp.py::test_installed_factory_lists_local_metadata_but_requires_login_to_attach",
+        "tests/provider/test_factory_acp.py::test_installed_factory_authorized_replay_resume_and_fork_without_a_prompt",
         "tests/provider/test_factory_acp.py::test_factory_index_keeps_an_unnamed_session_unnamed_until_the_native_title_arrives"
       ]
     },
@@ -825,7 +828,10 @@
       "test_factory_permission_profile_matches_native_modes",
       "test_factory_sessions_share_the_acp_registry_process_and_running_turn",
       "test_factory_signed_out_starts_no_session_or_prompt",
-      "test_installed_factory_lists_local_metadata_but_requires_login_to_attach"
+      "test_guarded_factory_passes_launch_options_only_to_the_requested_process",
+      "test_installed_factory_authorized_replay_resume_and_fork_without_a_prompt",
+      "test_installed_factory_lists_local_metadata_but_requires_login_to_attach",
+      "test_installed_factory_tool_profiles_match_guarded_launch_arguments"
     ],
     "tests/provider/test_factory_v2.py": [
       "test_batched_sdk_reply_records_admission_before_thought_and_answer",

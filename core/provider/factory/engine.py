@@ -62,15 +62,17 @@ class FactoryEngine(AcpSessions):
         self.root.mkdir(parents=True, exist_ok=True)
         return self.client(str(self.root), **handlers)
 
-    def client(self, project, **handlers):
+    def client(self, project, *, acp_args=(), **handlers):
         handlers["adapter"] = FactoryWire()
         handlers["backend"] = "factory"
         if self._client_factory is not None:
-            return self._client_factory(project, **handlers)
+            return self._client_factory(project, acp_args=acp_args, **handlers)
         binary = self.binary()
         if not binary:
             raise ACPError("acp.cli.missing", backend="factory", sent="no")
-        return OrderedRpcClient([binary, *ACP_ARGS], cwd=project, name="Factory CLI", **handlers)
+        return OrderedRpcClient(
+            [binary, *ACP_ARGS, *acp_args], cwd=project, name="Factory CLI", **handlers
+        )
 
     def scratch(self):
         self.root.mkdir(parents=True, exist_ok=True)

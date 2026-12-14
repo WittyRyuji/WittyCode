@@ -66,7 +66,7 @@ def factory_peer(tmp_path, monkeypatch):
     root = tmp_path / "factory-peer"
     root.mkdir()
 
-    def client(project, **handlers):
+    def client(project, *, acp_args, **handlers):
         env = dict(handlers.pop("env", os.environ))
         env.update(
             FAKE_DEVIN_HOME=env.get("FAKE_DEVIN_HOME") or str(root / Path(project).name),
@@ -74,7 +74,7 @@ def factory_peer(tmp_path, monkeypatch):
             PYTHONPATH=str(Path(__file__).resolve().parents[1]),
         )
         return OrderedRpcClient(
-            [sys.executable, "-m", "tests.fake_fusion_factory"],
+            [sys.executable, "-m", "tests.fake_fusion_factory", *acp_args],
             cwd=project,
             env=env,
             **handlers,

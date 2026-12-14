@@ -41,10 +41,10 @@ async def exercise():
     work = Path.cwd()
     starts = []
 
-    def peer(project, **handlers):
+    def peer(project, *, acp_args, **handlers):
         starts.append(project)
         return OrderedRpcClient(
-            [sys.executable, str(root / "tests/fake_factory.py")],
+            [sys.executable, str(root / "tests/fake_factory.py"), *acp_args],
             cwd=project,
             env={**os.environ, "FAKE_FACTORY_HOME": str(work / "peer")},
             **handlers,

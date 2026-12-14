@@ -51,4 +51,6 @@ class FactoryGuardedProfile:
         **handlers: Any,
     ):
         root.mkdir(parents=True, exist_ok=True)
-        return self.engine.guarded_client(str(cwd or root), env=environment, **handlers)
+        return self.engine.guarded_client(
+            str(cwd or root), env=environment, acp_args=acp_args, **handlers
+        )

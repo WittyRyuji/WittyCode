@@ -23,6 +23,8 @@
 - 真实窗口冒烟包含在 `scripts/check_ci.py --clean --part windows`：检查原生窗口状态、图标和关闭；不调用真实模型，不使用系统剪贴板。
 - README 截图重拍（演示数据，不含真实对话）：`cd desktop/frontend; npm run build; node check/readme-shots.mjs`
 - 发布候选：在 `desktop/frontend/` 执行 `npm ci` 和 `npm run build:app`；在 `desktop/ui/` 执行 `npm ci`、`node node_modules/electron/install.js` 和 `npm run build`。回到仓库根运行 `.\.venv\Scripts\python.exe scripts\build_release.py`（`--no-smoke` / `--no-zip` / `--keep-work`）。产物在 `dist/`，包结构见 [项目概况](project.md)。安装及窗口验收都用隔离的合成数据根；安装器 `--install-only` 只安装，不启动 Electron。
+- **Factory ACP 实测**：安装 Droid 后设 `WITTYCODE_FACTORY_ACP_E2E=1`，运行 `python core/test_runs.py -- python -m pytest tests/provider/test_factory_acp.py -k installed_factory -n 0 -q -rs -p no:cacheprovider`。测试用独立 HOME、合成会话和 `--no-cloud-sync`，不发模型提示。未登录检查列表、受控席启动与 `--list-tools` 的 `currentlyAllowed`。Droid 1.31.0 的 `--only-tools Read,Grep` 仍列出 Script 和 WaitForScript，这不是回合中的许可证明。
+- **授权实测另开**：仅在已获授权、通过环境单独提供测试用 `FACTORY_API_KEY` 时设 `WITTYCODE_FACTORY_ACP_AUTH_E2E=1`，上述命令改用 `-k installed_factory_authorized`。检查模型目录、加载回放、关闭、无回放恢复及分叉后两份历史。不需要前一个开关，不从个人 HOME 取凭据；跳过不代表验证通过。
 - 实机探针用便宜的模型，轮数按任务给的上限。
 - **评测集**（`evals/`：衡量自有循环的任务通过率、Token 和用时；设计和读法见 `docs/knowledge.md`「Harness 评测集」）：
   - 不调用模型：`.\.venv\Scripts\python.exe -m evals list`（任务和套件）、`-m evals verify`（每个任务原样必须不通过、套上参考解必须通过）、`-m evals compare <运行 A> <运行 B>`（两次运行逐任务对比）。

@@ -46,11 +46,11 @@ def engine_for(tmp_path, *, peer="fake_factory.py"):
     project.mkdir(exist_ok=True)
     Workspace(settings).register(project)
 
-    def client(project, **handlers):
+    def client(project, *, acp_args, **handlers):
         environment = dict(handlers.pop("env", None) or os.environ)
         environment["FAKE_FACTORY_HOME"] = str(tmp_path / "peer")
         return OrderedRpcClient(
-            [sys.executable, str(Path(__file__).with_name(peer))],
+            [sys.executable, str(Path(__file__).with_name(peer)), *acp_args],
             cwd=project,
             env=environment,
             name="Factory test peer",
