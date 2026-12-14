@@ -80,12 +80,21 @@ def test_single_submission_keeps_uncertainty_but_retracts_a_refused_first_prompt
     asyncio.run(run())
 
 
-def test_unexpected_decoder_failure_keeps_the_receipt_without_exposing_wire_data(tmp_path):
+@pytest.mark.parametrize(
+    "error,reason",
+    [(RuntimeError, "harness.loop.internal"), (ValueError, "harness.stream.delivery")],
+)
+def test_unexpected_decoder_failure_keeps_the_receipt_without_exposing_wire_data(
+    tmp_path, error, reason
+):
     from desktop.localization.messages import message
 
+    requests = []
+
     async def stream(request):
+        requests.append(request)
         yield Started()
-        raise RuntimeError("private reply fragment")
+        raise error("private reply fragment")
 
     async def run():
         engine = make_engine(tmp_path, None)
@@ -95,7 +104,8 @@ def test_unexpected_decoder_failure_keeps_the_receipt_without_exposing_wire_data
             assert session.send_prompt("submitted")
             await finish_turn(session)
             stored = engine.sessions.load(session.session_id)
-            assert stored.turns[-1].error == message("error.harness.loop.internal")
+            assert len(requests) == 1
+            assert stored.turns[-1].error == message(f"error.{reason}")
             assert "private reply fragment" not in str(session.transcript.turns) + str(stored)
         finally:
             await engine.close_all()

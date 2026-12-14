@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { messageOf } from "../lib/errors";
+import type { DisplayMessage } from "../../types";
+import { Message } from "./Message";
 import { AppWindow, ClipboardCopy, ExternalLink, FileText, FolderOpen, Loader2, X } from "lucide-react";
 import { currentSession, useStore } from "../store";
 import type { FileView } from "../../types";
@@ -121,10 +123,10 @@ function Pdf({ file, fileRef }: { file: FileView; fileRef: string }) {
 }
 
 /** A picture: fitted to the panel, a click shows it at its own size. */
-function Picture({ file, fileRef, renderError }: { file: FileView; fileRef: string; renderError: (message: string) => ReactNode }) {
+function Picture({ file, fileRef, renderError }: { file: FileView; fileRef: string; renderError: (message: DisplayMessage) => ReactNode }) {
   const filePage = useStore((s) => s.filePage);
   const [url, setUrl] = useState<string | null | undefined>(undefined);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<DisplayMessage>("");
   const [actual, setActual] = useState(false);
   useEffect(() => {
     let current = true;
@@ -169,9 +171,9 @@ export function FilePanel() {
   const kind = file?.kind;
   const office = kind === "word" || kind === "sheet" || kind === "slides" ? kind : null;
   const title = webUrl ? new URL(webUrl).host : file?.name ?? panel.ref.replace(/:\d+(-\d+)?$/, "").split(/[\\/]/).pop() ?? panel.ref;
-  const renderError = (message: string) => (
+  const renderError = (message: DisplayMessage) => (
     <div className="fp-state fp-error" role="alert">
-      <div>{message}</div>
+      <div><Message value={message} /></div>
       <div className="fp-actions">
         <button type="button" className="btn small" onClick={() => openFile(panel.ref, "default")}>用默认程序打开</button>
         <button type="button" className="btn small" onClick={() => openFile(panel.ref, "reveal")}>在文件夹中显示</button>

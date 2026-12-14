@@ -33,8 +33,7 @@ class GrokPanel:
     def _state(provider: GrokAccount) -> dict:
         state = provider.snapshot()
         if error := provider.sign_in.error:
-            payload = error.to_payload(message)
-            state["error"] = f"[{payload['ErrorCode']}] {payload['ErrorMsg']}"
+            state["error"] = error.to_payload(message)
         return state
 
     async def account(self, params: dict) -> dict | None:

@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { currentSession, useStore } from "../store";
+import { Message } from "./Message";
 import type { ContextState, Speed, Usage } from "../../types";
 import { cacheHitRate, formatCount, formatSpeed, formatTokens, usageTotal } from "../lib/format";
 import { StateDot, Tip } from "./ui";
@@ -176,7 +177,7 @@ export function StatusBar() {
       <div className="st-left">
         {disconnected ? <span className="notice-text">{disconnected}</span> : notice ? (
           <span key={notice.id} className="notice-text">
-            {notice.text}
+            <Message value={notice.text} />
           </span>
         ) : session ? (
           <>

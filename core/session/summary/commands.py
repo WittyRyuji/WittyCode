@@ -15,6 +15,7 @@ import contextlib
 import logging
 import time
 
+from core.error.base import WittyError
 from core.harness import compact
 from core.harness.errors import WittyHarnessError
 from core.session.turn.attempt import AttemptRecord
@@ -139,9 +140,11 @@ async def run_manual(source, turn: Turn, *, for_switch: bool = False, window: in
     if source.current_turn is not turn:
         return
     if failure is not None:
-        log.warning("a compaction the user asked for failed: %s", failure)
+        if not isinstance(failure, WittyError):
+            failure = WittyHarnessError("harness.loop.internal")
+        log.warning("a compaction the user asked for failed: %s", failure.reason)
         reason = source.manager.failure_message(failure)
-        source.transcript.fail_turn(f"没有压缩，对话没有改动：{reason}")
+        source.transcript.fail_turn(f"没有压缩，对话没有改动：{reason}", failure=failure)
     else:
         if not done:
             source.transcript.add_notice(

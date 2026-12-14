@@ -55,6 +55,13 @@
 .dialog h2 { margin: 0 0 8px; font-size: 16px; font-weight: 800; }
 .dialog p { margin: 0 0 18px; color: var(--fg-2); line-height: 1.6; }
 .dialog-btns { display: flex; justify-content: flex-end; gap: 8px; }
+.message-with-detail { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 100%; }
+.message-with-detail > span { overflow: hidden; text-overflow: ellipsis; overflow-wrap: anywhere; }
+.message-with-detail > button { flex: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.settings-error { padding: 10px 22px; color: var(--err); border-bottom: 1px solid var(--line); }
+.error-details { margin: auto; color: var(--fg); overflow-wrap: anywhere; }
+.error-details::backdrop { background: var(--scrim); }
+.error-details pre { white-space: pre-wrap; padding: 12px; margin: 0 0 18px; background: var(--bg-side); font: 13px/1.5 var(--font-mono); }
 .dialog.wide { width: 560px; }
 .dialog.wide p { margin-bottom: 12px; }
 .carry-list { list-style: none; margin: 0 0 8px; padding: 0; max-height: min(300px, 40vh); overflow-y: auto; border: 1px solid var(--line-strong); }

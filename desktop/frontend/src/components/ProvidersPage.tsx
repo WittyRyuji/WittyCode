@@ -5,6 +5,7 @@ import { bridge } from "../bridge-instance";
 import { KIND_INFO, PRESETS } from "../lib/vocab";
 import { envNamesOf, envVarText } from "../lib/models";
 import { messageOf } from "../lib/errors";
+import { Message } from "./Message";
 import { t } from "../lib/locale";
 import { CHATGPT_USAGE_URL, chatgptState } from "../lib/chatgpt";
 import type { ApiProvider, DevinAccount, EnvState } from "../../types";
@@ -14,7 +15,7 @@ import { AntigravitySettings } from "./AntigravitySettings";
 import { GrokCard } from "./GrokCard";
 import { ModelVisibility } from "./ModelVisibility";
 
-function Card({ title, state, tone, children, actions }: { title: string; state: string; tone: "ok" | "warn" | "off" | "busy"; children?: ReactNode; actions?: ReactNode }) {
+function Card({ title, state, tone, children, actions }: { title: string; state: ReactNode; tone: "ok" | "warn" | "off" | "busy"; children?: ReactNode; actions?: ReactNode }) {
   return (
     <section className="pcard">
       <header className="pcard-head">
@@ -32,12 +33,12 @@ function Card({ title, state, tone, children, actions }: { title: string; state:
   );
 }
 
-function devinState(d: DevinAccount): { text: string; tone: "ok" | "warn" | "off" | "busy" } {
+function devinState(d: DevinAccount): { text: ReactNode; tone: "ok" | "warn" | "off" | "busy" } {
   if (d.auth === "checking") return { text: "正在检测…", tone: "busy" };
   if (d.cli === "missing") return { text: "没有找到 devin 命令行", tone: "warn" };
   if (d.auth === "signing-in") return { text: "正在等待 Devin CLI 完成登录…", tone: "busy" };
   if (d.auth === "signed-in") return { text: ["已登录", d.email, d.plan].filter(Boolean).join(" · "), tone: "ok" };
-  return { text: d.error ? `读不到登录状态：${d.error}` : "未登录", tone: d.error ? "warn" : "off" };
+  return { text: d.error ? <Message value={d.error} /> : "未登录", tone: d.error ? "warn" : "off" };
 }
 
 function DevinCard() {
@@ -227,7 +228,7 @@ function ProviderRow({ p, env }: { p: ApiProvider; env?: EnvState }) {
         </div>
         {p.status && (
           <div className={`prov-status ${busy ? "busy" : p.status.ok ? "ok" : "bad"}`}>
-            {busy ? <Loader2 size={12} className="spin" /> : <span className="pdot" />} {p.status.text}
+            {busy ? <Loader2 size={12} className="spin" /> : <span className="pdot" />} <Message value={p.status.text} />
           </div>
         )}
         <ModelVisibility source={`api:${p.id}`} />

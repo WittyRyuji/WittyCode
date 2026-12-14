@@ -2,15 +2,24 @@
 // not values received from the renderer. A preview must never inherit this window's preload or IPC handlers.
 import { app, BrowserWindow, protocol, session } from "electron";
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { getBuildId } from "./buildinfo";
 import { commands } from "./commands";
 import { nativeActions } from "./nativeActions";
-import { ServiceClient, ServiceError, type ServicePipe } from "./serviceClient";
+import { HostError, ServiceClient, ServiceError, type HostReason, type ServicePipe } from "./serviceClient";
 import { installVideoProtocol } from "./videoProtocol";
 import { installWebPreview, pageScheme } from "./webPreview";
 import { installWindowBounds, MIN_HEIGHT, MIN_WIDTH } from "./windowBounds";
+
+// Local IPC failures must also have a complete reply when Python is no longer running.
+const root = app.isPackaged ? resolve(process.resourcesPath, "../app") : resolve(__dirname, "../../../..");
+const codes: Record<HostReason, { code: number; message: string }> = JSON.parse(readFileSync(resolve(root, "core/error/codes.json"), "utf8"));
+function refused(reason: HostReason) {
+  const { code, message } = codes[reason];
+  return { ok: false, reason, error: { ErrorCode: code, ErrorMsg: message, ErrorDetail: "" } };
+}
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "witty-media", privileges: { standard: true, secure: true, corsEnabled: true, stream: true } },
@@ -64,9 +73,9 @@ export function desktopWindow(pageFile: string, preload: string, child: ServiceP
   const publish = (name: string, payload: unknown) => {
     if (!contents.isDestroyed() && contents.getURL() === page) contents.send("witty:event", name, payload);
   };
-  const service = new ServiceClient(child, publish, text => {
+  const service = new ServiceClient(child, publish, reason => {
     onDisconnect?.();
-    publish("host.disconnected", { text });
+    publish("host.disconnected", { reason });
   }, nativeActions(win, publish));
   const removeVideo = installVideoProtocol(contents.session, service);
   const grantHtml = installWebPreview(contents, page);
@@ -91,7 +100,7 @@ export function desktopWindow(pageFile: string, preload: string, child: ServiceP
   for (const [name, valid] of Object.entries(commands)) {
     contents.ipc.handle(`witty:${name}`, async (event, params) => {
       if (event.sender !== contents || !event.senderFrame || event.senderFrame !== contents.mainFrame ||
-          event.senderFrame.url !== page || !valid(params)) return { ok: false, error: "桌面命令来源或参数无效。" };
+          event.senderFrame.url !== page || !valid(params)) return refused("app.host.invalid");
       try {
         // app.init is sent after the live page has subscribed to its closeRequested event.
         if (name === "app.init") rendererConnected = true;
@@ -104,7 +113,8 @@ export function desktopWindow(pageFile: string, preload: string, child: ServiceP
         }
         return { ok: true, value };
       } catch (error) {
-        return { ok: false, error: error instanceof ServiceError ? error.payload : error instanceof Error ? error.message : "桌面操作失败。" };
+        if (error instanceof ServiceError) return { ok: false, error: error.payload };
+        return refused(error instanceof HostError ? error.reason : "app.command.failed");
       }
     });
   }

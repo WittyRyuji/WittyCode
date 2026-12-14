@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { bridge } from "../bridge-instance";
 import { messageOf } from "../lib/errors";
+import type { DisplayMessage } from "../../types";
+import { Message } from "./Message";
 import { GROK_SUBSCRIPTION_SOURCE } from "../lib/models";
 import type { GrokAccount } from "../../protocol";
 import { useStore } from "../store";
@@ -9,7 +11,7 @@ import { ModelVisibility } from "./ModelVisibility";
 export function GrokCard() {
   const [account, setAccount] = useState<GrokAccount | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<DisplayMessage>("");
   const hasModels = useStore((s) => s.models.some((m) => m.source === GROK_SUBSCRIPTION_SOURCE));
   const auth = account?.auth;
 
@@ -43,7 +45,7 @@ export function GrokCard() {
     }
   };
 
-  if (!account) return null;
+  if (!account) return error ? <p className="pcard-note" role="alert"><Message value={error} /></p> : null;
   const waiting = auth === "signing-in";
   const signedIn = auth === "signed-in";
   return (
@@ -65,7 +67,7 @@ export function GrokCard() {
         </div>
       </header>
       {account.code && <p className="pcard-note">设备代码：<code className="selectable">{account.code}</code>。如果登录页要求输入代码，请使用它。</p>}
-      {(error || account.error) && <p className="pcard-note" role="alert">{error || account.error}</p>}
+      {(error || account.error) && <p className="pcard-note" role="alert"><Message value={error || account.error} /></p>}
       <p className="pcard-note">使用 Grok 订阅额度，由 WittyCode Harness 运行，不需要安装 CLI，也不会自动改用 API Key。授权页可能显示 Grok Build；可用模型取决于 xAI 的订阅权限，接口可能变动。</p>
       {signedIn && <ModelVisibility source={GROK_SUBSCRIPTION_SOURCE} />}
     </section>

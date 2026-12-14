@@ -9,11 +9,12 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 from enum import Enum
 from typing import Any, ClassVar
 
 
+from core.error.base import WittyError
 from core.prompt.attachment import Attachment
 from core.tool.diffs import FileDiff
 from core.prompt.interaction import PermissionPrompt, PromptStatus, QuestionPrompt
@@ -258,6 +259,11 @@ class ErrorBlock:
     resolved: bool = False
     version: int = 0
     kind: ClassVar[str] = "error"
+    failure: InitVar[WittyError | None] = None
+
+    def __post_init__(self, failure: WittyError | None) -> None:
+        # The v1 history codec serializes dataclass fields. Older readers know only the caption.
+        self.diagnostic = failure.public_copy() if failure is not None else None
 
 
 @dataclass(eq=False)
@@ -266,6 +272,10 @@ class NoticeBlock:
     text: str
     version: int = 0
     kind: ClassVar[str] = "notice"
+    failure: InitVar[WittyError | None] = None
+
+    def __post_init__(self, failure: WittyError | None) -> None:
+        self.diagnostic = failure.public_copy() if failure is not None else None
 
 
 @dataclass(eq=False)

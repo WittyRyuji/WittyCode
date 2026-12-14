@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from core.provider.acp.errors import ACPError
-from desktop.ui.service.errors import AppError
+from desktop.ui.service.errors import AppError, error_payload
 
 
 class AntigravityPanel:
@@ -33,17 +33,18 @@ class AntigravityPanel:
                 "path": self.settings.antigravity_path,
                 "loginCommand": "agy acp --login",
             }
+        refresh = params.get("refresh") is True
         try:
-            view = await self.engine.account(refresh=params.get("refresh") is True)
+            view = await self.engine.account(refresh=refresh)
+            failure = self.engine.account_service.error
         except ACPError as error:
-            view = {
-                **self.engine.account_service.snapshot(),
-                "error": error.reason,
-                "errorCode": error.code,
-            }
-            if error.reason != "acp.auth.required":
-                return {**view, "path": self.settings.antigravity_path}
-        if params.get("refresh") is True and view["enabled"]:
+            view = self.engine.account_service.snapshot()
+            failure = error
+            refresh = refresh and error.reason == "acp.auth.required"
+        if failure:
+            view.pop("errorCode", None)
+            view["error"] = error_payload(failure)
+        if refresh and view["enabled"]:
             self._catalog()
         return {**view, "path": self.settings.antigravity_path}
 

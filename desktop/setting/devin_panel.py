@@ -48,7 +48,7 @@ class DevinPanel:
         view = {**data, "enabled": self.settings.devin_enabled}
         if reason := data.get("error"):
             error = ACPError(reason, backend="devin")
-            view.update(error=error.to_payload(message)["ErrorMsg"], errorCode=error.code)
+            view["error"] = error.to_payload(message)
         return view
 
     def _changed(self, data: dict) -> None:

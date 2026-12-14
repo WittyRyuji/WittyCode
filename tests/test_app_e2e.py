@@ -122,7 +122,7 @@ def test_plan_quota_failure_keeps_the_login_and_hides_the_wire_message(tmp_path)
             await rig.send("检查套餐用量")
             await rig.wait_text(".block.error", "ChatGPT 套餐用量到了上限")
             text = await rig.text(".block.error")
-            assert "登录" not in text and "private wire sample" not in text
+            assert "[429]" in text and "登录" not in text and "private wire sample" not in text
             assert len(rig.plan.requests) == 1
             assert (await rig.core.call("chatgpt.account"))["auth"] == "signed-in"
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
@@ -130,6 +130,15 @@ def test_plan_quota_failure_keeps_the_login_and_hides_the_wire_message(tmp_path)
                     "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
                 )
                 await rig.shot(".block.error", Path(evidence) / "plan-quota-error.png")
+            await rig.click(".block.error .message-with-detail button")
+            await rig.wait_for(".error-details:modal")
+            assert json.loads(await rig.text(".error-details pre")) == {"status": 429}
+            assert "private wire sample" not in await rig.text(".error-details")
+            if evidence:
+                await rig.shot(".error-details", Path(evidence) / "plan-quota-details.png")
+            await rig.click(".error-details button")
+            await rig.wait_for(".error-details", 0)
+            assert len(rig.plan.requests) == 1
         finally:
             await rig.finish()
 

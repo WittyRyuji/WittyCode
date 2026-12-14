@@ -12,6 +12,8 @@ import type {
   ChatGPTAccount,
   ContextState,
   DevinAccount,
+  DisplayMessage,
+  ErrorPayload,
   Engine,
   EnvState,
   FileView,
@@ -46,6 +48,7 @@ import type {
 } from "./types";
 export interface TestResult {
   ok: boolean;
+  error?: ErrorPayload;
   /** one line for the user: "连接成功 · 420 ms · 14 个模型" / "401：密钥无效" */
   text: string;
   /** null when the request did not get through */
@@ -59,7 +62,7 @@ export interface GrokAccount {
   /** The short code the user enters in the xAI browser page, never the OAuth device/access/refresh token. */
   code: string;
   canOpen: boolean;
-  error: string;
+  error: DisplayMessage;
 }
 
 /** Preferences.view(). `devinPath` is what the user set ("" = find it). */
@@ -286,6 +289,7 @@ export interface CarryItem {
   as: "text" | "image" | "pdf" | "";
   bytes: number;
   reason?: string;
+  error?: ErrorPayload;
 }
 
 /** What `session.choose` asks before it changes the engine of a conversation that holds attachments: every one of them,
@@ -339,7 +343,7 @@ export interface ConnectionEntry {
 }
 export interface BuiltinHookInfo { id: string; name: string; description: string }
 export interface ConnectionScan {
-  items: ConnectionEntry[]; errors: { source: string; text: string }[]; hookEvents: string[]; builtinHooks?: BuiltinHookInfo[];
+  items: ConnectionEntry[]; errors: { source: string; text: string; error?: ErrorPayload }[]; hookEvents: string[]; builtinHooks?: BuiltinHookInfo[];
 }
 export interface ConnectionPreview { preview: string; items: ConnectionEntry[]; commands: { name: string; kind: string; command: string; args: string[] }[] }
 
@@ -353,7 +357,7 @@ export interface RulesDocument { path: string; text: string; revision: string; e
 
 interface ExternalCliState { cli: "found" | "missing"; cliPath: string; path: string; enabled: boolean; externallyManaged?: true }
 export interface FactoryState extends ExternalCliState { auth?: "external" }
-export interface AntigravityState extends ExternalCliState { version: string; acp: boolean | null; auth: "unknown" | "signed-out" | "available"; loginCommand: string; error?: string; errorCode?: number }
+export interface AntigravityState extends ExternalCliState { version: string; acp: boolean | null; auth: "unknown" | "signed-out" | "available"; loginCommand: string; error?: ErrorPayload }
 
 export interface InlineImageInfo { url: string; animation?: string }
 export type VideoCommand = { id: string; token: string } & (
@@ -378,7 +382,7 @@ export interface VideoState {
   playing: boolean;
   ended: boolean;
   url?: string;
-  error?: string;
+  error?: DisplayMessage;
 }
 export type VideoUpdate = { token: string } & (VideoState & { released?: false } | { released: true });
 
@@ -458,7 +462,7 @@ export interface Calls {
   /** `/compact`: `text` says what was done (or why nothing was) */
   "session.compact": { params: { id: string }; result: { ok: boolean; text: string } };
   /** `/goal`: starts the goal's first round; `text` says so */
-  "session.goal": { params: { id: string; text: string }; result: { ok: boolean; text: string } };
+  "session.goal": { params: { id: string; text: string }; result: { ok: boolean; text: string; error?: ErrorPayload } };
   "session.reconnect": { params: { id: string }; result: null };
   /** `ok` false with `over`: more attachments than a message usually holds, nothing was sent; ask, then send again with `confirmOver` */
   /** `how`, for a message sent while a turn runs: `queue` holds it until the turn is over, `steer` gives it to the running
@@ -612,7 +616,7 @@ export interface Events {
   /** Throttled JPEG frames and playback state (milliseconds); delivered directly to the video component. */
   "files.video": VideoUpdate;
   /** a status bar message */
-  notice: { text: string };
+  notice: { text: string; error?: ErrorPayload };
   /** the open conversations in tab order; `select`: show this one (a conversation the page just opened) */
   tabs: { tabs: string[]; select: string | null };
   /** every project with its rows (saved sessions and open conversations, newest first) and all saved rows.

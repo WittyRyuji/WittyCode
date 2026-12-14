@@ -1525,6 +1525,8 @@ def test_what_the_new_model_cannot_take_is_listed_with_the_reason_and_cannot_be_
         listed_items = {item["name"]: item for item in asked["choose"]["attachments"]}
         assert "reason" not in listed_items["notes.txt"]
         assert "不支持图片输入" in listed_items["shot.png"]["reason"]
+        error = listed_items["shot.png"]["error"]
+        assert error["ErrorMsg"] == listed_items["shot.png"]["reason"] and error["ErrorCode"] == 400
         with pytest.raises(AppError, match="shot.png.*带不过去.*不支持图片输入"):
             await ask_to_switch(
                 core,

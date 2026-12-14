@@ -15,20 +15,13 @@ from typing import Any
 from core.provider.api.account import ApiAccount
 from desktop.setting.catalog import API_PREFIX
 from desktop.setting.profile import AppSettings
-from desktop.ui.service.errors import AppError, error_payload
+from desktop.ui.service.errors import AppError, error_notice
 from desktop.localization.messages import message
 
 
 def probe_view(result: dict) -> dict:
     if not result["ok"]:
-        payload = error_payload(result["error"])
-        return {
-            "ok": False,
-            "ms": None,
-            "models": None,
-            "text": f"[{payload['ErrorCode']}] {payload['ErrorMsg']}",
-            "error": payload,
-        }
+        return {"ok": False, "ms": None, "models": None, **error_notice(result["error"])}
     ids = result["models"]
     text = (
         message("provider.connected", ms=result["ms"])

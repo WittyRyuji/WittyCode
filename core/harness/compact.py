@@ -48,6 +48,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from core.error.base import WittyError
 from core.harness.errors import WittyHarnessError
 from core.provider.contracts import Stream
 from core.provider.errors import is_transient
@@ -899,15 +900,12 @@ async def compact(
             )
         if has_retained:
             summary += "\n\n[Earlier full tool results remain in this conversation's output store. Use read_output without a reference to list them, then read the required ranges; do not infer success from a preview.]"
-    except CompactionFailed as error:
+    except Exception as error:  # A cancellation still passes through.
         if not fallback:
             raise
-        problem, mechanical = str(error), True
-    except Exception as error:  # (a stop is a CancelledError and passes through) a failed request must not end the conversation
-        if not fallback:
-            raise
-        log.warning("the conversation could not be summarised: %s", error)
-        problem, mechanical = f"{type(error).__name__}: {error}", True
+        problem = error.reason if isinstance(error, WittyError) else "harness.loop.internal"
+        log.warning("the conversation could not be summarised: %s", problem)
+        mechanical = True
     if mechanical:
         summary = digest(covered, told)
     words = _joined(

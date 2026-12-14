@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { messageOf } from "../lib/errors";
+import type { DisplayMessage } from "../../types";
 import { readWorkbook, sheetView } from "../lib/officeSheet";
 import { readSlides, type Slide } from "../lib/officeSlides";
 import { readWord } from "../lib/officeWord";
@@ -98,9 +99,9 @@ function Slides({ slides }: { slides: Slide[] }) {
   </section>)}</div>;
 }
 
-export function OfficePreview({ kind, fileRef, size, renderError }: { kind: OfficeKind; fileRef: string; size: string; renderError: (message: string) => ReactNode }) {
+export function OfficePreview({ kind, fileRef, size, renderError }: { kind: OfficeKind; fileRef: string; size: string; renderError: (message: DisplayMessage) => ReactNode }) {
   const filePage = useStore((s) => s.filePage);
-  const [result, setResult] = useState<Preview | string | null>(null);
+  const [result, setResult] = useState<Preview | DisplayMessage | null>(null);
   useEffect(() => {
     let current = true;
     async function load() {
@@ -119,11 +120,12 @@ export function OfficePreview({ kind, fileRef, size, renderError }: { kind: Offi
     void load();
     return () => { current = false; };
   }, [kind, fileRef, filePage]);
-  const label = typeof result === "object" && result?.kind === "sheet" ? `${result.book.SheetNames.length} 个工作表` :
-    typeof result === "object" && result?.kind === "slides" ? `${result.slides.length} 张幻灯片` : TITLE[kind];
+  const preview = result && typeof result === "object" && "kind" in result ? result : null;
+  const label = preview?.kind === "sheet" ? `${preview.book.SheetNames.length} 个工作表` :
+    preview?.kind === "slides" ? `${preview.slides.length} 张幻灯片` : TITLE[kind];
   return <>
     <div className="fp-facts">{label} · {size}</div>
-    {result === null ? <div className="fp-state"><Loader2 size={15} className="spin" /> 正在读取…</div> : typeof result === "string" ? renderError(result) :
+    {result === null ? <div className="fp-state"><Loader2 size={15} className="spin" /> 正在读取…</div> : typeof result === "string" || "ErrorCode" in result ? renderError(result) :
       result.kind === "word" ? <Word content={result.document} /> : result.kind === "sheet" ? <Sheet book={result.book} /> : <Slides slides={result.slides} />}
   </>;
 }

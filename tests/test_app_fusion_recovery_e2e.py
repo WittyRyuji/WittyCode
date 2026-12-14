@@ -182,7 +182,9 @@ def test_restore_error_payload_reaches_the_real_preload_and_renderer(tmp_path, m
     async def scenario():
         rig = await open_rig(tmp_path)
         original = rig.core.call
-        error = WittyFusionRestoreError("fusion.restore.state", detail={"line": 7})
+        error = WittyFusionRestoreError(
+            "fusion.restore.state", detail={"line": 7, "body": "private replay text"}
+        )
 
         async def dispatch(method, params=None):
             if method == "session.new":
@@ -205,6 +207,17 @@ def test_restore_error_payload_reaches_the_real_preload_and_renderer(tmp_path, m
             await rig.shot(
                 ".statusbar", Path(os.environ["WITTYCODE_TEST_EVIDENCE"]) / "restore-error.png"
             )
+            await rig.click(".notice-text button")
+            await rig.wait_for(".error-details:modal")
+            assert await rig.text(".error-details pre") == '{"line": 7}'
+            assert "private replay text" not in await rig.text(".error-details")
+            await rig.shot(
+                ".error-details",
+                Path(os.environ["WITTYCODE_TEST_EVIDENCE"]) / "restore-details.png",
+            )
+            await rig.click_text(".error-details button", "关闭")
+            await rig.wait_for(".error-details", 0)
+            assert not rig.plan.requests
         finally:
             await rig.finish()
 

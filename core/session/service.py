@@ -350,9 +350,7 @@ class SessionLifecycle:
     def abandon(self, error: BaseException) -> None:
         host = self.host
         self.states.abandoned(
-            host.manager.failure_message(error)
-            if isinstance(error, WittyHarnessError)
-            else f"{type(error).__name__}: {error}",
+            host.manager.failure_message(error),
             before=host.checkpoints.release,
             release=lambda: host.manager.owned.release(host),
         )

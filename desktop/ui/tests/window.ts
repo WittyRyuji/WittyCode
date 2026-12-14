@@ -110,6 +110,12 @@ async function main() {
     await loaded;
     win.focus();
     await waitFor(() => visible(win, ".input:enabled"), "app ready with an enabled composer");
+    const invalid = await runJS<{ ok: boolean; error: { ErrorCode: number; ErrorDetail: string } }>(win,
+      "window.wittycode.commands['session.send']({ unexpected: 'private argument' })");
+    assert.equal(invalid.ok, false);
+    assert.equal(invalid.error.ErrorCode, 400);
+    assert.equal(invalid.error.ErrorDetail, "");
+    assert(!JSON.stringify(invalid).includes("private argument"));
     if (mode === "review") {
       win.setTitle("WittyCode · 隔离手测");
       if (process.env.WITTYCODE_REVIEW_SMOKE === "1") {
@@ -279,7 +285,7 @@ async function main() {
     facts.notice_ms = noticed - broken;
     assert(noticed - broken <= 2000, "disconnect notice exceeded 2 seconds");
     assert(await visible(win, ".input:disabled"));
-    await assert.rejects(invoke(win, "session.send", { id, text: "must not send after disconnect" }), /后台未连接/);
+    await assert.rejects(invoke(win, "session.send", { id, text: "must not send after disconnect" }), /\[503\].*disconnected/);
     assert.equal(await readFile(join(fixture, "sends.txt"), "ascii"), sent);
     facts.sends_before_and_after_disconnect = [3, 3];
     console.log("Disconnect surfaced", facts.notice_ms);

@@ -22,7 +22,7 @@ test("model handoffs can outlive the RPC timeout, while ordinary settings retain
   assert(await defaults instanceof CallError);
   assert(await reasoning instanceof CallError);
   sent[0].resolve({ ok: true, value: { ok: true } });
-  sent[1].reject(new Error("原模型压缩已停止，未切换。"));
+  sent[1].resolve({ ok: false, error: { ErrorCode: 499, ErrorMsg: "原模型压缩已停止，未切换。", ErrorDetail: "" } });
   sent[4].resolve({ ok: true, value: { ok: true } });
   assert.deepEqual(await model, { ok: true });
   assert.deepEqual(await sending, { ok: true });

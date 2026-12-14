@@ -7,6 +7,8 @@ import { envHintOf, envNamesOf, envVarText, sameProviderEndpoint } from "../lib/
 import { LIVE } from "../mode";
 import { API_EFFORTS, contextProblem, imagesAfterKindChange, imagesByDefault, modelSpecification, withRemoteFigures } from "../lib/providerDefaults";
 import { messageOf } from "../lib/errors";
+import type { DisplayMessage } from "../../types";
+import { Message } from "./Message";
 import { hasAdvancedProviderOptions, reasoningArgsProblem } from "../lib/reasoningArgs";
 import { formatTokens } from "../lib/format";
 import type { ApiKind, ApiModel, EnvState, KeyMode, ProviderDraft, RemoteModel } from "../../types";
@@ -163,7 +165,7 @@ export function ProviderEditor({ editId }: { editId: string }) {
     };
   }, [envNames, recheck, say]);
   const [tried, setTried] = useState(false);
-  const [test, setTest] = useState<{ busy: boolean; ok?: boolean; text?: string }>({ busy: false });
+  const [test, setTest] = useState<{ busy: boolean; ok?: boolean; text?: DisplayMessage }>({ busy: false });
   const [suggest, setSuggest] = useState<RemoteModel[] | null>(null);
   const [advanced, setAdvanced] = useState(hasAdvancedProviderOptions(existing));
   const [saving, setSaving] = useState(false);
@@ -267,7 +269,7 @@ export function ProviderEditor({ editId }: { editId: string }) {
     setTest({ busy: true });
     try {
       const r = await bridge.providers.test(draft);
-      if (revision === connectionRevision.current) setTest({ busy: false, ok: r.ok, text: r.text });
+      if (revision === connectionRevision.current) setTest({ busy: false, ok: r.ok, text: r.error ?? r.text });
     } catch (error) {
       if (revision !== connectionRevision.current) return;
       setTest({ busy: false });
@@ -568,7 +570,7 @@ export function ProviderEditor({ editId }: { editId: string }) {
         <button type="button" className="btn" disabled={test.busy} onClick={runTest}>
           {test.busy ? <Loader2 size={14} className="spin" /> : null} 测试连接
         </button>
-        {test.text && !test.busy && <span className={`test-res ${test.ok ? "ok" : "bad"}`}>{test.ok ? <Check size={14} /> : <X size={14} />} {test.text}</span>}
+        {test.text && !test.busy && <span className={`test-res ${test.ok ? "ok" : "bad"}`}>{test.ok ? <Check size={14} /> : <X size={14} />} <Message value={test.text} /></span>}
         <span className="spacer" />
         {!isNew && (
           <button type="button" className="btn danger" onClick={() => removeProvider(editId)}>

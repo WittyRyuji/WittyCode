@@ -20,7 +20,7 @@ from core.extension.connections import ConnectionStore
 from core.extension.connector_auth import ConnectorStore
 from core.extension.skill_marketplace import SkillMarketplace
 from desktop.localization.messages import message
-from desktop.ui.service.errors import AppError, error_text
+from desktop.ui.service.errors import AppError, error_notice
 from workspace.project import Workspace, normalize_folder
 
 
@@ -169,7 +169,7 @@ class ExtensionPanel:
         scan["errors"] = [
             {
                 "source": issue["source"],
-                "text": error_text(ConnectionError(issue["reason"], params=issue.get("params"))),
+                **error_notice(ConnectionError(issue["reason"], params=issue.get("params"))),
             }
             for issue in scan["errors"]
         ]

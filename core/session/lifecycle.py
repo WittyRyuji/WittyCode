@@ -21,6 +21,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from core.error.base import WittyError
 from core.session.state import SessionState
 
 Step = Callable[[], None]
@@ -68,25 +69,32 @@ class HandleLifecycle:
             self.host.last_error = message
         self.closed(before=before, release=release, after=after)
 
-    def give_up(self, message: str) -> None:
+    def give_up(self, message: str, *, failure: WittyError | None = None) -> None:
         """A reconnect that failed or was cancelled: still ``DEAD``, with a way back."""
         host = self.host
         host.state = SessionState.DEAD
         host.last_error = message
-        host.transcript.add_error(message, recoverable=True)
+        host.transcript.add_error(message, recoverable=True, failure=failure)
         host.notify("state")
         host.changed()
 
-    def lost(self, error_text: str, turn: Any, *, end_turn: Callable[[Any], None]) -> None:
+    def lost(
+        self,
+        error_text: str,
+        turn: Any,
+        *,
+        end_turn: Callable[[Any], None],
+        failure: WittyError | None = None,
+    ) -> None:
         """The connection is gone: fail the turn it was running (or note it) and offer reconnecting."""
         host = self.host
         host.state = SessionState.DEAD
         host.last_error = error_text
         message = f"{error_text} 可以点击「重新连接」恢复会话。"
         if turn is not None and host.transcript.active_turn is turn:
-            host.transcript.fail_turn(message, recoverable=True)
+            host.transcript.fail_turn(message, recoverable=True, failure=failure)
         else:
-            host.transcript.add_error(message, recoverable=True)
+            host.transcript.add_error(message, recoverable=True, failure=failure)
         if turn is not None:
             end_turn(turn)
         host.notify("state")
@@ -120,7 +128,10 @@ class HandleLifecycle:
             raise
         except Exception as error:
             if not host.close_requested:
-                self.give_up(f"重新连接失败：{describe(error)}")
+                self.give_up(
+                    f"重新连接失败：{describe(error)}",
+                    failure=error if isinstance(error, WittyError) else None,
+                )
             return
         if host.close_requested:
             return

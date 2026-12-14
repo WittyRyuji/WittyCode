@@ -391,6 +391,20 @@ def test_an_empty_or_cut_short_summary_stops_without_a_request_only_digest():
     assert view == long_view()
 
 
+def test_explicit_digest_fallback_keeps_private_failures_out_of_diagnostics(caplog):
+    async def broken(request):
+        yield compact.Started()
+        raise RuntimeError("private response fragment")
+
+    result = run(
+        compact.compact(
+            long_view(), stream=broken, model="m", reasoning=None, window=4000, fallback=True
+        )
+    )
+    assert result.mechanical and result.problem == "harness.loop.internal"
+    assert "private response fragment" not in str(result) + caplog.text
+
+
 def test_a_failed_summary_does_not_replace_the_execution_record():
     view = long_view()
     with pytest.raises(WittyHarnessError) as failure:

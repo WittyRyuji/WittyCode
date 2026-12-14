@@ -150,7 +150,8 @@ class AcpRun(GuardedState):
             self.host.transcript.add_notice(
                 "引导已撤回，内容已放回输入框。"
                 if error is None
-                else "引导未被采纳：" + self.host.manager.failure_message(error)
+                else "引导未被采纳：" + self.host.manager.failure_message(error),
+                failure=error,
             )
             self.host.notify("steer")
 
@@ -180,10 +181,10 @@ class AcpRun(GuardedState):
             except Exception:
                 self.violation = "fusion.native.steer_unknown"
                 self._stop()
-                message = WittyFusionError(self.violation).to_payload(
-                    self.host.manager.translate_error
+                failure = WittyFusionError(self.violation)
+                self.host.transcript.add_notice(
+                    self.host.manager.failure_message(failure), failure=failure
                 )
-                self.host.transcript.add_notice(str(message["ErrorMsg"]))
                 self.host.changed()
 
         task = self.host.spawn(deliver())

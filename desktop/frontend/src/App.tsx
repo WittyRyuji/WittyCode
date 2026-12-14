@@ -9,6 +9,7 @@ import { Transcript } from "./components/Transcript";
 import { AgentBar, AgentPanel } from "./components/Agents";
 import { FilePanel, PathMenuHost } from "./components/FilePanel";
 import { Composer } from "./components/Composer";
+import { Message } from "./components/Message";
 import { StatusBar } from "./components/StatusBar";
 import { PlanPanel } from "./components/PlanPanel";
 import { ConversationRail } from "./components/ConversationRail";
@@ -183,7 +184,7 @@ function Boot() {
   const error = useStore((s) => s.bootError);
   return (
     <div className="boot" role="status">
-      {error && <p>{error}</p>}
+      {error && <p><Message value={error} /></p>}
     </div>
   );
 }

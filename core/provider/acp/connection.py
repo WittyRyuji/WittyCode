@@ -272,7 +272,7 @@ class NativeLifecycle:
                 client,
                 session_id,
                 result.get("configOptions"),
-                lambda error: host.transcript.add_notice(host.describe_error(error)),
+                lambda error: host.transcript.add_notice(host.describe_error(error), failure=error),
             )
             host._learn(options, adopt=True)
         except asyncio.CancelledError:
@@ -285,7 +285,7 @@ class NativeLifecycle:
             host.state = SessionState.CLOSED
             host.startup_error = classify(error, backend=host.profile.source.id)
             host.last_error = host.describe_error(host.startup_error)
-            host.transcript.add_error(host.last_error)
+            host.transcript.add_error(host.last_error, failure=host.startup_error)
             host.notify("state")
             return
         if host.close_requested:
@@ -305,7 +305,7 @@ class NativeLifecycle:
             raise
         except Exception as error:
             if not host.close_requested:
-                self.give_up(host.describe_error(error))
+                self.give_up(error)
             return
         result = await self.load(client, show=True)
         if result is None:
@@ -345,7 +345,7 @@ class NativeLifecycle:
             if strict:
                 raise
             if not host.close_requested:
-                self.give_up(host.describe_error(error))
+                self.give_up(error)
             return None
         finally:
             host._replay = None
@@ -375,8 +375,9 @@ class NativeLifecycle:
         host.changed()
         return result
 
-    def give_up(self, message: str) -> None:
-        self.states.give_up(message)
+    def give_up(self, error: BaseException) -> None:
+        failure = classify(error, backend=self.host.profile.source.id)
+        self.states.give_up(self.host.describe_error(failure), failure=failure)
 
     def abandon(self, error: BaseException) -> None:
         """Opening raised before a session existed (e.g. no Devin CLI): there is nothing to close."""
@@ -443,6 +444,7 @@ class NativeLifecycle:
         self.states.lost(
             host.describe_error(error),
             host._turn,
+            failure=classify(error, backend=host.profile.source.id),
             end_turn=lambda turn: host._end_turn(turn, quiet=True),
         )
 
@@ -478,7 +480,7 @@ class NativeLifecycle:
                     model=model, reasoning=reasoning, autonomy=autonomy, mode=mode
                 )
         except ACPError as error:
-            host.transcript.add_notice(f"设置更新失败：{host.describe_error(error)}")
+            host.transcript.add_notice(f"设置更新失败：{host.describe_error(error)}", failure=error)
             host.changed()
             return False
         finally:

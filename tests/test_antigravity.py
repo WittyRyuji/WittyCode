@@ -101,7 +101,9 @@ def test_antigravity_panel_reports_cli_facts_when_the_native_server_fails(tmp_pa
         try:
             result = await panel.account({"refresh": True})
             assert result["version"] == "1.5.28" and result["acp"] is False
-            assert result["error"] == "acp.connection.failed" and result["errorCode"] == 503
+            assert result["error"]["ErrorCode"] == 503
+            assert result["error"]["ErrorMsg"] == "原生后端连接失败"
+            assert "ErrorDetail" in result["error"] and "errorCode" not in result
             assert result["auth"] == "unknown" and not harness.engine.running
             panel.engine = None
             assert (await panel.account({}))["acp"] is None

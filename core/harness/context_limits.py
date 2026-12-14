@@ -53,7 +53,7 @@ def compaction_notice(
     else:
         text += "：更早的对话变成了一段摘要，最近的原样保留；上面的完整记录还在。"
     if result.mechanical:
-        text += f"摘要没写成（{result.problem}），摘要里只有你说过的话的清单。"
+        text += "摘要没写成，摘要里只有你说过的话的清单。"
     return text
 
 

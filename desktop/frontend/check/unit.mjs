@@ -745,7 +745,7 @@ test("a call that waits for the user has no timeout; any other call gives up aft
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(
     boxes.map((b) => b.state),
-    ["waiting", "waiting", "waiting", "waiting", "waiting", "waiting", "WittyCode 后台 120 秒没有回应（providers.list）。", "WittyCode 后台 120 秒没有回应（devin.account）。"],
+    ["waiting", "waiting", "waiting", "waiting", "waiting", "waiting", "[408] WittyCode 后台 120 秒没有回应（providers.list）。", "[408] WittyCode 后台 120 秒没有回应（devin.account）。"],
     "the sign-ins and the file dialogs wait for as long as the user takes",
   );
 });

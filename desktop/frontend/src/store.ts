@@ -34,6 +34,7 @@ function assemblePage() {
       ...(desktop ? desktop.commands : previewCommands(api)),
       ready: !LIVE,
       bootError: null,
+      errorDetails: null,
       backendDisconnected: null,
       settingsPage: null,
       settingsDirty: false,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderPlus, X } from "lucide-react";
 import { useStore, type DialogSpec } from "../store";
+import { Message } from "./Message";
 import type { AttachmentView } from "../../types";
 import { useImageMenu } from "./ImageMenu";
 import { CARRY_HOW, CARRY_KIND, carryOverage } from "../lib/carry";
@@ -73,7 +74,7 @@ function CarryList({ dialog, carry }: { dialog: DialogSpec; carry: NonNullable<D
                 </span>
                 <span className="carry-how">{a.as ? `${CARRY_HOW[a.as]} · ${formatBytes(a.bytes)}` : "带不过去"}</span>
               </label>
-              {a.reason && <div className="carry-reason">{a.reason}</div>}
+              {a.reason && <div className="carry-reason"><Message value={a.error ?? a.reason} /></div>}
             </li>
           ))}
         </ul>
@@ -291,7 +292,7 @@ function Lightbox({ a, close }: { a: AttachmentView; close: () => void }) {
             {a.name} · {a.width ? `${a.width}×${a.height} · ` : ""}
             {formatBytes(a.size)}
           </span>
-          <div role="status">{notice && <span key={notice.id} className="notice-text">{notice.text}</span>}</div>
+          <div role="status">{notice && <span key={notice.id} className="notice-text"><Message value={notice.text} /></span>}</div>
         </figcaption>
       </figure>
       <button type="button" className="lb-close" aria-label="关闭" onClick={close} autoFocus>

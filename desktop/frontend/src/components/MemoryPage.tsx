@@ -5,7 +5,7 @@ import { bridge } from "../bridge-instance";
 import { messageOf } from "../lib/errors";
 import { formatRelative } from "../lib/time";
 import { KINDS, changeVerb, engineName, isUnseen, kindLabel, parseTags, samePath, scopeLabel, sourceLine, whoConversation, whoName } from "../lib/memory";
-import type { MemoryChange, MemoryEntry, MemoryKind, MemoryReview, MemoryReviewItem, MemoryReviewSummary, MemoryScope, MemoryState } from "../../types";
+import type { DisplayMessage, MemoryChange, MemoryEntry, MemoryKind, MemoryReview, MemoryReviewItem, MemoryReviewSummary, MemoryScope, MemoryState } from "../../types";
 import { memoryEngines, ownEngine, runtimeEngine } from "../lib/sources";
 import type { MemoryFilter, ReviewEdit } from "../../protocol";
 import { Field, Select, Seg, Stack, Switch, TextInput } from "./formkit";
@@ -18,7 +18,7 @@ const MAX_TITLE = 80;
 const MAX_TEXT = 2000;
 const RECENT_SHOWN = 5;
 
-const say = (text: string) => useStore.getState().say(text);
+const say = (text: DisplayMessage) => useStore.getState().say(text);
 
 /** One call to the memory: the state it answers with goes to the store (the badge), a failure to the status bar. */
 async function run<T extends MemoryState>(call: Promise<T>, done?: (result: T) => string): Promise<T | null> {

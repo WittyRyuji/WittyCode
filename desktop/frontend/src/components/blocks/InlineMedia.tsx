@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Play } from "lucide-react";
+import type { DisplayMessage } from "../../../types";
+import { Message } from "../Message";
 import { messageOf } from "../../lib/errors";
 import { INLINE_IMAGE_DATA } from "../../lib/inlineMedia";
 import { prepareVideo } from "../../lib/nativeVideo";
@@ -8,7 +10,7 @@ import { MediaPreview, videoWidth, VIDEO_FRAME } from "../MediaPreview";
 import { useImageMenu } from "../ImageMenu";
 
 type Props = { sessionId: string; path: string; label: string };
-const errorText = (message: string) => <span className="inline-media-error" role="status">{message}</span>;
+const errorText = (message: DisplayMessage) => <span className="inline-media-error" role="status"><Message value={message} /></span>;
 const unreadable = "这张图片不能在正文中预览。";
 let posterQueue = Promise.resolve();
 
@@ -20,7 +22,7 @@ function dataBytes(url: string): number {
 
 function useVisibleMedia<T>(load: (node: HTMLSpanElement, signal: AbortSignal) => Promise<T>, serial = false) {
   const box = useRef<HTMLSpanElement>(null);
-  const [result, setResult] = useState<{ data: T } | { error: string }>();
+  const [result, setResult] = useState<{ data: T } | { error: DisplayMessage }>();
   useEffect(() => {
     const node = box.current;
     if (!node) return;

@@ -52,8 +52,22 @@ def test_provider_editor_round_trips_the_write_only_key_over_qwebchannel(tmp_pat
             await rig.wait_text(".test-res.bad", "[502] 模型目录返回 HTTP 418")
             failure = await rig.text(".test-res.bad")
             assert KEY not in failure and "private reply" not in failure
+            assert "status" not in failure
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.js(
+                    "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
+                )
                 await rig.shot(".pe-foot", Path(evidence) / "provider-test-error.png")
+            await rig.click_text(".test-res.bad button", "查看详情")
+            await rig.wait_for(".error-details:modal")
+            assert json.loads(await rig.text(".error-details pre")) == {"status": 418}
+            details = await rig.text(".error-details")
+            assert KEY not in details and "private reply" not in details and "[502]" in details
+            if evidence:
+                await rig.shot(".error-details", Path(evidence) / "provider-test-details.png")
+            await rig.press("Escape")
+            await rig.wait_for(".error-details", 0)
+            await rig.wait_for(".pe")
             opener.error = None
             await rig.click_text(".pe-btns .btn", "从服务端获取列表")
             await rig.wait_text(".id-chip", "remote-demo-model")

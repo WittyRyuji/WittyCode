@@ -1,4 +1,4 @@
-import type { AttachmentView, Engine, MemoryState, ProviderDraft, Session, SessionSettings, SkillItem, Turn } from "../types";
+import type { AttachmentView, DisplayMessage, Engine, ErrorPayload, MemoryState, ProviderDraft, Session, SessionSettings, SkillItem, Turn } from "../types";
 import type { FollowUp, FusionSettingKey, HandoffChoice, InlineImageInfo, QuestionAnswer, SettingValue, SoundKey, SoundKind, VideoCommand, VideoOpen, VideoUpdate } from "../protocol";
 import type { LiveData } from "./reducer";
 
@@ -167,7 +167,8 @@ export interface Store<AttachmentFile> extends LiveData, PageCommands<Attachment
   /** live app: app.init has answered (until then only the title bar is drawn); the mock is ready at once */
   ready: boolean;
   /** live app: why it could not connect to Python */
-  bootError: string | null;
+  bootError: DisplayMessage | null;
+  errorDetails: ErrorPayload | null;
   /** The desktop pipe closed; keep visible state without sending more commands. */
   backendDisconnected: string | null;
   settingsPage: string | null; // which page of the settings dialog is open; null: closed
@@ -181,7 +182,7 @@ export interface Store<AttachmentFile> extends LiveData, PageCommands<Attachment
   openItems: Record<string, boolean>;
   dialog: DialogSpec | null;
   lightbox: AttachmentView | null;
-  notice: { id: number; text: string } | null;
+  notice: { id: number; text: DisplayMessage } | null;
   reviewOpen: boolean;
   dragging: boolean;
   landing: Landing;
@@ -216,7 +217,7 @@ export interface Store<AttachmentFile> extends LiveData, PageCommands<Attachment
   setReviewOpen: (open: boolean) => void;
   setDragging: (v: boolean) => void;
   openDialog: (d: DialogSpec | null) => void;
-  say: (text: string) => void;
+  say: (text: DisplayMessage) => void;
   patchSession: (id: string, fn: (s: Session) => Session) => void;
   patchTurn: (sessionId: string, turnId: string, fn: (t: Turn) => Turn) => void;
 }

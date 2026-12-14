@@ -68,6 +68,7 @@ def carry_choices(options: Sequence[CarryOption], drafts: Overage) -> dict[str, 
     rows = []
     for option in options:
         item = option.attachment
+        failure = option.error.to_payload(message) if option.error else None
         rows.append(
             {
                 "id": item.id,
@@ -77,9 +78,7 @@ def carry_choices(options: Sequence[CarryOption], drafts: Overage) -> dict[str, 
                 "bytes": len(attachment_text(item).encode("utf-8"))
                 if option.mode == AS_TEXT
                 else (item.size or len(item.data)),
-                **(
-                    {"reason": option.error.to_payload(message)["ErrorMsg"]} if option.error else {}
-                ),
+                **({"reason": failure["ErrorMsg"], "error": failure} if failure else {}),
             }
         )
     return {
@@ -248,11 +247,17 @@ def block_json(block: Any, thumbnail: Thumbnailer | None = None) -> dict[str, An
             "kind": "error",
             "id": block.id,
             "message": block.message,
+            **({"error": block.diagnostic.to_payload(message)} if block.diagnostic else {}),
             "recoverable": block.recoverable,
             "resolved": block.resolved,
         }
     if isinstance(block, NoticeBlock):
-        return {"kind": "notice", "id": block.id, "text": block.text}
+        return {
+            "kind": "notice",
+            "id": block.id,
+            "text": block.text,
+            **({"error": block.diagnostic.to_payload(message)} if block.diagnostic else {}),
+        }
     if isinstance(block, SwitchBlock):
         return {
             "kind": "switch",

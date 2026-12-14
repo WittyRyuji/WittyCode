@@ -28,7 +28,7 @@ from core.prompt.input import InvalidInput, SubmittedInput
 from core.session.input.delivery import InputRefused
 from core.session.input.messages import restored_draft
 from desktop.localization.messages import message as translate
-from desktop.ui.service.errors import AppError, error_text
+from desktop.ui.service.errors import AppError, error_notice
 from desktop.setting.profile import FOLLOW_UPS
 from desktop.ui.session.browse import BrowseSession, history_page
 
@@ -334,9 +334,9 @@ class ComposerPanel:
 
     def undelivered(self, session, result):
         if result.reason == "rejected":
-            notice = translate("queue.rejected", failure=error_text(result.error))
+            notice = error_notice(result.error, "queue.rejected")
         elif result.reason == "unknown":
-            notice = error_text(result.error)
+            notice = error_notice(result.error)
         else:
             notice = {
                 "offline": translate("queue.offline"),

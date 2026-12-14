@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { AntigravityState, Calls } from "../../protocol";
 import { messageOf } from "../lib/errors";
+import { Message } from "./Message";
 import { t } from "../lib/locale";
 import { liveCall } from "../liveBridge";
 import { LIVE } from "../mode";
@@ -52,7 +53,7 @@ export function AntigravitySettings() {
       <Field label={t("antigravity.version")}><span>{state.version || t("antigravity.version_unknown")}</span></Field>
       <Field label={t("antigravity.acp")}><span>{t(state.acp === null ? "antigravity.acp_unknown" : state.acp ? "antigravity.acp_found" : "antigravity.acp_failed")}</span></Field>
       <Field label={t("antigravity.enable")}><Switch on={state.enabled} onChange={(enabled) => void configure({ enabled })} label={t("antigravity.enable")} disabled={busy} /></Field>
-      {state.error && <p className="pcard-note">{state.errorCode}: {t(`error.${state.error}`)}</p>}
+      {state.error && <p className="pcard-note"><Message value={state.error} /></p>}
       <ModelVisibility source="antigravity" />
       <p className="pcard-note faint">{t("antigravity.native_permissions")}</p>
     </section>

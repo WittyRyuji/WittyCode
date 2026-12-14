@@ -17,6 +17,18 @@ function errorPayload(value: unknown): value is ErrorPayload {
     && "ErrorDetail" in value && typeof value.ErrorDetail === "string";
 }
 
+export type HostReason = "app.host.disconnected" | "app.host.frame" | "app.host.invalid" | "app.host.size"
+  | "app.command.failed" | "app.command.busy";
+
+export class HostError extends Error {
+  readonly reason: HostReason;
+
+  constructor(reason: HostReason) {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
 export class ServiceError extends Error {
   readonly payload: ErrorPayload;
 
@@ -33,7 +45,7 @@ export type ServicePipe = Pick<EventEmitter, "on" | "once"> & {
 export class ServiceClient {
   private readonly child: ServicePipe;
   private readonly publish: EventSink;
-  private readonly notify: (reason: string) => void;
+  private readonly notify: (reason: HostReason) => void;
   private readonly hostAction: HostAction;
   private hostSequence = 0;
   private readonly pending = new Map<number, Pending>();
@@ -43,47 +55,46 @@ export class ServiceClient {
   private body: Buffer | null = null;
   private offset = 0;
 
-  constructor(child: ServicePipe, publish: EventSink, notify: (reason: string) => void, hostAction: HostAction) {
+  constructor(child: ServicePipe, publish: EventSink, notify: (reason: HostReason) => void, hostAction: HostAction) {
     this.child = child;
     this.publish = publish;
     this.notify = notify;
     this.hostAction = hostAction;
-    const lost = () => this.disconnect("Python 后台已断开；未重新发送操作。请重开应用并检查会话记录。");
+    const lost = () => this.disconnect("app.host.disconnected");
     child.on("error", lost);
     child.once("close", lost);
     child.stdin.on("error", lost);
     child.stdout.on("error", lost);
     child.stdout.once("end", lost);
     child.stdout.on("data", (chunk: Buffer) => {
-      try { this.receive(chunk); } catch { this.disconnect("Python 后台通信格式错误，未重新发送操作。"); }
+      try { this.receive(chunk); } catch { this.disconnect("app.host.frame"); }
     });
     // Drain diagnostics, but never send process output (potentially private) to the page.
     child.stderr.resume();
   }
 
   call(method: string, params: object = {}): Promise<unknown> {
-    if (this.closed) return Promise.reject(new Error("Python 后台未连接。"));
-    if (this.pending.size >= MAX_CALLS) return Promise.reject(new Error("后台请求过多。"));
+    if (this.closed) return Promise.reject(new HostError("app.host.disconnected"));
+    if (this.pending.size >= MAX_CALLS) return Promise.reject(new HostError("app.command.busy"));
     const id = ++this.sequence;
     return new Promise((resolve, reject) => {
       const data = Buffer.from(JSON.stringify({ kind: "call", id, method, params }));
-      if (data.length > MAX_FRAME || this.child.stdin.writableLength + data.length > MAX_FRAME) {
-        throw new Error("后台请求过大或管道繁忙。");
-      }
+      if (data.length > MAX_FRAME) throw new HostError("app.host.size");
+      if (this.child.stdin.writableLength + data.length > MAX_FRAME) throw new HostError("app.command.busy");
       this.pending.set(id, { resolve, reject });
       this.send(data);
     });
   }
 
   close(): void {
-    this.disconnect("桌面连接已关闭。", false);
+    this.disconnect("app.host.disconnected", false);
   }
 
-  private disconnect(reason: string, unexpected = true): void {
+  private disconnect(reason: HostReason, unexpected = true): void {
     if (this.closed) return;
     this.closed = true;
     this.body = null;
-    for (const waiter of this.pending.values()) waiter.reject(new Error(reason));
+    for (const waiter of this.pending.values()) waiter.reject(new HostError(reason));
     this.pending.clear();
     this.child.stdin.end(); // EOF lets the service cancel calls and shut its engines down.
     if (unexpected) this.notify(reason);
@@ -96,7 +107,7 @@ export class ServiceClient {
       this.child.stdin.write(header);
       this.child.stdin.write(data);
     } catch {
-      this.disconnect("无法写入 Python 后台；未重新发送操作。");
+      this.disconnect("app.host.disconnected");
     }
   }
 
@@ -105,7 +116,7 @@ export class ServiceClient {
     try {
       reply = { kind: "hostReply", id, ok: true, payload: await this.hostAction(method, params) ?? null };
     } catch {
-      reply = { kind: "hostReply", id, ok: false, payload: "系统操作未能完成。" };
+      reply = { kind: "hostReply", id, ok: false, payload: "app.command.failed" };
     }
     if (!this.closed) this.send(Buffer.from(JSON.stringify(reply)));
   }
@@ -133,9 +144,9 @@ export class ServiceClient {
           if (!waiter) throw new Error("Unknown reply");
           this.pending.delete(msg.id);
           if (msg.ok) waiter.resolve(msg.payload);
-          else waiter.reject(errorPayload(msg.payload) ? new ServiceError(msg.payload) : new Error(msg.payload));
+          else waiter.reject(errorPayload(msg.payload) ? new ServiceError(msg.payload) : new HostError("app.command.failed"));
         } else if (msg.kind === "hostNotify" && typeof msg.method === "string") {
-          void this.hostAction(msg.method, msg.params).catch(() => this.publish("notice", { text: "系统操作未能完成。" }));
+          void this.hostAction(msg.method, msg.params).catch(() => this.publish("notice", { reason: "app.command.failed" }));
         } else if (msg.kind === "hostCall" && typeof msg.method === "string" && Number.isSafeInteger(msg.id) && msg.id > this.hostSequence) {
           this.hostSequence = msg.id;
           void this.answerHost(msg.id, msg.method, msg.params);

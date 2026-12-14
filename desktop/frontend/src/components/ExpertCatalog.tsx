@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
 import { messageOf } from "../lib/errors";
+import type { DisplayMessage } from "../../types";
+import { Message } from "./Message";
 import { t } from "../lib/locale";
 import { defaultExpertTools, EXPERT_TOOLS, toolsFromMarkdown, withExpertTools } from "../lib/expertTools";
 import { useStore } from "../store";
@@ -121,7 +123,7 @@ export function ExpertCatalog({ view, setView }: { view: ExpertCatalogView | nul
   const [detail, setDetail] = useState<ExpertDetail | null>(null);
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<DisplayMessage>("");
   const [result, setResult] = useState("");
   const [draft, setDraft] = useState({ stableId: "", name: "", workType: "execute", tags: "", enabled: true, markdown: "" });
   const [description, setDescription] = useState("");
@@ -304,7 +306,7 @@ export function ExpertCatalog({ view, setView }: { view: ExpertCatalogView | nul
         {!creating && dirty && <span className="field-hint">有未保存的更改；保存会追加一个新版本。</span>}
       </div>
     </div>}
-    {error && <p role="alert" className="connection-error">{error}</p>}
+    {error && <p role="alert" className="connection-error"><Message value={error} /></p>}
     {result && <p role="status" className="connection-result">{result}</p>}
   </section>;
 }

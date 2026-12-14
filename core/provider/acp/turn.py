@@ -23,7 +23,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from core.provider.acp.errors import ACPError, ACPProcessError, ACPRpcError
+from core.provider.acp.errors import ACPError, ACPProcessError, ACPRpcError, classify
 
 import time
 from collections.abc import Mapping
@@ -356,7 +356,8 @@ class NativeTurns:
                         host.transcript.abort_turn("已停止恢复，消息没有发出。")
                     else:
                         host.transcript.fail_turn(
-                            f"恢复 {host.profile.name} 会话失败，消息没有发出：{host.describe_error(error)}"
+                            f"恢复 {host.profile.name} 会话失败，消息没有发出：{host.describe_error(error)}",
+                            failure=classify(error, backend=host.profile.source.id),
                         )
                     self.end_turn(turn)
                 prompts.settle()
@@ -416,17 +417,17 @@ class NativeTurns:
             if withdrawn or (isinstance(error, ACPError) and error.sent == "no"):
                 host.transcript.remove_steer(turn, steer)
                 host._unadopted.append((steer.text, tuple(steer.attachments)))
+                failure = None if withdrawn else classify(error, backend=host.profile.source.id)
                 notice = (
                     "引导已撤回，内容已放回输入框。"
-                    if withdrawn
-                    else f"引导没有送达：{host.describe_error(error)}"
+                    if failure is None
+                    else f"引导没有送达：{host.describe_error(failure)}"
                 )
             else:
                 host.transcript.settle_steer(turn, steer)
-                notice = host.describe_error(
-                    ACPError("acp.steer.unknown", backend=host.profile.source.id)
-                )
-            host.transcript.add_notice(notice)
+                failure = ACPError("acp.steer.unknown", backend=host.profile.source.id)
+                notice = host.describe_error(failure)
+            host.transcript.add_notice(notice, failure=failure)
             host.notify("steer")
             host.changed()
             if host.prompt_turn.closed:
@@ -434,7 +435,8 @@ class NativeTurns:
             return
         if not isinstance(error, ACPError):
             log.error("a %s prompt failed", host.profile.name)
-        host.transcript.fail_turn(host.describe_error(error))
+        failure = classify(error, backend=host.profile.source.id)
+        host.transcript.fail_turn(host.describe_error(failure), failure=failure)
         self.end_turn(turn)
 
     def complete(self, turn: Turn) -> None:
@@ -442,12 +444,11 @@ class NativeTurns:
         host = self.host
         reason = _text(host._stop.get("stopReason")) if host._stop else ""
         note = STOP_NOTES.get(reason, "").format(backend=host.profile.name)
-        if not note and reason not in ("end_turn", "cancelled"):
-            note = host.describe_error(
-                ACPError("acp.prompt.incomplete", backend=host.profile.source.id, sent="yes")
-            )
         if note:
             host.transcript.add_notice(note)
+        elif reason not in ("end_turn", "cancelled"):
+            failure = ACPError("acp.prompt.incomplete", backend=host.profile.source.id, sent="yes")
+            host.transcript.add_notice(host.describe_error(failure), failure=failure)
         # (a turn that was stopped reports no figures of its own: what its model calls said is all there is)
         host.transcript.finish_turn(
             turn, TurnStatus.DONE if reason == "end_turn" else TurnStatus.INTERRUPTED
@@ -620,7 +621,7 @@ class NativeTurns:
                 return
             except ACPError as error:
                 host.transcript.clear_stopping()
-                host.transcript.add_notice(f"停止失败：{host.describe_error(error)}")
+                host.transcript.add_notice(f"停止失败：{host.describe_error(error)}", failure=error)
                 host.changed()
                 return
         done = host._turn_done

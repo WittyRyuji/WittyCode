@@ -5,7 +5,7 @@ import { initializePage } from "../page/startup";
 import { confirmClose, confirmDeleteProvider, confirmQuit, confirmRemoveProject } from "./lib/pageDialogs";
 import { connectTransport, liveCall } from "./liveBridge";
 import { applyEvent, applyInit, chatgptView, clampCompactAt, clampMaskAt, clampMaskKeep, selectWhenKnown, settingsFields } from "../page/reducer";
-import { ElectronTransport, type Transport } from "./transport";
+import { ElectronTransport, localFailure, type Transport } from "./transport";
 import { messageOf } from "./lib/errors";
 import { webAddress } from "./lib/pathref";
 import { baseModelForChoice, savedPlanSpeed } from "./lib/models";
@@ -24,7 +24,7 @@ export function desktopPage(store: StoreApi<Store<File>>) {
   let planUsageAsked = 0;
 
   const { getState: get, setState: set, subscribe } = store;
-  const say = (text: string) => get().say(text);
+  const say: Store<File>["say"] = (text) => get().say(text);
 
   /** A call whose failure the user only needs to read about: the message goes to the status bar, nothing else happens. */
   async function attempt<T>(call: Promise<T>): Promise<T | typeof FAILED> {
@@ -38,7 +38,7 @@ export function desktopPage(store: StoreApi<Store<File>>) {
 
   function start(): void {
     if (!window.wittycode) {
-      set({ bootError: "没有连接到 WittyCode 后台：桌面桥不可用。" });
+      set({ bootError: localFailure("app.host.bridge") });
       return;
     }
     void installLive(new ElectronTransport(window.wittycode));
@@ -463,7 +463,7 @@ export function desktopPage(store: StoreApi<Store<File>>) {
       },
       startGoal: async (id, text) => {
         const r = await attempt(liveCall("session.goal", { id, text }));
-        if (r !== FAILED && r.text) say(r.text);
+        if (r !== FAILED && r.text) say(r.error ?? r.text);
       },
       refreshSkills: async (id) => {
         try {
@@ -545,7 +545,7 @@ export function desktopPage(store: StoreApi<Store<File>>) {
           say(`已保存「${saved.name}」：${saved.models.length} 个模型现在可以在模型菜单里选。`);
           return true;
         } catch (error) {
-          say(`没有保存成功：${messageOf(error)}`);
+          say(messageOf(error));
           return false;
         }
       },
@@ -561,7 +561,7 @@ export function desktopPage(store: StoreApi<Store<File>>) {
         const show = (status: ApiProvider["status"]) => set((s) => ({ providers: s.providers.map((x) => (x.id === id ? { ...x, status } : x)) }));
         show({ ok: true, text: "正在测试…" });
         const r = await attempt(liveCall("providers.test", { draft: withoutStatus(p) }));
-        show(r === FAILED ? p.status : { ok: r.ok, text: r.text });
+        show(r === FAILED ? p.status : { ok: r.ok, text: r.error ?? r.text });
       },
       devinLogin: async () => {
         const before = get().devin;

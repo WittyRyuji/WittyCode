@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2, Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { messageOf } from "../lib/errors";
+import type { DisplayMessage } from "../../types";
 import { prepareVideo, type NativeVideo } from "../lib/nativeVideo";
 import type { VideoCommand, VideoInfo, VideoState } from "../../protocol";
 import { useStore } from "../store";
@@ -36,7 +37,7 @@ function clock(ms: number): string {
 
 export function MediaPreview({ sessionId, fileRef, size, label, poster, renderError }: {
   sessionId: string; fileRef: string; size?: string; label?: string; poster?: VideoInfo;
-  renderError: (message: string) => ReactNode;
+  renderError: (message: DisplayMessage) => ReactNode;
 }) {
   const inline = !!poster;
   const fileVideo = useStore((s) => s.fileVideo);
@@ -75,7 +76,7 @@ export function MediaPreview({ sessionId, fileRef, size, label, poster, renderEr
       setNative(null);
       setOpening(false);
     };
-    const fail = (message: string) => {
+    const fail = (message: DisplayMessage) => {
       retire(true);
       reset();
       setState({ ...idle(), error: message });

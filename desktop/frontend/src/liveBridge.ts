@@ -3,7 +3,7 @@
 
 import type { Bridge } from "../bridge";
 import type { Calls, Method } from "../protocol";
-import { CallError, type Transport } from "./transport";
+import { CallError, localFailure, type Transport } from "./transport";
 
 let transport: Transport | null = null;
 
@@ -14,7 +14,7 @@ export function connectTransport(t: Transport): void {
 type Args<M extends Method> = Record<string, never> extends Calls[M]["params"] ? [params?: Calls[M]["params"]] : [params: Calls[M]["params"]];
 
 export function liveCall<M extends Method>(method: M, ...args: Args<M>): Promise<Calls[M]["result"]> {
-  if (!transport) return Promise.reject(new CallError("没有连接到 WittyCode 后台。"));
+  if (!transport) return Promise.reject(new CallError(localFailure("app.host.bridge")));
   return transport.call<Calls[M]["result"]>(method, args[0] ?? {});
 }
 

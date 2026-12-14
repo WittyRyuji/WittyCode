@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
 import { messageOf } from "../lib/errors";
+import type { DisplayMessage } from "../../types";
+import { Message } from "./Message";
 import type { StorageCategoryView, StorageView } from "../../protocol";
 import { Field, Seg, Switch, TextInput } from "./formkit";
 
@@ -97,7 +99,7 @@ function UsageChart({ view }: { view: StorageView }) {
 
 export function StorageSettings() {
   const [view, setView] = useState<StorageView | null>(LIVE ? null : DEMO);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<DisplayMessage>("");
   const [busy, setBusy] = useState(false);
   const [gib, setGib] = useState("");
   const [alert, setAlert] = useState("");
@@ -201,7 +203,7 @@ export function StorageSettings() {
           </div>
         </Field>
       )}
-      {error && <div className="stack-err">{error}</div>}
+      {error && <div className="stack-err"><Message value={error} /></div>}
       <Field label="实际占用" hint="只统计本应用维护的数据；标「未统计」的分类由对应模块接入后才有数字，不当作 0。">
         <UsageChart view={view} />
       </Field>

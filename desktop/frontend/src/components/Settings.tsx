@@ -8,6 +8,7 @@ import { baseModelForChoice, engineOfSource, planSpeedChoice, unavailablePlanSpe
 import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
 import { messageOf } from "../lib/errors";
+import { Message } from "./Message";
 import type { FontScale, ThemeChoice } from "../../types";
 import type { FactoryState, FollowUp } from "../../protocol";
 import { LogoVertical } from "./Brand";
@@ -428,6 +429,7 @@ function AboutPage() {
 
 export function SettingsHost() {
   const page = useStore((s) => s.settingsPage);
+  const notice = useStore((s) => s.notice);
   const editing = useStore((s) => s.providerEdit);
   const saving = useStore((s) => s.settingsSaving);
   const open = useStore((s) => s.openSettings);
@@ -472,6 +474,7 @@ export function SettingsHost() {
               <X size={16} />
             </button>
           </header>
+          {notice && typeof notice.text !== "string" && <div className="settings-error" role="alert"><Message value={notice.text} /></div>}
           <div className="settings-scroll">
             {current.id === "appearance" && <AppearancePage />}
             {current.id === "providers" && (editing ? <ProviderEditor key={editing} editId={editing} /> : <ProvidersPage />)}

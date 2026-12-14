@@ -59,6 +59,19 @@ class WittyError(Exception):
         self.backend = backend
         super().__init__(reason)
 
+    def public_copy(self) -> WittyError:
+        """Keep only presentation facts on live views, never traceback frames or private subclass state."""
+        return WittyError(
+            self.reason,
+            params={
+                key: value.public_copy() if isinstance(value, WittyError) else value
+                for key, value in self.params.items()
+            },
+            detail=self.detail,
+            sent=self.sent,
+            backend=self.backend,
+        )
+
     def to_payload(self, translate: Callable[..., str] | None = None) -> dict[str, object]:
         """Translate only at the caller's UI boundary; default to catalog English elsewhere."""
 

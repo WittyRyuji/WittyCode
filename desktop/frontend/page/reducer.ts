@@ -10,6 +10,7 @@ import type {
   ApiProvider,
   ChatGPTAccount,
   DevinAccount,
+  DisplayMessage,
   Engine,
   FilePanelState,
   FontScale,
@@ -111,7 +112,7 @@ export interface LiveData {
   pathMenu: { ref: string; x: number; y: number } | null;
 }
 
-export type Effect = { kind: "notice"; text: string } | { kind: "quit" };
+export type Effect = { kind: "notice"; text: DisplayMessage } | { kind: "quit" };
 
 export interface Applied {
   patch: Partial<LiveData>;
@@ -428,8 +429,10 @@ function onRestore(s: LiveData, e: Events["restore"]): Partial<LiveData> {
 export function applyEvent(s: LiveData, name: string, payload: unknown): Applied {
   const done = (patch: Partial<LiveData>, effects: Effect[] = []): Applied => ({ patch, effects });
   switch (name) {
-    case "notice":
-      return done({}, [{ kind: "notice", text: String((payload as Events["notice"]).text ?? "") }]);
+    case "notice": {
+      const event = payload as Events["notice"];
+      return done({}, [{ kind: "notice", text: event.error ?? event.text }]);
+    }
     case "tabs": {
       const e = payload as Events["tabs"];
       const gone = s.agentPanel !== null && !e.tabs.includes(s.agentPanel.sessionId);

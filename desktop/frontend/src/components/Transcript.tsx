@@ -7,6 +7,7 @@ import { turnSummary } from "../lib/format";
 import { SUGGESTIONS } from "../lib/vocab";
 import { t } from "../lib/locale";
 import { Markdown } from "./blocks/Markdown";
+import { Message } from "./Message";
 import { PathRef } from "./blocks/PathRef";
 import { chatPaths } from "../lib/pathref";
 import { ActivityView, TurnActivity } from "./blocks/Activity";
@@ -54,7 +55,7 @@ function ErrorView({ block, sessionId }: { block: Extract<Block, { kind: "error"
   return (
     <div className={`block error${block.resolved ? " resolved" : ""}`} role="alert">
       <X size={15} className="eicon" />
-      <div className="etext selectable">{block.message}</div>
+      <div className="etext selectable"><Message value={block.error ?? block.message} caption={block.message} /></div>
       {block.recoverable && !block.resolved && (
         <button type="button" className="btn small" onClick={() => reconnect(sessionId)}>
           <RotateCw size={13} /> 重新连接
@@ -93,7 +94,7 @@ const BlockView = memo(function BlockView({ block, running, sessionId, inlineMed
     case "error":
       return <ErrorView block={block} sessionId={sessionId} />;
     case "notice":
-      return <div className="block notice">{block.text}</div>;
+      return <div className="block notice"><Message value={block.error ?? block.text} caption={block.text} /></div>;
     case "switch":
       return <SwitchView block={block} />;
   }

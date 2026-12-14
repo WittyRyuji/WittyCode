@@ -1,6 +1,9 @@
 // The view model the page renders. It mirrors core/session/turn/record.py and core/prompt/interaction.py (Turn, blocks, activity
 // groups, tool items, prompts), flattened to plain JSON so Python can send it as it is.
 
+export type ErrorPayload = { ErrorCode: number; ErrorMsg: string; ErrorDetail: string };
+export type DisplayMessage = string | ErrorPayload;
+
 export type ThemeChoice = "system" | "light" | "dark";
 export type FontScale = "sm" | "md" | "lg";
 
@@ -117,6 +120,7 @@ export interface ErrorBlock {
   kind: "error";
   id: string;
   message: string;
+  error?: ErrorPayload;
   recoverable?: boolean;
   resolved?: boolean;
 }
@@ -125,6 +129,7 @@ export interface NoticeBlock {
   kind: "notice";
   id: string;
   text: string;
+  error?: ErrorPayload;
 }
 
 /** The line where a conversation changed engine (the own loop ⇄ Devin): what carries over and what does not. */
@@ -406,7 +411,7 @@ export interface FilePanelState {
   status: "loading" | "ready" | "error";
   file?: FileView;
   webUrl?: string;
-  error?: string;
+  error?: DisplayMessage;
 }
 
 export interface QueuedMessage {
@@ -510,7 +515,7 @@ export interface DevinAccount {
   /** show the Devin models in the model menu */
   enabled: boolean;
   /** why the account could not be read, when it could not */
-  error?: string;
+  error?: DisplayMessage;
 }
 
 /** One ChatGPT account the user signed in with ("Sign in with ChatGPT"). */
@@ -654,7 +659,7 @@ export interface MemoryReviewSummary {
 export type ImportApp = "claude" | "codex" | "devin" | "factory";
 
 /** What one application has to bring: found on this computer or not, and how much (`import.scan`). */
-export interface ImportSource {
+export interface ImportSource extends Partial<ErrorPayload> {
   app: ImportApp;
   label: string;
   available: boolean;
@@ -702,7 +707,7 @@ export interface ImportSession {
 export interface ImportResult {
   notes: { key: string; id: string; title: string }[];
   sessions: { key: string; id: string; title: string; row: string }[];
-  skipped: { key: string; title: string; reason: string }[];
+  skipped: ({ key: string; title: string; reason: string } & Partial<ErrorPayload>)[];
 }
 
 /** The API formats an API provider's model entry (`customModels[].provider`) can name. */
@@ -765,7 +770,7 @@ export interface ApiProvider {
   extraArgs: string; // extraArgs, as JSON text
   reasoningArgs?: string; // effort -> top-level request body fragment; null fields are removed
   reasoningArgsMixed?: boolean; // Keep distinct per-entry mappings unless the shared editor explicitly replaces them.
-  status?: { ok: boolean; text: string };
+  status?: { ok: boolean; text: DisplayMessage };
 }
 
 /** Sent to save / test / listModels only. A stored index reuses ciphertext at the same endpoint. */

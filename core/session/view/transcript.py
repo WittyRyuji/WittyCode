@@ -29,6 +29,7 @@ from dataclasses import replace
 from typing import Any
 
 
+from core.error.base import WittyError
 from core.prompt.attachment import Attachment
 from core.tool.diffs import FileDiff, input_diffs, result_diff
 from core.prompt.interaction import ActionView, OptionView, QuestionView
@@ -482,14 +483,13 @@ class Transcript:
             turn.stopping = False
             self._touch(turn)
 
-    def fail_turn(self, message: str, *, recoverable: bool = False) -> ErrorBlock:
-        block = ErrorBlock(id=self.new_id("b"), message=message, recoverable=recoverable)
+    def fail_turn(
+        self, message: str, *, recoverable: bool = False, failure: WittyError | None = None
+    ) -> ErrorBlock:
         turn = self.active_turn
-        if turn is None:
-            self._attach_to_last_turn(block)
-            return block
-        self._append_block(turn, block)
-        self.finish_turn(turn, TurnStatus.FAILED)
+        block = self.add_error(message, recoverable=recoverable, failure=failure)
+        if turn is not None:
+            self.finish_turn(turn, TurnStatus.FAILED)
         return block
 
     def abort_turn(self, message: str) -> None:
@@ -580,8 +580,8 @@ class Transcript:
         if any(entry is turn for entry in self.turns):
             self._append_block(turn, NoticeBlock(id=self.new_id("b"), text=text))
 
-    def add_notice(self, text: str) -> NoticeBlock:
-        block = NoticeBlock(id=self.new_id("b"), text=text)
+    def add_notice(self, text: str, *, failure: WittyError | None = None) -> NoticeBlock:
+        block = NoticeBlock(id=self.new_id("b"), text=text, failure=failure)
         turn = self.active_turn
         if turn is not None:
             self._append_block(turn, block)
@@ -589,8 +589,12 @@ class Transcript:
             self._attach_to_last_turn(block)
         return block
 
-    def add_error(self, message: str, *, recoverable: bool = False) -> ErrorBlock:
-        block = ErrorBlock(id=self.new_id("b"), message=message, recoverable=recoverable)
+    def add_error(
+        self, message: str, *, recoverable: bool = False, failure: WittyError | None = None
+    ) -> ErrorBlock:
+        block = ErrorBlock(
+            id=self.new_id("b"), message=message, recoverable=recoverable, failure=failure
+        )
         turn = self.active_turn
         if turn is not None:
             self._append_block(turn, block)

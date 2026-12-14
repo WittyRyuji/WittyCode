@@ -11,6 +11,7 @@ import "./styles/overlays.css";
 import "./styles/starmap.css";
 import "./styles/hljs-theme.css";
 import App from "./App";
+import { ErrorDetails } from "./components/Message";
 import { startPage } from "./store";
 
 startPage();
@@ -18,5 +19,6 @@ startPage();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
+    <ErrorDetails />
   </StrictMode>,
 );

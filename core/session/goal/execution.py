@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 
+from core.error.base import WittyError
 from core.prompt.input import SubmittedInput
 from core.session.goal.goal import GoalCheckpoint, GoalRefused, GoalRun, ROUNDS, opening
 from core.session.input.messages import DeliveryUncertain
@@ -143,13 +144,14 @@ class GoalExecution:
         )
         self._changed(session)
 
-    def pause(self, session, notice, *, finished=False):
+    def pause(self, session, notice, *, finished=False, failure: WittyError | None = None):
         try:
             session.goals.pause(self.checkpoint(session), finished=finished)
         except GoalRefused as error:
             self._unconfirmed(session)
+            failure = error
             notice = f"目标已暂停，未确认完成：{self._error_text(error)}"
-        session.controller.transcript.add_notice(notice)
+        session.controller.transcript.add_notice(notice, failure=failure)
         self._changed(session)
 
     def advance(self, session):
@@ -189,12 +191,16 @@ class GoalExecution:
             except DeliveryUncertain as error:
                 # GoalRun retains an uncertain checkpoint. Pausing would replace it with a retryable one.
                 if self._sessions.for_handle(source) is session:
-                    source.transcript.add_notice(self._error_text(error))
+                    source.transcript.add_notice(self._error_text(error), failure=error)
             except Exception as error:
                 if owns():
+                    failure = (
+                        error if isinstance(error, WittyError) else WittyError("app.command.failed")
+                    )
                     self.pause(
                         session,
-                        f"目标先停下了：下一轮没有发出；检查设置后可恢复目标。{self._error_text(error)}",
+                        f"目标先停下了：下一轮没有发出；检查设置后可恢复目标。{self._error_text(failure)}",
+                        failure=failure,
                     )
             finally:
                 if self._sessions.for_handle(source) is session:

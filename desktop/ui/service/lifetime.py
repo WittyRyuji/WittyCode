@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from desktop.ui.service.errors import error_text
+from desktop.ui.service.errors import error_notice
 
 log = logging.getLogger(__name__)
 
@@ -35,7 +35,7 @@ class ServiceLifetime:
             if not finished.cancelled() and (error := finished.exception()) is not None:
                 log.error("background task failed", exc_info=error)
                 if not quiet and not self.closing:
-                    self._notice(f"操作失败：{error_text(error)}")
+                    self._notice(error_notice(error))
 
         task.add_done_callback(done)
         return task

@@ -161,7 +161,9 @@ def test_subscription_contracts_publish_only_the_current_catalog_and_allow_relog
             await sign_in(sub)
         assert expired.value.code == 408 and expired.value.sent == "no"
         page = await GrokPanel(sub).account({})
-        assert "[408]" in page["error"] and "已过期" in page["error"] and DEVICE not in str(page)
+        assert page["error"]["ErrorCode"] == 408 and "已过期" in page["error"]["ErrorMsg"]
+        assert page["error"]["ErrorDetail"] == expired.value.to_payload()["ErrorDetail"]
+        assert DEVICE not in str(page)
         assert not sub.path.exists() and not await sub.directory.list_models()
         await sign_in(sub)
         assert [state["auth"] for state in updates] == ["signed-in"]

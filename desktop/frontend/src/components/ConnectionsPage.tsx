@@ -4,6 +4,8 @@ import { liveCall } from "../liveBridge";
 import { settingsFields } from "../../page/reducer";
 import { useStore } from "../store";
 import { messageOf } from "../lib/errors";
+import type { DisplayMessage } from "../../types";
+import { Message } from "./Message";
 import type { ConnectionEntry, ConnectionPreview, ConnectionScan } from "../../protocol";
 import { Switch } from "./formkit";
 import { ConnectorCards } from "./ConnectorCards";
@@ -31,7 +33,7 @@ export function ConnectionsPage() {
   const [editing, setEditing] = useState<ConnectionEntry | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<DisplayMessage>("");
   const [result, setResult] = useState("");
   const load = async () => {
     setBusy(true); setError("");
@@ -103,9 +105,9 @@ export function ConnectionsPage() {
       {kind === "mcp" && <div className="row-btns"><button type="button" className="btn primary" disabled={busy || adding} onClick={() => { setAdding(true); setEditing(null); setPreview(null); }}>添加自定义 MCP…</button></div>}
       {adding && <AddMcp projectId={projectId} onDone={() => { setAdding(false); setResult("MCP 已添加。新开或重连会话后生效。"); void load(); }} onCancel={() => setAdding(false)} />}
       <div className="connection-import"><input className="textin selectable" aria-label="导入配置或插件路径" placeholder="粘贴 SKILL.md、配置文件或本地插件目录的路径" value={path} onChange={(e) => setPath(e.target.value)} /><button type="button" className="btn" onClick={() => void openPreview(path)} disabled={busy || !path.trim()}>预览导入…</button></div>
-      {error && <p className="connection-error" role="alert">{error}</p>}
+      {error && <p className="connection-error" role="alert"><Message value={error} /></p>}
       {result && <p className="connection-result" role="status">{result}</p>}
-      {scan.errors.length > 0 && <details className="connection-issues"><summary>发现提示 · {scan.errors.length}</summary><p>以下来源未导入或未启用，不会执行。展开的提示不会阻止其他本地连接使用。</p>{scan.errors.map((e) => <p className="connection-issue" key={`${e.source}\n${e.text}`}><span className="connection-source selectable">{e.source}</span><span>{e.text}</span></p>)}</details>}
+      {scan.errors.length > 0 && <details className="connection-issues"><summary>发现提示 · {scan.errors.length}</summary><p>以下来源未导入或未启用，不会执行。展开的提示不会阻止其他本地连接使用。</p>{scan.errors.map((e) => <p className="connection-issue" key={`${e.source}\n${e.text}`}><span className="connection-source selectable">{e.source}</span><span><Message value={e.error ?? e.text} /></span></p>)}</details>}
       {preview && <section className="connection-preview"><h4>确认本次导入 · {preview.items.length} 项</h4><ul>{preview.items.map((e) => <li key={e.id}>{e.kind} · {e.name}</li>)}</ul>{preview.commands.length > 0 && <><p>将启用以下命令或服务地址，导入时不执行：</p><pre className="out selectable">{preview.commands.map((c) => `${c.kind} · ${c.name}\n${c.command} ${c.args.map((a) => JSON.stringify(a)).join(" ")}`).join("\n\n")}</pre></>}<label className="connection-consent"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />我确认这些来源与命令，允许本次导入的可执行配置之后自动启用。</label><div className="row-btns"><button type="button" className="btn primary" disabled={busy || !confirmed} onClick={() => void commit()}>确认导入并启用</button><button type="button" className="btn" onClick={() => setPreview(null)}>取消</button></div></section>}
       {editing && <section className="connection-editor"><h4>配置 · {editing.name}</h4><p className="field-hint">保存到 WittyCode 自己的连接配置，不覆盖来源文件。环境值只填写 <code>{"${变量名}"}</code>。</p><textarea className="textin selectable" aria-label="连接 JSON 配置" rows={9} value={draft} onChange={(e) => setDraft(e.target.value)} />{editing.kind !== "skill" && <label className="connection-consent"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />我确认以上命令和配置，保存后允许启用。</label>}<div className="row-btns"><button type="button" className="btn primary" disabled={busy || (editing.kind !== "skill" && !confirmed)} onClick={() => { try { const value: unknown = JSON.parse(draft); if (!value || Array.isArray(value) || typeof value !== "object") throw new Error("配置必须是 JSON 对象。"); void update(editing, true, value as Record<string, unknown>); } catch (e) { setError(messageOf(e)); } }}>保存并启用</button><button type="button" className="btn" onClick={() => setEditing(null)}>取消</button></div></section>}
       <div className="connection-list">

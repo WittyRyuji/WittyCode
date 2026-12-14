@@ -45,6 +45,37 @@ def test_question_cards_label_the_captured_source_and_keep_native_askers():
         assert (card.get("source", ""), card["who"]) == (source, label)
 
 
+def test_live_turn_error_keeps_only_public_facts_and_history_retains_the_v1_caption(tmp_path):
+    from core.error.base import WittyError
+    from core.harness.errors import WittyHarnessError
+    from core.session.record.history import ConversationHistory
+
+    transcript = Transcript()
+    transcript.start_turn("sample")
+    failure = WittyHarnessError(
+        "harness.request.denied",
+        provider_message="private reply",
+        detail={"status": 403, "body": "private"},
+    )
+    transcript.add_notice("refused", failure=failure)
+    block = transcript.fail_turn("[403] refused", failure=failure)
+    assert type(block.diagnostic) is WittyError and block.diagnostic is not failure
+    live = turn_json(transcript.turns[0])["blocks"][-1]
+    assert live["error"] == {
+        "ErrorCode": 403,
+        "ErrorMsg": "模型服务拒绝了这次请求，请检查地区或权限限制。",
+        "ErrorDetail": '{"status": 403}',
+    }
+    notice = turn_json(transcript.turns[0])["blocks"][-2]
+    assert notice["kind"] == "notice" and notice["error"] == live["error"]
+    assert "private" not in str((notice, live))
+    history = ConversationHistory(tmp_path)
+    history.save("sample", {"turns": transcript.turns})
+    saved = turn_json(history.load("sample")["turns"][0])["blocks"][-1]
+    assert saved == {key: value for key, value in live.items() if key != "error"}
+    assert saved["message"] == "[403] refused"
+
+
 def test_a_finished_turn_has_user_text_activity_and_a_summary():
     transcript = Transcript()
     transcript.start_turn("List the files")

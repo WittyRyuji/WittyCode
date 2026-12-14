@@ -2,20 +2,20 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, FolderInput, Loader2, Undo2, X } from "lucide-react";
 import { useStore } from "../store";
 import { bridge } from "../bridge-instance";
-import { messageOf } from "../lib/errors";
+import { importMessage, messageOf } from "../lib/errors";
+import { Message } from "./Message";
 import { formatRelative } from "../lib/time";
 import { kindLabel } from "../lib/memory";
 import { t } from "../lib/locale";
 import type { ImportApp, ImportMemory, ImportResult, ImportSession, ImportSource } from "../../types";
 import { Seg } from "./formkit";
 
-const say = (text: string) => useStore.getState().say(text);
-
 type Tab = "memories" | "sessions";
 
 /** Bring in what other applications keep. The memory files become notes (split by heading, previewed and ticked first), the
  *  conversations can be continued in WittyHarness. Nothing is written before the click. */
 export function ImportWizard({ onClose }: { onClose: () => void }) {
+  const say = useStore((s) => s.say);
   const [sources, setSources] = useState<ImportSource[] | null>(null);
   const [apps, setApps] = useState<ImportApp[]>([]);
   const [tab, setTab] = useState<Tab>("memories");
@@ -167,6 +167,9 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
               </label>
             ))}
           </div>
+          {sources.map((s) => s.error && <div key={s.app} className="connection-error">
+            {s.label} · <Message value={importMessage(s, s.error)} />
+          </div>)}
           <div className="imp-tabs">
             <Seg<Tab>
               value={tab}
@@ -260,7 +263,9 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
                 {done.skipped.length > 0 && `；跳过 ${done.skipped.length} 个`}。
                 {done.sessions.length > 0 && t("import.session_done")}
               </div>
-              {done.skipped.length > 0 && <div className="mem-meta">{done.skipped.slice(0, 4).map((s) => `「${s.title}」${s.reason}`).join("；")}{done.skipped.length > 4 ? " …" : ""}</div>}
+              {done.skipped.map((s) => <div className="mem-meta" key={s.key}>
+                {s.title} · <Message value={importMessage(s, s.reason)} />
+              </div>)}
               {done.notes.length > 0 && (
                 <button type="button" className="btn small" onClick={() => void undo()}>
                   <Undo2 size={13} />

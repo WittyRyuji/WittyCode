@@ -2130,6 +2130,7 @@
     ],
     "tests/test_desktop_preferences.py": [
       "test_closed_audio_neither_validates_nor_plays_stale_requests",
+      "test_failed_settings_write_emits_safe_diagnostics",
       "test_single_chat_and_work_order_edits_are_independent_and_invalid_edits_do_not_commit"
     ],
     "tests/test_desktop_sidebar.py": [
@@ -3166,6 +3167,7 @@
       "test_an_error_that_is_not_about_size_is_not_tried_again",
       "test_an_image_has_a_size_of_its_own_whatever_its_data_url_says",
       "test_every_kind_of_item_has_a_size",
+      "test_explicit_digest_fallback_keeps_private_failures_out_of_diagnostics",
       "test_long_pieces_keep_all_evidence_and_images_are_counted",
       "test_nothing_is_asked_when_there_is_nothing_to_cut",
       "test_the_chunk_budget_never_exceeds_a_small_window",
@@ -5168,6 +5170,7 @@
       "test_an_image_whose_size_cannot_be_read_sends_no_dimensions",
       "test_attachments_carry_a_thumbnail_only_for_pictures",
       "test_fusion_feedback_is_separate_from_blocks_and_does_not_add_steps",
+      "test_live_turn_error_keeps_only_public_facts_and_history_retains_the_v1_caption",
       "test_long_output_is_cut_at_the_end_for_commands_and_the_start_otherwise",
       "test_prompts_are_listed_while_pending_and_settled_ones_are_dropped",
       "test_question_cards_label_the_captured_source_and_keep_native_askers",

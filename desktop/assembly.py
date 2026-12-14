@@ -89,8 +89,8 @@ class Desktop:
     page) are listed in ``desktop/frontend/protocol.ts``.
     """
 
-    def say(self, text: str) -> None:
-        self.emit("notice", {"text": text})
+    def say(self, text: str | dict[str, object]) -> None:
+        self.emit("notice", {"text": text} if isinstance(text, str) else text)
 
     async def call(self, method: str, params: Mapping[str, Any] | None = None) -> Any:
         return await self.bridge.call(method, params)

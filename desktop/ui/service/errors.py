@@ -38,6 +38,12 @@ def error_payload(error: BaseException) -> dict[str, object]:
     return error.to_payload(message)
 
 
-def error_text(error: BaseException) -> str:
+def error_notice(error: BaseException, context: str = "") -> dict[str, object]:
     payload = error_payload(error)
-    return f"[{payload['ErrorCode']}] {payload['ErrorMsg']}"
+    if context:
+        payload["ErrorMsg"] = message(context, failure=payload["ErrorMsg"])
+    return {"text": f"[{payload['ErrorCode']}] {payload['ErrorMsg']}", "error": payload}
+
+
+def error_text(error: BaseException) -> str:
+    return str(error_notice(error)["text"])

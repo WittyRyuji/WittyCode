@@ -431,7 +431,7 @@ class SubmittedTurn:
                 elif is_transient(error) or error.provider_code == "stream":
                     session.slot.retry_reason = "incomplete run"
         if isinstance(error, WittyError):
-            message = session.manager.failure_message(error)
+            failure = error
             log.warning(
                 "Turn failed (source=%s, reason=%s, sent=%s)",
                 session.running_source,
@@ -451,20 +451,17 @@ class SubmittedTurn:
                 ):
                     acp["promptAttempted"] = False
                 self.receipt.refuse()
-        elif isinstance(error, ValueError):
-            message = (
-                "响应无法解析，消息可能已送达；未自动重发。"
-                if self.receipt.attempted
-                else f"附件无法发送：{error}。"
-            )
+        elif isinstance(error, ValueError) and self.receipt.attempted:
+            failure = WittyHarnessError("harness.stream.delivery")
         else:
             log.error("WittyHarness turn failed unexpectedly (source=%s)", session.running_source)
-            message = session.manager.failure_message(error)
+            failure = WittyHarnessError("harness.loop.internal")
+        message = session.manager.failure_message(failure)
         self.receipt.keep()  # an ACP dispatch may have reached the native agent even when it did not answer
         if not (
             not self.receipt.retained and self.record.retract(written=session.checkpoints.written)
         ):
             self.record.finish("failed", message)
         release_steers(session, turn)
-        session.transcript.fail_turn(message)
+        session.transcript.fail_turn(message, failure=failure)
         await settle(session, turn)

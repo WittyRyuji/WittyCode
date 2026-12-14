@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
 import { messageOf } from "../lib/errors";
+import type { DisplayMessage } from "../../types";
+import { Message } from "./Message";
 import { useStore } from "../store";
 import type { Language, RulesDocument } from "../../protocol";
 import { Field, Seg } from "./formkit";
@@ -12,7 +14,7 @@ export function CustomizationPage() {
   const [document, setDocument] = useState<RulesDocument | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<DisplayMessage>("");
   const [result, setResult] = useState("");
   const dirty = document !== null && text !== document.text;
   useEffect(() => { useStore.getState().setSettingsDirty(dirty); return () => useStore.getState().setSettingsDirty(false); }, [dirty]);
@@ -47,6 +49,6 @@ export function CustomizationPage() {
     <div className="connection-toolbar"><label>作用范围 <select className="selectbox" aria-label="规则作用范围" value={project} disabled={busy} onChange={(e) => changeScope(e.target.value)}><option value="">WittyCode 全局</option>{s.projects.map((p) => <option value={p.path} key={p.id}>{p.name}</option>)}</select></label><button type="button" className="btn small" disabled={busy} onClick={() => dirty ? s.openDialog({ title: "重新加载规则？", body: "将放弃当前未保存的更改。", confirmLabel: "放弃并重新加载", danger: true, onConfirm: () => void load(project) }) : void load(project)}>重新加载</button></div>
     <p className="page-note">项目规则优先于全局规则；只修改上面选定的文件。上限 32 KiB。</p>
     {document && <><div className="pathbox selectable">{document.path}</div><textarea className="rules-editor selectable" aria-label="AGENTS.md 内容" value={text} disabled={busy} onChange={(e) => setText(e.target.value)} spellCheck={false} /><div className="row-btns"><button type="button" className="btn primary" disabled={busy || !dirty} onClick={() => void save()}>保存规则</button>{dirty && <span className="field-hint">有未保存的更改</span>}</div></>}
-    {error && <p role="alert" className="connection-error">{error}</p>}{result && <p role="status" className="connection-result">{result}</p>}
+    {error && <p role="alert" className="connection-error"><Message value={error} /></p>}{result && <p role="status" className="connection-result">{result}</p>}
   </div>;
 }

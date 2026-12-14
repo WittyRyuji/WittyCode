@@ -271,7 +271,7 @@ class HarnessSession(SessionHandle):
         return self.slot.blocked
 
     def _storage_notice(self, error: WittyHarnessError):
-        self.transcript.add_notice(self.manager.failure_message(error))
+        self.transcript.add_notice(self.manager.failure_message(error), failure=error)
         self.changed()
 
     def _adopt_outputs(self, outputs):

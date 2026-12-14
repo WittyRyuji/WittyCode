@@ -40,7 +40,7 @@ from desktop.setting.profile import (
 from desktop.setting.storage import StorageSettings
 from desktop.ui.media import sounds
 from desktop.ui.media.audio import DesktopAudio
-from desktop.ui.service.errors import AppError
+from desktop.ui.service.errors import AppError, error_notice
 
 log = logging.getLogger(__name__)
 CHOICES = {
@@ -104,8 +104,9 @@ class Preferences:
             try:
                 save_settings(self.settings, self.path)
             except OSError as error:
-                log.warning("could not save settings: %s", error)
-                self._emit("notice", {"text": f"无法保存设置：{error}"})
+                failure = AppError("app.settings.save", detail={"errno": error.errno})
+                log.warning("could not save settings (errno=%s)", error.errno)
+                self._emit("notice", error_notice(failure))
 
     def _commit_rows(self, **fields) -> None:
         """A manual sidebar edit must be saved before closing its tab or reporting success."""

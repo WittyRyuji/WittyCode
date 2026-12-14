@@ -152,6 +152,7 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `app.command.busy` | 429 | app | `error.app.command.busy` | — | Too many pending requests. |
 | `app.command.failed` | 500 | app | `error.app.command.failed` | — | The operation failed unexpectedly. |
 | `app.command.missing` | 404 | app | `error.app.command.missing` | name | Unknown command: {name} |
+| `app.command.timeout` | 408 | app | `error.app.command.timeout` | seconds, name | WittyCode did not respond within {seconds} seconds ({name}). |
 | `app.default.fusion` | 400 | app | `error.app.default.fusion` | — | Fusion is a session mode, not a default model. |
 | `app.default.speed` | 400 | app | `error.app.default.speed` | — | ChatGPT speed can only be chosen in a session, not saved as a default model. |
 | `app.default.stale` | 409 | app | `error.app.default.stale` | — | The default model changed. The earlier selection was not applied. |
@@ -181,7 +182,11 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `app.history.index` | 507 | app | `error.app.history.index` | — | Cannot create a page index. The original archive was not changed and no message was sent. |
 | `app.history.offline` | 503 | app | `error.app.history.offline` | — | The original session is offline. History was not imported. |
 | `app.history.task` | 404 | app | `error.app.history.task` | — | This subtask no longer exists. |
-| `app.host.disconnected` | 503 | app | `error.app.host.disconnected` | — | Desktop service disconnected |
+| `app.host.bridge` | 503 | app | `error.app.host.bridge` | — | Cannot connect to the WittyCode service. The desktop bridge is unavailable. |
+| `app.host.disconnected` | 503 | app | `error.app.host.disconnected` | — | The desktop service disconnected. No action was resent. Reopen the app and check the conversation. |
+| `app.host.frame` | 502 | app | `error.app.host.frame` | — | The desktop service sent an invalid reply. No action was resent. |
+| `app.host.invalid` | 400 | app | `error.app.host.invalid` | — | Invalid desktop command source or arguments. |
+| `app.host.size` | 413 | app | `error.app.host.size` | — | The request is too large for the desktop service. |
 | `app.host.start_failed` | 503 | app | `error.app.host.start_failed` | — | Desktop startup failed |
 | `app.import.unavailable` | 503 | app | `error.app.import.unavailable` | — | Importing from other apps is unavailable in this build. |
 | `app.internal` | 500 | app | `error.app.internal` | — | Application internal error |
@@ -214,6 +219,7 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `app.send.stopped` | 499 | app | `error.app.send.stopped` | — | Preparation stopped. Check the transcript. There was no automatic retry. |
 | `app.settings.busy` | 409 | app | `error.app.settings.busy` | — | A model handoff is being summarized. Change settings later. |
 | `app.settings.percent` | 400 | app | `error.app.settings.percent` | — | The percentages must add up to 100%. |
+| `app.settings.save` | 507 | app | `error.app.settings.save` | — | Could not save settings to disk. |
 | `app.settings.sidebar` | 507 | app | `error.app.settings.sidebar` | — | Cannot save session list settings. The original records are unchanged. |
 | `app.settings.stale` | 409 | app | `error.app.settings.stale` | — | The session closed or changed. The previous settings were not applied. |
 | `app.settings.unknown` | 404 | app | `error.app.settings.unknown` | — | Unknown setting. |
@@ -713,6 +719,7 @@ Generated from `core/error/codes.json`; do not edit this table by hand.
 | `harness.session.scope` | 403 | harness | `error.harness.session.scope` | — | The session belongs to another project or cannot be opened outside its team. |
 | `harness.stream.crc` | 502 | harness | `error.harness.stream.crc` | — | Bedrock stream checksum failed. |
 | `harness.stream.decode` | 502 | harness | `error.harness.stream.decode` | — | Could not decode the model response. |
+| `harness.stream.delivery` | 502 | harness | `error.harness.stream.delivery` | — | Could not decode the response. Your message may have arrived. It was not sent again. |
 | `harness.stream.echo` | 502 | harness | `error.harness.stream.echo` | — | The response contained a request credential. Reception stopped. |
 | `harness.stream.idle` | 504 | harness | `error.harness.stream.idle` | — | The model stopped responding. The request may still be in progress and was not resent. |
 | `harness.stream.interrupted` | 502 | harness | `error.harness.stream.interrupted` | — | The response stream ended before completion. The request was not resent. |

@@ -20,7 +20,7 @@ from core.session.binding.switch_intent import staged_sources
 from desktop.setting.provider_panel import ProviderPanel
 from desktop.ui.service.command_bridge import CommandBridge
 from desktop.ui.session.composer import ComposerPanel, ComposerSend
-from desktop.ui.service.errors import error_text
+from desktop.ui.service.errors import error_notice
 from desktop.ui.media.file_panel import FilePanel, PreviewScope
 from desktop.ui.panel.import_panel import ImportPanel
 from desktop.ui.page.bootstrap import PageBootstrap
@@ -78,7 +78,7 @@ def wire_page(app: Any) -> None:
         save_preferences=app.preferences.save,
         catalog_changed=app.menu.schedule,
         new_models=lambda added: app.service_lifetime.spawn(profiles.added(added), quiet=True),
-        read_error=lambda error: app.say(f"读取 API Provider 失败：{error_text(error)}"),
+        read_error=lambda error: app.say(error_notice(error, "diagnostics.provider_read")),
     )
     app.composer = ComposerPanel(
         app.sessions,

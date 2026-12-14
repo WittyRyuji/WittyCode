@@ -14,7 +14,7 @@ from core.session.goal.goal import STOP_WORDS
 from core.session.input.messages import DeliveryRejected
 from desktop.setting.model_handoff import engine_label
 from desktop.ui.session.browse import BrowseSession
-from desktop.ui.service.errors import AppError, error_text
+from desktop.ui.service.errors import AppError, error_notice
 from desktop.localization.messages import message as translate
 
 
@@ -66,7 +66,7 @@ class SessionControls:
     async def goal(self, params):
         tab, text = self._find(params["id"]), params.get("text")
         if not isinstance(text, str) or not (text := text.strip()):
-            return {"ok": False, "text": translate("error.goal.usage")}
+            return {"ok": False, **error_notice(AppError("goal.usage"))}
         if text.lower() not in STOP_WORDS:
             tab.selection.require_readable()
         await self._tabs.activate(tab)
@@ -79,7 +79,7 @@ class SessionControls:
                 }
             await self._goals.start(tab, text)
         except (DeliveryRejected, AppError) as error:
-            return {"ok": False, "text": error_text(error)}
+            return {"ok": False, **error_notice(error)}
         except asyncio.CancelledError:
             if self._closing():
                 raise
