@@ -101,7 +101,7 @@ class FactoryEngine(AcpSessions):
             raw = self.index.get(controller.project, controller.session_id) or {}
             row = {
                 **raw,
-                "title": controller.title,
+                "title": controller.content_title,
                 "project": str(controller.project),
                 "modified": controller.active_at,
                 "created": raw.get("created", controller.opened_at),

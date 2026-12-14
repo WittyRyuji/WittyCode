@@ -315,7 +315,7 @@ class HarnessSession(SessionHandle):
     def _snapshot(self) -> SavedSession:
         saved = self.saved
         saved.project = str(self.project)
-        title = self._content_title()
+        title = self.content_title
         if not is_default(title):
             saved.title = title
         saved.model, saved.reasoning, saved.autonomy = self.model, self.reasoning, self.autonomy

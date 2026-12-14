@@ -6,6 +6,8 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
+- 2026-12-14（接续 c70d09af，**P6.03 未勾**）：[Droid 1.31.0 真实 ACP v1 回执](../outputs/test-runs/wittycode-test-ggb35t58/factory-lifecycle.json)仅用独立 HOME 的合成记录。未登录可列出标题、目录、更新时间和消息数；模型目录、加载、恢复、分叉返回 -32000，关闭未载入会话返回 -32602，原记录仍在。实测已收入 `tests/provider/test_factory_acp.py`（`WITTYCODE_FACTORY_ACP_E2E=1`）。Factory 首轮中断时索引不再保存界面占位名；重开后收到原生标题再写入。[非窗口](../outputs/test-runs/wittycode-test-arz7735i/result.json)、[串行窗口一](../outputs/test-runs/wittycode-test-dy6opgai/result.json)、[串行窗口二](../outputs/test-runs/wittycode-test-ovcz5igw/result.json)和[隔离安装](../outputs/test-runs/wittycode-test-_k_nd3n2/layout.json)去重 6179 过、7 平台跳过、1 Pillow 警告，真实模型 0。**下一步**：仍需在原累计总账允许且有授权时验证登录后的返回与 P6 其他请求；不可把未登录的拒绝回执视为实际成功。P8、P10 和最终验收仍见下条。
+
 - 2026-12-14（架构完成计划，**整表未完成**）：接续 4dc32af9，本批补齐 LZ.02／03／05／06。界面切换语言保留提问选项值，未命名会话不把占位文字写入存档。工具结束后完整输出保存失败，分开提示单次大小、份数、总量、校验、访问、磁盘与其他存储错误；不重放工具、不删旧证据。见[中英文切换回归](../outputs/test-runs/wittycode-test-5ut415fk/result.json)、[干净前端](../outputs/test-runs/wittycode-test-r59tae86/result.json)、[非窗口](../outputs/test-runs/wittycode-test-wdq_62bu/result.json)和[隔离安装](../outputs/test-runs/wittycode-test-3f1cvnbc/layout.json)。分批覆盖 6177 项通过、7 项平台跳过、1 项 Pillow 警告；安装检查使用提交前工作树，并非 §9 最终候选。合跑 raycb7wy 超时，清理记录 pending；另一次 Node 组合检查超时未回传运行号，清理未确认。未跨运行处理。
   **下一步**：按 `outputs/architecture-checklist/architecture-completion-checklist-<短提交号>.xlsx` 继续 P6 实际协议、P8 的 agy 引导声明、P10 官方 OAuth 订阅自有循环，补齐用例和提交记录。真实模型本批 0；继续前核对原累计总账，未结请求先停。最终验收用同一个安装候选，整表完成后对照第八版原文。
 

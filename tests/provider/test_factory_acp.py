@@ -2,11 +2,15 @@
 # Info      :   Factory's thin ACP profile on a real local stdio process.
 # Author    :   WittyCode contributors
 # Date      :   2026-12-11
-# Guide     :   No account, installed CLI or model inference is used here.
+# Guide     :   WITTYCODE_FACTORY_ACP_E2E=1 also checks the installed CLI with an empty home and no inference.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
 import asyncio
+import json
+import os
+from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -159,6 +163,35 @@ def test_factory_legacy_index_counters_remain_one_idempotent_series(tmp_path):
     asyncio.run(scenario())
 
 
+def test_factory_index_keeps_an_unnamed_session_unnamed_until_the_native_title_arrives(tmp_path):
+    async def scenario():
+        engine, _, project = engine_for(tmp_path)
+        try:
+            controller = await engine.open_new(project)
+            assert controller.send_prompt("[hold] inventory")
+            await until(lambda: controller.history_ready)
+            native = controller.session_id
+            await controller.interrupt()
+            await controller.execution.wait()
+            assert controller.title == "sidebar.new"
+            assert engine.index.get(project, native)["title"] == ""
+        finally:
+            await engine.close_all()
+
+        restarted, _, _ = engine_for(tmp_path)
+        try:
+            (row,) = await restarted.list_sessions(project)
+            assert row.id == native and not row.title
+            restored = await restarted.open_saved(project, native)
+            assert restored.send_prompt("finish inventory")
+            await restored.execution.wait()
+            assert restarted.index.get(project, native)["title"] == "Factory demo task"
+        finally:
+            await restarted.close_all()
+
+    asyncio.run(scenario())
+
+
 def test_factory_signed_out_starts_no_session_or_prompt(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_FACTORY_SIGNED_OUT", "1")
 
@@ -173,6 +206,110 @@ def test_factory_signed_out_starts_no_session_or_prompt(tmp_path, monkeypatch):
             assert not engine.running
         finally:
             await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.skipif(
+    os.getenv("WITTYCODE_FACTORY_ACP_E2E") != "1", reason="requires an isolated installed Droid CLI"
+)
+def test_installed_factory_lists_local_metadata_but_requires_login_to_attach(tmp_path_factory):
+    from core.provider.acp.connection import CLIENT_INFO
+    from core.provider.acp.errors import ACPRpcError
+    from desktop.setting.profile import AppSettings
+
+    root = tmp_path_factory.mktemp("acp")
+    project, home = root / "inventory", root / "home"
+    project.mkdir()
+    env = {
+        key: os.environ[key]
+        for key in ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "PROGRAMFILES", "PROGRAMDATA")
+        if key in os.environ
+    }
+    env.update(
+        TEMP=str(root),
+        TMP=str(root),
+        HOME=str(home),
+        USERPROFILE=str(home),
+        FACTORY_HOME_OVERRIDE=str(home),
+        APPDATA=str(home / "roaming"),
+        LOCALAPPDATA=str(home / "local"),
+        PATH=str(Path(env["SYSTEMROOT"]) / "System32") if os.name == "nt" else os.defpath,
+    )
+    project_key = project.as_posix().replace(":", "").replace("/", "-")
+    folder = home / ".factory" / "sessions" / ("-" + project_key.lstrip("-"))
+    folder.mkdir(parents=True)
+    sid, title, stamp = str(uuid4()), "Inventory", "2026-01-02T03:04:05.000Z"
+    records = [
+        {
+            "type": "session_start",
+            "id": sid,
+            "title": title,
+            "cwd": str(project),
+            "owner": "",
+            "timestamp": stamp,
+        },
+        {
+            "type": "message",
+            "id": str(uuid4()),
+            "timestamp": stamp,
+            "message": {"role": "user", "content": [{"type": "text", "text": "Synthetic record"}]},
+        },
+    ]
+    (folder / (sid + ".jsonl")).write_text(
+        "".join(json.dumps(row) + "\n" for row in records), encoding="utf-8"
+    )
+
+    async def scenario():
+        engine = FactoryEngine(AppSettings(factory_enabled=True), root / "index")
+        client = engine.client(str(project), env=env)
+        try:
+            await client.start()
+            info = await client.request(
+                "initialize",
+                {
+                    "protocolVersion": 1,
+                    "clientInfo": dict(CLIENT_INFO),
+                    "clientCapabilities": {
+                        "fs": {"readTextFile": False, "writeTextFile": False},
+                        "terminal": False,
+                        "elicitation": {"form": {}},
+                    },
+                },
+                timeout=30,
+            )
+            caps = info["agentCapabilities"]
+            assert caps["loadSession"] and caps["_meta"]["factory"]["modelsList"]
+            assert {"list", "resume", "fork", "close"} <= caps["sessionCapabilities"].keys()
+            status = await client.request("auth/status", {}, timeout=30)
+            assert status["state"] == "unauthenticated"
+            query = {"cwd": str(project)}
+            result = await client.request("session/list", query, timeout=30)
+            (entry,) = result["sessions"]
+            assert entry["sessionId"] == sid and entry["title"] == title
+            assert Path(entry["cwd"]) == project and entry["updatedAt"]
+            assert entry["_meta"]["messageCount"] == 1
+            assert not {"model", "createdAt", "usage"}.intersection(entry)
+            attach = {**query, "sessionId": sid, "mcpServers": []}
+            for method in (
+                "_factory/models/list",
+                "session/load",
+                "session/resume",
+                "session/fork",
+            ):
+                with pytest.raises(ACPRpcError) as rejected:
+                    await client.request(
+                        method, {} if method == "_factory/models/list" else attach, timeout=30
+                    )
+                assert rejected.value.rpc_code == -32000, method
+            with pytest.raises(ACPRpcError) as detached:
+                await client.request("session/close", {"sessionId": sid}, timeout=30)
+            assert detached.value.rpc_code == -32602 and detached.value.data["sessionId"] == sid
+            after = await client.request("session/list", query, timeout=30)
+            assert [row["sessionId"] for row in after["sessions"]] == [sid]
+        finally:
+            await client.close()
+        assert not client.running
 
     asyncio.run(scenario())
 

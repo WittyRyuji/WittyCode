@@ -88,9 +88,11 @@ class SessionHandle:
 
     @property
     def title(self) -> str:
-        return self._content_title() or self.manager.present("sidebar.new")
+        return self.content_title or self.manager.present("sidebar.new")
 
-    def _content_title(self) -> str:
+    @property
+    def content_title(self) -> str:
+        """The name available to an archive or index, without the sidebar placeholder."""
         return self.transcript.title or self._stored_title() or self.saved_title or ""
 
     def _stored_title(self) -> str:
