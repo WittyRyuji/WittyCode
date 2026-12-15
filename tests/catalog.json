@@ -91,7 +91,7 @@
       ]
     },
     "F12": {
-      "state": "verified",
+      "state": "partial",
       "cases": [
         "tests/test_fusion_detail_flow.py::test_simple_plan_binds_without_detail_or_preview_and_allows_direct_edits",
         "tests/fusion/test_permission_passthrough.py",
