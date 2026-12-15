@@ -43,3 +43,6 @@
 | 3 `observations` | `settle` 按派发代和调用写入 | `task_get_result`、`latest_result` 固定恢复为 `provesCompletion=false` |
 | 3 `watch_reports` | `settle` 按 `repeat` 或 `stuck` 记录指针 | `task_get_result` 按当轮暂停原因找回对应报告 |
 | 4 `task_identity` | `job_store.bind_identity` 由 `plan_init` 与 `Checks.insert` 调用 | `task_of`、`plan_view`、`task_view`，旧数据按工单类型取身份和版本 0 |
+| 5 `shell_changes` | `task/order_evidence.py` 的 `observe_shell` 将命令期间观察到的变化记入 `origin.fusionOrder.shellChanges`；`settle` 与正式结果在同一事务按工单和轮次写入 | `task_get_result`、`latest_result` 还原 `unattributed_out_of_scope` 和 `incomplete`。目录通知不能确认写入者，不并入 `out_of_scope`，也不作为交付回执 |
+
+`architecture/test_guides.py` 逐版打开同一工单库，按每张表首次出现的版本核对上表。并发写入与专家命令的区分见 `fusion/test_permission_passthrough.py`。

@@ -421,9 +421,11 @@
       ]
     },
     "D": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
-        "tests/architecture/test_design.py"
+        "tests/architecture/test_design.py",
+        "tests/architecture/test_guides.py",
+        "tests/test_readme_badges.py"
       ]
     }
   },
@@ -597,6 +599,10 @@
     "tests/architecture/test_design.py": [
       "test_completed_split_uses_the_actual_destination_imports_and_flat_counts",
       "test_review_exposes_stale_paths_and_real_layer_violations_without_redirecting_them"
+    ],
+    "tests/architecture/test_guides.py": [
+      "test_documented_job_tables_match_each_migration",
+      "test_local_links_in_current_guides_resolve"
     ],
     "tests/architecture/test_layers.py": [
       "test_breaking_a_large_cycle_can_leave_a_smaller_existing_component",
