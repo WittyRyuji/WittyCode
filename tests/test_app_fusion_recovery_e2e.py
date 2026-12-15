@@ -173,6 +173,63 @@ def test_expert_approval_is_answered_on_main_while_it_waits_for_the_order(tmp_pa
     run(scenario())
 
 
+def test_failed_restore_and_linked_head_keep_their_fusion_source(tmp_path):
+    import os
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from core.fusion.team.policy import Policy
+    from core.fusion.team.registry import FusionRegistry
+    from core.session.record.indexed import IndexedSessionStore
+    from core.session.state import SessionState
+    from desktop.setting.profile import AppSettings
+    from tests.app_support import MODEL, OTHER_MODEL, save_conversation
+    from tests.devin_support import make_engine as make_devin
+
+    project = (tmp_path / "proj").resolve()
+    project.mkdir()
+    store = IndexedSessionStore(tmp_path / "chatgpt")
+    original, linked = "a" * 32, "b" * 32
+    for ident, title in ((original, "Inventory review"), (linked, "Linked inventory")):
+        save_conversation(SimpleNamespace(sessions=store), project, ident, title)
+        saved = store.load(ident)
+        registry = FusionRegistry(project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL))
+        saved.fusion = registry.to_json()
+        if ident == original:
+            saved.fusion["version"] = -1
+        store.save(saved)
+    settings = AppSettings(default_model=MODEL, session_links={f"cg:{linked}": "dv:linked"})
+
+    async def scenario():
+        native = make_devin(tmp_path, FAKE_DEVIN_OPEN_FAIL="1")
+        rig = await open_rig(tmp_path, settings=settings, devin_engine=native.engine)
+        try:
+            row = f'.srow[data-session-id="cg:{original}"]'
+            head = '.srow[data-session-id="dv:linked"] .ssub'
+            await rig.wait_text(head, "WittyFusion")
+            await rig.wait_text(row + " .ssub", "WittyFusion")
+            await rig.click(row)
+            await rig.wait_text(".transcript", "Inventory review: done.")
+            await rig.send("Continue the review")
+            await rig.wait_text(".notice-text", "[422]")
+            assert rig.core.order[0].controller.state is SessionState.READY
+            await rig.wait_text(".srow.current .ssub", "WittyFusion")
+            await rig.wait_text(head, "WittyFusion")
+            evidence = Path(os.environ["WITTYCODE_TEST_EVIDENCE"])
+            await rig.shot(".slist", evidence / "fusion-restore-failed.png")
+            controller = await native.engine.open_saved(project, "linked", title="Linked inventory")
+            assert controller.state is SessionState.DEAD
+            assert len(native.requests("session/load")) == 1
+            await rig.wait_for(".srow.m-dead")
+            assert "WittyFusion" in await rig.text(".srow.m-dead .ssub")
+            assert not rig.plan.requests and not native.requests("session/prompt")
+            await rig.shot(".slist", evidence / "fusion-linked-dead.png")
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
 def test_restore_error_payload_reaches_the_real_preload_and_renderer(tmp_path, monkeypatch):
     import os
     from pathlib import Path

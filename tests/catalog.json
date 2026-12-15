@@ -28,13 +28,15 @@
     "F4": {
       "state": "verified",
       "cases": [
-        "tests/test_session_presentation.py::test_failed_restore_retains_fusion_display_identity"
+        "tests/test_session_presentation.py::test_failed_restore_retains_fusion_display_identity",
+        "tests/test_app_fusion_recovery_e2e.py::test_failed_restore_and_linked_head_keep_their_fusion_source"
       ]
     },
     "F5": {
       "state": "verified",
       "cases": [
-        "tests/test_desktop_sidebar.py::test_linked_head_inherits_the_fusion_source_without_opening_a_backend"
+        "tests/test_desktop_sidebar.py::test_linked_head_inherits_the_fusion_source_without_opening_a_backend",
+        "tests/test_app_fusion_recovery_e2e.py::test_failed_restore_and_linked_head_keep_their_fusion_source"
       ]
     },
     "F6": {
@@ -1180,6 +1182,7 @@
     ],
     "tests/test_app_fusion_recovery_e2e.py": [
       "test_expert_approval_is_answered_on_main_while_it_waits_for_the_order",
+      "test_failed_restore_and_linked_head_keep_their_fusion_source",
       "test_restore_error_payload_reaches_the_real_preload_and_renderer",
       "test_returning_a_queued_resume_does_not_continue_a_fusion_task"
     ],

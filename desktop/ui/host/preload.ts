@@ -10,7 +10,7 @@ if (process.isMainFrame) {
     return await ipcRenderer.invoke(`witty:${name}`, params);
   }]));
   contextBridge.exposeInMainWorld("wittycode", {
-    buildId: argument("--wittycode-build-id="),
+    buildId: argument("--wittycode-build-id=") ?? "",
     commands,
     onEvent(listener: (name: string, payload: unknown) => void) {
       const receive = (_event: Electron.IpcRendererEvent, name: string, payload: unknown) => listener(name, payload);

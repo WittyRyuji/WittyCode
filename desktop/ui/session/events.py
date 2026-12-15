@@ -64,7 +64,7 @@ class SessionPageEvents:
         if change.detached:
             self.disconnect(conv)
             return
-        if controller.state is not SessionState.OPENING:
+        if controller.state not in (SessionState.OPENING, SessionState.DEAD):
             conv.opening_row = None
         if change.first == "retained":
             self.rows.retained(conv)

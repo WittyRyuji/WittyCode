@@ -160,7 +160,7 @@ _ABOUT = """
   }
   await waitFor(() => evaluate(`!!document.querySelector('.about .kvs')`), 'the About rows');
   assert.equal(await evaluate(`document.querySelector('.settings-body h2').textContent`), '关于');
-  assert.equal(await evaluate('wittycode.buildId ?? ""'), expected);
+  assert.equal(await evaluate('wittycode.buildId'), expected);
   const identity = await evaluate(`[...document.querySelectorAll('.about .kvs > div')].map(row => [
     row.querySelector('span').textContent, row.querySelector('b').textContent,
   ]).filter(([name]) => name === '版本' || name === '构建')`);
