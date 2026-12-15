@@ -125,6 +125,17 @@ def waive(path: Path, post: int, reason: str) -> None:
         _audit(db, post, "waived-reservation-kept", {"reason": reason, "counted": RESERVE})
 
 
+def pending_posts(path: Path) -> dict[str, list[int]]:
+    """Check the campaign before starting a new live run, including recent open requests."""
+    pending = {"open_posts": [], "unreceipted_posts": []}
+    with closing(_connect(path, "ro")) as db:
+        for post, state in db.execute(
+            "SELECT id,state FROM posts WHERE state IN ('open','unreceipted') ORDER BY id"
+        ):
+            pending[state + "_posts"].append(post)
+    return pending
+
+
 def report(path: Path = LEDGER) -> dict:
     with closing(_connect(path, "ro")) as db:
         totals = _totals(db)

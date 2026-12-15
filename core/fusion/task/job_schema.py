@@ -13,7 +13,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Mapping
 
-VERSION = 4
+VERSION = 5
 MIGRATIONS: Mapping[int, str] = {
     2: """
 CREATE TABLE IF NOT EXISTS delivery_baseline (
@@ -71,6 +71,16 @@ BEGIN SELECT RAISE(ABORT, 'watch report is immutable'); END;
 CREATE TABLE IF NOT EXISTS task_identity (
     task TEXT PRIMARY KEY REFERENCES tasks(id), identity TEXT NOT NULL, version INTEGER NOT NULL
 );
+""",
+    5: """
+CREATE TABLE IF NOT EXISTS shell_changes (
+    task TEXT NOT NULL, run_turn INTEGER NOT NULL, paths TEXT NOT NULL, incomplete INTEGER NOT NULL,
+    PRIMARY KEY(task, run_turn), FOREIGN KEY(task, run_turn) REFERENCES results(task, run_turn)
+);
+CREATE TRIGGER IF NOT EXISTS shell_changes_no_update BEFORE UPDATE ON shell_changes
+BEGIN SELECT RAISE(ABORT, 'shell changes are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS shell_changes_no_delete BEFORE DELETE ON shell_changes
+BEGIN SELECT RAISE(ABORT, 'shell changes are immutable'); END;
 """,
 }
 

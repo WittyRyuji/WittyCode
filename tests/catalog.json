@@ -95,6 +95,8 @@
       "cases": [
         "tests/test_fusion_detail_flow.py::test_simple_plan_binds_without_detail_or_preview_and_allows_direct_edits",
         "tests/fusion/test_permission_passthrough.py",
+        "tests/test_order_evidence.py",
+        "tests/persistence/test_result_metadata.py",
         "tests/fusion/test_native_permissions.py",
         "tests/test_app_native_permissions_e2e.py",
         "tests/test_app_fusion_recovery_e2e.py::test_expert_approval_is_answered_on_main_while_it_waits_for_the_order"
@@ -723,6 +725,7 @@
       "test_main_full_preserves_read_only_intent",
       "test_main_full_runs_git_push_and_a_check_without_an_extra_work_order",
       "test_running_expert_uses_live_main_permissions_and_inherited_grants",
+      "test_shell_descendants_and_a_concurrent_writer_are_visible_without_forging_receipts",
       "test_unmeasured_expert_usage_is_retained_as_unknown_in_the_round_ledger"
     ],
     "tests/persistence/test_job_store_schema.py": [
@@ -733,7 +736,8 @@
       "test_v040_plan_writer_and_result_reader_on_upgraded_store",
       "test_v2_upgrade_preserves_all_rows_and_attaches_v3_evidence",
       "test_v3_failure_after_trigger_creation_rolls_back_to_v2",
-      "test_v3_upgrade_keeps_unbound_orders_and_freezes_new_identities_atomically"
+      "test_v3_upgrade_keeps_unbound_orders_and_freezes_new_identities_atomically",
+      "test_v4_upgrade_keeps_legacy_results_and_attaches_immutable_shell_changes"
     ],
     "tests/persistence/test_order_roundtrip.py": [
       "test_dispatch_bindings_leases_and_artifacts_survive_a_fresh_reader",
@@ -787,7 +791,8 @@
       "test_antigravity_permission_modes_match_reported_modes",
       "test_antigravity_prompt_auth_refusal_restores_the_unsent_first_draft",
       "test_antigravity_running_input_follows_initialize_and_replays_one_turn",
-      "test_antigravity_server_error_without_auth_rejection_keeps_delivery_unknown"
+      "test_antigravity_server_error_without_auth_rejection_keeps_delivery_unknown",
+      "test_installed_antigravity_advertises_ordinary_and_guarded_capabilities"
     ],
     "tests/provider/test_antigravity_cli.py": [
       "test_antigravity_bootstrap_uses_real_cwd_add_dirs_and_ordered_eof_cleanup",
@@ -815,6 +820,7 @@
       "test_backend_contracts",
       "test_backend_failure_classification_distinguishes_inference_from_sign_in",
       "test_contracts_import_without_a_backend_or_execution_runtime",
+      "test_engine_shutdown_reaps_guarded_process_even_before_runner_release",
       "test_external_sign_out_closes_only_its_own_native_processes_and_preserves_history",
       "test_models_and_stream_contracts_use_the_production_plan_directory_and_transport",
       "test_plan_account_and_sign_in_execute_the_shared_contracts",
@@ -4154,15 +4160,24 @@
     "tests/test_live_fusion_groups.py": [
       "test_a_run_is_blocked_before_any_sign_in_while_a_post_has_no_receipt",
       "test_a_run_keeps_application_faults_without_their_arguments",
+      "test_live_entry_accounts_for_two_native_turns_across_close_and_reload",
+      "test_live_entry_leaves_another_runs_recent_open_post_alone",
+      "test_live_fusion_collects_real_order_receipts_from_the_harness",
+      "test_live_groups_construct_current_policies_for_every_role",
+      "test_live_plan_models_must_be_in_the_actual_catalogue",
+      "test_matrix_reads_require_exact_success_after_notice_for_each_loop",
       "test_quality_first_picks_by_profile_and_adaptive_groups_use_own_loop_experts",
       "test_the_matrix_makes_each_backend_main_once_and_chosen_once_on_each_seat",
-      "test_the_split_verdict_needs_both_seats_runs_files_and_one_binding_each"
+      "test_the_split_verdict_needs_both_seats_runs_files_and_one_binding_each",
+      "test_v9_has_five_different_mains_and_full_pools_in_production_seat_order"
     ],
     "tests/test_live_ledger.py": [
       "test_a_closed_trial_leaves_no_open_post_and_only_a_receipt_reconciles",
       "test_a_receipt_of_zero_is_complete_but_cannot_settle_and_keeps_the_ids",
       "test_a_status_refusal_before_any_stream_is_rejected_not_blocking_and_waiver_keeps_cost",
+      "test_ambiguous_devin_usage_keeps_the_reservation",
       "test_each_generation_is_reserved_first_and_no_receipt_blocks_the_campaign",
+      "test_live_devin_reserves_merged_prompts_before_send_and_never_rebooks_replay",
       "test_parallel_trials_do_not_block_each_other_but_a_dead_ones_open_post_does",
       "test_the_cap_and_the_trial_allowance_hold_before_anything_is_reserved",
       "test_usage_comes_only_from_a_complete_terminal_receipt"
@@ -4598,7 +4613,10 @@
       "test_the_setting_defaults_on_reads_back_and_round_trips"
     ],
     "tests/test_order_evidence.py": [
-      "test_earlier_calls_failed_edits_and_unpublished_text_are_not_work_order_evidence"
+      "test_earlier_calls_failed_edits_and_unpublished_text_are_not_work_order_evidence",
+      "test_shell_change_overflow_keeps_previous_receipts_and_the_command_running",
+      "test_shell_observation_filter_cancellation_and_closed_window",
+      "test_unavailable_notifications_do_not_stop_the_command_or_hide_later_changes"
     ],
     "tests/test_outgoing_receipt.py": [
       "test_only_a_matching_turn_consumes_the_exact_outgoing_context",

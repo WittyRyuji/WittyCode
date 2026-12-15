@@ -141,6 +141,15 @@ def _result_view(
     ).fetchone()
     if finding:
         data["watch_report"] = finding[0]
+    changes = db.execute(
+        "SELECT paths,incomplete FROM shell_changes WHERE task=? AND run_turn=?",
+        (task["id"], run_turn),
+    ).fetchone()
+    if changes:
+        data["shell_changes"] = {
+            "unattributed_out_of_scope": json.loads(changes[0]),
+            "incomplete": bool(changes[1]),
+        }
     observations = db.execute(
         """SELECT o.call,o.path,o.before,o.after,o.ref FROM observations o
            JOIN dispatch d USING(task,generation) WHERE o.task=? AND d.run_turn=?
@@ -230,6 +239,15 @@ def settle(
     data = dict(facts)
     handoff = data.pop("handoff", None)
     wrapup = data.pop("wrapup", None)
+    changes = data.pop("shell_changes", None)
+    if changes is not None and (
+        not isinstance(changes, dict)
+        or set(changes) != {"unattributed_out_of_scope", "incomplete"}
+        or type(changes["incomplete"]) is not bool
+        or not isinstance(changes["unattributed_out_of_scope"], list)
+        or not all(isinstance(path, str) and path for path in changes["unattributed_out_of_scope"])
+    ):
+        raise DomainError("fusion.order.result_fields")
     if set(data) - {
         "outcome",
         "reason",
@@ -349,6 +367,8 @@ def settle(
                 "fusion.order.handoff_committed",
                 model_message=f"Handoff for turn {run_turn} has already been committed",
             )
+        if saved.get("shell_changes") != changes:
+            raise DomainError("fusion.order.immutable")
         if saved.get("observations", []) != observations:
             raise DomainError(
                 "fusion.order.observations_committed",
@@ -373,6 +393,16 @@ def settle(
     db.execute(
         "INSERT INTO results(task,run_turn,facts) VALUES(?,?,?)", (ticket.task, run_turn, encoded)
     )
+    if changes is not None:
+        db.execute(
+            "INSERT INTO shell_changes(task,run_turn,paths,incomplete) VALUES(?,?,?,?)",
+            (
+                ticket.task,
+                run_turn,
+                encode(changes["unattributed_out_of_scope"]),
+                int(changes["incomplete"]),
+            ),
+        )
     if observations:
         db.executemany(
             "INSERT INTO observations(task,generation,call,path,before,after,ref) VALUES(?,?,?,?,?,?,?)",

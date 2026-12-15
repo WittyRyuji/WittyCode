@@ -10,10 +10,12 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from core.fusion.task.types import Binding
 from core.fusion.task.handoff import wrap_up
+from core.fusion.task.order_evidence import observe_shell
 from core.fusion.task.authorize import resolve_write_paths
 from core.fusion.task.job_store import DomainError
 from core.fusion.task.task_assemble import packet_limit
@@ -73,6 +75,10 @@ class PreparedOrder:
         def submit(steps, accept):
             tools.permission_parent = parent_tools
             tools.runner_shell = True
+            if order := child.saved.origin.get("fusionOrder"):
+                tools.observe_shell = partial(
+                    observe_shell, order, tools.context, project, proposed
+                )
             if not child.send_prompt(
                 packet,
                 packed_context=True,

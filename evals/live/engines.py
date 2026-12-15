@@ -11,12 +11,13 @@
 The round's backends and models: the GPT plan's ``gpt-6.1-terra``, Devin SWE 2.1, the DeepSeek
 Flash API and the Grok subscription's ``grok-4.7``, all at Low. Plan and Grok renew their tokens
 and save them back to their own sign-in records (approved); keys and other user data are only
-read. Devin runs its own loop: its usage comes from its own reports, recorded by the caller.
+read. Devin runs its own loop: ordinary and guarded requests use the same metered ACP client.
 """
 
 from __future__ import annotations
 
 import json
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -32,6 +33,7 @@ from evals.live.wire import MeteredWire
 BACKENDS = ("plan", "devin", "api", "grok")
 EFFORT = "low"
 PLAN, API, GROK, DEVIN = "gpt-6.1-terra", "deepseek-flash", "grok-4.7", "swe-2-1"
+PLAN_MODELS = {"plan": PLAN, "astra": "gpt-6.2-astra"}
 
 
 class ActiveSignIn(AccountStore):
@@ -70,7 +72,16 @@ class ActiveSignIn(AccountStore):
         raise MeterBlocked("A rejected refresh cannot clear the saved sign-in")
 
 
-async def build(profile: Path, work: Path, campaign, need: set[str], *, settings=None):
+async def build(
+    profile: Path,
+    work: Path,
+    campaign,
+    need: set[str],
+    *,
+    resources,
+    native_receipts,
+    settings=None,
+):
     """(engine, devin, wire, pages, efforts, missing) for the backends in ``need``."""
     from core.provider.devin.engine import DevinEngine
     from core.provider.api.transport import ApiTransport
@@ -87,6 +98,7 @@ async def build(profile: Path, work: Path, campaign, need: set[str], *, settings
     hosts |= {urlparse(AUTH_ORIGIN).netloc, urlparse(SUBSCRIPTION_URL).netloc}
     providers = ApiAccount(profile / "models.json", profile / "providers.json")
     pages, efforts, missing = {}, {}, []
+    plans = need.intersection(PLAN_MODELS)
     if "api" in need:
         found = [s for s in providers.api_models() if s.native == API]
         if len(found) == 1:
@@ -106,11 +118,12 @@ async def build(profile: Path, work: Path, campaign, need: set[str], *, settings
         work / "app" / "store",
         profile_root=work / "app",
         http=wire,
-        accounts=ActiveSignIn(profile / "chatgpt") if "plan" in need else None,
+        accounts=ActiveSignIn(profile / "chatgpt") if plans else None,
         api=ApiTransport(providers, http=wire),
         grok=GrokTransport(grok) if grok is not None else None,
     )
-    if "plan" in need:
+    resources.push_async_callback(engine.close_all)
+    if plans:
         token = await engine.tokens.access_token()
         listed = await wire.request(
             "GET", BASE_URL + "/models", headers={"Authorization": "Bearer " + token}, timeout=30
@@ -122,18 +135,32 @@ async def build(profile: Path, work: Path, campaign, need: set[str], *, settings
             directory.windows = {
                 m.id: m.context_window for m in directory._models if m.context_window
             }
-            pages["plan"] = "chatgpt:" + PLAN
-        else:
-            missing.append("plan")
+            ids = {model.id for model in directory._models}
+            for name in plans:
+                if PLAN_MODELS[name] in ids:
+                    pages[name] = "chatgpt:" + PLAN_MODELS[name]
+        missing.extend(plans - pages.keys())
     devin = None
     if "devin" in need:
         data = json.loads((profile / "settings.json").read_text(encoding="utf-8-sig"))
         settings.devin_path = data.get("devin_path", "")
-        devin = DevinEngine(settings, profile_root=work / "app")
+        from evals.live.devin_meter import MeteredDevin
+
+        devin = DevinEngine(
+            settings,
+            profile_root=work / "app",
+            client_factory=partial(MeteredDevin, campaign=campaign, receipts=native_receipts),
+        )
+        resources.push_async_callback(devin.close_all)
         engine.devin = devin
         ids = [m.id for m in await devin.list_models()]
         chosen = next(
-            (i for i in (f"{DEVIN}-low", DEVIN, *ids) if i in ids and i.startswith(DEVIN)), None
+            (
+                i
+                for i in (f"{DEVIN}-low", DEVIN, *ids)
+                if i in ids and (i == DEVIN or i.startswith(DEVIN + "-"))
+            ),
+            None,
         )
         if chosen is None:
             missing.append("devin")

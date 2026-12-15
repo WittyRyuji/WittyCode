@@ -121,6 +121,8 @@ MAIN_GUIDE = (
     "failed or cancelled): only then read it with "
     "task_get_result, never in the same step as task_push; a 404 or 409 there means wait, not re-plan or re-queue. "
     "Answer from formal results; check the acceptance criteria and report unresolved evidence. "
+    "Check out_of_scope writes and shell_changes for QS risk. Shell notifications may include other writers "
+    "and may be incomplete. Never infer authorship or delivery from them. "
     "Never join or push a check (an id ending in ~runner or ~qs): it starts on its own; task_check asks for one "
     "more of a completed task. Weigh a check's review: a reviewer whose index is below the author's counts for less. "
     "Do not silently retry failed, cancelled, or unconfirmed delivery as new work. "

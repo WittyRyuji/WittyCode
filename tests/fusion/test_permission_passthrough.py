@@ -170,6 +170,10 @@ def test_expert_full_runs_shell_and_records_in_scope_and_extra_writes(tmp_path, 
                 "other/extra.txt"
             ]
             assert (main.project / "scope/check.txt").read_text().strip() == "checked"
+            assert result["shell_changes"] == {
+                "unattributed_out_of_scope": ["scope/check.txt"],
+                "incomplete": False,
+            }
             child = next(view.controller for view in main.agents.values())
             assert child.tools.permission_parent is main.tools and child.tools.runner_shell
             with api.store.transaction() as db:
@@ -185,6 +189,83 @@ def test_expert_full_runs_shell_and_records_in_scope_and_extra_writes(tmp_path, 
                 and main.project / "scope/delivery.txt" in paths
             )
             assert tuple(usage) == (0, 1)
+
+    asyncio.run(run())
+
+
+def test_shell_descendants_and_a_concurrent_writer_are_visible_without_forging_receipts(tmp_path):
+    async def run():
+        async with _fusion(tmp_path, active=("v3",)) as (main, fake):
+            root = main.project
+            (root / "writer.py").write_text(
+                "from pathlib import Path\n"
+                "import subprocess, sys, time\n"
+                "kind = sys.argv[1]\n"
+                'for folder in ("scope", "extra"):\n'
+                '    assert (Path(folder) / "shell.txt").read_text().strip() == "shell"\n'
+                '    (Path(folder) / (kind + ".txt")).write_text(kind)\n'
+                'if kind == "script":\n'
+                '    while not Path("other.txt").exists(): time.sleep(0.01)\n'
+                '    subprocess.run([sys.executable, __file__, "child"], check=True)\n',
+                encoding="utf-8",
+            )
+            kinds = ("edit", "shell", "script", "child")
+            declared = [f"scope/{kind}.txt" for kind in kinds]
+            api, task = await _task(main, paths=declared)
+            fake.script(
+                *(
+                    call(
+                        "create_file",
+                        {"file_path": f"{folder}/edit.txt", "content": "edit"},
+                        call_id=folder,
+                    )
+                    for folder in ("scope", "extra")
+                ),
+                call(
+                    "shell",
+                    {
+                        "command": "Set-Content scope/shell.txt shell; Set-Content extra/shell.txt shell"
+                    },
+                    call_id="shell",
+                ),
+                call(
+                    "shell",
+                    {"command": f'& "{sys.executable}" -B writer.py script'},
+                    call_id="script",
+                ),
+                say("Checks completed."),
+            )
+            assert await api.task_push(task) == 0
+            await until((root / "extra/script.txt").exists)
+            (root / "other.txt").write_text("another writer", encoding="utf-8")
+            assert (await api.next_notice())["status"] == "completed"
+            result = api.task_get_result(task, 0)[1]
+            for folder in ("scope", "extra"):
+                for kind in kinds:
+                    assert (root / folder / f"{kind}.txt").read_text().strip() == kind
+            assert result["out_of_scope"] == ["extra/edit.txt"]
+            assert result["shell_changes"] == {
+                "unattributed_out_of_scope": [
+                    "extra/child.txt",
+                    "extra/script.txt",
+                    "extra/shell.txt",
+                    "other.txt",
+                ],
+                "incomplete": False,
+            }
+            child = next(view.controller for view in main.agents.values())
+            saved = main.manager.sessions.load(child.session_id)
+            assert saved.origin["fusionOrder"]["shellChanges"] == result["shell_changes"]
+            with api.store.transaction() as db:
+                receipts = db.execute(
+                    "SELECT artifacts FROM contract_receipts WHERE task=?", (task,)
+                ).fetchone()
+                assert set(json.loads(receipts[0])) == set(declared)
+                writes = {
+                    Path(row[0]).relative_to(root).as_posix()
+                    for row in db.execute("SELECT path FROM delivery_writes WHERE task=?", (task,))
+                }
+                assert writes == {*declared, "extra/edit.txt"}
 
     asyncio.run(run())
 

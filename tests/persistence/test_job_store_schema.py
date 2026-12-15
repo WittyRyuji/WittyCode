@@ -77,6 +77,7 @@ def test_empty_store_and_legacy_store_open_at_the_latest_version(tmp_path):
             "observations",
             "watch_reports",
             "task_identity",
+            "shell_changes",
         }
 
 
@@ -181,6 +182,7 @@ def test_v3_upgrade_keeps_unbound_orders_and_freezes_new_identities_atomically(
     assert path.read_bytes() == before
     from core.fusion.task.job_store import task_of, task_view
 
+    monkeypatch.setattr(job_schema, "VERSION", 4)
     with JobStore(path).transaction() as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == 4
         upgraded = dict(db.execute("SELECT name,sql FROM sqlite_master WHERE type='table'"))
@@ -193,6 +195,36 @@ def test_v3_upgrade_keeps_unbound_orders_and_freezes_new_identities_atomically(
         assert fields["identity"] == fields["version"] == 1
         (fk,) = db.execute("PRAGMA foreign_key_list(task_identity)").fetchall()
         assert tuple(fk)[2:5] == ("tasks", "task", "id")
+
+
+def test_v4_upgrade_keeps_legacy_results_and_attaches_immutable_shell_changes(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "v4.sqlite"
+    with monkeypatch.context() as patch:
+        patch.setattr(job_schema, "VERSION", 4)
+        with JobStore(path).transaction(write=True) as db:
+            db.execute("INSERT INTO plans VALUES ('p','owner','turn','goal','{}','active',NULL,0)")
+            db.execute(
+                "INSERT INTO tasks VALUES ('t','p','task','{}','completed',1,NULL,NULL,NULL)"
+            )
+            db.execute("INSERT INTO results VALUES ('t',0,'{}')")
+    before = path.read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setitem(job_schema.MIGRATIONS, 5, job_schema.MIGRATIONS[5] + "invalid sql;")
+        with pytest.raises(DomainError):
+            JobStore(path)
+    assert path.read_bytes() == before
+    with JobStore(path).transaction(write=True) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert db.execute("SELECT facts FROM results").fetchone()[0] == "{}"
+        assert not db.execute("SELECT 1 FROM shell_changes").fetchall()
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO shell_changes VALUES ('t',1,'[]',1)")
+        db.execute("INSERT INTO shell_changes VALUES ('t',0,'[]',1)")
+        for sql in ("UPDATE shell_changes SET incomplete=0", "DELETE FROM shell_changes"):
+            with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+                db.execute(sql)
 
 
 def test_v040_plan_writer_and_result_reader_on_upgraded_store(tmp_path):

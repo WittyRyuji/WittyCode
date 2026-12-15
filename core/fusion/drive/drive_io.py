@@ -159,6 +159,8 @@ class TeamDrive:
                 "completed",
                 "remaining",
                 "handoff",
+                "out_of_scope",
+                "shell_changes",
                 "observations",
                 "wrapup",
             )

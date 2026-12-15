@@ -64,7 +64,9 @@ def evidence(project: Path) -> str:
 async def trial(engine, page: str, effort: str, project: Path) -> dict:
     code = evidence(project)
     row: dict = {"model": page.rsplit(":", 1)[-1]}
-    session = await engine.open_new(project, model=native_model(page), reasoning=effort or None)
+    profile = getattr(engine, "session_profile", None)
+    model = page.removeprefix(profile.source.prefix) if profile else native_model(page)
+    session = await engine.open_new(project, model=model, reasoning=effort or None)
     for attempt, prompt in enumerate((FIRST, SECOND)):
         if not session.send_prompt(prompt):
             raise ValueError("The prompt was refused")

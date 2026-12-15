@@ -53,6 +53,10 @@ def test_result_metadata_round_trip_preserves_legacy_json_and_repeat_estimates(t
             **_formal("paused"),
             "usage": {**usage, "tokens_known": int(known), "approval_seconds": 4},
             "out_of_scope": ["extra/b.txt", "extra/a.txt"],
+            "shell_changes": {
+                "unattributed_out_of_scope": ["extra/other.txt"],
+                "incomplete": not known,
+            },
         }
         assert record_result(api, ticket, facts) == record_result(api, ticket, facts) == 0
         with api.store.transaction() as db:
@@ -72,7 +76,9 @@ def test_result_metadata_round_trip_preserves_legacy_json_and_repeat_estimates(t
         view = api.task_get_result(task, 0)[1]
         assert view["usage"] == facts["usage"]
         assert view["out_of_scope"] == ["extra/a.txt", "extra/b.txt"]
+        assert view["shell_changes"] == facts["shell_changes"]
         for changed in (
+            {**facts, "shell_changes": {**facts["shell_changes"], "incomplete": known}},
             {**facts, "usage": {**facts["usage"], "approval_seconds": 5}},
             {**facts, "usage": {**facts["usage"], "tokens_known": int(not known)}},
             {**facts, "out_of_scope": ["different.txt"]},
@@ -89,6 +95,7 @@ def test_result_metadata_round_trip_preserves_legacy_json_and_repeat_estimates(t
         assert len(driver.starts) == 2
         assert record_result(reopened, driver.starts[-1], _formal("completed")) == 1
         assert "out_of_scope" not in reopened.task_get_result(task, 1)[1]
+        assert "shell_changes" not in reopened.task_get_result(task, 1)[1]
         with reopened.store.transaction() as db:
             assert (
                 db.execute(
@@ -116,6 +123,10 @@ def test_reconciled_native_result_settles_metadata_atomically_without_resending(
             **_formal("paused"),
             "usage": {"tokens": 7, "tokens_known": 1, "approval_seconds": 3},
             "out_of_scope": ["extra.txt"],
+            "shell_changes": {
+                "unattributed_out_of_scope": [f"build/temporary-{i}.txt" for i in range(2000)],
+                "incomplete": True,
+            },
         }
         driver.observations[ticket] = Observation(
             "ended", Binding("demo-expert", f"demo-{task}"), facts

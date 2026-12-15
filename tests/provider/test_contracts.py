@@ -244,6 +244,39 @@ def test_backend_contracts(tmp_path, monkeypatch, source):
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("backend_id", ["devin", "factory", "antigravity"])
+def test_engine_shutdown_reaps_guarded_process_even_before_runner_release(tmp_path, backend_id):
+    from tests.fusion_acp_support import make_guarded_engine
+
+    async def scenario():
+        if backend_id == "devin":
+            engine = make_guarded_engine(tmp_path).engine
+        elif backend_id == "factory":
+            engine = factory_engine(tmp_path)[0]
+        else:
+            engine = agy_engine(tmp_path).engine
+        profile = engine.guarded_profile
+        runner = profile.create_runner(GuardedState())
+        root = tmp_path / "worker"
+        root.mkdir()
+        try:
+            await runner.start_process(
+                profile,
+                root=root,
+                environment=profile.environment,
+                configuration=profile.configuration(),
+            )
+            client = runner.state.client
+            assert client.running
+            await engine.close_all()
+            assert not client.running
+        finally:
+            await runner.close_process()
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("backend_id", ["factory", "antigravity"])
 def test_external_sign_out_closes_only_its_own_native_processes_and_preserves_history(
     tmp_path, backend_id

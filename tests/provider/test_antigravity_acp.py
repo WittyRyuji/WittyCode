@@ -11,6 +11,8 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 import json
+import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -33,6 +35,106 @@ def test_antigravity_permission_modes_match_reported_modes(level, native):
     assert policy.to_native(level) == native
     assert policy.normalize_level(native) == policy.level_of(native) == level
     assert policy.to_native("full") != "bypass"
+
+
+@pytest.mark.skipif(
+    os.getenv("WITTYCODE_AGY_ACP_E2E") != "1", reason="requires an isolated installed agy CLI"
+)
+def test_installed_antigravity_advertises_ordinary_and_guarded_capabilities(tmp_path):
+    from core.provider.acp.items import wire_value
+    from core.provider.acp.options import SessionOptions
+    from core.provider.acp.ordered import OrderedRpcClient
+    from core.provider.antigravity.engine import AntigravityEngine
+    from core.provider.antigravity.locate import locate
+
+    async def scenario():
+        binary = locate()
+        assert binary is not None
+        project = tmp_path / "project"
+        project.mkdir()
+        env = {
+            key: os.environ[key]
+            for key in (
+                "SYSTEMROOT",
+                "WINDIR",
+                "COMSPEC",
+                "TEMP",
+                "TMP",
+                "PATHEXT",
+                "PROGRAMFILES",
+                "PROGRAMDATA",
+                "PROGRAMW6432",
+                "ALLUSERSPROFILE",
+            )
+            if key in os.environ
+        }
+        clients = []
+
+        def isolated(argv, **options):
+            home = tmp_path / f"home-{len(clients)}"
+            home.mkdir()
+            options["env"] = dict(
+                env,
+                HOME=str(home),
+                USERPROFILE=str(home),
+                GEMINI_HOME=str(home),
+                APPDATA=str(home / "roaming"),
+                LOCALAPPDATA=str(home / "local"),
+                PATH=str(Path(env["SYSTEMROOT"]) / "System32"),
+            )
+            client = OrderedRpcClient(
+                [*argv, "--gemini-dir", str(home / "gemini"), "--app-data-dir", str(home / "app")],
+                **options,
+            )
+            clients.append(client)
+            return client
+
+        engine = AntigravityEngine(
+            SimpleNamespace(antigravity_enabled=True, antigravity_path=str(binary)),
+            tmp_path / "profile",
+            project=lambda: project,
+            client_factory=isolated,
+            cli_env=env,
+        )
+        profile = engine.guarded_profile
+        runner = profile.create_runner(GuardedState())
+        evidence = {}
+        try:
+            await engine.connection(project=project)
+            session = AcpSession(engine, project, SessionOptions(engine.session_profile))
+            await runner.start_process(
+                profile,
+                root=project,
+                cwd=project,
+                environment=profile.environment,
+                configuration={},
+            )
+            for name, caps, enabled in (
+                ("ordinary", engine.capabilities, session.can_steer),
+                ("guarded", runner.state.capabilities, runner.can_steer),
+            ):
+                assert caps and caps.get("_meta", {}).get("antigravity")
+                path = engine.session_profile.source.steer_capability
+                assert enabled == (wire_value(caps, path) is True)
+                evidence[name] = {
+                    "capabilities": sorted(caps),
+                    "extensions": sorted(caps["_meta"]["antigravity"]),
+                    "steeringPath": path,
+                    "canSteer": enabled,
+                }
+        finally:
+            try:
+                await engine.close_all()
+                assert len(clients) == 2 and all(not client.running for client in clients)
+            finally:
+                await asyncio.gather(*(client.close() for client in clients))
+        evidence["processesClosed"] = len(clients)
+        evidence["modelPrompts"] = 0
+        if folder := os.getenv("WITTYCODE_TEST_EVIDENCE"):
+            (Path(folder) / "agy-capabilities.json").write_text(json.dumps(evidence, indent=2))
+        print(evidence)
+
+    asyncio.run(scenario())
 
 
 def test_antigravity_discovers_runtime_models_efforts_and_windows_without_prompts(tmp_path):

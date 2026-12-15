@@ -184,6 +184,16 @@ def delivery_verified(
                             )
                     if outside:
                         facts["out_of_scope"] = outside
+            if "shell_changes" in tables:
+                changes = db.execute(
+                    "SELECT paths,incomplete FROM shell_changes WHERE task=? AND run_turn=?",
+                    result[:2],
+                ).fetchone()
+                if changes:
+                    facts["shell_changes"] = {
+                        "unattributed_out_of_scope": json.loads(changes[0]),
+                        "incomplete": bool(changes[1]),
+                    }
         (task,) = [row for row in tasks if row[0] == dispatch[0]]
         idle = [row for row in tasks if row[0] != dispatch[0]]
         if idle and not allow_idle:

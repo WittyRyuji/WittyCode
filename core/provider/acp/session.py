@@ -480,12 +480,18 @@ class AcpSessions(AcpProcess):
     def open_controllers(self) -> list[AcpSession]:
         return [c for c in self.controllers if c.is_open]
 
-    def guarded_client(self, project, **handlers):
+    def guarded_client(self, target, **handlers):
         if self.closing or self._disconnect_lock.locked():
             raise ACPError("acp.session.closing", backend=self.session_profile.source.id, sent="no")
-        client = self.client(project, **handlers)
+        client = self.client(target, **handlers)
         self._guarded_clients.add(client)
         return client
+
+    async def close_processes(self) -> None:
+        await asyncio.gather(
+            super().close_processes(),
+            *(client.close() for client in tuple(self._guarded_clients)),
+        )
 
     async def disconnect(self) -> None:
         """Release this backend's sessions and processes without ending the engine's lifetime."""
@@ -498,10 +504,7 @@ class AcpSessions(AcpProcess):
             finally:
                 self.endpoints.clear()
                 try:
-                    await asyncio.gather(
-                        self.close_processes(),
-                        *(client.close() for client in tuple(self._guarded_clients)),
-                    )
+                    await self.close_processes()
                 finally:
                     self.can_park, self.capabilities = False, {}
                     self.models.invalidate()

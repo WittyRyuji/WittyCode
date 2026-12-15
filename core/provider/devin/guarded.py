@@ -91,9 +91,7 @@ class DevinGuardedProfile:
         config_path.write_text(json.dumps(configuration), encoding="utf-8")
         (local / "config.local.json").write_text(json.dumps(configuration), encoding="utf-8")
         binary = replace(binary, command=tuple(binary.argv("--config", str(config_path))))
-        if self.engine.closing:
-            raise ACPError("acp.session.closing", backend=self.session_profile.source.id, sent="no")
         options = {"acp_args": acp_args} if acp_args else {}
-        return self.engine.client(
+        return self.engine.guarded_client(
             binary, backend="devin", env=environment, cwd=root, **options, **handlers
         )

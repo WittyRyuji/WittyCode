@@ -115,6 +115,8 @@ def _continuation(task, previous, result) -> str:
         lines.append(
             "Observed, not confirmed: verify these writes first. Do not infer delivery or repeat them blindly."
         )
+    if previous.get("shell_changes"):
+        lines.append("Shell changes are unattributed project activity, not proof of delivery.")
     if task.get("approach"):
         lines.append("Changed approach from Main: " + task["approach"])
     return "\n".join(lines)

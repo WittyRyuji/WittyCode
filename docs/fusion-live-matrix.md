@@ -5,6 +5,10 @@
 每个生成请求发出前在 `sandbox/live-budget.sqlite` 预留 50 万并在完整终止回执后结清；没有回执的预留挂起并阻断之后的请求
 （本轮硬上限 1 亿 Token）。证据写到 `WITTYCODE_TEST_EVIDENCE`，只含代码与类型、合成暗号、相对路径，不含凭据和供应商原文。
 
+下表是 12 月 7–8 日的四后端试验，不是第八版 V9 的整套验收。再次运行前以只读方式核对原累计总账，`open` 或 `unreceipted` 非空即停。Devin 普通与受控席均在 `session/prompt` 发出前预留；合并回合按不同消息的 `turn_stats` 结算，回放不重复记账，缺失或冲突的回执保留预留。未获授权不要运行真实入口。
+
+[第八版五组（§6）](wittyharness-fusion-impact-assessment.md)在 `evals/live/fusion.py` 的 `V9_GROUPS` 中单列。离线测试用完整池核对默认排席；模型目录须列出 `gpt-6.2-astra`，不以旧版 Astra 代替。实跑时须另核实际绑定、工单标记、新进程重开、第二条只发送一次和未重派。旧 `fusion --group` 只跑一轮，不作为五组验收入口。
+
 ## 后端（本轮）
 
 | 后端 | 型号 | effort |

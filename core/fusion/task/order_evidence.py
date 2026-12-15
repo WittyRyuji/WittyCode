@@ -8,11 +8,56 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
+import asyncio
 import json
 from collections import Counter
+from contextlib import asynccontextmanager
+from pathlib import Path
 
 from core.prompt.history import CANDIDATE
 from core.fusion.team.host import SavedHistory
+from core.tool.directory_changes import DirectoryChanges
+from core.tool.file_access import protected_roots
+
+
+def _outside(changes: DirectoryChanges, excluded: tuple[Path, ...]):
+    paths = set()
+    for name in changes.names:
+        path = changes.root / name
+        try:
+            target = path.resolve()
+            if not target.is_relative_to(changes.root) or any(
+                path.is_relative_to(root) or target.is_relative_to(root) for root in excluded
+            ):
+                continue
+            if not target.is_dir():
+                paths.add(path.relative_to(changes.root).as_posix())
+        except (OSError, RuntimeError, ValueError):
+            changes.incomplete = True
+    return paths
+
+
+@asynccontextmanager
+async def observe_shell(order, context, project, planned):
+    """Only the current generation's command window; concurrent writers are indistinguishable."""
+    previous = order.get("shellChanges", {})
+    saved = previous.get("unattributed_out_of_scope", [])
+    order["shellChanges"] = {"unattributed_out_of_scope": saved, "incomplete": True}
+    changes = DirectoryChanges(project, retained=saved)
+    try:
+        with changes:
+            yield
+    finally:
+        excluded = (*planned, *protected_roots(context))
+        paths = await asyncio.to_thread(_outside, changes, excluded)
+        paths.update(saved)
+        if paths or changes.incomplete or previous.get("incomplete"):
+            order["shellChanges"] = {
+                "unattributed_out_of_scope": sorted(paths),
+                "incomplete": changes.incomplete or bool(previous.get("incomplete")),
+            }
+        else:
+            del order["shellChanges"]
 
 
 def confirmed_reads(saved: SavedHistory, start: int) -> set[str]:

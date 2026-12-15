@@ -29,6 +29,7 @@ import asyncio
 import hashlib
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import replace
 from typing import Any
 
@@ -114,6 +115,7 @@ class HarnessTools:
             False  # Enabled only by the Fusion delegation that owns the hard deadline.
         )
         self.active_shell: ShellWatch | None = None
+        self.observe_shell: Callable[[], AbstractAsyncContextManager] = nullcontext
         self.shell_progress: Callable[[Call, ShellStatus], None] | None = None
         self.shell_health_check: Callable[[Call, ShellStatus], str | None] | None = None
         self.permission_parent: HarnessTools | None = None
@@ -516,9 +518,10 @@ class HarnessTools:
                 try:
                     # Ignore a legacy/hallucinated timeout instead of bringing back a second timer.
                     args = {k: v for k, v in call.args.items() if k != "timeout"}
-                    result = await self.registry.run(
-                        call.name, args, replace(self.context, shell_watch=watch)
-                    )
+                    async with self.observe_shell():
+                        result = await self.registry.run(
+                            call.name, args, replace(self.context, shell_watch=watch)
+                        )
                 finally:
                     self.active_shell = None
             else:

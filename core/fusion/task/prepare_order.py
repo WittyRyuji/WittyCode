@@ -137,6 +137,7 @@ def formal_result(
         remaining.append("Finish the acceptance work that is not confirmed in this checkpoint")
     elif not done:
         remaining.append("Inspect the attempt before retrying")
+    changes = saved.origin.get("fusionOrder", {}).get("shellChanges")
     report = {
         "outcome": outcome,
         "reason": (
@@ -148,6 +149,7 @@ def formal_result(
         "completed": wrote,
         "remaining": remaining,
         **({"out_of_scope": list(dict.fromkeys(outside))} if outside else {}),
+        **({"shell_changes": changes} if changes else {}),
         # (a refused step is that step's failure: a completed result does not report it, a failed or paused one does)
         **({"refused": refused} if refused and outcome != "completed" else {}),
         **({"checkpoint": checkpoint} if checkpoint is not None else {}),
