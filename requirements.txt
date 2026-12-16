@@ -1,4 +1,4 @@
 # WittyCode runtime dependencies (Python 3.11.x only) - versions installed in .venv; exact versions of everything: constraints.txt
 Pillow==13.0.0
-pypdf==7.2.0
+pypdf==7.3.1
 pypdfium2==5.15.2
