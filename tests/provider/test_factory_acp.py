@@ -255,6 +255,15 @@ def droid(tmp_path_factory):
     return FactoryEngine(AppSettings(factory_enabled=True), root / "index"), project, env
 
 
+def _metadata_env(tmp_path, local_login):
+    keys = ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "PROGRAMFILES", "PROGRAMDATA", "PATH")
+    if local_login:
+        keys += ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "USERNAME")
+    env = {key: os.environ[key] for key in keys if key in os.environ}
+    env.update(TEMP=str(tmp_path), TMP=str(tmp_path), FACTORY_DISABLE_SETTINGS_PERSISTENCE="1")
+    return env
+
+
 @pytest.mark.parametrize(
     "local_login",
     [
@@ -289,11 +298,7 @@ def test_factory_login_metadata_without_opening_a_session(tmp_path, monkeypatch,
         project.mkdir()
     else:
         engine, _, project = engine_for(tmp_path)
-    keys = ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "PROGRAMFILES", "PROGRAMDATA", "PATH")
-    if local_login:
-        keys += ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "USERNAME")
-    env = {key: os.environ[key] for key in keys if key in os.environ}
-    env.update(TEMP=str(tmp_path), TMP=str(tmp_path), FACTORY_DISABLE_SETTINGS_PERSISTENCE="1")
+    env = _metadata_env(tmp_path, local_login)
     args = ("--no-cloud-sync",)
     monkeypatch.setattr(engine, "client", partial(engine.client, env=env, acp_args=args))
 
@@ -370,11 +375,14 @@ def test_installed_factory_tool_profiles_match_guarded_launch_arguments(droid):
 
 
 @asynccontextmanager
-async def _inventory_session(droid, *, authenticated=False, on_notification=None):
+async def _inventory_session(droid, *, authenticated=False, separate=False, on_notification=None):
     from core.provider.acp.connection import CLIENT_INFO
 
     engine, project, env = droid
-    home = Path(env["HOME"])
+    # Fixture writes always stay under the test root, including when HOME holds a login.
+    home = project.parent / ("records" if separate else "home")
+    if separate:
+        env = {**env, "FACTORY_SESSIONS_HOME": str(home)}
     project_key = project.as_posix().replace(":", "").replace("/", "-")
     folder = home / ".factory" / "sessions" / ("-" + project_key.lstrip("-"))
     folder.mkdir(parents=True)
@@ -405,8 +413,6 @@ async def _inventory_session(droid, *, authenticated=False, on_notification=None
         "".join(json.dumps(row) + "\n" for row in records), encoding="utf-8"
     )
 
-    if authenticated:
-        env = {**env, "FACTORY_API_KEY": os.environ["FACTORY_API_KEY"]}
     client = engine.client(
         project, env=env, acp_args=("--no-cloud-sync",), on_notification=on_notification
     )
@@ -445,7 +451,15 @@ async def _inventory_session(droid, *, authenticated=False, on_notification=None
         assert entry["_meta"]["messageCount"] == 2
         if not authenticated:
             assert not {"model", "createdAt", "usage"}.intersection(entry)
-        yield client, {**query, "sessionId": sid, "mcpServers": []}
+        facts = {
+            "droid": info["agentInfo"]["version"],
+            "protocol": info["protocolVersion"],
+            "sessionFields": sorted(entry),
+            "metadataFields": sorted(entry["_meta"]),
+            "messageCount": entry["_meta"]["messageCount"],
+            "separateSessionsHome": separate,
+        }
+        yield client, {**query, "sessionId": sid, "mcpServers": []}, folder, facts
     finally:
         await client.close()
     assert not client.running
@@ -456,7 +470,7 @@ def test_installed_factory_lists_local_metadata_but_requires_login_to_attach(dro
     from core.provider.acp.errors import ACPRpcError
 
     async def scenario():
-        async with _inventory_session(droid) as (client, attach):
+        async with _inventory_session(droid) as (client, attach, _, _):
             sid = attach["sessionId"]
             for method in (
                 "_factory/models/list",
@@ -478,11 +492,27 @@ def test_installed_factory_lists_local_metadata_but_requires_login_to_attach(dro
     asyncio.run(scenario())
 
 
-@pytest.mark.skipif(
-    os.getenv("WITTYCODE_FACTORY_ACP_AUTH_E2E") != "1" or not os.getenv("FACTORY_API_KEY"),
-    reason="requires explicit opt-in and a dedicated Factory test key",
+@pytest.mark.parametrize(
+    "local_login",
+    [
+        pytest.param(
+            False,
+            marks=pytest.mark.skipif(
+                os.getenv("WITTYCODE_FACTORY_ACP_AUTH_E2E") != "1"
+                or not os.getenv("FACTORY_API_KEY"),
+                reason="requires explicit opt-in and a dedicated Factory test key",
+            ),
+        ),
+        pytest.param(
+            True,
+            marks=pytest.mark.skipif(
+                os.getenv("WITTYCODE_FACTORY_LOCAL_REPLAY_E2E") != "1",
+                reason="requires permission to replay isolated records with the signed-in CLI",
+            ),
+        ),
+    ],
 )
-def test_installed_factory_authorized_replay_resume_and_fork_without_a_prompt(droid):
+def test_installed_factory_authorized_replay_resume_and_fork_without_a_prompt(droid, local_login):
     messages = []
 
     def receive(method, params):
@@ -493,13 +523,31 @@ def test_installed_factory_authorized_replay_resume_and_fork_without_a_prompt(dr
                 messages.append((params["sessionId"], kind, update["content"]["text"]))
 
     async def scenario():
-        async with _inventory_session(droid, authenticated=True, on_notification=receive) as (
-            client,
-            attach,
-        ):
+        engine, project, env = droid
+        if local_login:
+            # Some Droid releases ignore FACTORY_SESSIONS_HOME. Prove it with an empty
+            # login home before allowing this binary to use the local sign-in.
+            probe = project.parent / "probe" / "inventory"
+            probe.mkdir(parents=True)
+            engine.settings.factory_path = engine.binary()
+            async with _inventory_session((engine, probe, env), separate=True):
+                pass
+            env = _metadata_env(project.parent, True)
+        else:
+            env = {**env, "FACTORY_API_KEY": os.environ["FACTORY_API_KEY"]}
+        async with _inventory_session(
+            (engine, project, env),
+            authenticated=True,
+            separate=local_login,
+            on_notification=receive,
+        ) as (client, attach, folder, facts):
             models = await client.request("_factory/models/list", {}, timeout=30)
-            assert any(row.get("id") and not row.get("disabled") for row in models["models"])
+            facts["availableModels"] = sum(
+                bool(row.get("id")) and not row.get("disabled") for row in models["models"]
+            )
+            assert facts["availableModels"]
             sid = attach["sessionId"]
+            facts["replayedMessages"] = []
 
             async def replay(session_id):
                 await client.request(
@@ -509,12 +557,14 @@ def test_installed_factory_authorized_replay_resume_and_fork_without_a_prompt(dr
                     (session_id, "user_message_chunk", "Synthetic record"),
                     (session_id, "agent_message_chunk", "Recorded"),
                 ]
+                facts["replayedMessages"].append(len(messages))
                 messages.clear()
                 await client.request("session/close", {"sessionId": session_id}, timeout=30)
 
             await replay(sid)
             await client.request("session/resume", attach, timeout=30)
             assert not messages
+            facts["resumeMessages"] = len(messages)
             fork = await client.request("session/fork", attach, timeout=30)
             branch = fork["sessionId"]
             assert branch and branch != sid
@@ -522,6 +572,11 @@ def test_installed_factory_authorized_replay_resume_and_fork_without_a_prompt(dr
                 await client.request("session/close", {"sessionId": session_id}, timeout=30)
             await replay(branch)
             await replay(sid)
+            facts["isolatedFiles"] = sum((folder / (i + ".jsonl")).is_file() for i in (sid, branch))
+            assert facts["isolatedFiles"] == 2
+        if evidence := os.getenv("WITTYCODE_TEST_EVIDENCE"):
+            name = "factory-local-replay.json" if local_login else "factory-key-replay.json"
+            Path(evidence, name).write_text(json.dumps(facts, indent=2), encoding="utf-8")
 
     asyncio.run(scenario())
 
