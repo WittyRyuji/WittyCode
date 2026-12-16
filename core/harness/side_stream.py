@@ -11,7 +11,15 @@
 import time
 
 from core.harness.errors import WittyHarnessError
-from core.provider.inference import CallBegun, CallDone, Finished, TextDone, forced_function
+from core.provider.inference import (
+    CallBegun,
+    CallDone,
+    Finished,
+    ItemDone,
+    TextDone,
+    forced_function,
+    history_item,
+)
 
 
 def seat_stream(controller, model, *, before_prompt=None, native=None):
@@ -19,7 +27,7 @@ def seat_stream(controller, model, *, before_prompt=None, native=None):
     return stream if stream is not None else controller.manager.stream
 
 
-async def request(stream, body, *, on_request=None, action=None):
+async def request(stream, body, *, on_request=None, action=None, replay=None):
     started = time.monotonic()
     response, failed, events = None, True, None
     received = False
@@ -36,6 +44,10 @@ async def request(stream, body, *, on_request=None, action=None):
                 started_calls.add((event.call_id, event.name))
             elif isinstance(event, CallDone) and (required or event.name == action):
                 calls.append(event)
+            elif isinstance(event, ItemDone) and replay is not None:
+                item = history_item(event.item)
+                if item and (item["type"] != "function_call" or item.get("name") == action):
+                    replay.append(item)
             elif isinstance(event, Finished):
                 response = event
                 break

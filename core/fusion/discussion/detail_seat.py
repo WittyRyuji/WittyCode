@@ -20,7 +20,7 @@ from core.fusion.discussion.detail_evidence import ReadEvidence
 from core.fusion.discussion.detail_query import DECLARATION, REPLY_CHARS, DetailQuery, decode
 from core.harness.side_stream import request as side_request, seat_stream
 from core.prompt.input import user_message
-from core.provider.inference import build_request
+from core.provider.inference import build_request, call_output
 
 log = logging.getLogger(__name__)
 
@@ -88,22 +88,29 @@ async def investigate(main, level, question, dependencies, *, queries=None):
             main.add_usage(response.usage, measures_context=False, counts_speed=False, model=model)
         main.checkpoints.schedule()
 
-    def correction(error):
+    def feedback(replay, result, query=None):
+        calls = [item for item in replay if item["type"] == "function_call"]
+        if calls and all(call.get("call_id") for call in calls):
+            history.extend(replay)
+            output = json.dumps(result, ensure_ascii=False)
+            history.extend(call_output(call["call_id"], output) for call in calls)
+        else:
+            data = {"query": query, "result": result} if query is not None else result
+            history.append(user_message(json.dumps(data, ensure_ascii=False)))
+
+    def correction(replay, error):
         log.warning(
             "Evidence correction: %s %s",
             error.reason,
             json.dumps(error.detail),
             extra={"session_id": main.session_id, "stage": "fusion.detail.protocol"},
         )
-        history.append(
-            user_message(
-                json.dumps(
-                    {
-                        "error": {"reason": error.reason, **error.detail},
-                        "correction": "Submit one operation using the detail_query schema; previous evidence is still available.",
-                    }
-                )
-            )
+        feedback(
+            replay,
+            {
+                "error": {"reason": error.reason, **error.detail},
+                "correction": "Submit one operation using the detail_query schema; previous evidence is still available.",
+            },
         )
 
     try:
@@ -121,11 +128,13 @@ async def investigate(main, level, question, dependencies, *, queries=None):
                 )
                 team.registry.calls += 1
                 usage_record = []
+                replay = []
                 try:
                     text = await side_request(
                         seat_stream(main, model),
                         request,
                         action=DECLARATION["name"],
+                        replay=replay,
                         on_request=lambda *record: usage_record.append(record),
                     )
                 except WittyError as error:
@@ -146,7 +155,7 @@ async def investigate(main, level, question, dependencies, *, queries=None):
                 try:
                     reply = decode(text)
                 except WittyError as error:
-                    correction(error)
+                    correction(replay, error)
                     continue
                 if "facts" in reply:
                     facts = ledger.verified(reply["facts"])
@@ -172,13 +181,11 @@ async def investigate(main, level, question, dependencies, *, queries=None):
                 try:
                     result = queries.execute(reply, ledger)
                 except WittyError as error:
-                    correction(error)
+                    correction(replay, error)
                     continue
                 except OSError:
                     result = {"skipped": "unavailable"}
-                history.append(
-                    user_message(json.dumps({"query": reply, "result": result}, ensure_ascii=False))
-                )
+                feedback(replay, result, reply)
     except TimeoutError:
         return unknown("Investigation timed out")
     return unknown("Read-only investigation reached its step limit")

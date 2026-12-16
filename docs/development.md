@@ -25,7 +25,8 @@
 - 发布候选：在 `desktop/frontend/` 执行 `npm ci` 和 `npm run build:app`；在 `desktop/ui/` 执行 `npm ci`、`node node_modules/electron/install.js` 和 `npm run build`。回到仓库根运行 `.\.venv\Scripts\python.exe scripts\build_release.py`（`--no-smoke` / `--no-zip` / `--keep-work`）。产物在 `dist/`，包结构见 [项目概况](project.md)。安装及窗口验收都用隔离的合成数据根；安装器 `--install-only` 只安装，不启动 Electron。
 - **Antigravity ACP 握手**：安装 agy 后设 `WITTYCODE_AGY_ACP_E2E=1`，运行 `python core/test_runs.py -- python -m pytest tests/provider/test_antigravity_acp.py -k installed_antigravity -n 0 -q -rs -p no:cacheprovider`。普通与受控进程分别使用隔离目录，记录声明的能力与进程回收结果，不发模型提示。实测 agy 1.5.28 的两种握手中，`agentCapabilities._meta.antigravity` 都只有 `tier`、`systemPrompt` 和 `autoReview`，没有声明回合中途引导。假进程的正向用例不能代替真实声明或回合实测。
 - **Factory ACP 实测**：安装 Droid 后设 `WITTYCODE_FACTORY_ACP_E2E=1`，运行 `python core/test_runs.py -- python -m pytest tests/provider/test_factory_acp.py -k installed_factory -n 0 -q -rs -p no:cacheprovider`。测试用独立 HOME、合成会话和 `--no-cloud-sync`，不发模型提示。未登录检查列表、受控席启动与 `--list-tools` 的 `currentlyAllowed`。Droid 1.31.0 的 `--only-tools Read,Grep` 仍列出 Script 和 WaitForScript，这不是回合中的许可证明。
-- **授权实测另开**：仅在已获授权、通过环境单独提供测试用 `FACTORY_API_KEY` 时设 `WITTYCODE_FACTORY_ACP_AUTH_E2E=1`，上述命令改用 `-k installed_factory_authorized`。检查模型目录、加载回放、关闭、无回放恢复及分叉后两份历史。不需要前一个开关，不从个人 HOME 取凭据；跳过不代表验证通过。
+- **复用已登录的 Droid，只核对元数据**：获授权后单独设 `WITTYCODE_FACTORY_LOCAL_LOGIN_E2E=1`，上述命令改用 `-k login_metadata`。普通和受控进程各自只请求 `initialize`、`auth/status` 和 `_factory/models/list`，核对登录状态和可用模型集合。登录由 CLI 管理，不传测试密钥、不列会话、不发提示。这不验证真实回合的权限、用量或引导。
+- **隔离会话授权实测**：仅在已获授权、通过环境单独提供测试用 `FACTORY_API_KEY` 时设 `WITTYCODE_FACTORY_ACP_AUTH_E2E=1`，上述命令改用 `-k installed_factory_authorized`。检查模型目录、加载回放、关闭、无回放恢复及分叉后两份历史。不需要其他开关，不从个人 HOME 取凭据；跳过不代表验证通过。
 - 实机探针用便宜的模型，轮数按任务给的上限。
 - **评测集**（`evals/`：衡量自有循环的任务通过率、Token 和用时；设计和读法见 `docs/knowledge.md`「Harness 评测集」）：
   - 不调用模型：`.\.venv\Scripts\python.exe -m evals list`（任务和套件）、`-m evals verify`（每个任务原样必须不通过、套上参考解必须通过）、`-m evals compare <运行 A> <运行 B>`（两次运行逐任务对比）。

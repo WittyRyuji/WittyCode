@@ -70,6 +70,36 @@ def test_protocol_correction_reuses_read_evidence_and_safe_diagnostics(tmp_path,
     asyncio.run(run())
 
 
+def test_investigation_pairs_reads_and_corrections_with_the_original_calls(tmp_path):
+    async def run():
+        async with _fusion(tmp_path, active=("v3",)) as (main, fake):
+            (main.project / "inventory").write_text("items = 4\n", encoding="utf-8")
+            fact = {"path": "inventory", "line": 1, "fact": "items = 4"}
+            read = call("detail_query", {"read": "inventory"}, call_id="stock", item_id="fc_read")
+            read[1:1] = say("", thinking="Locate the count")[1:4]
+            fake.script(
+                read,
+                call("detail_query", {"line": 1}, call_id="retry", item_id="fc_retry"),
+                call("detail_query", {"facts": [fact], "unknown": []}, call_id="finish"),
+            )
+            result = await investigate(main, "L3", {"id": "one", "question": "Check stock"}, [])
+            assert result["status"] == "verified" and result["facts"] == [fact]
+            assert main.active_team.registry.calls == len(fake.requests) == 3
+            first, second, third = (request["input"] for request in fake.requests)
+            assert second[: len(first)] == first and third[: len(second)] == second
+            reasoning, query, output = second[len(first) :]
+            assert reasoning["encrypted_content"] == "enc-1"
+            assert query == read[-2]["item"]
+            assert output["type"] == "function_call_output" and output["call_id"] == "stock"
+            assert json.loads(output["output"])["lines"][0]["text"] == "items = 4"
+            retry, correction = third[len(second) :]
+            assert retry["type"] == "function_call" and retry["call_id"] == "retry"
+            assert correction["type"] == "function_call_output" and correction["call_id"] == "retry"
+            assert json.loads(correction["output"])["error"]["reason"] == "fusion.detail.protocol"
+
+    asyncio.run(run())
+
+
 def test_truncated_stream_can_correct_and_exhausted_corrections_remain_unknown(tmp_path):
     async def run():
         async with _fusion(tmp_path, active=("v3",)) as (main, fake):

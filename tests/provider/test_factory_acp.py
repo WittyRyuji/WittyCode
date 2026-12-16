@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
@@ -252,6 +253,77 @@ def droid(tmp_path_factory):
         PATH=str(Path(env["SYSTEMROOT"]) / "System32") if os.name == "nt" else os.defpath,
     )
     return FactoryEngine(AppSettings(factory_enabled=True), root / "index"), project, env
+
+
+@pytest.mark.parametrize(
+    "local_login",
+    [
+        False,
+        pytest.param(
+            True,
+            marks=pytest.mark.skipif(
+                os.getenv("WITTYCODE_FACTORY_LOCAL_LOGIN_E2E") != "1",
+                reason="requires permission to query the signed-in Droid CLI",
+            ),
+        ),
+    ],
+)
+def test_factory_login_metadata_without_opening_a_session(tmp_path, monkeypatch, local_login):
+    from core.provider.acp.ordered import OrderedRpcClient
+    from desktop.setting.profile import AppSettings
+
+    metadata = ["initialize", "auth/status", "_factory/models/list"]
+    calls = []
+    request = OrderedRpcClient.request
+
+    async def query(client, method, *args, **kwargs):
+        assert method in metadata
+        calls.append(method)
+        return await request(client, method, *args, **kwargs)
+
+    monkeypatch.setattr(OrderedRpcClient, "request", query)
+
+    if local_login:
+        engine = FactoryEngine(AppSettings(factory_enabled=True), tmp_path / "index")
+        project = tmp_path / "inventory"
+        project.mkdir()
+    else:
+        engine, _, project = engine_for(tmp_path)
+    keys = ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "PROGRAMFILES", "PROGRAMDATA", "PATH")
+    if local_login:
+        keys += ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "USERNAME")
+    env = {key: os.environ[key] for key in keys if key in os.environ}
+    env.update(TEMP=str(tmp_path), TMP=str(tmp_path), FACTORY_DISABLE_SETTINGS_PERSISTENCE="1")
+    args = ("--no-cloud-sync",)
+    monkeypatch.setattr(engine, "client", partial(engine.client, env=env, acp_args=args))
+
+    async def scenario():
+        profile = engine.guarded_profile
+        runner = profile.create_runner(GuardedState())
+        try:
+            async with engine.keep_connection():
+                assert (await engine.account_service.status())["state"] == "authenticated"
+                models = await engine.list_models()
+                assert models and all(engine.model_info(model.id) == model for model in models)
+            await runner.start_process(
+                profile, root=project, environment=env, configuration={}, acp_args=args
+            )
+            peer = runner.state.client
+            assert (await peer.request("auth/status", {}, timeout=30))["state"] == "authenticated"
+            catalog = await peer.request("_factory/models/list", {}, timeout=30)
+            ids = {
+                row["id"] for row in catalog["models"] if row.get("id") and not row.get("disabled")
+            }
+            same_catalog = ids == {model.id for model in models}
+            assert same_catalog
+            assert not engine.controllers and not runner.state.session
+        finally:
+            await runner.close_process()
+            await engine.close_all()
+        assert not peer.running and not engine.running
+        assert calls == metadata * 2
+
+    asyncio.run(scenario())
 
 
 @installed_droid
