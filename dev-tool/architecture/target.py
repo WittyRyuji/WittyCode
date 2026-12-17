@@ -48,7 +48,7 @@ GROUPS: dict[str, tuple[str, str]] = {
     ),
     "core/provider/grok": (
         "后端 · Grok 订阅",
-        "Grok 订阅（自有循环）：Grok Build SDK 官方 OAuth 登录、账号、模型目录、传输、专属错误 GrokPlanError。",
+        "Grok 订阅（自有循环）：设备码 OAuth 登录、账号、模型目录、传输、专属错误 GrokPlanError。",
     ),
     "core/provider/devin": (
         "后端 · Devin",

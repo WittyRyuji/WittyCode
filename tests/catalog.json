@@ -91,7 +91,7 @@
       ]
     },
     "F12": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
         "tests/test_fusion_detail_flow.py::test_simple_plan_binds_without_detail_or_preview_and_allows_direct_edits",
         "tests/fusion/test_permission_passthrough.py",
@@ -224,7 +224,7 @@
       ]
     },
     "P6": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
         "tests/provider/test_factory_acp.py::test_factory_signed_out_starts_no_session_or_prompt",
         "tests/provider/test_factory_acp.py::test_factory_login_metadata_without_opening_a_session",
@@ -232,7 +232,11 @@
         "tests/provider/test_factory_acp.py::test_installed_factory_tool_profiles_match_guarded_launch_arguments",
         "tests/provider/test_factory_acp.py::test_installed_factory_lists_local_metadata_but_requires_login_to_attach",
         "tests/provider/test_factory_acp.py::test_installed_factory_authorized_replay_resume_and_fork_without_a_prompt",
-        "tests/provider/test_factory_acp.py::test_factory_index_keeps_an_unnamed_session_unnamed_until_the_native_title_arrives"
+        "tests/provider/test_factory_acp.py::test_factory_index_keeps_an_unnamed_session_unnamed_until_the_native_title_arrives",
+        "tests/test_factory.py::test_permissions_questions_and_stopping_keep_user_control",
+        "tests/provider/test_factory_acp.py::test_factory_native_usage_window_overrides_directory_metadata",
+        "tests/provider/test_factory_acp.py::test_factory_sessions_share_the_acp_registry_process_and_running_turn",
+        "tests/provider/test_factory_v2.py::test_sdk_single_withdrawal_keeps_other_inputs_and_the_original_native_turn"
       ]
     },
     "P7": {
@@ -281,7 +285,7 @@
       ]
     },
     "P10": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
         "tests/test_grok_subscription.py",
         "tests/test_app_grok_e2e.py",

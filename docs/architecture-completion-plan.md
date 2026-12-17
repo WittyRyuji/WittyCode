@@ -12,6 +12,8 @@
 
 第八版修正（2026-12-10，按用户对第七版的回答）：（1）F14：`files`、`relations`、`acceptance` 与复杂度公式这条计算链是拆不拆任务的依据，保留；依赖与关联的计算不需要行号，`relations` 由主机从已有文件开头的 import 区粗略读出，再并入 Main 的声明（§5.16）。公式本计划不改，实测后再调整。（2）Simple 计划下 Main 用编辑工具改文件前也要先 `plan_init`（用户确认）；复杂度算出来决定拆不拆任务。（3）新增 F17（§5.19）：身份的工具在设置里用下拉框勾选，另有 All 选项可用任意工具；删除工作类型对工具的上限。（4）新增 F16（§5.18）：原生受控席（Factory、Devin，以及待接入的 Antigravity）每轮重发整份指令（含全局与项目 `AGENTS.md`）、MCP 规则和工具索引，Factory 受控席还每轮新起进程、重放全部历史；改为只在会话首轮或有变化时下发。（5）P8 补上 Fusion 受控原生席位的引导：现在受控席里没有代码取引导。（6）§11 重估为 64–96 工程日。
 
+2026-12-17 用户裁定（收尾执行中）：（1）P10：去掉迁移到 Grok Build SDK 的方案（公开 SDK 只有 Agent 接口，没有自有循环可用的独立推理），继续用已授权的设备码 OAuth 登录，走 Grok 订阅额度和 WittyHarness／Fusion 自有循环；§3.8、P10、V2、V9 相应改写。（2）F12／V11：越界写只记录编辑工具写到 task `paths` 之外的文件；shell、脚本和子进程的写入在 Windows 上无法可靠归属到专家，只作为未归属观察（`shell_changes`）列出，不要求归属。（3）V5：原个案的问题（L1 检查记录 `role=main` 写得进、读不出）已修复，合成个案在内存只读恢复、安装版只读打开均通过，按通过判定，不再要求原个案副本。（4）V9：A 组改为 Main、L2、L3 全用 DeepSeek Flash，B–E 按原矩阵；无用量回执的请求一律按豁免处理、预留照计并继续，逐笔列入报告。（5）Antigravity 引导：官方 ACP 文档写明回合中途发送 prompt 会引导当前回合，用户认定可以引导，须真实回合查证后再打开；本机网络出口被 Google 拒绝（地区不支持），用户定暂缓。
+
 **目标结构的唯一来源**是 `dev-tool/architecture/target.py`（迁移清单）。`dev-tool/architecture/build.py` 把它和当前代码一起渲染成审阅页 `outputs/architecture/target-architecture/WittyCode_Target_Architecture.html`，页面有目录、文件、每个文件的调用、功能分类、需改写的调用和平铺对比几个视图。重建命令：`.\.venv\Scripts\python.exe dev-tool\architecture\build.py`。后面的残留检查、分层检查和设计 HTML 都从同一份清单读取。
 
 **交付方式：** 一次完整交付。内部按 §7 的依赖顺序分批提交，每批都保持全量测试为绿；最后在同一个安装版 exe 候选上完成 §9 的全部验证才算结项。
@@ -144,7 +146,7 @@ core/provider/
 | 参数 | 挂 HTTP MCP 时加 `--process-per-session`；是否加 `--sandbox` 由 `policy.py` 按权限档决定；不用 `--dangerously-skip-permissions`。不传 `--log-file`：agy 的日志留在它自己的默认位置，WittyCode 只在自己的错误日志里记 ACP 错误（§4.4）。 |
 | 登录 | 未登录时 ACP 返回 `-32000 Authentication required`，转成 `ACPError`（原因码 `acp.auth.required`，401，`backend=antigravity`）。设置面板引导用户自己在终端运行 `agy acp --login`。WittyCode 不读取、不保存、不转发 Antigravity 的凭据；`GEMINI_API_KEY` 只由用户自己的环境提供。 |
 | 模型 | 模型和 thinking 档位从 ACP 实际返回的会话配置项读取，不写死名单。WittyCode 不假定提供第三方模型，官方可用范围见 §1 第 10 条。上下文窗口从 ACP 的用量通知或配置项取，第 4 阶段实测。 |
-| 引导 | 官方文档写明“回合进行中发送的 prompt 会引导这一回合，不另开新回合”，所以走 `acp/turn.py` 的通用引导。是否打开，以 `initialize` 的实际声明为准（P8）。 |
+| 引导 | 官方文档写明“回合进行中发送的 prompt 会引导这一回合，不另开新回合”，所以走 `acp/turn.py` 的通用引导。是否打开，以 `initialize` 的实际声明为准（P8）。2026-12-17 用户认定按官方文档可以引导，须真实回合查证后打开；本机网络出口被 Google 拒绝，暂缓。 |
 | 权限 | 保留原生工具。沙箱实现之前不设写入围栏（§5.13）：收到 ACP 许可请求时，`policy.py` 按 Main 当前 `ask / code / full` 档位和 Main 已有的会话授权裁决，需询问时经 `answer_agent_permission` 转发到 Main 界面审批；身份文件的工具上限（如 QualitySampler 没有编辑工具）在许可回调里体现。官方指南说明，Antigravity 自己已允许或拒绝的操作不会再询问，这类操作 WittyCode 不另行拦截，作为已知限制写进设置页说明与 V9 记录。 |
 | MCP 与角色 | 会话挂 WittyCode 的 Fusion MCP 和共享记忆 MCP。席位职责和“优先用 WittyCode 工具”的规则随会话首包下发（之后只在变化时补发，F16），不往用户的 Antigravity 配置目录写角色文件。`--agent` 只在能指向 WittyCode 自己目录里的文件时才用，第 4 阶段确认。 |
 | Fusion 席位 | Antigravity 的模型进入 L1、L2、L3 和检查席的候选池，由选席逻辑按参考数据与可选的身份亲和（§5.14）挑选，不在代码里给某个席位写死某个模型。检查席按所派身份的工具上限运行，其余权限同 Main。 |
@@ -156,11 +158,11 @@ core/provider/
 
 改法：`core/provider/sources.py` 作为唯一的后端元数据注册表，登记活跃后端 id、所属会话运行引擎、模型来源前缀、存档行前缀、显示名的本地化键，以及能力（引导、撤回排队、会话列表）。派生时必须严格区分三种不同语义，不能为了去重而合并它们的含义：（1）**会话运行引擎**（`wittyharness` 自有循环 vs 各原生 ACP 引擎）；（2）**模型来源前缀与存档行前缀**；（3）**记忆作者名与历史导入显示标签**（除活跃后端外，保留 `codex`、`claude` 等外部导入／历史作者显示映射）。Python 侧与活跃后端对应的清单都从 `sources.py` 派生，前端经页面启动数据拿到同一份。`tests/architecture/test_backend_registry.py` 检查注册表以外不再手写活跃后端 id 的重复字面量清单。已有的行前缀 `dv:`、`cg:`、`fy:` 保持不变，Antigravity 新用 `ag:`。
 
-### 3.8 Grok 订阅：迁移到 Grok Build SDK 的官方授权（P10）
+### 3.8 Grok 订阅：沿用已授权的设备码 OAuth（P10）
 
-- **已确认的方案。** 用户已向 Grok 确认：通过 Grok Build SDK 的官方 OAuth 登录后，模型调用走 **Grok 订阅额度**，可以继续用 **WittyHarness 和 Fusion 自有循环**。登录体验对齐 GPT Plan；会话、上下文、工具执行与权限、Fusion 主代理与专家循环仍由 WittyCode 管理，不交给 Grok Build Agent 或 ACP。
-- **落地与兼容。** 将现有 `core/provider/grok.py` 和 `core/provider/api/backend.py` 中的 Grok 订阅接入迁到 `core/provider/grok/`。`auth.py` / `account.py` 管官方登录、取消、过期／续期和登出；`models.py` / `transport.py` 按中立契约接入模型目录、流式输出、工具调用与回传、取消和用量；登录和套餐错误用 `GrokPlanError`。不复用旧共享客户端或非公开代理，不读取其他应用的凭据。根据 SDK 的授权状态提示登录，保留旧会话和模型来源映射。单独配置的 Grok Console API Key 仍走 `api/`，与订阅授权、用量分开；订阅失败不自动转成按 API Key 计费的请求。`dev-tool/architecture/target.py` 中残留的中间版本旧描述（Grok 写成“设备码登录”、`tool_bridge.py` 漏列 Antigravity）已在第五版同步；F11 收尾上限在清单里已是 600 秒。
-- **实现验收。** 假 SDK／传输覆盖授权取消、过期和重登、未订阅、取消推理、工具调用回传、用量与错误归类，以及无 SDK Agent 执行工具、不串到 API Key 的回归。V9 在已有 Grok 矩阵内以用户授权的账号实测迁移后的普通会话与 Fusion 工单，核对用量计入订阅、工具由 WittyHarness 执行、工单由 Fusion 循环收尾。
+- **已确认的方案（2026-12-17 改定）。** 去掉迁移到 Grok Build SDK 的方案：公开 SDK 只有 Agent 接口，没有供自有循环使用的独立推理。继续用已授权的设备码 OAuth 登录（`core/provider/grok/auth.py`），模型调用走 **Grok 订阅额度**，可以继续用 **WittyHarness 和 Fusion 自有循环**。登录体验对齐 GPT Plan；会话、上下文、工具执行与权限、Fusion 主代理与专家循环仍由 WittyCode 管理，不交给 Grok Build Agent 或 ACP。
+- **落地与兼容。** 将现有 `core/provider/grok.py` 和 `core/provider/api/backend.py` 中的 Grok 订阅接入迁到 `core/provider/grok/`。`auth.py` / `account.py` 管设备码登录、取消、过期／续期和登出；`models.py` / `transport.py` 按中立契约接入模型目录、流式输出、工具调用与回传、取消和用量；登录和套餐错误用 `GrokPlanError`。不读取其他应用的凭据。按订阅授权状态提示登录，保留旧会话和模型来源映射。单独配置的 Grok Console API Key 仍走 `api/`，与订阅授权、用量分开；订阅失败不自动转成按 API Key 计费的请求。`dev-tool/architecture/target.py` 中残留的中间版本旧描述（Grok 写成“设备码登录”、`tool_bridge.py` 漏列 Antigravity）已在第五版同步；F11 收尾上限在清单里已是 600 秒。
+- **实现验收。** 假授权端与假传输覆盖授权取消、过期和重登、未订阅、取消推理、工具调用回传、用量与错误归类，以及无外部 Agent 执行工具、不串到 API Key 的回归。V9 在已有 Grok 矩阵内以用户授权的账号实测普通会话与 Fusion 工单，核对用量计入订阅、工具由 WittyHarness 执行、工单由 Fusion 循环收尾。
 
 ## 4. 错误体系、错误码与本地日志
 
@@ -227,7 +229,7 @@ core/provider/
    - P7 Antigravity 接入：按 §3.6 实现 `antigravity/` 薄兼容、设置面板 `desktop/setting/antigravity_panel.py` 和对应的前端设置页；在注册表里加一条（§3.7）。`tests/fake_agy.py` 假进程覆盖握手、会话、回合、引导、许可请求和 `-32000` 未登录分支；契约、命名、引导用例都跑 antigravity。真实 `agy` 的验收见 V9。
    - P8 Factory 引导：删除 `factory_session.py` 里写死的拒绝。随 P4 改走 ACP 后，用 `acp/turn.py` 的通用引导：回合中途发 `session/prompt`，并入当前回合。`FactorySessionProfile` 按 `_meta.factory.promptWhileRunning` 打开引导，按 `messageRetraction` 支持撤回（线格式第 4 阶段确认）；Devin 按 `cognition.ai/midTurnPrompts` 打开。会话状态对外带 `can_steer`。`tests/fake_factory.py` 改写成 ACP 假进程，并声明这两项能力。用例对照 Devin 现有的“Enter 引导进入同一回合”（`tests/test_app_devin.py`），另加三种情况：引导被拒时文字放回输入框；回合恰好结束时按普通消息发出；不支持引导的后端不提供引导。P8 同样覆盖 Fusion 受控原生席位：现在 `core/fusion/` 里没有代码取引导（只有自有循环在 `core/harness/runtime.py:329, 382` 取），Main 或专家跑在 Factory、Devin 受控席上时，回合中途的引导不会被采纳，回合结束时由 `steering.release`（`core/session/turn_lifetime.py:28–30`）退回。随 P4 在 `acp/guarded.py` 里接上同一套 `acp/turn.py` 引导；后端不支持时 `can_steer` 为假，界面不提供引导。
    - P9 后端注册表（§3.7）：各处的后端清单改为从 `core/provider/sources.py` 派生，前端经启动数据拿到；`fusion/backends.py` 的移动在这一批完成；加 `tests/architecture/test_backend_registry.py`。
-   - P10 Grok 订阅接入迁移（§3.8）：按已确认方案改走 Grok Build SDK 官方 OAuth，使用 Grok 订阅额度，保留 WittyHarness 和 Fusion 循环，不影响 Grok API Key。
+   - P10 Grok 订阅接入（§3.8）：沿用已授权的设备码 OAuth（2026-12-17 去掉 Grok Build SDK 方案），使用 Grok 订阅额度，保留 WittyHarness 和 Fusion 循环，不影响 Grok API Key。
 3. **E：错误与日志**：§4 全部内容，包括 `codes.json`、文档生成、多语种文案、`error.YYYYMMDD.N.log`，以及 `evals/runner.py`、受版本控制的 `sandbox/mutate_*.py` 里的匹配串。
 4. **LZ：本地化**
    - 所有用户可见文案移进词表：前端约 1480 行、Python 约 1400 行写死的中文。`core` 输出稳定的消息键和参数；发给模型的提示词不算界面文案，保持原样。
@@ -330,7 +332,7 @@ core/provider/
 5. **批准不上浮。** 子专家选「本会话始终允许」只记在该专家自己的 `remembered`（保留 `toolset.py:125` 的设计）；Main 已有的会话授权照旧向下生效。另一个专家遇到同类操作照常询问。
 6. **切档立即生效。** 删除修复要求 4 里的派单快照后，切档对专家的下一次工具调用立即生效，不需要另行同步子会话的 `_tools.level` 或存档；切档时清空专家 `remembered` 的现有行为保留。
 7. **原生 ACP 席位。** 所有 ACP 许可请求（私有 MCP 工具桥的调用和原生工具）都按 Main 当前档位裁决：`full` 允许，`ask` 转 Main 界面，`code` 按调用类别。删除 `acp.py:515–535` 只放行私有工具桥、其余一律取消的做法，以及原生席位的工具白名单（`native/guard.py` 只留报告与路由提交守卫）。Antigravity 同样保留原生工具，许可请求由 `antigravity/policy.py` 映射；agy 自行放行、不发许可请求的操作不另行拦截（§3.6）。原生工具不经过 WittyCode 自己的受保护路径检查与写入记录：交付回执靠 F15 的指纹；修复要求 8 的越界写清单只覆盖经 WittyCode 工具的写入。
-8. **越界写只记录、不拦截。** 超出 task `paths` 的写入照常生效；交付记录（`order_evidence.evidence` 的已确认写入、`delivery_writes`）把它们列进正式结果的“超出 task 路径的写入”，作为 Main 加派 QS 的风险信号（`identity.py:56` 已把 out-of-scope changes 列为抽检信号），不暂停、不判失败。
+8. **越界写只记录、不拦截。** 超出 task `paths` 的写入照常生效；编辑工具写到 task `paths` 之外的文件由交付记录（`order_evidence.evidence` 的已确认写入、`delivery_writes`）列进正式结果的“超出 task 路径的写入”，shell、脚本和子进程的写入无法可靠归属，只作为未归属观察列出（用户 2026-12-17 裁定），作为 Main 加派 QS 的风险信号（`identity.py:56` 已把 out-of-scope changes 列为抽检信号），不暂停、不判失败。
 9. **问答／计划意图与 Plan 模式不提权。** Main 处于 Plan 模式时专家同样只能读和运行只读命令（`toolset.py:298` 已合并 `parent.plan`）。
 
 **删除围栏测试。** 下列测试只锁定本节要拆掉的围栏，直接删除，不改写：`tests/test_fusion_session_driver.py:287–321`（授权目录外不得写、只读 shell）、`tests/test_fusion_acp.py:29`（原生工具一律拒绝、只留私有工具桥）、`tests/test_fusion_acp.py:247` 中原生工具被拒的用例。新增的 `tests/fusion/test_permission_passthrough.py` 只验证放行后的行为：`full` 下专家能跑测试、写文件；`ask` 下审批卡出现、等待不计时；切档立即生效；原生席位的许可请求按档位放行；超出 task 路径的写入出现在正式结果里。整体验收见 V11。本轮只改计划，不修改或运行这些测试。
@@ -394,7 +396,7 @@ core/provider/
 - **来源。** 补充说明 §二.5。
 - **现状。** `core/fusion/contract_receipts.py:69–74` 只在正式结果的 `completed` 里出现 `"create_file <path>"` 或 `"edit_file <path>"` 时，才为该 output 签发回执。F12 放开 shell 后，shell、脚本或格式化工具生成的 outputs 拿不到回执，下游的 `verify_inputs`（`authorize.py:73–79`）和完成判定会误判为未交付。
 - **修改（尚未实施）。** 派发时用 `plan_graph.fingerprint`（SHA-256，`plan_graph.py:164–172`）记下该 task 每个 output 的基线指纹，文件不存在记为空，写进 §8.1 的 `delivery_baseline`。任务以 `completed` 结束时重新取指纹，与基线不同（新建或内容变化）就签发回执，不论写入来自编辑工具、shell 还是脚本；内容没变的 output 照旧不签。工具说明要求把所有改动文件列为 outputs（`work_order_tools.py:53`），这条规则不变。检查工单的固定指纹逻辑（`contract_receipts.py:65–67`）不变。
-- **边界说明。** 沙箱接入前不设写入围栏（§5.13），所以另一个专家越界改了这个 task 的 output，也会被算进本 task 的回执；F12 会把每个专家超出自己 task 路径的写入列进它的正式结果，由 Main 判断。`plan_graph` 已禁止两个 task 的写路径重叠（设计红线 3），正常计划里不会出现这种情况。
+- **边界说明。** 沙箱接入前不设写入围栏（§5.13），所以另一个专家越界改了这个 task 的 output，也会被算进本 task 的回执；F12 会把每个专家用编辑工具写到自己 task 路径之外的文件列进它的正式结果（shell 等写入只作未归属观察），由 Main 判断。`plan_graph` 已禁止两个 task 的写路径重叠（设计红线 3），正常计划里不会出现这种情况。
 - **测试。** `tests/test_fusion_contract_dispatch.py` 增加：shell 写出的 output 拿到回执；内容未变不签；下游按依赖放行。
 
 ### 5.18 F16 原生受控席的指令只在首轮或变化时下发
@@ -491,16 +493,16 @@ core/provider/
 | 编号 | 内容 | 判定 |
 |---|---|---|
 | V1 | ruff；分层 L1–L7；残留；命名合规；前端类型检查；写死文案检查 | 0 违例 |
-| V2 | 契约测试（含引导）跑遍 chatgpt、api、grok、devin、factory、antigravity；Grok 另按 §3.8 跑假 SDK 授权与传输用例 | 契约全部通过；Grok 无外部 Agent 接管工具、无 API Key 计费回退 |
+| V2 | 契约测试（含引导）跑遍 chatgpt、api、grok、devin、factory、antigravity；Grok 另按 §3.8 跑设备码授权与订阅传输的假端用例 | 契约全部通过；Grok 无外部 Agent 接管工具、无 API Key 计费回退 |
 | V3 | §8 与 §8.1 的持久化对称全集（含工单库结构迁移） | 全部通过 |
 | V4 | 进程级重开续发；异常退出后按证据对账（冻结计划和 V1.2 工单各一例）；单轮步数／时间用尽后的收尾与续派；显式累计上限（含 Token 上限）用尽后的收尾与停止 | 重开续发只发一次、不重派；异常退出不重发，计划不卡在 409；先打断，再发一次强制 `budget_handoff` 的收尾请求，最多 600 秒，失败留检查点；未触发刹车时续派回到同一 task id 的同一专家和会话，按新一轮应用单轮额度；用户累计上限、用户停止、Observer 报告或连续两轮没有进展时不自动续派 |
-| V5 | 原个案只读恢复和安装版打开副本 | 恢复通过，原存档不变 |
+| V5 | 原个案只读恢复和安装版打开副本（2026-12-17 用户裁定：问题已修复，合成个案通过即判定通过） | 恢复通过，原存档不变 |
 | V6 | 隔离窗口实看并截图：中英两种界面语言；Factory 窗口数字；Plan 徽标只在 Plan 来源出现；错误显示码和文案；恢复失败后 Fusion 标记仍在；引导按钮按后端能力显示，引导失败的提示没有「。。」；Antigravity 设置页；Fusion 设置页 L2 候选行的身份选择（列出专家目录全部身份，含 Researcher 与用户新增身份）与「仅限该身份」开关；专家审批卡在 Main 界面出现；工单卡片的续派次数、累计用量（收尾单列）和最近一份交接；U1 普通路径、原有链接和 URL 在同段显示；U2 在托管 Electron 连续新建专家／切换状态，同时比较源帧与异常、正常头像的合成屏幕像素 | 截图核对；实点 U1 的新旧链接，文件目标与行号正确，原有链接与媒体无回归；U2 龙身完整，动态状态跨帧有变化，减少动态时完整首帧静止，不以元素存在或蓝条闪动代替像素验收 |
 | V7 | 打包、安装、启动 exe；人为制造错误，检查 `logs\error.YYYYMMDD.N.log` 的换块和保留；在安装包上跑残留检查 | 日志可按原因码查到且已脱敏；没有残留 |
 | V8 | 已安装的 0.4.0 与新版跨版本互读（只读检查、独立续写副本、身份亲和回存、工单库） | （1）**只读检查**：新版与已安装 0.4.0 分别在隔离资料目录只读打开兼容存档副本，恢复通过且原文件字节与修改时间不变（0.4.0 本来就读不出 L1 检查记录，如实记录）；（2）**独立续写副本互读**：0.4.0 写 → 新版读并续写（写出 `maxCalls: 0` 兼容哨兵与可选 `affinities`）→ 已安装 0.4.0 回读成功且业务状态一致（“原字节不变”不套用于已续写副本）；（3）**身份亲和回存**：0.4.0 续写过的会话、以及 0.4.0 改存过的 `settings.json`（`profile.py:697` 按已知字段 `asdict` 写回）回到新版时 `affinities`／`fusion_affinities` 已丢失，新版按无亲和选席、设置页显示为未设置，如实记录；（4）**工单库**：0.4.0 创建的库被新版迁到第 2 版后，0.4.0 仍能读写；0.4.0 后来写入的任务在新版里按默认值显示 |
-| V9 | 已约定的五组真实模型矩阵（Grok 按 §3.8 验 OAuth 订阅接入后的普通会话与 Fusion 工单）；Factory 和 Devin 经 ACP 的短回合（含窗口、受控席和回合中途引导一次）；Antigravity 真实短回合（本机装有 agy 才跑，否则记未验证；记录 agy 自行放行、未发许可请求的操作） | 逐格有回执；沿用 1 亿 Token 累计总账，有未结请求就停；Grok 计入订阅额度且跑在 WittyHarness 和 Fusion 自有循环，不用 API Key 或 SDK Agent 替代 |
+| V9 | 已约定的五组真实模型矩阵（A 组按用户 2026-12-17 改为三席全用 DeepSeek Flash；Grok 按 §3.8 验设备码 OAuth 订阅接入后的普通会话与 Fusion 工单）；Factory 和 Devin 经 ACP 的短回合（含窗口、受控席和回合中途引导一次）；Antigravity 真实短回合（本机装有 agy 才跑，否则记未验证；记录 agy 自行放行、未发许可请求的操作） | 逐格有回执；沿用 1 亿 Token 累计总账，有未结请求就停；Grok 计入订阅额度且跑在 WittyHarness 和 Fusion 自有循环，不用 API Key 或 SDK Agent 替代 |
 | V10 | 分别运行 `scripts/check_ci.py --clean --part all` 与 `scripts/check_ci.py --clean --part windows`；校验 `tests/catalog.json` | 两条命令各自留存全绿结果（`--part all` 默认排除整机窗口用例，必须单独跑 `windows` 分组）；`tests/catalog.json` 没有缺用例的需求 |
-| V11 | F12 的未来验收，在托管隔离目录内、用本地 bare remote：（1）Main 在用户明确授权、执行意图且 `full` 下的普通 `git push` 与托管测试；（2）`full` 下同一 task 的专家经 shell 运行测试，并经编辑工具、shell 和脚本子孙进程写入 task 路径内外的文件；（3）`ask`／`code` 下专家的审批卡出现在 Main 界面，等待期间单轮时间不流逝；专家选 `proceed_always` 只对它自己生效，另一个专家照常询问，Main 已有的会话授权对专家生效；（4）中途切换 Main 档位后，专家的下一次调用按新档位裁决；（5）`~runner` 能跑验收命令；问答／计划意图与 Plan 模式下专家不获得执行授权；（6）Devin、Factory、Antigravity 假进程席位的许可请求（含原生工具）按 Main 档位裁决，`full` 下全部放行。仓库、remote、脚本和所有临时文件均用本次测试工作区，不触及真实远端、用户仓库或用户 Git 设置 | 核对 bare remote 的目标 ref／SHA 与本地待推送提交一致，不以命令已提交或文字回执代替推送结果；`full` 下测试与写入均生效，task 路径外的写入出现在正式结果的越界写清单里，不暂停、不判失败；审批等待不计入单轮时间；`proceed_always` 不跨专家；切档立即生效；非 `full` 不提权，问答／计划意图不获得执行授权。第 (1)–(5) 项随第 2 阶段、第 (6) 项随第 5 阶段验收。尚未运行，未验证 |
+| V11 | F12 的未来验收，在托管隔离目录内、用本地 bare remote：（1）Main 在用户明确授权、执行意图且 `full` 下的普通 `git push` 与托管测试；（2）`full` 下同一 task 的专家经 shell 运行测试，并经编辑工具、shell 和脚本子孙进程写入 task 路径内外的文件；（3）`ask`／`code` 下专家的审批卡出现在 Main 界面，等待期间单轮时间不流逝；专家选 `proceed_always` 只对它自己生效，另一个专家照常询问，Main 已有的会话授权对专家生效；（4）中途切换 Main 档位后，专家的下一次调用按新档位裁决；（5）`~runner` 能跑验收命令；问答／计划意图与 Plan 模式下专家不获得执行授权；（6）Devin、Factory、Antigravity 假进程席位的许可请求（含原生工具）按 Main 档位裁决，`full` 下全部放行。仓库、remote、脚本和所有临时文件均用本次测试工作区，不触及真实远端、用户仓库或用户 Git 设置 | 核对 bare remote 的目标 ref／SHA 与本地待推送提交一致，不以命令已提交或文字回执代替推送结果；`full` 下测试与写入均生效，编辑工具写到 task 路径外的文件出现在正式结果的越界写清单里，shell、脚本和子进程的写入列为未归属观察，均不暂停、不判失败；审批等待不计入单轮时间；`proceed_always` 不跨专家；切档立即生效；非 `full` 不提权，问答／计划意图不获得执行授权。第 (1)–(5) 项随第 2 阶段、第 (6) 项随第 5 阶段验收。尚未运行，未验证 |
 | V12 | F14、F15 的未来验收：讨论态不调 `get_detail` 正常结束且不标 `unverified`；未取证、未 preview 直接 `plan_init` 成功绑定，并按 $H \ge T$ 判定复杂度；计划不带任何 `source`／行号字段；Complex 计划经工单完成实施；shell 与脚本生成的 outputs 拿到 `contract_receipts`，下游按依赖放行 | 删除旧门禁测试后，正向用例全绿；不新增锁定拒绝路径的测试。尚未运行，未验证 |
 | V13 | F16、F17 的未来验收：假 ACP 进程上，受控席第二轮的 `session/prompt` 不含未变的指令段与工具索引，改一处 `AGENTS.md` 只补该段，`session/load` 恢复后不重发，Factory 受控席两轮只起一次进程；V9 真机对比首轮与后续轮次的输入 Token。设置页勾选身份工具写回 `tools:`，All 下各类工具可用，改内置身份后新专家按新工具运行 | 用例全绿；V6 截图核对下拉框；Token 对比如实记录。尚未运行，未验证 |
 没跑的写“未验证”，不能用其他组的结果抵扣。
@@ -531,7 +533,7 @@ core/provider/
 | Antigravity 接入（本轮新增需求）与合规约束 | P7、§1 第 10 条、§3.6、V2、V9 |
 | Factory 当前适配固定拒绝引导（协议文档、历史握手与 V9 真机同回合引导分开核验）；提示出现「。。」；不支持引导时仍显示引导 | P8、§1 第 11 条、U、LZ、V2、V6、V9 |
 | 后端／引擎多套名单分散不一致（严格区分会话运行引擎、来源前缀与记忆／导入显示名） | P9、§3.7、V1 |
-| Grok 订阅迁移到 Grok Build SDK 官方授权，保留 WittyHarness 和 Fusion 循环（`target.py` 旧描述已同步） | P10、§3.8、§7、V2、V9 |
+| Grok 订阅沿用已授权的设备码 OAuth（2026-12-17 去掉 Grok Build SDK 方案），保留 WittyHarness 和 Fusion 循环 | P10、§3.8、§7、V2、V9 |
 | Fusion 绕过 provider、私有属性访问、两套会话实现 | P4、L1、L6 |
 | Fusion 权限：`full` 下额外拒绝 Main 常规 `git push`／测试；专家与 `~runner` shell 被锁成只读；`ask` 档清空写授权；原生 ACP 席位权限脱节；“中途切档不同步”的原诊断不准确；没有 OS 沙箱时不设写入围栏；`proceed_always` 不上浮；审批等待不计时 | F12、§1 第 12 条、§3.6、§5.13、第 5 阶段、V11 |
 | L2 无法按身份绑定 Coder／QualitySampler／Researcher 等模型；需要专属锁定、用户新增身份联动、QS 的厂商与亲和顺序，且不改 AA Index 效用公式 | F13、§5.14、第 5b 阶段、§8、V6、V8、V10 |
@@ -583,7 +585,7 @@ core/provider/
 | 1 错误、日志、错误码 | 2–3 | 2–3 | — |
 | 2 自举修复 | 1–2 | 10–16 | F6 结构化协议、同次纠错、读取边界、递归查询与覆盖账本；提前拆出 `side_stream`；F14 去门禁与删除围栏测试；F15 指纹回执；F17 身份工具设置；`relations` 从文件头粗算；F12 的 Main／自有循环部分与审批计时；工单库第 2 版 |
 | 3 Provider 重排 | 3–4 | 3–4 | — |
-| 4 ACP 收敛与 Grok 迁移 | 5–7 | 11–16 | P10 Grok Build SDK 官方 OAuth、传输与假 SDK；F16 受控席指令去重与 Factory 持久会话；受控席引导 |
+| 4 ACP 收敛与 Grok 迁移 | 5–7 | 11–16 | P10 Grok 订阅授权、传输与假端（2026-12-17 起沿用设备码 OAuth）；F16 受控席指令去重与 Factory 持久会话；受控席引导 |
 | 5 目录重排与原生权限 | 12–16 | 14–19 | F12 原生 ACP 部分、工单库第 3 版、Observer 身份与观测代码分名 |
 | 5b 身份亲和 | — | 4–6 | F13：Researcher 身份、目录联动、四步 QS 选席、设置页与持久化链、工单库第 4 版 |
 | 6 错误迁移完成 | 3–5 | 3–5 | — |
@@ -593,4 +595,4 @@ core/provider/
 | 10 总验收 | 2–4 | 3–5 | V8 第 (3)(4) 项、V11–V13 |
 | 合计 | 38–58 | 64–96 | |
 
-最大的不确定项是 P10（依赖 Grok Build SDK 的实际接口）和 U2（尚未复现）。F12 按“沙箱接入前不设写入围栏”估算；把 `desktop/sandbox/` 接成写入边界属于另一项工作（前提见 §5.13），不在本表内。
+最大的不确定项是 P10（依赖 Grok Build SDK 的实际接口，2026-12-17 已去掉该方案）和 U2（尚未复现）。F12 按“沙箱接入前不设写入围栏”估算；把 `desktop/sandbox/` 接成写入边界属于另一项工作（前提见 §5.13），不在本表内。
