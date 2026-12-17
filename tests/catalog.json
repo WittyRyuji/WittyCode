@@ -3087,6 +3087,7 @@
       "test_work_order_operations_cross_the_model_wire_only_for_main"
     ],
     "tests/test_fusion_work_order_tools.py": [
+      "test_a_model_bound_to_the_declared_schema_can_submit_every_plan_field",
       "test_wire_does_not_require_optional_protocol_arguments",
       "test_wire_preserves_the_ticket_before_an_await_and_returns_exact_receipts"
     ],

@@ -17,6 +17,7 @@ import pytest
 
 from core.fusion.tool.work_order import declarations, dispatch
 from core.provider.inference import Shape, declare_tools
+from tests.test_fusion_detail_flow import proposal
 from tests.test_fusion_v12_contract import _Driver, _api, _error, _formal
 
 
@@ -36,6 +37,34 @@ def test_wire_does_not_require_optional_protocol_arguments(*, flat: bool) -> Non
     assert all(t["parameters"]["additionalProperties"] is False for t in tools.values())
     assert tools["plan_init"].get("strict") is False
     assert tools["task_budget"].get("strict") is False
+
+
+def test_a_model_bound_to_the_declared_schema_can_submit_every_plan_field(tmp_path: Path) -> None:
+    schema = next(d for d in declarations() if d["name"] == "plan_init")["parameters"]
+
+    def declared(value, node):
+        if isinstance(value, dict):
+            fields = node.get("properties", {})
+            return {k: declared(v, fields[k]) for k, v in value.items() if k in fields}
+        if isinstance(value, list):
+            return [declared(v, node.get("items", {})) for v in value]
+        return value
+
+    constraints = proposal(5)
+    constraints["tasks"][0].update(identity="Coder", deps=[], risk=0, checks=[])
+    arguments = {"goal": "Report", "constraints": constraints}
+    assert declared(arguments, schema) == arguments
+    limits = {"constraints": {"user_limits": {"quote": "at most 3 steps", "steps": 3}}}
+    assert declared(limits, schema) == limits
+
+    async def scenario() -> None:
+        api = _api(tmp_path / "orders.db", _Driver())
+        api.project, api.plan_quality = tmp_path, lambda: 50
+        (tmp_path / "design.txt").write_text("inventory = 4", encoding="utf-8")
+        code, plan = await dispatch(api, "plan_init", declared(arguments, schema))
+        assert code == 0 and [t["goal"] for t in plan["tasks"]] == ["Save the report."]
+
+    asyncio.run(scenario())
 
 
 def test_wire_preserves_the_ticket_before_an_await_and_returns_exact_receipts(

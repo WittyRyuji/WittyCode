@@ -20,6 +20,19 @@ from core.fusion.task.types import Receipt, TaskContext, ready
 
 _ID = {"type": "string", "pattern": "^[A-Za-z0-9]{16}$"}
 _TASK = {"task_id": _ID}
+_TEXT = {"type": "string"}
+_TEXTS = {"type": "array", "items": _TEXT}
+
+
+def _rows(*fields: str) -> dict[str, Any]:
+    return {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": dict.fromkeys(fields, _TEXT),
+            "required": list(fields),
+        },
+    }
 
 
 def _tool(
@@ -74,14 +87,48 @@ _TOOLS = {
                         "items": {
                             "type": "object",
                             "properties": {
+                                "id": _TEXT,
+                                "goal": _TEXT,
                                 "identity": {
                                     "type": "string",
                                     "description": "Expert catalog stable id; defaults to Coder.",
-                                }
+                                },
+                                "paths": _TEXTS,
+                                "acceptance": _TEXT,
+                                "inputs": _rows("artifact", "contract"),
+                                "outputs": _rows("artifact", "contract"),
+                                "deps": _TEXTS,
+                                "risk": {"type": "integer", "minimum": 0, "maximum": 100},
+                                "checks": {
+                                    "type": "array",
+                                    "items": {"type": "string", "enum": ["runner", "qs"]},
+                                },
                             },
+                            "required": ["id", "goal", "paths", "inputs", "outputs"],
                         },
                     },
+                    "complexity_detail": {
+                        "type": "object",
+                        "properties": {
+                            "files": _rows("path"),
+                            "relations": _rows("caller", "callee"),
+                            "acceptance": _rows("object", "condition"),
+                        },
+                        "required": ["files", "relations", "acceptance"],
+                    },
+                    "user_limits": {
+                        "type": "object",
+                        "properties": {
+                            "quote": _TEXT,
+                            **dict.fromkeys(
+                                ("steps", "seconds", "tokens", "continuations"),
+                                {"type": "integer", "minimum": 0},
+                            ),
+                        },
+                        "required": ["quote"],
+                    },
                 },
+                "required": ["tasks", "complexity_detail"],
             },
             "plan_id": _ID,
             "preview": {"type": "boolean"},
