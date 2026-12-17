@@ -208,6 +208,8 @@ for sequence, line in enumerate(sys.stdin):
                 "toolCallId": "tool-demo",
                 "name": "Execute",
                 "kind": "execute",
+                "title": "Run echo local",
+                "locations": [],
                 "rawInput": {"command": "echo local"},
             }
             update(sid, "tool_call", **call, status="pending")
@@ -219,6 +221,7 @@ for sequence, line in enumerate(sys.stdin):
                     "toolCall": call,
                     "options": [
                         {"optionId": "proceed_once", "name": "Allow", "kind": "allow_once"},
+                        {"optionId": "proceed_always", "name": "Always", "kind": "allow_always"},
                         {"optionId": "cancel", "name": "Cancel", "kind": "reject_once"},
                     ],
                 },

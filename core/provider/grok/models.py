@@ -39,6 +39,8 @@ def _positive(value: object) -> int | None:
 
 
 def _effort(value: object) -> str:
+    if isinstance(value, dict):
+        value = value.get("value", value.get("id"))
     if not isinstance(value, str):
         return ""
     level = value.strip().lower()
@@ -128,6 +130,13 @@ def _models(payload: dict[str, Any], access: str) -> tuple[_Model, ...]:
                 efforts = ()
             default = _effort(
                 row.get("default_reasoning_effort", row.get("defaultReasoningEffort"))
+            ) or next(
+                (
+                    _effort(value)
+                    for value in (listed if isinstance(listed, list) else ())
+                    if isinstance(value, dict) and value.get("default") is True
+                ),
+                "",
             )
             result.setdefault(model, _Model(model, window, images, efforts, default))
     return tuple(result.values())

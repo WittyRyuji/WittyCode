@@ -291,7 +291,7 @@ def test_permissions_questions_and_stopping_keep_user_control(tmp_path):
             assert controller.send_prompt("[permission] check")
             await until(lambda: bool(controller.transcript.pending_prompts()))
             prompt = controller.transcript.pending_prompts()[0]
-            assert [o.value for o in prompt.options] == ["proceed_once", "cancel"]
+            assert [o.value for o in prompt.options] == ["proceed_once", "proceed_always", "cancel"]
             assert not controller.answer_permission(prompt.id, "unoffered")
             assert controller.answer_permission(prompt.id, "cancel")
             await until(lambda: controller.state is SessionState.READY)

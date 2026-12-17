@@ -514,6 +514,38 @@ def test_reasoning_catalog_merges_documented_defaults_and_exact_account_capabili
     }
 
 
+def test_reasoning_catalog_reads_described_levels_and_their_default():
+    def level(value, default=False):
+        return {"id": value, "value": value, "label": value.title(), "default": default}
+
+    base = {
+        "api_backend": "responses",
+        "context_window": 256_000,
+        "supports_reasoning_effort": True,
+    }
+    rows = [
+        base
+        | {
+            "id": "grok-4.8",
+            "reasoning_effort": "medium",
+            "reasoning_efforts": [
+                level("xhigh"),
+                level("high", True),
+                level("medium"),
+                level("low"),
+            ],
+        },
+        base | {"id": "grok-4.9", "reasoning_efforts": [level("high", True), level("low")]},
+        base | {"id": "grok-4.7", "reasoning_effort": "high", "reasoning_efforts": [level("low")]},
+    ]
+    models = [model.info() for model in catalog._models({"data": rows}, ACCESS)]
+    assert {model.display_name: (model.efforts, model.default_effort) for model in models} == {
+        "grok-4.8": (("low", "medium", "high", "xhigh"), "high"),
+        "grok-4.9": (("low", "high"), "high"),
+        "grok-4.7": (("low",), "low"),
+    }
+
+
 def test_harness_effort_is_sent_unchanged_except_xai_none_and_never_sent_for_invalid_level(
     tmp_path,
 ):
