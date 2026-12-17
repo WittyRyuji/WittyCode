@@ -67,6 +67,44 @@ def test_a_model_bound_to_the_declared_schema_can_submit_every_plan_field(tmp_pa
     asyncio.run(scenario())
 
 
+def test_a_read_file_in_two_task_paths_is_refused_with_the_correction(tmp_path: Path) -> None:
+    def task(name: str, paths: list[str]) -> dict:
+        return {
+            "id": name,
+            "goal": f"Write {name}.txt",
+            "paths": paths,
+            "inputs": [{"artifact": "design.txt", "contract": "inventory"}],
+            "outputs": [{"artifact": f"{name}.txt", "contract": "word"}],
+        }
+
+    detail = {
+        "files": [{"path": p} for p in ("design.txt", "a.txt", "b.txt")],
+        "relations": [],
+        "acceptance": [{"object": "a.txt", "condition": "word"}],
+    }
+
+    async def scenario() -> None:
+        api = _api(tmp_path / "orders.db", _Driver())
+        api.project, api.plan_quality = tmp_path, lambda: 50
+        (tmp_path / "design.txt").write_text("inventory = 4", encoding="utf-8")
+        wrong = [task("a", ["design.txt", "a.txt"]), task("b", ["design.txt", "b.txt"])]
+        code, message = await dispatch(
+            api,
+            "plan_init",
+            {"goal": "Copy", "constraints": {"tasks": wrong, "complexity_detail": detail}},
+        )
+        assert code == 400 and "design.txt" in message and "inputs" in message
+        right = [task("a", ["a.txt"]), task("b", ["b.txt"])]
+        code, _ = await dispatch(
+            api,
+            "plan_init",
+            {"goal": "Copy", "constraints": {"tasks": right, "complexity_detail": detail}},
+        )
+        assert code == 0
+
+    asyncio.run(scenario())
+
+
 def test_wire_preserves_the_ticket_before_an_await_and_returns_exact_receipts(
     tmp_path: Path,
 ) -> None:

@@ -171,7 +171,10 @@ def derive(tasks, project=None):
                         follows(left["id"], right["id"]) or follows(right["id"], left["id"])
                     ):
                         raise ValueError(
-                            f"Unordered write overlap: {left['id']} {right['id']} {a} {b}"
+                            f"Unordered write overlap: tasks {left['id']} and {right['id']} both "
+                            f"write {a if a == b else a + ' and ' + b}. paths lists only the files "
+                            "a task writes (files it only reads belong in inputs); order writers of "
+                            "the same file with deps"
                         )
     return result, edges
 

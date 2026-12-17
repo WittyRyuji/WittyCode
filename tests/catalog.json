@@ -3088,6 +3088,7 @@
     ],
     "tests/test_fusion_work_order_tools.py": [
       "test_a_model_bound_to_the_declared_schema_can_submit_every_plan_field",
+      "test_a_read_file_in_two_task_paths_is_refused_with_the_correction",
       "test_wire_does_not_require_optional_protocol_arguments",
       "test_wire_preserves_the_ticket_before_an_await_and_returns_exact_receipts"
     ],

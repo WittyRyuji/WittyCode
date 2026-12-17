@@ -93,10 +93,20 @@ _TOOLS = {
                                     "type": "string",
                                     "description": "Expert catalog stable id; defaults to Coder.",
                                 },
-                                "paths": _TEXTS,
+                                "paths": {
+                                    **_TEXTS,
+                                    "description": "Exactly the files this task writes, the same "
+                                    "files as its outputs; files it only reads go in inputs.",
+                                },
                                 "acceptance": _TEXT,
-                                "inputs": _rows("artifact", "contract"),
-                                "outputs": _rows("artifact", "contract"),
+                                "inputs": {
+                                    **_rows("artifact", "contract"),
+                                    "description": "Files the task reads.",
+                                },
+                                "outputs": {
+                                    **_rows("artifact", "contract"),
+                                    "description": "One entry per file in paths.",
+                                },
                                 "deps": _TEXTS,
                                 "risk": {"type": "integer", "minimum": 0, "maximum": 100},
                                 "checks": {
@@ -162,7 +172,8 @@ NAMES = frozenset(_TOOLS)
 MAIN_GUIDE = (
     "You are Main. Follow the declared intent; use get_detail when evidence is needed. "
     "Before editing project files, submit the scope and contracts with plan_init; preview is optional and "
-    "it authorizes nothing. For each task: task_join queues it, task_budget(task_id, 1) estimates what remains (an "
+    "it authorizes nothing. A 400 from plan_init records nothing: correct the proposal as its message says and "
+    "call plan_init again. For each task: task_join queues it, task_budget(task_id, 1) estimates what remains (an "
     "estimate is not permission), and task_push starts it once. While pushed tasks run your turn waits; each ended "
     "task turn arrives as a work-order notification with task_id, run_turn and its status (completed, paused, "
     "failed or cancelled): only then read it with "
