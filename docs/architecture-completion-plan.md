@@ -14,6 +14,8 @@
 
 2026-12-17 用户裁定（收尾执行中）：（1）P10：去掉迁移到 Grok Build SDK 的方案（公开 SDK 只有 Agent 接口，没有自有循环可用的独立推理），继续用已授权的设备码 OAuth 登录，走 Grok 订阅额度和 WittyHarness／Fusion 自有循环；§3.8、P10、V2、V9 相应改写。（2）F12／V11：越界写只记录编辑工具写到 task `paths` 之外的文件；shell、脚本和子进程的写入在 Windows 上无法可靠归属到专家，只作为未归属观察（`shell_changes`）列出，不要求归属。（3）V5：原个案的问题（L1 检查记录 `role=main` 写得进、读不出）已修复，合成个案在内存只读恢复、安装版只读打开均通过，按通过判定，不再要求原个案副本。（4）V9：A 组改为 Main、L2、L3 全用 DeepSeek Flash，B–E 按原矩阵；无用量回执的请求一律按豁免处理、预留照计并继续，逐笔列入报告。（5）Antigravity 引导：官方 ACP 文档写明回合中途发送 prompt 会引导当前回合，用户认定可以引导，须真实回合查证后再打开；本机网络出口被 Google 拒绝（地区不支持），用户定暂缓。
 
+2026-12-19（收尾执行中）：（1）Antigravity 引导：网络恢复后在真实回合查证通过，已按官方文档打开（`Source.steer_documented`）：运行中再发的 prompt 并入当前回合，先发的 prompt 立即以 `end_turn` 应答且不带用量，停止原因和整回合用量在后一个应答上；据此修正了“后一个应答才是 `cancelled`”时回合记成完成的问题，P8 验收通过。（2）用户豁免 Devin 的真实模型测试：V9 的 C、D、E 组和 Devin 普通回合不在新候选上重测，沿用上一候选（`1994c453`）的实发结果；B 组的候选池去掉 Devin 后重测。不再追查 Devin 回报的模型显示与所选档位不一致。
+
 **目标结构的唯一来源**是 `dev-tool/architecture/target.py`（迁移清单）。`dev-tool/architecture/build.py` 把它和当前代码一起渲染成审阅页 `outputs/architecture/target-architecture/WittyCode_Target_Architecture.html`，页面有目录、文件、每个文件的调用、功能分类、需改写的调用和平铺对比几个视图。重建命令：`.\.venv\Scripts\python.exe dev-tool\architecture\build.py`。后面的残留检查、分层检查和设计 HTML 都从同一份清单读取。
 
 **交付方式：** 一次完整交付。内部按 §7 的依赖顺序分批提交，每批都保持全量测试为绿；最后在同一个安装版 exe 候选上完成 §9 的全部验证才算结项。
