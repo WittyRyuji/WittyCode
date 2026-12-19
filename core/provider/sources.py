@@ -34,7 +34,7 @@ class Source:
     memory_author: str
     fusion_backend: str = ""
     guarded: bool = False
-    billing: str = "subscription"
+    commercial: str = "subscription"
     permission_profile: str = "harness"
     permissions: tuple[str, ...] = ("ask", "code", "full")
     default_permission: str = "code"
@@ -97,14 +97,14 @@ SOURCES = (
         "Antigravity",
         "antigravity",
         True,
-        billing="native",
+        commercial="native",
         permission_profile="acp",
         # agy never declares steering in initialize; its ACP documentation says a prompt sent during a turn steers
         # that turn, and a real turn confirmed it (the first prompt is answered at once, the second ends the turn).
         steer_documented=True,
         session_list="session/list",
     ),
-    Source("api", OWN_ENGINE, "api:", "cg:", "source.api", "WittyHarness", "api", billing="api"),
+    Source("api", OWN_ENGINE, "api:", "cg:", "source.api", "WittyHarness", "api", commercial="api"),
     Source("grok", OWN_ENGINE, "api:grok-subscription:", "cg:", "source.grok", "WittyHarness"),
 )
 SOURCE_BY_ID = {source.id: source for source in SOURCES}
@@ -185,7 +185,7 @@ def snapshot() -> dict:
                 "memoryAuthor": source.memory_author,
                 "fusionBackend": source.fusion_backend,
                 "guarded": source.guarded,
-                "billing": source.billing,
+                "billing": source.commercial,
                 "permissionProfile": source.permission_profile,
                 "permissions": list(source.permissions),
                 "defaultPermission": source.default_permission,
@@ -200,3 +200,9 @@ def snapshot() -> dict:
         "memoryAuthors": dict(MEMORY_AUTHOR_NAMES),
         "importLabels": dict(IMPORT_LABELS),
     }
+
+
+if __name__ == "__main__":
+    import json
+
+    print(json.dumps(snapshot(), ensure_ascii=False))

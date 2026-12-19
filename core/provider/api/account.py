@@ -205,7 +205,7 @@ class ApiAccount(AccountEvents):
         self.directory = ApiModels(
             self,
             excluded_prefixes=tuple(
-                s.prefix for s in SOURCES if is_api_model(s.prefix) and s.billing != "api"
+                s.prefix for s in SOURCES if is_api_model(s.prefix) and s.commercial != "api"
             ),
         )
 
