@@ -200,9 +200,3 @@ def snapshot() -> dict:
         "memoryAuthors": dict(MEMORY_AUTHOR_NAMES),
         "importLabels": dict(IMPORT_LABELS),
     }
-
-
-if __name__ == "__main__":
-    import json
-
-    print(json.dumps(snapshot(), ensure_ascii=False))
