@@ -247,7 +247,7 @@ def validate(token_claims: dict, **options) -> None:
         ({"exp": "tomorrow"}, "expiry"),
         ({"exp": True}, "expiry"),
         ({"exp": float("nan")}, "expiry"),
-        ({"nbf": int(time.time()) + 600}, "nbf"),
+        ({"nbf_offset": 600}, "nbf"),
         ({"nonce": "another-nonce"}, "nonce"),
         ({"nonce": None}, "nonce"),
         ({"sub": ""}, "subject"),
@@ -255,8 +255,13 @@ def validate(token_claims: dict, **options) -> None:
     ],
 )
 def test_id_token_claims_are_checked(changes, text):
+    now = time.time()
+    applied = dict(changes)
+    offset = applied.pop("nbf_offset", None)
+    if offset is not None:
+        applied["nbf"] = int(now) + offset
     with pytest.raises(GPTPlanError) as caught:
-        validate(claims(**changes))
+        validate(claims(**applied), now=now)
     assert text == caught.value.check and caught.value.reason == jwt.CODE
 
 
