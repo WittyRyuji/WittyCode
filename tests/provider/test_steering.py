@@ -18,18 +18,24 @@ from tests.fakes import until
 from tests.fusion_backend_support import configure, peers
 
 
-@pytest.mark.parametrize("backend", ["devin", "factory", "antigravity"])
 @pytest.mark.parametrize("role", ["main", "expert"])
-@pytest.mark.parametrize("declared", [True, False])
+@pytest.mark.parametrize(
+    ("backend", "declared"),
+    [
+        ("devin", True),
+        ("devin", False),
+        ("factory", True),
+        ("factory", False),
+        ("antigravity", True),
+    ],
+)
 def test_guarded_steer_joins_current_handle_rejects_without_loss_and_settles_all_replies(
     tmp_path, monkeypatch, backend, role, declared
 ):
     async def scenario():
         if not declared and backend == "factory":
             monkeypatch.setenv("FAKE_FACTORY_CAPABILITIES", '{"loadSession":true}')
-        async with peers(
-            tmp_path, monkeypatch, agy_steering=declared and backend == "antigravity"
-        ) as (
+        async with peers(tmp_path, monkeypatch) as (
             core,
             models,
             *_,
@@ -125,7 +131,7 @@ def test_guarded_completed_prompt_routes_a_racing_steer_to_one_following_turn(
     tmp_path, monkeypatch, backend
 ):
     async def scenario():
-        async with peers(tmp_path, monkeypatch, agy_steering=backend == "antigravity") as (
+        async with peers(tmp_path, monkeypatch) as (
             core,
             models,
             *_,

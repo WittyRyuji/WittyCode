@@ -452,7 +452,7 @@ export interface BackendSource {
   permissions: string[];
   defaultPermission: string;
   capabilities: {
-    steering: "harness" | "initialize" | "undeclared";
+    steering: "harness" | "initialize" | "documented" | "undeclared";
     retractBeforeAdmissionVersion: number | null;
     sessionList: string;
   };

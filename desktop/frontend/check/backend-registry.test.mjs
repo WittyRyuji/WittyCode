@@ -17,7 +17,7 @@ test("page seed is the Python registry and keeps sources, runtimes and historica
     steering: "initialize", retractBeforeAdmissionVersion: 2, sessionList: "index",
   });
   assert.equal(sourceOf("devin").capabilities.sessionList, "session/list");
-  assert.equal(sourceOf("antigravity").capabilities.steering, "undeclared");
+  assert.equal(sourceOf("antigravity").capabilities.steering, "documented");
   assert.equal(engineOfSource("api:grok-subscription"), engineOfSource("api:custom"));
   assert.equal(engineOfSource("chatgpt"), "wittyharness");
   assert.equal(engineOfSource("api:grok-subscription"), "wittyharness");

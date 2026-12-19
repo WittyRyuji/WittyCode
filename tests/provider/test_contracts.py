@@ -116,7 +116,7 @@ async def exercise_native(source, engine, project, model):
     session = await engine.open_new(project, model=model.id)
     assert isinstance(session, Session) and session.state is SessionState.READY
     client, native = session.rpc_client, session.session_id
-    assert session.can_steer is bool(source.steer_capability)
+    assert session.can_steer is bool(source.steer_capability or source.steer_documented)
     assert session.send_prompt("[slow] [hold] contract turn")
     await until(lambda: session.history_ready)
     turn = session.execution

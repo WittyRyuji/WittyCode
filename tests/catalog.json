@@ -255,7 +255,7 @@
       ]
     },
     "P8": {
-      "state": "partial",
+      "state": "verified",
       "cases": [
         "tests/test_devin_turns.py::test_a_message_said_to_a_running_turn_is_merged_into_it",
         "tests/test_devin_turns.py::test_foreign_capability_path_drives_the_shared_native_steering_roundtrip",
@@ -802,8 +802,9 @@
       "test_antigravity_ordinary_sessions_use_shared_acp_then_load_and_replay",
       "test_antigravity_permission_modes_match_reported_modes",
       "test_antigravity_prompt_auth_refusal_restores_the_unsent_first_draft",
-      "test_antigravity_running_input_follows_initialize_and_replays_one_turn",
+      "test_antigravity_running_input_steers_without_an_initialize_declaration_and_replays_one_turn",
       "test_antigravity_server_error_without_auth_rejection_keeps_delivery_unknown",
+      "test_antigravity_stop_after_a_steer_ends_the_turn_interrupted",
       "test_installed_antigravity_advertises_ordinary_and_guarded_capabilities"
     ],
     "tests/provider/test_antigravity_cli.py": [

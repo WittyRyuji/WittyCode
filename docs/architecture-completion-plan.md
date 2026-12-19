@@ -95,7 +95,7 @@ core/provider/
 - `acp/` 只放协议本身。现在的 `acp/` 其实就是 Devin 后端，账号、发现、模型、引擎、权限档这些 Devin 特有部分都移到 `devin/`。现在协议代码反向依赖 Devin 的 6 处（L4）改成由 `devin/`、`factory/`、`antigravity/` 注入配置。
 - Fusion 的受控原生执行（原 `fusion/acp.py`）改成通用的 `acp/guarded.py`，Devin、Factory、Antigravity 各用自己的 `guarded.py` 提供配置；不再访问 `engine._client_factory`。受控席的指令、MCP 规则与工具索引只在会话首轮或有变化时下发（F16，§5.18），回合中途的引导也在这里接上（P8）。
 - Antigravity 的薄兼容只放它和其他 ACP 后端的差异，见 §3.6。合规约束（§1 第 10 条）是这个后端的实现要求，写进代码评审和检查。
-- 引导（回合中途发消息）由 `acp/turn.py` 统一实现：回合进行中再发一个 `session/prompt`，并入当前回合。是否打开由各后端的 `<Backend>SessionProfile` 按 `initialize` 的声明判断，不再按后端写死（P8）。
+- 引导（回合中途发消息）由 `acp/turn.py` 统一实现：回合进行中再发一个 `session/prompt`，并入当前回合。是否打开由各后端的 `<Backend>SessionProfile` 按 `initialize` 的声明判断（Antigravity 不声明，按官方文档打开），不再按后端写死（P8）。
 - Factory 现有的 `FactoryClient`、`factory_history.py` 删除，`factory_session.py`、`factory_engine.py` 改写成建在 `acp/` 之上的薄配置。`factory/index.py` 是不启动 CLI 就能列出会话的本地索引；ACP 已声明 `sessionCapabilities.list`，第 4 阶段比较两者列出的内容和启动开销后，决定是否删除。
 - `protection.py` 移到 `core/protection.py`（插件连接器也在用）；`acp/side_policy.py` 移到 `core/session/side_policy.py`（所有引擎共用）。
 - 当前生产代码是 `core/provider/api/backend.py:42, 323–328` 直接导入并调用 `core/provider/grok.py`，而 `grok.py` 依赖 `api/entries.py` 的 `ApiModelSpec`；投影到目标路径后表现为 `api/transport.py` 与 `grok/account.py` 之间的跨后端互相依赖（违反 L3）。迁移时改为经中立的 `ModelInfo` 和 `route` 交换数据。
@@ -146,7 +146,7 @@ core/provider/
 | 参数 | 挂 HTTP MCP 时加 `--process-per-session`；是否加 `--sandbox` 由 `policy.py` 按权限档决定；不用 `--dangerously-skip-permissions`。不传 `--log-file`：agy 的日志留在它自己的默认位置，WittyCode 只在自己的错误日志里记 ACP 错误（§4.4）。 |
 | 登录 | 未登录时 ACP 返回 `-32000 Authentication required`，转成 `ACPError`（原因码 `acp.auth.required`，401，`backend=antigravity`）。设置面板引导用户自己在终端运行 `agy acp --login`。WittyCode 不读取、不保存、不转发 Antigravity 的凭据；`GEMINI_API_KEY` 只由用户自己的环境提供。 |
 | 模型 | 模型和 thinking 档位从 ACP 实际返回的会话配置项读取，不写死名单。WittyCode 不假定提供第三方模型，官方可用范围见 §1 第 10 条。上下文窗口从 ACP 的用量通知或配置项取，第 4 阶段实测。 |
-| 引导 | 官方文档写明“回合进行中发送的 prompt 会引导这一回合，不另开新回合”，所以走 `acp/turn.py` 的通用引导。是否打开，以 `initialize` 的实际声明为准（P8）。2026-12-17 用户认定按官方文档可以引导，须真实回合查证后打开；本机网络出口被 Google 拒绝，暂缓。 |
+| 引导 | 官方文档写明“回合进行中发送的 prompt 会引导这一回合，不另开新回合”，所以走 `acp/turn.py` 的通用引导。是否打开：Factory 和 Devin 以 `initialize` 的实际声明为准，Antigravity 按官方文档打开（`Source.steer_documented`，P8）。2026-12-17 用户认定按官方文档可以引导，须真实回合查证后打开；2026-12-19 网络恢复后查证：引导并入当前回合，先发的 prompt 立即以 `end_turn` 应答，停止原因和整回合用量在后一个应答上。 |
 | 权限 | 保留原生工具。沙箱实现之前不设写入围栏（§5.13）：收到 ACP 许可请求时，`policy.py` 按 Main 当前 `ask / code / full` 档位和 Main 已有的会话授权裁决，需询问时经 `answer_agent_permission` 转发到 Main 界面审批；身份文件的工具上限（如 QualitySampler 没有编辑工具）在许可回调里体现。官方指南说明，Antigravity 自己已允许或拒绝的操作不会再询问，这类操作 WittyCode 不另行拦截，作为已知限制写进设置页说明与 V9 记录。 |
 | MCP 与角色 | 会话挂 WittyCode 的 Fusion MCP 和共享记忆 MCP。席位职责和“优先用 WittyCode 工具”的规则随会话首包下发（之后只在变化时补发，F16），不往用户的 Antigravity 配置目录写角色文件。`--agent` 只在能指向 WittyCode 自己目录里的文件时才用，第 4 阶段确认。 |
 | Fusion 席位 | Antigravity 的模型进入 L1、L2、L3 和检查席的候选池，由选席逻辑按参考数据与可选的身份亲和（§5.14）挑选，不在代码里给某个席位写死某个模型。检查席按所派身份的工具上限运行，其余权限同 Main。 |

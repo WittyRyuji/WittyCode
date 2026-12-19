@@ -33,8 +33,6 @@ CAPABILITIES = {
     "auth": {"logout": {}},
     "_meta": {"antigravity": {"tier": True, "systemPrompt": {"append": True}, "autoReview": True}},
 }
-if os.environ.get("FAKE_AGY_DECLARE_STEERING") == "1":
-    CAPABILITIES["_meta"]["test.invalid/steering"] = True
 MODELS = (
     ("test-gemini", "Synthetic Gemini", ("low", "high")),
     ("test-other", "Synthetic Other", ("medium", "max")),
@@ -57,6 +55,10 @@ class Fake:
         self.waiting = {}
         self.running = {}
         self.followups = {}
+        self.first_ids = {}
+        self.finished = {}
+        self.early = set()
+        self.cancelled = set()
         self.tasks = set()
         self.server_ids = 0
 
@@ -266,7 +268,11 @@ class Fake:
         finally:
             self.waiting.pop(ident, None)
 
-    async def request(self, method, params):
+    def conclude(self, session, result):
+        self.finished[session].set_result(result)
+        return result
+
+    async def request(self, method, params, request_id=None):
         if method == "initialize":
             return {
                 "protocolVersion": 1,
@@ -354,6 +360,7 @@ class Fake:
             self.save()
             return {"configOptions": self.options(row)}
         if method == "session/cancel":
+            self.cancelled.add(session)
             event = self.running.get(session)
             if event is not None:
                 event.set()
@@ -370,9 +377,17 @@ class Fake:
                     raise RpcError(-32602, "Rejected before dispatch")
                 self.followups[session].append(text)
                 self.running[session].set()
-                return {"stopReason": "end_turn"}
+                # Real agy: the prompt a steer joins is answered at once; the steer's own answer ends the turn.
+                first = self.first_ids[session]
+                if first not in self.early:
+                    self.early.add(first)
+                    (self.home / "early").touch()
+                    self.send({"id": first, "result": {"stopReason": "end_turn"}})
+                return await self.finished[session]
             event = self.running[session] = asyncio.Event()
             followups = self.followups[session] = []
+            self.first_ids[session] = request_id
+            self.finished[session] = asyncio.get_running_loop().create_future()
             try:
                 answer = "合成原生验收" if title else "echo: " + text
                 if "[hold]" in text and not title:
@@ -385,8 +400,13 @@ class Fake:
                     )
                     await event.wait()
                     if not followups:
-                        return {"stopReason": "cancelled"}
+                        return self.conclude(session, {"stopReason": "cancelled"})
                     answer = "got: " + followups[-1]
+                if "[linger]" in text and not title:
+                    while not (self.home / "release").exists():
+                        if session in self.cancelled:
+                            return self.conclude(session, {"stopReason": "cancelled"})
+                        await asyncio.sleep(0.01)
                 if "[mcp-read]" in text and not title:
                     result = await self.mcp(
                         session,
@@ -444,20 +464,27 @@ class Fake:
                 )
                 row["turns"].append([text, *followups, answer])
                 self.save()
-                return {"stopReason": "end_turn"}
+                return self.conclude(session, {"stopReason": "end_turn"})
             finally:
                 self.running.pop(session, None)
                 self.followups.pop(session, None)
+                self.first_ids.pop(session, None)
+                self.cancelled.discard(session)
+                pending = self.finished.pop(session)
+                if not pending.done():
+                    pending.cancel()
         raise RpcError(-32601, "Method not found")
 
     async def serve(self, message):
+        ident = message.get("id")
         try:
-            result = await self.request(message["method"], message.get("params") or {})
+            result = await self.request(message["method"], message.get("params") or {}, ident)
             reply = {"result": result}
         except RpcError as error:
             reply = {"error": {"code": error.code, "message": error.message}}
-        if message.get("id") is not None:
-            self.send({"id": message["id"], **reply})
+        if ident is not None and ident not in self.early:
+            self.send({"id": ident, **reply})
+        self.early.discard(ident)
 
     async def run(self):
         with (self.home / "received.jsonl").open("a", encoding="utf-8") as received:

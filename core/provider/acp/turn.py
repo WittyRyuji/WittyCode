@@ -401,8 +401,13 @@ class NativeTurns:
         prompts.settle()
         if host._turn is not turn:
             return  # The native reply belongs to the stopped turn, not to a later one.
-        if host._stop is None or not steer:
-            host._stop = result if isinstance(result, Mapping) else {}
+        # agy answers the prompt a steer joined at once with end_turn; a stop arrives on the steer's own answer.
+        answer = result if isinstance(result, Mapping) else {}
+        if _text(answer.get("stopReason")) == "cancelled" or (
+            _text((host._stop or {}).get("stopReason")) != "cancelled"
+            and (host._stop is None or not steer)
+        ):
+            host._stop = answer
         if prompts.closed:
             self.complete(turn)
 

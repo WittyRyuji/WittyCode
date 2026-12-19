@@ -60,14 +60,22 @@ def test_a_stopping_turn_keeps_one_message_and_localizes_both_steering_notices(t
     run(scenario())
 
 
-@pytest.mark.parametrize("backend", ["devin", "factory", "antigravity"])
-@pytest.mark.parametrize("supported", [True, False])
+@pytest.mark.parametrize(
+    ("backend", "supported"),
+    [
+        ("devin", True),
+        ("devin", False),
+        ("factory", True),
+        ("factory", False),
+        ("antigravity", True),
+    ],
+)
 def test_native_steering_capability_controls_buttons_shortcuts_and_returned_input(
     tmp_path, monkeypatch, backend, supported
 ):
     async def scenario():
         if backend == "antigravity":
-            engine = antigravity_peer(tmp_path, steering=supported)
+            engine = antigravity_peer(tmp_path)
         elif backend == "devin":
             options = {} if supported else {"FAKE_DEVIN_CAPABILITIES": '{"loadSession":true}'}
             engine = make_guarded_engine(tmp_path, **options).engine

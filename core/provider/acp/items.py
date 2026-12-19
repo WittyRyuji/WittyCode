@@ -56,6 +56,7 @@ class AcpExtensions:
     infer_tool_prefix: bool = False
     pdf_resources: bool = False
     steer_capability: WirePath = ()
+    steer_documented: bool = False
     timestamp: WirePath = ()
     client_message: WirePath = ()
     subagent: WirePath = ()
@@ -72,6 +73,9 @@ class AcpExtensions:
     decode_stats: StatsDecoder | None = None
     # Backend codec: only a negotiated, exclusive named MCP choice may produce prompt options.
     force_mcp_tool: Callable[[Mapping[str, Any], str, str], dict[str, Any] | None] | None = None
+
+    def can_steer(self, capabilities: Mapping[str, Any]) -> bool:
+        return self.steer_documented or wire_value(capabilities, self.steer_capability) is True
 
 
 def wire_value(value: Any, path: WirePath, default: Any = None) -> Any:

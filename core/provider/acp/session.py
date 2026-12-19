@@ -160,10 +160,7 @@ class AcpSession(AcpEvents, SessionHandle):
 
     @property
     def can_steer(self) -> bool:
-        return (
-            items.wire_value(self.manager.capabilities, self.profile.extensions.steer_capability)
-            is True
-        )
+        return self.profile.extensions.can_steer(self.manager.capabilities)
 
     def describe_error(self, error: BaseException, key: str = "session.failure") -> str:
         failure = classify(error, backend=self.profile.source.id)

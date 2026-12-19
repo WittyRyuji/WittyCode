@@ -52,7 +52,7 @@ Complex 计划收尾时，Main 要读过当前各工单的最新正式结果。�
 Devin、Factory 和 Antigravity 的受控席共用 ACP 执行器。Factory 使用 `droid exec --output-format acp`，Antigravity 使用 `agy acp`，登录由相应 CLI 管理。受控席优先使用 WittyCode 的私有 MCP 工具桥，也保留原生工具。桥接调用经过宿主工具策略；CLI 发出的 `session/request_permission` 按同一实时策略处理。**ACP 活动通知不等于事前许可请求。** 例如 agy 自行放行、没有发来许可请求的操作，WittyCode 不再另行拦截。
 
 - 同一原生 `sessionId` 的首包包含职责、项目规则、工具索引等指令；后续按已受理记录发送变化和新增历史。拒收不推进记录。符合复用条件的连续回合不必每次新开进程；进程复用不保证服务端缓存命中。恢复时核对原会话，可能已经执行的请求不因缺档就另建会话重发。
-- 回合中能否引导取决于实际握手。Factory 看 `promptWhileRunning`，Devin 看 `midTurnPrompts`，不为 Antigravity 套用其他厂商的声明。不支持时不显示引导入口，Ctrl+Enter 改为排队。引导被拒会退回输入框；若原回合恰好结束，按普通消息投递一次。撤回一条尚未采纳的消息与停止整轮不同，能否撤回还要看协议版本和回执。
+- 回合中能否引导取决于实际握手。Factory 看 `promptWhileRunning`，Devin 看 `midTurnPrompts`；Antigravity 不声明，按它的官方 ACP 文档和真实回合核对过的行为打开，不套用其他厂商的声明。不支持时不显示引导入口，Ctrl+Enter 改为排队。引导被拒会退回输入框；若原回合恰好结束，按普通消息投递一次。撤回一条尚未采纳的消息与停止整轮不同，能否撤回还要看协议版本和回执。
 
 ## 工单额度与续派
 

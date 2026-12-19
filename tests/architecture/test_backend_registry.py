@@ -78,9 +78,16 @@ def test_registry_describes_capability_sources_without_claiming_live_support():
         source = native.source
         assert source is SOURCE_BY_ID[source.id]
         assert native.extensions.steer_capability == source.steer_capability
+        assert native.extensions.steer_documented == source.steer_documented
         assert capabilities[source.id]["steering"] == (
-            "initialize" if source.steer_capability else "undeclared"
+            "initialize"
+            if source.steer_capability
+            else "documented"
+            if source.steer_documented
+            else "undeclared"
         )
+    assert capabilities["antigravity"]["steering"] == "documented"
+    assert not SOURCE_BY_ID["antigravity"].steer_capability
     assert capabilities["factory"] == {
         "steering": "initialize",
         "retractBeforeAdmissionVersion": 2,

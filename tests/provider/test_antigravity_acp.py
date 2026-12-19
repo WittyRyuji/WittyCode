@@ -24,7 +24,8 @@ from core.provider.antigravity.models import AntigravityModels
 from core.provider.contracts import Engine, GuardedState, Models
 from core.provider.sources import SOURCE_BY_ID
 from core.session.state import SessionState
-from tests.antigravity_support import make_engine, received, synthetic_steering
+from core.session.turn.record import TurnStatus
+from tests.antigravity_support import make_engine, received
 from tests.fakes import until
 
 
@@ -307,22 +308,21 @@ def test_antigravity_ordinary_sessions_use_shared_acp_then_load_and_replay(tmp_p
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("declaration", ["native", "missing", "synthetic"])
-def test_antigravity_running_input_follows_initialize_and_replays_one_turn(tmp_path, declaration):
+def test_antigravity_running_input_steers_without_an_initialize_declaration_and_replays_one_turn(
+    tmp_path,
+):
     async def scenario():
         harness = make_engine(tmp_path)
         engine, project = harness.engine, harness.project
-        supported = declaration == "synthetic"
-        if declaration != "native":
-            synthetic_steering(engine, declared=supported)
 
         def prompts():
             return [r["params"] for r in received(harness) if r.get("method") == "session/prompt"]
 
         try:
             controller = await engine.open_new(project)
-            assert controller.can_steer is supported
-            assert controller.send_prompt("[hold] first")
+            assert set(controller.manager.capabilities["_meta"]) == {"antigravity"}
+            assert controller.can_steer
+            assert controller.send_prompt("[hold][linger] first")
             handle, turn, native = (
                 controller.execution,
                 controller.transcript.active_turn,
@@ -330,20 +330,16 @@ def test_antigravity_running_input_follows_initialize_and_replays_one_turn(tmp_p
             )
             await until(lambda: controller.history_ready)
             rejected = await controller.steer("[refuse] draft")
-            assert rejected.ok is supported and not rejected.over
-            if not supported:
-                assert len(prompts()) == 1 and not handle.done()
-                await controller.interrupt()
-                await handle.wait()
-                assert (await controller.steer("next")).over
-                assert controller.send_prompt("next")
-                assert await controller.execution.wait() == (0, "done")
-                assert len(prompts()) == 2 and len(controller.transcript.turns) == 2
-                return
+            assert rejected.ok and not rejected.over
             await until(lambda: bool(controller._unadopted))
             assert controller.take_unadopted() == [("[refuse] draft", ())]
             assert controller.take_unadopted() == [] and not handle.done()
             assert (await controller.steer("accepted input")).ok
+            # agy answers the prompt a steer joins at once; the turn ends with the steer's own answer.
+            await until((harness.home / "early").exists)
+            await asyncio.sleep(0.2)
+            assert controller.state is SessionState.RUNNING and not handle.done()
+            (harness.home / "release").touch()
             assert await handle.wait() == (0, "done")
             assert controller.execution is handle and controller.transcript.turns == [turn]
             assert (await controller.steer("late")).over
@@ -353,12 +349,35 @@ def test_antigravity_running_input_follows_initialize_and_replays_one_turn(tmp_p
             (replayed,) = restored.transcript.turns
             for current in (turn, replayed):
                 assert [(b.text, b.steer) for b in current.blocks if b.kind == "user"] == [
-                    ("[hold] first", False),
+                    ("[hold][linger] first", False),
                     ("accepted input", True),
                 ]
                 assert any(
                     b.kind == "text" and b.text == "got: accepted input" for b in current.blocks
                 )
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_antigravity_stop_after_a_steer_ends_the_turn_interrupted(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        engine, project = harness.engine, harness.project
+        try:
+            controller = await engine.open_new(project)
+            assert controller.send_prompt("[hold][linger] first")
+            turn = controller.transcript.active_turn
+            await until(lambda: controller.history_ready)
+            assert (await controller.steer("accepted input")).ok
+            # The prompt the steer joined was answered end_turn at once; the stop comes on the steer's answer.
+            await until((harness.home / "early").exists)
+            await controller.interrupt()
+            assert controller.state is SessionState.READY
+            assert turn.status is TurnStatus.INTERRUPTED
+            assert controller.send_prompt("next")
+            assert await controller.execution.wait() == (0, "done")
         finally:
             await engine.close_all()
 

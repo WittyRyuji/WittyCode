@@ -72,10 +72,7 @@ class AcpGuardedRunner:
 
     @property
     def can_steer(self) -> bool:
-        return (
-            items.wire_value(self.state.capabilities, self.state.extensions.steer_capability)
-            is True
-        )
+        return self.state.extensions.can_steer(self.state.capabilities)
 
     async def start_process(
         self,

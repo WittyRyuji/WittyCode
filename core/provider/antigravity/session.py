@@ -25,7 +25,9 @@ class AntigravitySessionProfile:
     side_level: str = "ask"
     account_field: str = ""
     extensions: AcpExtensions = AcpExtensions(
-        pdf_resources=True, steer_capability=source.steer_capability
+        pdf_resources=True,
+        steer_capability=source.steer_capability,
+        steer_documented=source.steer_documented,
     )
 
     @property

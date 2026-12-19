@@ -40,6 +40,7 @@ class Source:
     default_permission: str = "code"
     import_label: str = ""
     steer_capability: tuple[str, ...] = ()
+    steer_documented: bool = False
     retract_version: int | None = None
     session_list: str = "archive"
 
@@ -48,7 +49,9 @@ class Source:
         """Describe the capability source, not the outcome of a live handshake."""
         if self.engine == OWN_ENGINE:
             return "harness"
-        return "initialize" if self.steer_capability else "undeclared"
+        if self.steer_capability:
+            return "initialize"
+        return "documented" if self.steer_documented else "undeclared"
 
 
 SOURCES = (
@@ -96,6 +99,9 @@ SOURCES = (
         True,
         billing="native",
         permission_profile="acp",
+        # agy never declares steering in initialize; its ACP documentation says a prompt sent during a turn steers
+        # that turn, and a real turn confirmed it (the first prompt is answered at once, the second ends the turn).
+        steer_documented=True,
         session_list="session/list",
     ),
     Source("api", OWN_ENGINE, "api:", "cg:", "source.api", "WittyHarness", "api", billing="api"),
