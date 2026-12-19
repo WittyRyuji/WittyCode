@@ -7,7 +7,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
-import { desktopWindow, previewWindow } from "../main";
+import { desktopWindow, previewWindow } from "../host/main";
 
 const workspace = process.env.WITTYCODE_TEST_WORK!;
 const evidence = process.env.WITTYCODE_TEST_EVIDENCE!;
@@ -59,7 +59,10 @@ async function send(win: BrowserWindow, value: string) {
 }
 
 function invoke<T>(win: BrowserWindow, name: string, params: object = {}) {
-  return runJS<T>(win, `window.wittycode.commands[${JSON.stringify(name)}](${JSON.stringify(params)})`);
+  return runJS<T>(win, `window.wittycode.commands[${JSON.stringify(name)}](${JSON.stringify(params)}).then(reply => {
+    if (!reply.ok) throw new Error(typeof reply.error === 'string' ? reply.error : '[' + reply.error.ErrorCode + '] ' + reply.error.ErrorMsg);
+    return reply.value;
+  })`);
 }
 
 // Query the OS handle instead of inspecting the favicon or the drawing inside the page.
@@ -88,7 +91,7 @@ async function main() {
   await app.whenReady();
   const child = spawn(python, ["-B", "-m", "tests.electron_window_fixture", fixture,
     ...(mode === "review" ? ["--review"] : [])], { stdio: "pipe", windowsHide: true });
-  const { win, loaded, finished } = desktopWindow(page, resolve(__dirname, "../preload.js"), child);
+  const { win, loaded, finished } = desktopWindow(page, resolve(__dirname, "../host/preload.js"), child);
   const facts: Record<string, unknown> = {};
   const screenshot = async (name: string) => {
     const key = await win.webContents.insertCSS(".ppath, .fp-dir { visibility: hidden !important }");
@@ -107,6 +110,12 @@ async function main() {
     await loaded;
     win.focus();
     await waitFor(() => visible(win, ".input:enabled"), "app ready with an enabled composer");
+    const invalid = await runJS<{ ok: boolean; error: { ErrorCode: number; ErrorDetail: string } }>(win,
+      "window.wittycode.commands['session.send']({ unexpected: 'private argument' })");
+    assert.equal(invalid.ok, false);
+    assert.equal(invalid.error.ErrorCode, 400);
+    assert.equal(invalid.error.ErrorDetail, "");
+    assert(!JSON.stringify(invalid).includes("private argument"));
     if (mode === "review") {
       win.setTitle("WittyCode · 隔离手测");
       if (process.env.WITTYCODE_REVIEW_SMOKE === "1") {
@@ -276,7 +285,7 @@ async function main() {
     facts.notice_ms = noticed - broken;
     assert(noticed - broken <= 2000, "disconnect notice exceeded 2 seconds");
     assert(await visible(win, ".input:disabled"));
-    await assert.rejects(invoke(win, "session.send", { id, text: "must not send after disconnect" }), /后台未连接/);
+    await assert.rejects(invoke(win, "session.send", { id, text: "must not send after disconnect" }), /\[503\].*disconnected/);
     assert.equal(await readFile(join(fixture, "sends.txt"), "ascii"), sent);
     facts.sends_before_and_after_disconnect = [3, 3];
     console.log("Disconnect surfaced", facts.notice_ms);

@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FolderInput, Pencil, Plus, RotateCcw, Search, Undo2 } from "lucide-react";
 import { useStore } from "../store";
@@ -5,19 +6,20 @@ import { bridge } from "../bridge-instance";
 import { messageOf } from "../lib/errors";
 import { formatRelative } from "../lib/time";
 import { KINDS, changeVerb, engineName, isUnseen, kindLabel, parseTags, samePath, scopeLabel, sourceLine, whoConversation, whoName } from "../lib/memory";
-import type { Engine, MemoryChange, MemoryEntry, MemoryKind, MemoryReview, MemoryReviewItem, MemoryReviewSummary, MemoryScope, MemoryState } from "../../types";
+import type { DisplayMessage, MemoryChange, MemoryEntry, MemoryKind, MemoryReview, MemoryReviewItem, MemoryReviewSummary, MemoryScope, MemoryState } from "../../types";
+import { memoryEngines, ownEngine, runtimeEngine } from "../lib/sources";
 import type { MemoryFilter, ReviewEdit } from "../../protocol";
 import { Field, Select, Seg, Stack, Switch, TextInput } from "./formkit";
 import { ImportWizard } from "./ImportWizard";
 import { MemoryStarMap } from "./MemoryStarMap";
 import type { MenuItem } from "./ui";
 
-const ENGINES: Engine[] = ["chatgpt", "devin", "factory"];
+const engineChoices = () => memoryEngines().sort((a, b) => Number(b === ownEngine()) - Number(a === ownEngine()));
 const MAX_TITLE = 80;
 const MAX_TEXT = 2000;
 const RECENT_SHOWN = 5;
 
-const say = (text: string) => useStore.getState().say(text);
+const say = (text: DisplayMessage) => useStore.getState().say(text);
 
 /** One call to the memory: the state it answers with goes to the store (the badge), a failure to the status bar. */
 async function run<T extends MemoryState>(call: Promise<T>, done?: (result: T) => string): Promise<T | null> {
@@ -41,7 +43,7 @@ function openConversation(rowId: string): void {
   }
   const native = rowId.replace(/^(cx|dv):/, "");
   const open = Object.values(st.sessions).find((s) => s.mark !== undefined && (s.id === rowId || s.nativeId === native));
-  if (!open) return st.say("找不到这个会话：它可能已经从列表里移除了。");
+  if (!open) return st.say(t("memory.missing"));
   st.openSettings(null);
   st.select(open.id);
 }
@@ -61,15 +63,15 @@ function Switches() {
   const setEngines = useStore((s) => s.setMemoryEngines);
   return (
     <>
-      <Field label="共享记忆" hint="打开后，WittyHarness（ChatGPT Plan、API Provider）、Devin 和可选的 Factory 读写同一份笔记：你的偏好、项目的约定、踩过的坑。新会话开头会带一份标题清单，需要细节时它们自己去查。">
-        <Switch on={enabled} onChange={setEnabled} label="共享记忆" />
+      <Field label={t("memory.shared")} hint={t("memory.shared_hint")}>
+        <Switch on={enabled} onChange={setEnabled} label={t("memory.shared")} />
       </Field>
       {enabled && (
-        <Field label="给哪些引擎" hint="只对新开的和重新连接的会话生效，已经在跑的会话不变。">
+        <Field label={t("memory.engines")} hint={t("memory.engine_hint")}>
           <div className="mem-engines">
-            {ENGINES.map((engine) => (
+            {engineChoices().map((engine) => (
               <label key={engine} className="mem-engine">
-                <Switch on={engines.includes(engine)} onChange={(on) => setEngines(ENGINES.filter((e) => (e === engine ? on : engines.includes(e))))} label={`给 ${engineName(engine)}`} />
+                <Switch on={engines.includes(engine)} onChange={(on) => setEngines(engineChoices().filter((e) => (e === engine ? on : engines.includes(e))))} label={t("memory.share", { name: engineName(engine) })} />
                 {engineName(engine)}
               </label>
             ))}
@@ -77,21 +79,21 @@ function Switches() {
         </Field>
       )}
       {enabled && (
-        <Field label="新会话开头带上相关笔记" hint="只在新会话的第一条消息：除了笔记目录，WittyCode 再在笔记里找和这条消息有关的几条（最多 3 条）连同内容一起交给模型，页面上会写明带了哪些。之后的消息不再带笔记，模型需要时会自己去查记忆，省得每一轮都占上下文。">
-          <Switch on={recall} onChange={setRecall} label="新会话开头带上相关笔记" />
+        <Field label={t("memory.recall")} hint={t("memory.recall_hint")}>
+          <Switch on={recall} onChange={setRecall} label={t("memory.recall")} />
         </Field>
       )}
       {enabled && (
-        <Field label="说了「记住」就直接记下" hint="你在消息里明确说「记住…」「以后都…」「从现在起…」，WittyCode 直接写一条笔记，并在对话里告诉你，可以随时改或忘记。只认明确的话，不会把随口一说当成要记的事；含密钥的不记。">
-          <Switch on={capture} onChange={setCapture} label="说了记住就直接记下" />
+        <Field label={t("memory.capture")} hint={t("memory.capture_hint")}>
+          <Switch on={capture} onChange={setCapture} label={t("memory.capture_label")} />
         </Field>
       )}
       {enabled && (
-        <Field label="自动记笔记，每周回顾一次" hint="一轮结束后，WittyCode 用同一个引擎再问一次这一轮里有没有值得长期记住的事。把握够大的直接写成笔记，马上生效，不再逐条问你；攒到每周一次，让你一次看完、一次确认。你留下和丢掉的选择会让它越来越会筛。每次是一个很小的请求：ChatGPT Plan 用它的快速模型；Devin 用便宜的模型、不留在会话列表里。">
-          <Switch on={curate} onChange={setCurate} label="自动记笔记，每周回顾一次" />
+        <Field label={t("memory.curate")} hint={t("memory.curate_hint")}>
+          <Switch on={curate} onChange={setCurate} label={t("memory.curate")} />
         </Field>
       )}
-      {!enabled && <p className="page-note">共享记忆已关闭：新会话不会再带上笔记，也不能读写它们。下面的笔记都还在。</p>}
+      {!enabled && <p className="page-note">{t("memory.off")}</p>}
     </>
   );
 }
@@ -121,7 +123,7 @@ function asEntry(item: MemoryReviewItem, edit?: ReviewEdit): MemoryEntry {
 
 const dayOf = (ms: number) => {
   const d = new Date(ms);
-  return `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+  return t("memory.date", { month: d.getMonth() + 1, day: d.getDate() });
 };
 
 /** The notes the application wrote by itself since the last review. They are in the memory already; the user looks at them
@@ -176,35 +178,35 @@ function WeeklyReview() {
     }
   };
   return (
-    <section className="mem-sec" aria-label="每周回顾">
+    <section className="mem-sec" aria-label={t("memory.review")}>
       <header className="mem-head">
         <h3>
-          每周回顾 {review.pending > 0 && <span className="mem-new">{review.pending} 条</span>}
+          {t("memory.review")} {review.pending > 0 && <span className="mem-new">{t("memory.count", { count: review.pending })}</span>}
         </h3>
         {review.pending > 0 && !open && (
           <button type="button" className="btn small" onClick={() => setAsked(true)}>
-            {review.due ? "回顾" : "现在回顾"}
+            {review.due ? t("memory.review_now") : t("memory.early")}
           </button>
         )}
       </header>
       {done && (
         <p className="mem-lead" role="status">
-          上次回顾：保留 {done.kept} 条，丢弃 {done.dropped} 条
-          {done.autoDropped + done.autoKept > 0 && `；按你的选择，又自动丢掉 ${done.autoDropped} 条不像你想要的，留下 ${done.autoKept} 条很像的`}。已从你的 {done.labels} 次选择里学习，之后少写你不要的那类。
+          {t("memory.reviewed", { kept: done.kept, dropped: done.dropped, choices: done.labels,
+            extra: done.autoDropped + done.autoKept > 0 ? t("memory.auto", { dropped: done.autoDropped, kept: done.autoKept }) : "" })}
         </p>
       )}
       {review.pending > 0 && !open && (
         <p className="mem-lead">
-          这一周 WittyCode 自己记下了 {review.pending} 条笔记，已经生效。{review.due ? "到回顾的时候了：一次看完，不要的丢掉。" : review.next ? `下一次回顾在 ${dayOf(review.next)}，也可以现在就看。` : ""}
+          {t("memory.week", { count: review.pending })}{review.due ? t("memory.due") : review.next ? t("memory.next", { date: dayOf(review.next) }) : ""}
         </p>
       )}
       {open && (
         <>
           <p className="mem-lead">
-            这些笔记已经生效，代理现在就读得到。勾上的留下，没勾的丢掉（可以在记忆列表里找回）；最没把握的排在前面。你的选择会教 WittyCode 之后少记你不要的
-            {review.labels > 0 ? `（已学习 ${review.labels} 次选择）` : "（这是第一次，它还没有学过）"}。
-            {review.total > review.items.length && `这次先看 ${review.items.length} 条，还有 ${review.total - review.items.length} 条留到下一次。`}
-            {review.skipped > 0 && `这段时间有 ${review.skipped} 条把握太小，没有写。`}
+            {t("memory.instructions")}
+            {review.labels > 0 ? t("memory.trained", { count: review.labels }) : t("memory.first")}
+            {review.total > review.items.length && t("memory.batch", { count: review.items.length, remaining: review.total - review.items.length })}
+            {review.skipped > 0 && t("memory.skipped", { count: review.skipped })}
           </p>
           <ul className="mem-sugs">
             {review.items.map((item) => {
@@ -215,7 +217,7 @@ function WeeklyReview() {
                   {editId === item.id ? (
                     <NoteEditor
                       initial={asEntry(item, edit)}
-                      saveLabel="保存修改"
+                      saveLabel={t("memory.save_changes")}
                       onSave={async (values) => {
                         setEdits((was) => ({ ...was, [item.id]: { title: values.title.trim(), text: values.text.trim(), kind: values.kind, scope: values.scope, tags: parseTags(values.tags) } }));
                         setKept((was) => ({ ...was, [item.id]: true }));
@@ -226,19 +228,19 @@ function WeeklyReview() {
                     />
                   ) : (
                     <div className="mem-rev-row">
-                      <Switch on={on} onChange={(v) => setKept((was) => ({ ...was, [item.id]: v }))} label={`保留「${edit?.title ?? item.title}」`} />
+                      <Switch on={on} onChange={(v) => setKept((was) => ({ ...was, [item.id]: v }))} label={t("memory.keep", { title: edit?.title ?? item.title })} />
                       <div className="mem-rev-body">
                         <div className="mem-sug-head">
                           <span className={`mem-kind k-${edit?.kind ?? item.kind}`}>{kindLabel(edit?.kind ?? item.kind)}</span>
                           <span className="mem-title">{edit?.title ?? item.title}</span>
-                          <span className="mem-scope">{(edit?.scope ?? item.scope) === "global" ? "所有项目" : item.projectName || "项目"}</span>
+                          <span className="mem-scope">{(edit?.scope ?? item.scope) === "global" ? t("memory.all_projects") : item.projectName || t("memory.project")}</span>
                         </div>
                         <div className="mem-text selectable">{edit?.text ?? item.text}</div>
                         <div className="mem-meta">
                           {engineName(item.engine)}
                           {item.conversation && (
                             <>
-                              {" · 会话 "}
+                              {t("memory.conversation")}
                               {item.row ? (
                                 <button type="button" className="mem-link" onClick={() => openConversation(item.row)}>
                                   {item.conversation}
@@ -252,15 +254,15 @@ function WeeklyReview() {
                           {formatRelative(item.at)}
                           {item.why && ` · ${item.why}`}
                           {" · "}
-                          <span className="mem-score" title={item.explain.length ? `和你以前的选择相比：${item.explain.join("、")}` : "还没有可比的选择"}>
-                            把握 {Math.round(item.score * 100)}%
+                          <span className="mem-score" title={item.explain.length ? t("memory.compare", { reasons: item.explain.join(t("common.list_separator")) }) : t("memory.no_comparison")}>
+                            {t("memory.confidence")} {Math.round(item.score * 100)}%
                           </span>
-                          {edit && " · 已改"}
+                          {edit && t("memory.edited")}
                         </div>
                       </div>
                       <button type="button" className="btn small" onClick={() => setEditId(item.id)}>
                         <Pencil size={13} />
-                        改一改
+                        {t("memory.revise")}
                       </button>
                     </div>
                   )}
@@ -270,10 +272,10 @@ function WeeklyReview() {
           </ul>
           <div className="row-btns mem-rev-foot">
             <button type="button" className="btn primary" disabled={busy || editId !== null} onClick={() => void apply()}>
-              确认：留下 {ticked.length} 条{rest > 0 ? `，丢掉 ${rest} 条` : ""}
+              {t("memory.confirm", { count: ticked.length, drop: rest > 0 ? t("memory.drop", { count: rest }) : "" })}
             </button>
             <button type="button" className="btn" disabled={busy || rest === 0} onClick={() => setKept(Object.fromEntries(review.items.map((i) => [i.id, true])))}>
-              全部留下
+              {t("memory.keep_all")}
             </button>
             <button
               type="button"
@@ -284,7 +286,7 @@ function WeeklyReview() {
                 setLater(true);
               }}
             >
-              稍后再看
+              {t("memory.later")}
             </button>
           </div>
         </>
@@ -317,16 +319,16 @@ function Recent() {
   }, [latest]);
   const shown = changes ? (all ? changes : changes.slice(0, RECENT_SHOWN)) : [];
   return (
-    <section className="mem-sec" aria-label="最近由代理写入">
+    <section className="mem-sec" aria-label={t("memory.recent")}>
       <header className="mem-head">
         <h3>
-          最近由代理写入 {unseen > 0 && <span className="mem-new">{unseen} 条新的</span>}
+          {t("memory.recent")} {unseen > 0 && <span className="mem-new">{t("sidebar.unseen", { count: unseen })}</span>}
         </h3>
         <button type="button" className="btn small" disabled={unseen === 0} onClick={() => void run(bridge.memory.markSeen())}>
-          全部标为已看过
+          {t("memory.mark_seen")}
         </button>
       </header>
-      {!shown.length && <div className="mem-empty">{changes === null ? "正在读取…" : "代理还没有写过笔记。它们觉得值得记下来的东西，会出现在这里，你可以撤销。"}</div>}
+      {!shown.length && <div className="mem-empty">{changes === null ? t("file.reading") : t("memory.no_changes")}</div>}
       <ul className="mem-changes">
         {shown.map((c) => {
           const conversation = whoConversation(c.by);
@@ -334,17 +336,17 @@ function Recent() {
             <li key={c.seq} className={`mem-change${isUnseen(c, seen) ? " new" : ""}`}>
               <div className="mem-change-main">
                 <div className="mem-change-line">
-                  <b>{whoName(c.by)}</b> {changeVerb(c.op)}「{c.title || "（已不在）"}」
+                  <b>{whoName(c.by)}</b> {changeVerb(c.op)}{t("memory.change_title", { title: c.title || t("memory.gone") })}
                 </div>
                 <div className="mem-meta">
-                  {c.scope === "global" ? "全局" : c.projectName || (c.scope ? "项目" : "")}
+                  {c.scope === "global" ? t("memory.global") : c.projectName || (c.scope ? t("memory.project") : "")}
                   {c.scope ? " · " : ""}
                   {formatRelative(c.at)}
                   {conversation && (
                     <>
-                      {" · 会话 "}
+                      {t("memory.conversation")}
                       <button type="button" className="mem-link" onClick={() => openConversation(conversation.rowId)}>
-                        {conversation.title || "（无标题）"}
+                        {conversation.title || t("common.untitled")}
                       </button>
                     </>
                   )}
@@ -353,11 +355,11 @@ function Recent() {
               <button
                 type="button"
                 className="btn small"
-                title="把这次改动撤回去"
-                onClick={() => void run(bridge.memory.undo(c.seq), () => `已撤销：${whoName(c.by)}${changeVerb(c.op)}「${c.title}」。`)}
+                title={t("memory.undo_change")}
+                onClick={() => void run(bridge.memory.undo(c.seq), () => t("memory.undone", { author: whoName(c.by), action: changeVerb(c.op), title: c.title }))}
               >
                 <Undo2 size={13} />
-                撤销
+                {t("memory.undo")}
               </button>
             </li>
           );
@@ -365,7 +367,7 @@ function Recent() {
       </ul>
       {changes && changes.length > RECENT_SHOWN && (
         <button type="button" className="mem-more" onClick={() => setAll((v) => !v)}>
-          {all ? "收起" : `显示全部 ${changes.length} 条`}
+          {all ? t("common.collapse") : t("memory.show_all", { count: changes.length })}
         </button>
       )}
     </section>
@@ -396,8 +398,8 @@ function NoteEditor({ initial, saveLabel, onSave, onCancel }: { initial?: Memory
   });
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<Values>) => setV((x) => ({ ...x, ...patch }));
-  const titleError = v.title.length > MAX_TITLE ? `标题 ${v.title.length} 个字，请缩到 ${MAX_TITLE} 个字以内。` : undefined;
-  const textError = v.text.length > MAX_TEXT ? `内容 ${v.text.length} 个字，请缩到 ${MAX_TEXT} 个字以内。` : undefined;
+  const titleError = v.title.length > MAX_TITLE ? t("memory.title_long", { count: v.title.length, max: MAX_TITLE }) : undefined;
+  const textError = v.text.length > MAX_TEXT ? t("memory.text_long", { count: v.text.length, max: MAX_TEXT }) : undefined;
   const ready = !!v.title.trim() && !!v.text.trim() && !titleError && !textError && (v.scope === "global" || !!v.project);
   const submit = async () => {
     if (!ready || busy) return;
@@ -408,7 +410,7 @@ function NoteEditor({ initial, saveLabel, onSave, onCancel }: { initial?: Memory
       setBusy(false);
     }
   };
-  const projectName = projects.find((p) => p.id === v.project)?.name ?? (v.project ? (initial?.projectName ?? v.project) : "选择项目");
+  const projectName = projects.find((p) => p.id === v.project)?.name ?? (v.project ? (initial?.projectName ?? v.project) : t("memory.pick_project"));
   const projectItems: MenuItem[] = projects.map((p) => ({ id: p.id, label: p.name, description: p.path, checked: p.id === v.project, onSelect: () => set({ project: p.id }) }));
   return (
     <div
@@ -420,41 +422,41 @@ function NoteEditor({ initial, saveLabel, onSave, onCancel }: { initial?: Memory
         } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void submit();
       }}
     >
-      <Stack label="标题" error={titleError} hint={`一句话说清是什么，${MAX_TITLE} 个字以内。`}>
-        <TextInput value={v.title} onChange={(title) => set({ title })} label="标题" invalid={!!titleError} autoFocus />
+      <Stack label={t("memory.title")} error={titleError} hint={t("memory.summary", { max: MAX_TITLE })}>
+        <TextInput value={v.title} onChange={(title) => set({ title })} label={t("memory.title")} invalid={!!titleError} autoFocus />
       </Stack>
-      <Stack label="内容" error={textError} hint={`${v.text.length} / ${MAX_TEXT}。写结论和做法，不要写密钥或密码。`}>
-        <textarea className={`textin area selectable${textError ? " invalid" : ""}`} rows={5} value={v.text} aria-label="内容" spellCheck={false} onChange={(e) => set({ text: e.target.value })} />
+      <Stack label={t("memory.content")} error={textError} hint={t("memory.hint", { count: v.text.length, max: MAX_TEXT })}>
+        <textarea className={`textin area selectable${textError ? " invalid" : ""}`} rows={5} value={v.text} aria-label={t("memory.content")} spellCheck={false} onChange={(e) => set({ text: e.target.value })} />
       </Stack>
       <div className="pe-row">
-        <Stack label="类型">
+        <Stack label={t("memory.type")}>
           <Seg<MemoryKind> value={v.kind} onChange={(kind) => set({ kind })} options={KINDS.map((k) => ({ id: k.id, label: k.label }))} />
         </Stack>
-        <Stack label="适用范围">
+        <Stack label={t("memory.scope")}>
           <Seg<MemoryScope>
             value={v.scope}
             onChange={(scope) => set({ scope, ...(scope === "project" && !v.project ? { project: here || projects[0]?.id || "" } : {}) })}
             options={[
-              { id: "project", label: "这个项目" },
-              { id: "global", label: "所有项目" },
+              { id: "project", label: t("memory.current") },
+              { id: "global", label: t("memory.all_projects") },
             ]}
           />
         </Stack>
         {v.scope === "project" && (
-          <Stack label="项目">
+          <Stack label={t("memory.project")}>
             <Select value={projectName} items={projectItems} minWidth={240} disabled={projects.length === 0} />
           </Stack>
         )}
       </div>
-      <Stack label="标签（可选）" hint="用逗号分隔，方便搜索。">
-        <TextInput value={v.tags} onChange={(tags) => set({ tags })} label="标签" />
+      <Stack label={t("memory.tags_optional")} hint={t("memory.tag_hint")}>
+        <TextInput value={v.tags} onChange={(tags) => set({ tags })} label={t("memory.tags")} />
       </Stack>
       <div className="row-btns">
         <button type="button" className="btn primary" disabled={!ready || busy} onClick={() => void submit()}>
-          {saveLabel ?? (initial ? "保存" : "记下来")}
+          {saveLabel ?? (initial ? t("common.save") : t("memory.add"))}
         </button>
         <button type="button" className="btn" onClick={onCancel}>
-          取消
+          {t("common.cancel")}
         </button>
       </div>
     </div>
@@ -478,7 +480,7 @@ function NoteRow({ entry, open, editing, onToggle, onEdit, onEdited }: { entry: 
         ...(tags.join("\n") !== entry.tags.join("\n") ? { tags } : {}),
         ...(v.scope !== entry.scope || projectChanged ? { scope: v.scope, ...(v.scope === "project" ? { project: v.project } : {}) } : {}),
       }),
-      () => `已保存「${v.title.trim()}」。`,
+      () => t("memory.saved", { title: v.title.trim() }),
     );
     if (r) onEdited();
     return !!r;
@@ -488,7 +490,7 @@ function NoteRow({ entry, open, editing, onToggle, onEdit, onEdited }: { entry: 
       <button type="button" className="mem-note-head" aria-expanded={open} onClick={onToggle}>
         <span className={`mem-kind k-${entry.kind}`}>{kindLabel(entry.kind)}</span>
         <span className="mem-title">{entry.title}</span>
-        {forgotten && <span className="mem-tag">已忘记</span>}
+        {forgotten && <span className="mem-tag">{t("memory.forgotten")}</span>}
         <span className="mem-scope">{scopeLabel(entry)}</span>
         <span className="mem-when">{formatRelative(entry.updated)}</span>
       </button>
@@ -508,9 +510,9 @@ function NoteRow({ entry, open, editing, onToggle, onEdit, onEdited }: { entry: 
             {sourceLine(entry)}
             {conversation && (
               <>
-                {" · 会话 "}
+                {t("memory.conversation")}
                 <button type="button" className="mem-link" onClick={() => openConversation(conversation.rowId)}>
-                  {conversation.title || "（无标题）"}
+                  {conversation.title || t("common.untitled")}
                 </button>
               </>
             )}
@@ -519,18 +521,18 @@ function NoteRow({ entry, open, editing, onToggle, onEdit, onEdited }: { entry: 
           </div>
           <div className="row-btns">
             {forgotten ? (
-              <button type="button" className="btn small" onClick={() => void run(bridge.memory.restore(entry.id), () => `已恢复「${entry.title}」。`)}>
+              <button type="button" className="btn small" onClick={() => void run(bridge.memory.restore(entry.id), () => t("memory.restored", { title: entry.title }))}>
                 <RotateCcw size={13} />
-                恢复
+                {t("memory.restore")}
               </button>
             ) : (
               <>
                 <button type="button" className="btn small" onClick={() => onEdit(true)}>
                   <Pencil size={13} />
-                  编辑
+                  {t("common.edit")}
                 </button>
-                <button type="button" className="btn small danger" onClick={() => void run(bridge.memory.forget(entry.id), () => `已忘记「${entry.title}」。打开「显示已忘记」可以恢复它。`)}>
-                  忘记
+                <button type="button" className="btn small danger" onClick={() => void run(bridge.memory.forget(entry.id), () => t("memory.forgot", { title: entry.title }))}>
+                  {t("memory.forget")}
                 </button>
               </>
             )}
@@ -593,7 +595,7 @@ function Notes({ onImport }: { onImport: () => void }) {
   const create = useCallback(async (v: Values): Promise<boolean> => {
     const r = await run(
       bridge.memory.create({ title: v.title.trim(), text: v.text.trim(), scope: v.scope, kind: v.kind, tags: parseTags(v.tags), ...(v.scope === "project" ? { project: v.project } : {}) }),
-      () => `已记下「${v.title.trim()}」。`,
+      () => t("memory.created", { title: v.title.trim() }),
     );
     if (r) {
       setCreating(false);
@@ -602,43 +604,43 @@ function Notes({ onImport }: { onImport: () => void }) {
     return !!r;
   }, []);
 
-  const kindItems: MenuItem[] = [{ id: "all", label: "所有类型" }, ...KINDS.map((k) => ({ id: k.id, label: k.label, description: k.hint }))].map((k) => ({ ...k, checked: kind === k.id, onSelect: () => setKind(k.id as "all" | MemoryKind) }));
-  const present = new Set((data?.entries ?? []).map((e) => (e.source.kind === "agent" ? e.source.engine : e.source.kind === "app" ? "app" : "user")).filter(Boolean));
+  const kindItems: MenuItem[] = [{ id: "all", label: t("memory.all_types") }, ...KINDS.map((k) => ({ id: k.id, label: k.label, description: k.hint }))].map((k) => ({ ...k, checked: kind === k.id, onSelect: () => setKind(k.id as "all" | MemoryKind) }));
+  const present = new Set((data?.entries ?? []).map((e) => (e.source.kind === "agent" ? runtimeEngine(e.source.engine) : e.source.kind === "app" ? "app" : "user")).filter(Boolean));
   if (engine !== "all") present.add(engine); // (the chosen one stays in the menu while its notes are all there is)
   const sources: { id: string; label: string }[] = [
-    { id: "all", label: "所有来源" },
-    { id: "user", label: "我" },
-    { id: "app", label: "应用整理" },
-    ...ENGINES.map((e) => ({ id: e as string, label: engineName(e) })),
+    { id: "all", label: t("memory.all_sources") },
+    { id: "user", label: t("memory.me") },
+    { id: "app", label: t("memory.app") },
+    ...engineChoices().map((e) => ({ id: e as string, label: engineName(e) })),
     // (what an import brought in: whatever other application the files came from)
-    ...[...present].filter((id) => id !== "user" && id !== "app" && !ENGINES.some((known) => known === id)).sort().map((id) => ({ id, label: engineName(id) })),
+    ...[...present].filter((id) => id !== "user" && id !== "app" && !engineChoices().some((known) => known === id)).sort().map((id) => ({ id, label: engineName(id) })),
   ];
   const sourceItems: MenuItem[] = sources.map((s) => ({ id: s.id, label: s.label, checked: engine === s.id, onSelect: () => setEngine(s.id) }));
   const active = data?.counts.active ?? 0;
   const forgotten = data?.counts.forgotten ?? 0;
   const filtering = query !== "" || scope !== "all" || kind !== "all" || engine !== "all";
   return (
-    <section className="mem-sec" aria-label="笔记">
+    <section className="mem-sec" aria-label={t("memory.notes")}>
       <header className="mem-head">
         <h3>
-          笔记 <span className="mem-count num">{data ? `${active}${forgotten ? ` · 已忘记 ${forgotten}` : ""}` : ""}</span>
+          {t("memory.notes")} <span className="mem-count num">{data ? `${active}${forgotten ? t("memory.forgotten_count", { count: forgotten }) : ""}` : ""}</span>
         </h3>
         <div className="mem-head-btns">
           <Seg<"list" | "map">
             value={view}
             onChange={setView}
             options={[
-              { id: "list", label: "列表" },
-              { id: "map", label: "星图" },
+              { id: "list", label: t("memory.list") },
+              { id: "map", label: t("memory.map") },
             ]}
           />
           <button type="button" className="btn small" onClick={onImport}>
             <FolderInput size={13} />
-            从其他应用导入…
+            {t("memory.import")}
           </button>
           <button type="button" className="btn small" onClick={() => setCreating((v) => !v)}>
             <Plus size={13} />
-            新建笔记
+            {t("memory.new")}
           </button>
         </div>
       </header>
@@ -650,22 +652,22 @@ function Notes({ onImport }: { onImport: () => void }) {
       <div className="mem-tools">
         <label className="mem-search">
           <Search size={14} />
-          <input className="selectable" value={typed} placeholder="搜索标题、内容、标签" aria-label="搜索笔记" spellCheck={false} onChange={(e) => setTyped(e.target.value)} />
+          <input className="selectable" value={typed} placeholder={t("memory.search_hint")} aria-label={t("memory.search")} spellCheck={false} onChange={(e) => setTyped(e.target.value)} />
         </label>
         <Seg<"all" | MemoryScope>
           value={scope}
           onChange={setScope}
           options={[
-            { id: "all", label: "全部" },
-            { id: "project", label: "项目" },
-            { id: "global", label: "全局" },
+            { id: "all", label: t("memory.all") },
+            { id: "project", label: t("memory.project") },
+            { id: "global", label: t("memory.global") },
           ]}
         />
-        <Select value={kind === "all" ? "所有类型" : kindLabel(kind)} items={kindItems} minWidth={150} />
-        <Select value={sources.find((s) => s.id === engine)?.label ?? "所有来源"} items={sourceItems} minWidth={130} />
+        <Select value={kind === "all" ? t("memory.all_types") : kindLabel(kind)} items={kindItems} minWidth={150} />
+        <Select value={sources.find((s) => s.id === engine)?.label ?? t("memory.all_sources")} items={sourceItems} minWidth={130} />
         <label className="mem-toggle">
-          <Switch on={withForgotten} onChange={setWithForgotten} label="显示已忘记" />
-          显示已忘记
+          <Switch on={withForgotten} onChange={setWithForgotten} label={t("memory.show_forgotten")} />
+          {t("memory.show_forgotten")}
         </label>
       </div>
       {view === "map" && (
@@ -681,7 +683,7 @@ function Notes({ onImport }: { onImport: () => void }) {
         </div>
       )}
       {view === "list" && data && data.entries.length === 0 && (
-        <div className="mem-empty">{filtering ? "没有符合条件的笔记。" : "还没有笔记。让代理在对话里记下来，或者点「新建笔记」自己写一条。"}</div>
+        <div className="mem-empty">{filtering ? t("memory.no_match") : t("memory.empty")}</div>
       )}
       {(view === "list" || openId !== null) && (
         <ul className="mem-notes">

@@ -92,7 +92,7 @@ for (const live of [false, true]) for (const theme of ["light", "dark"]) {
     await page.shot(resolve(`shots/connections-${live ? "live" : "design"}-${theme}.png`));
     await clickText(".snav", "账号与模型");
     await page.waitFor("document.querySelector('.factory-card .switch')?.disabled === false", 3000);
-    assert(await page.eval("document.querySelector('.factory-card').textContent.includes('Factory CLI（可选）') && document.querySelector('.factory-card').textContent.includes('不依赖 Factory SDK') && !document.querySelector('.factory-card input')"));
+    assert(await page.eval("document.querySelector('.factory-card').textContent.includes('Factory CLI（可选）') && document.querySelector('.factory-card').textContent.includes('通过 ACP 连接，不读取或复制令牌') && !document.querySelector('.factory-card input')"));
     await page.click('.factory-card .switch[aria-label="启用 Factory CLI"]');
     await page.waitFor("document.querySelector('.factory-card .switch').getAttribute('aria-checked') === 'true'", 3000);
     if (live) assert.deepEqual(await page.eval("__fake.callsOf('factory.configure').at(-1)"), { enabled: true });
@@ -159,7 +159,7 @@ for (const theme of ["light", "dark"]) {
       assert.equal(await page.eval("document.querySelector('.connection-tabs [aria-selected=true] .num').textContent"), "4");
     }
     await clickText(".snav", "外观");
-    assert.deepEqual(await page.eval("[...document.querySelectorAll('.settings-scroll .field-label')].map(e => e.textContent)"), ["主题", "文字大小"]);
+    assert.deepEqual(await page.eval("[...document.querySelectorAll('.settings-scroll .field-label')].map(e => e.textContent)"), ["主题", "文字大小", "界面语言"]);
     assert(await page.eval("!document.querySelector('.preview, .preview-k') && !document.querySelector('.settings-scroll').textContent.includes('session_manager.py')"));
     await clickText('.settings-scroll .segc button', '大');
     await page.waitFor("[...document.querySelectorAll('.segc button[aria-pressed=true]')].some(e => e.textContent === '大')", 3000);

@@ -1,5 +1,5 @@
 # --------------------------------------------------------------------------
-# Info      :   Describe a stdio MCP launch without importing a model provider or the memory store.
+# Info      :   Describe an MCP launch and optional direct HTTP config without importing a model provider.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-12-05
 # Guide     :   Bundled servers receive the application module root explicitly; a configured server name does not confer trust.
@@ -24,9 +24,19 @@ class McpCommand:
     args: tuple[str, ...]
     env: dict[str, str]
     trusted_annotations: bool = False
+    http_config: dict | None = None
 
     @classmethod
-    def bundled(cls, name, module, *args, env=None, executable=None, trusted_annotations=False):
+    def bundled(
+        cls,
+        name,
+        module,
+        *args,
+        env=None,
+        executable=None,
+        trusted_annotations=False,
+        http_config=None,
+    ):
         return cls(
             name,
             executable or console_python(),
@@ -38,6 +48,7 @@ class McpCommand:
                 "PYTHONUTF8": "1",
             },
             trusted_annotations=trusted_annotations,
+            http_config=http_config,
         )
 
 
@@ -48,4 +59,4 @@ class HostedServer:
     command: McpCommand
     instructions: str
     tools: tuple[McpTool, ...]
-    retry_label: str
+    retry_label_key: str

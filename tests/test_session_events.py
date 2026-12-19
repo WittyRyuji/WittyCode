@@ -10,12 +10,12 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from core.session.events import SessionEvents
-from core.session.live import LiveSession
-from core.session.registry import SessionRegistry
+from core.session.view.events import SessionEvents
+from core.session.binding.live import LiveSession
+from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState
-from core.session.token_count import Tokens
-from core.session.transcript import Transcript
+from core.session.meter.token_count import Tokens
+from core.session.view.transcript import Transcript
 
 
 def test_cumulative_usage_and_first_dispatch_are_recorded_with_no_page_listener():

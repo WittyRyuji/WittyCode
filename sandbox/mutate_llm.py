@@ -16,11 +16,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mutate_harness_g678 as base  # noqa: E402
 
-CORE = Path("desktop") / "core"
-CHAT, ANTHROPIC, BACKEND, RESPONSES_API = (CORE / "llm" / name for name in ("chat.py", "anthropic.py", "backend.py", "responses_api.py"))
-RESPONSES, ENGINE, ERRORS = CORE / "chatgpt" / "responses.py", CORE / "chatgpt" / "engine.py", CORE / "chatgpt" / "errors.py"
-CATALOG, APP, PROVIDERS, SESSIONS, LIMITS = CORE / "catalog.py", CORE / "app_core.py", Path("core/provider/api/store.py"), CORE / "session_manager.py", CORE / "droid_limits.py"
-TODO, LOOP, PERMISSIONS = CORE / "harness" / "todo.py", CORE / "harness" / "loop.py", CORE / "harness" / "permissions.py"
+CORE = Path("core")
+COMMON, API = CORE / "provider/common", CORE / "provider/api"
+CHAT, ANTHROPIC, BACKEND = COMMON / "chat_completions.py", COMMON / "anthropic_messages.py", API / "transport.py"
+RESPONSES_API = RESPONSES = COMMON / "responses.py"
+ENGINE, ERRORS = CORE / "session/harness_engine.py", API / "errors.py"
+CATALOG, APP, PROVIDERS = Path("desktop/setting/catalog.py"), Path("desktop/ui/service/service.py"), API / "account.py"
+SESSIONS, LIMITS = CORE / "provider/factory/session.py", CORE / "droid_limits.py"
+TODO, LOOP, PERMISSIONS = CORE / "tool/todo.py", CORE / "harness/runtime.py", CORE / "harness/permissions.py"
 
 NEW = [
     "tests/test_llm_chat.py", "tests/test_llm_anthropic.py", "tests/test_llm_backend.py", "tests/test_app_api.py", "tests/test_catalog.py",
@@ -50,7 +53,7 @@ M = [
     ("chat stream: deepseek's cache hits are not counted", CHAT, '        cached = raw.get("prompt_cache_hit_tokens")  # (DeepSeek)\n', "        cached = None\n"),
     ("chat stream: a cut answer is a whole one", CHAT, '{"length": "max_output_tokens", "content_filter": "content_filter"}.get(reason, "")', '{}.get(reason, "")'),
     ("chat stream: a stream that stops early is fine", CHAT, "    if not ended and not reason:\n", "    if False:\n"),
-    ("chat stream: an error in the stream is ignored", CHAT, '        if payload.get("error"):\n            raise _error_of(payload)\n', '        if False:\n            raise _error_of(payload)\n'),
+    ("chat stream: an error in the stream is ignored", CHAT, '        if payload.get("error"):\n            raise failure(payload)\n', '        if False:\n            raise failure(payload)\n'),
     ("chat stream: the thoughts carry no origin", CHAT, '"wc_reasoning": thoughts, "wc_origin": origin})', '"wc_reasoning": thoughts})'),
     # ---- Anthropic: the request
     ("anthropic: a result is an assistant message", ANTHROPIC, '        elif kind == "function_call_output":\n            push("user", ', '        elif kind == "function_call_output":\n            push("assistant", '),
@@ -67,20 +70,20 @@ M = [
     # ---- Anthropic: the stream
     ("anthropic stream: the cache is not in the input", ANTHROPIC, 'usage_of(count(raw.get("input_tokens")) + cached + written,', 'usage_of(count(raw.get("input_tokens")),'),
     ("anthropic stream: a cut answer is a whole one", ANTHROPIC, '"max_tokens": "max_output_tokens", ', ""),
-    ("anthropic stream: an error event is ignored", ANTHROPIC, '        if kind == "error":\n            raise _error_of(payload)\n', '        if False:\n            raise _error_of(payload)\n'),
+    ("anthropic stream: an error event is ignored", ANTHROPIC, '        if kind == "error":\n            raise failure(payload)\n', '        if False:\n            raise failure(payload)\n'),
     ("anthropic stream: a stream that stops early is fine", ANTHROPIC, "    if not stopped:\n", "    if False:\n"),
     ("anthropic stream: the signature is lost", ANTHROPIC, '                block.signature += str(delta.get("signature") or "")\n', "                pass\n"),
     ("anthropic stream: a call without arguments has none", ANTHROPIC, '                arguments = block.text or "{}"\n', "                arguments = block.text\n"),
     # ---- the backend
-    ("backend: a 403 is an ordinary failure", BACKEND, "    elif status in (401, 403):\n", "    elif status == 401:\n"),
-    ("backend: a 404 is an ordinary failure", BACKEND, "    elif status == 404:\n", "    elif False:\n"),
-    ("backend: a 429 is an ordinary failure", BACKEND, "    elif status == 429:\n", "    elif False:\n"),
-    ("backend: a server error is an ordinary failure", BACKEND, "    elif status is not None and status >= 500:\n", "    elif False:\n"),
-    ("backend: a network error is an ordinary failure", BACKEND, '    if error.code == "network":\n', "    if False:\n"),
+    ("backend: a 403 is an ordinary failure", ERRORS, "        elif error.status in (401, 403):\n", "        elif error.status == 401:\n"),
+    ("backend: a 404 is an ordinary failure", ERRORS, "        elif error.status == 404:\n", "        elif False:\n"),
+    ("backend: a 429 is an ordinary failure", ERRORS, "        elif error.status == 429:\n", "        elif False:\n"),
+    ("backend: a server error is an ordinary failure", ERRORS, "        elif error.status is not None and error.status >= 500:\n", "        elif False:\n"),
+    ("backend: a network error is an ordinary failure", ERRORS, '        if error.reason == "harness.request.network":\n', "        if False:\n"),
     ("backend: a bearer goes in the key header", BACKEND, '"Authorization" if spec.bearer else "x-api-key"', '"x-api-key"'),
     ("backend: the users headers do not replace ours", BACKEND, "        for existing in [k for k in sent if k.lower() == name.lower()]:\n            del sent[existing]\n", "        pass\n"),
-    ("backend: a removed model is asked all the same", BACKEND, "        if spec is None:\n            raise ChatGPTError(", "        if False:\n            raise ChatGPTError("),
-    ("backend: a missing key is a program error", BACKEND, '            raise ChatGPTError(str(error), code="api") from error\n', "            raise\n"),
+    ("backend: a removed model is asked all the same", Path("core/provider/api/transport.py"), '        if spec is None:\n            raise WittyHarnessError("api.setup.removed", backend="api", sent="no")', '        if False:\n            raise WittyHarnessError("api.setup.removed", backend="api", sent="no")'),
+    ("backend: a missing key is a program error", Path("core/provider/api/transport.py"), '            return await asyncio.to_thread(build)\n        except ProviderError as error:\n            raise setup_failure(error) from None', '            return await asyncio.to_thread(build)\n        except ProviderError:\n            raise'),
     ("backend: the reasoning menu has no off", BACKEND, 'LEVELS = ("off", "low", "medium", "high")', 'LEVELS = ("low", "medium", "high")'),
     ("backend: the models are read every time", BACKEND, "        if self._specs is None or self._specs[0] != stamp:\n", "        if True:\n"),
     ("backend: openai means chat completions", BACKEND, '"openai": RESPONSES', '"openai": CHAT'),

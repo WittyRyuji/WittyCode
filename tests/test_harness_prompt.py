@@ -115,7 +115,7 @@ def test_sections_that_hold_rules_keep_more_than_the_others(tmp_path):
     assert prompt.SECTION_SHARE <= kept["Background"]
 
 
-def test_what_was_cut_is_told_to_the_model_and_to_the_user(tmp_path):
+def test_what_was_cut_is_told_to_the_model_and_to_the_user(desktop_language, tmp_path):
     (tmp_path / "AGENTS.md").write_text(long_file(), encoding="utf-8")
     notes: list[str] = []
     text = build_instructions(tmp_path, model="m", level="ask", today=DAY, notes=notes)
@@ -161,7 +161,9 @@ def test_the_files_of_the_parent_folders_up_to_the_repository_root_are_merged_ne
     assert "ROOT RULES" in only_root and "PACKAGE RULES" not in only_root
 
 
-def test_a_parent_file_that_finds_no_room_is_left_out_and_said(tmp_path, monkeypatch):
+def test_a_parent_file_that_finds_no_room_is_left_out_and_said(
+    desktop_language, tmp_path, monkeypatch
+):
     monkeypatch.setattr(prompt.Path, "home", staticmethod(lambda: tmp_path))
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
@@ -179,12 +181,13 @@ def test_a_parent_file_that_finds_no_room_is_left_out_and_said(tmp_path, monkeyp
     assert any("放不下" in note and str(repo / "AGENTS.md") in note for note in notes)
 
 
-def test_this_repositorys_own_rules_reach_the_prompt():
-    from pathlib import Path
-
-    project = Path(__file__).resolve().parent.parent
-    if not (project / "AGENTS.md").is_file():
-        return
+def test_project_rules_after_a_long_introduction_reach_the_prompt(tmp_path):
+    project = tmp_path / "repo"
+    (project / ".git").mkdir(parents=True)
+    (project / "AGENTS.md").write_text(
+        "# Project\n\n" + "Background detail. " * 3000 + "\n\n## 规则\n\n不推送。\n",
+        encoding="utf-8",
+    )
     _, kept = read_agents(project)
     assert "## 规则" in kept and "不推送" in kept, "the rules section is the one the old cut lost"
 

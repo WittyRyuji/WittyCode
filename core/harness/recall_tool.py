@@ -21,8 +21,8 @@ shared ledger (``<sid>/turn-budget.json`` survives a restart, a retry and a back
 margin the next request still has. ``tool_data`` (call arguments) can ask for an object but can never open the
 archive by itself: the gate still requires a concrete need.
 
-Fusion experts never get the parent session's archive: an expert's own context is never bound and
-``toolset.identity_refusal`` refuses the name outright for an expert identity.
+Fusion experts never get the parent session's archive. An identity with tools: all binds its own
+archive; other identities retain their existing tool selection.
 
 The result is session evidence delivered under the turn ledger, so it must not become retained output the ledger
 never charged — ``read_output`` would otherwise re-serve the archive past the budget (final design §6.5). Two
@@ -32,7 +32,7 @@ text never enters the store at all.
 
 Wiring, in the controller before its first request::
 
-    recall_tool.bind_history(self._context, self)   # in _ensure_tools, after the ToolContext is made
+    recall_tool.bind_history(self.tool_context, self)   # in ensure_tools, after the ToolContext is made
 """
 
 from __future__ import annotations
@@ -42,11 +42,11 @@ from pathlib import Path
 from typing import Any
 
 from core.harness import compact
-from core.session.recall_budget import FILENAME, RecallLedger
-from core.session.recall import (
-    _asks_verbatim,
-    _content_terms,
-    _declines_verbatim,
+from core.session.recall.budget import FILENAME, RecallLedger
+from core.session.recall.recall import (
+    asks_verbatim,
+    content_terms,
+    declines_verbatim,
     recall_history,
 )
 from core.tool.registry import ToolContext, ToolError, ToolResult
@@ -140,7 +140,7 @@ class HistoryRecall:
     # ---- what only the runtime knows ----------------------------------------
 
     def _user_text(self) -> str:
-        turn = getattr(self.controller, "_turn", None)
+        turn = getattr(self.controller, "current_turn", None)
         block = getattr(turn, "user_block", None) if turn is not None else None
         text = getattr(block, "text", "")
         return text if isinstance(text, str) else ""
@@ -148,7 +148,7 @@ class HistoryRecall:
     def _turn_id(self) -> str:
         """The live turn's own id, or "" — no turn means the ledger has nothing real to bind to, and a
         detached book would silently uncap the delivery, so the caller refuses rather than opening one."""
-        turn = getattr(self.controller, "_turn", None)
+        turn = getattr(self.controller, "current_turn", None)
         ident = getattr(turn, "id", "") if turn is not None else ""
         return str(ident) if ident else ""
 
@@ -184,7 +184,7 @@ class HistoryRecall:
             instructions = (
                 str(prompt.get("instructions") or "") if isinstance(prompt, Mapping) else ""
             )
-            tools = getattr(self.controller, "_tools", None)
+            tools = getattr(self.controller, "tools", None)
             declared = tools.declarations() if tools is not None else ()
             shape = getattr(manager, "shape", None)
             fixed = (
@@ -242,23 +242,28 @@ class HistoryRecall:
         provenance = self.output_provenance()
         if provenance is None:
             raise ToolError(
-                "read_output cannot prove which turn this output belongs to; it is refused rather than guessed."
+                "tool.denied",
+                "read_output cannot prove which turn this output belongs to; it is refused rather than guessed.",
             )
         this_turn, older, _ = provenance
         if reference in this_turn:
             return "free"
         text = self._user_text()
-        if text and _declines_verbatim(text):
-            raise ToolError("[recall] denied: the user declined verbatim recall of this session.")
+        if text and declines_verbatim(text):
+            raise ToolError(
+                "tool.denied", "[recall] denied: the user declined verbatim recall of this session."
+            )
         if reference not in older:
             raise ToolError(
+                "tool.denied",
                 "[recall] denied: this reference is not a tool result the runtime recorded for this "
-                "session; a listed or pasted hash is not authorization to read it."
+                "session; a listed or pasted hash is not authorization to read it.",
             )
-        if not _asks_verbatim(text) and not _content_terms(reason):
+        if not asks_verbatim(text) and not content_terms(reason):
             raise ToolError(
+                "tool.arguments",
                 "[recall] denied: give a concrete reason for reading an earlier turn's retained output; "
-                "without the user's explicit verbatim ask, a vague or missing reason opens nothing."
+                "without the user's explicit verbatim ask, a vague or missing reason opens nothing.",
             )
         return "gated"
 

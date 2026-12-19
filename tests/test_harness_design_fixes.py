@@ -18,22 +18,22 @@ from types import SimpleNamespace
 import pytest
 
 from core.tool.builtin_tools import builtin_registry
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.provider.inference import Finished, ItemDone, Started
-from core.provider.openai.responses import for_responses
+from core.provider.common.responses import for_responses
 from core.prompt.input import user_message
 from core.harness import compact
 from core.harness.command_call import Call
 from core.harness.runtime import AgentLoop, Observer
 from core.extension.mcp import McpTool
 from core.harness.permissions import decide, remember_key
-from core.session.record import SavedSession, SavedTurn
-from core.session.checkpoint_repair import recover
+from core.session.record.saved import SavedSession, SavedTurn
+from core.session.checkpoint.repair import recover
 from core.tool.registry import ToolContext
 from core.harness.toolset import HarnessTools, mcp_name
-from core.provider.api.anthropic_messages import anthropic_messages
-from core.provider.api.bedrock_converse import converse_messages
-from core.provider.api.chat_completions import chat_messages
+from core.provider.common.anthropic_messages import anthropic_messages
+from core.provider.common.bedrock_converse import converse_messages
+from core.provider.common.chat_completions import chat_messages
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, say
 from tests.test_harness_loop import FakeTools
@@ -66,7 +66,12 @@ def test_loop_does_not_keep_orphan_reasoning(ending):
         if len(requests) == 1:
             yield ItemDone(thought())
             if ending == "error":
-                raise ChatGPTError("reset", code="stream")
+                raise WittyHarnessError(
+                    "harness.stream.interrupted",
+                    provider_code="stream",
+                    sent="unknown",
+                    transient=None,
+                )
             if ending == "cancel":
                 raise asyncio.CancelledError
             yield Finished(None)
@@ -83,7 +88,7 @@ def test_loop_does_not_keep_orphan_reasoning(ending):
         assert asyncio.run(loop.run(history)).reason == "done"
         assert not any(i.get("type") == "reasoning" for i in requests[1]["input"])
     else:
-        with pytest.raises(asyncio.CancelledError if ending == "cancel" else ChatGPTError):
+        with pytest.raises(asyncio.CancelledError if ending == "cancel" else WittyHarnessError):
             asyncio.run(loop.run(history))
         assert history == [user_message("go")]
 
@@ -208,7 +213,7 @@ def test_stop_hook_failure_does_not_fail_completed_turn(tmp_path):
         class Hooks(ConnectionStore):
             async def hooks(self, event, *args):
                 if event == "Stop":
-                    raise ConnectionError("blocked")
+                    raise ConnectionError("connection.hook_denied")
                 return ""
 
         with FakeResponses() as fake:
@@ -240,7 +245,12 @@ def test_controller_continues_partial_network_answer_with_a_new_request(tmp_path
             yield Started()
             if len(requests) == 1:
                 yield TextDelta("partial", "Already checked the files.")
-                raise ChatGPTError("reset", code="stream")
+                raise WittyHarnessError(
+                    "harness.stream.interrupted",
+                    provider_code="stream",
+                    sent="unknown",
+                    transient=None,
+                )
             yield TextDone("done", "Finished.")
             yield ItemDone(answer())
             yield Finished(None)

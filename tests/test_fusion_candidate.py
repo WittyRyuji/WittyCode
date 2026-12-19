@@ -19,9 +19,9 @@ import asyncio
 
 import pytest
 
-from core.fusion.candidate import CANDIDATE, Staging, mark_candidates, unflag
+from core.fusion.turn.candidate import CANDIDATE, Staging, mark_candidates, unflag
 from core.prompt.history import message_text
-from core.session.turn import TextBlockView, TurnStatus
+from core.session.turn.record import TextBlockView, TurnStatus
 from tests.fake_responses import cut, say
 from tests.fakes import until
 from tests.test_fusion_identity_runtime import _fusion, _turn
@@ -88,6 +88,41 @@ def test_cancelling_keeps_the_buffered_answer_hidden(tmp_path):
                 await reopened.close()
 
     asyncio.run(go())
+
+
+def test_native_snapshots_append_revisions_and_project_one_canonical_message():
+    import json
+    from core.prompt.history import NativeMessages
+    from core.prompt.history import replayable, snapshot_items, with_tool_picture_messages
+    from core.harness.compact import render_parts
+    from core.provider.common.responses import for_responses
+
+    messages = NativeMessages()
+    thought, _ = messages.update("thinking", "shared-sdk-id", "native thought")
+    original = messages.flush()
+    before = json.dumps(original)
+    answer, _ = messages.update("text", "shared-sdk-id", "obsolete")
+    log = [*original, *messages.flush()]
+    messages.update("text", "shared-sdk-id", "")
+    log.extend(messages.flush())
+    assert not messages.reported
+    messages.update("text", "shared-sdk-id", "final answer")
+    log.extend(messages.flush())
+    assert json.dumps(original) == before and thought["id"] != answer["id"]
+    visible = replayable(log)
+    assert len(log) == 4 and len(visible) == 2
+    assert [index for index, _ in snapshot_items(log)] == [0, 3]
+    assert visible[0]["summary"][0]["text"] == "native thought"
+    assert visible[1]["content"][0]["text"] == "final answer"
+    assert "obsolete" not in str(render_parts(log))
+    assert list(with_tool_picture_messages(log, False)) == visible
+    assert for_responses(log, origin="example.invalid") == [
+        {
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": "final answer"}],
+        }
+    ]
 
 
 def test_the_mark_covers_only_what_is_still_buffered():

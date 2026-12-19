@@ -20,7 +20,7 @@ import asyncio
 import secrets
 from pathlib import Path
 
-from core.fusion.backends import native_model
+from core.provider.sources import native_model
 
 BACKENDS = ("plan", "devin", "api", "grok", "switch")
 NEEDS = {"switch": ("api", "plan")}
@@ -50,7 +50,7 @@ def reads_file(tools: list[str]) -> bool:
 
 async def finish(session, seconds: float = 300) -> None:
     async with asyncio.timeout(seconds):
-        while session.busy or session._turn is not None:
+        while session.busy or session.current_turn is not None:
             await asyncio.sleep(0.25)
 
 
@@ -64,7 +64,9 @@ def evidence(project: Path) -> str:
 async def trial(engine, page: str, effort: str, project: Path) -> dict:
     code = evidence(project)
     row: dict = {"model": page.rsplit(":", 1)[-1]}
-    session = await engine.open_new(project, model=native_model(page), reasoning=effort or None)
+    profile = getattr(engine, "session_profile", None)
+    model = page.removeprefix(profile.source.prefix) if profile else native_model(page)
+    session = await engine.open_new(project, model=model, reasoning=effort or None)
     for attempt, prompt in enumerate((FIRST, SECOND)):
         if not session.send_prompt(prompt):
             raise ValueError("The prompt was refused")

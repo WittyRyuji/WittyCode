@@ -404,7 +404,9 @@ def event(text: str, project: Path) -> PromptEvent:
     return PromptEvent("droid", project, text)
 
 
-def test_the_hook_adds_the_instructions_of_the_skills_a_message_names_and_says_so(project, home):
+def test_the_hook_adds_the_instructions_of_the_skills_a_message_names_and_says_so(
+    desktop_language, project, home
+):
     skill_file(project / ".factory" / "skills", "summarize-diff", body="Run git diff.")
     skill_file(project / ".factory" / "skills", "review", body="Check the API.")
     context = skills.prompt_hook(event("/summarize-diff and then /review", project))
@@ -421,7 +423,9 @@ def test_the_hook_adds_the_instructions_of_the_skills_a_message_names_and_says_s
     )
 
 
-def test_the_hook_runs_a_command_instead_when_the_message_starts_with_one(project, home):
+def test_the_hook_runs_a_command_instead_when_the_message_starts_with_one(
+    desktop_language, project, home
+):
     write(project / ".factory" / "commands" / "review.md", "Look at $ARGUMENTS closely.")
     skill_file(project / ".factory" / "skills", "other")
     context = skills.prompt_hook(event("/review the parser /other", project))
@@ -672,7 +676,7 @@ def test_a_skill_made_while_the_conversation_goes_on_is_listed_from_the_next_mes
 
 
 def test_a_message_that_names_a_skill_carries_it_for_the_model_and_the_page_shows_only_what_was_typed(
-    tmp_path, home
+    desktop_language, tmp_path, home
 ):
     skill_file(
         home / ".factory" / "skills", "summarize-diff", body="Run git diff and list the risks."

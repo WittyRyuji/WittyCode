@@ -10,17 +10,15 @@
 
 ``session/load`` has no history call of its own: it *replays* the session as notifications (``user_message_chunk``,
 ``agent_thought_chunk``, ``tool_call``, ``tool_call_update``, ``agent_message_chunk``, ``session_info_update``,
-``usage_update`` and ``_cognition.ai/turn_stats``) and then answers. ``Replay`` takes them in the order they came and builds
-the turns the way the live controller does.
+``usage_update`` and configured backend statistics) and then answers. ``Replay`` takes them in the order they came and
+builds the turns the way the live controller does.
 
-Where a turn ends: nowhere that is marked. ``_cognition.ai/turn_stats`` (one per prompt) does not close a turn: **they all
-come at the very end of the replay** (verified: three prompts, two of them one merged turn, content first, then three
-``turn_stats``), so they are only read for what each prompt cost. Every user message starts a turn, except one that comes
+Where a turn ends: nowhere that is marked. Per-prompt statistics do not close a turn: a backend may send them at the very
+end of the replay, after all content, so they are only read for what each prompt cost. Every user message starts a turn, except one that comes
 straight after another user message with no answer between: Devin merges a prompt sent to a running turn into that turn
 and, when it was sent before the turn's first reply, lists it right after the turn's own prompt (a steer, shown as such).
 A prompt sent to a turn that had already answered something is listed after that answer, and comes back as a turn of its
-own (the turn it continued is cut at that point). The replay carries no times except the ``cognition.ai/timestamp`` of
-each update.
+own (the turn it continued is cut at that point). Optional timestamps and message ids are read from the backend profile.
 """
 
 from __future__ import annotations
@@ -31,9 +29,9 @@ from typing import Any
 from core.prompt.output import command_result
 from core.provider.acp import items
 from core.tool.description import plan_steps
-from core.session.turn import ToolStatus, Turn, TurnStatus
-from core.session.transcript import Transcript
-from core.session.token_count import Tokens
+from core.session.turn.record import ToolStatus, Turn, TurnStatus
+from core.session.view.transcript import Transcript
+from core.usage import Tokens
 
 
 def _text(value: Any) -> str:
@@ -46,7 +44,10 @@ def _content_text(update: Mapping[str, Any]) -> str:
 
 
 class Replay:
-    def __init__(self, transcript: Transcript) -> None:
+    def __init__(
+        self, transcript: Transcript, *, extensions: items.AcpExtensions = items.AcpExtensions()
+    ) -> None:
+        self.extensions = extensions
         self.transcript = transcript
         self.usage: dict[str, Tokens] = {}
         """What each prompt cost (``turn_stats``), by the id of the user message: the same ids the live session reports."""
@@ -70,7 +71,7 @@ class Replay:
     def feed(self, method: str, params: Any) -> None:
         if not isinstance(params, Mapping):
             return
-        if method == "_cognition.ai/turn_stats":
+        if self.extensions.decode_stats is not None and method == self.extensions.stats_method:
             self._flush_user()
             self._stats(params)
             return
@@ -82,14 +83,18 @@ class Replay:
             self._user_chunk(update)
             return
         self._flush_user()
-        stamp = items.parse_time(
-            update.get("_meta", {}).get(items.TIMESTAMP_META)
-            if isinstance(update.get("_meta"), Mapping)
-            else None
-        )
+        stamp = items.parse_time(items.wire_value(update, self.extensions.timestamp))
         if stamp is not None and self._turn is not None:
             self._last = stamp
-        if kind == "agent_message_chunk" and _content_text(update):
+        if kind in ("agent_message", "agent_thought"):
+            turn = self._ensure_turn()
+            self.transcript.snapshot_message(
+                turn,
+                update["messageId"],
+                "text" if kind == "agent_message" else "thinking",
+                items.message_text(update),
+            )
+        elif kind == "agent_message_chunk" and _content_text(update):
             self._words("text", update)
         elif kind == "agent_thought_chunk" and _content_text(update):
             self._words("thinking", update)
@@ -103,10 +108,8 @@ class Replay:
             title = _text(update.get("title")).strip()
             if title:
                 self.title = title
-        elif kind == "usage_update" and not (
-            isinstance(update.get("_meta"), Mapping) and items.SUBAGENT_META in update["_meta"]
-        ):
-            _, used, size = items.usage_call(update)
+        elif kind == "usage_update" and not items.wire_present(update, self.extensions.subagent):
+            _, used, size = items.usage_call(update, extensions=self.extensions)
             self.context_used = used or self.context_used
             self.context_window = size or self.context_window
 
@@ -120,8 +123,7 @@ class Replay:
     # ------------------------------------------------------------------ pieces
 
     def _user_chunk(self, update: Mapping[str, Any]) -> None:
-        meta = update.get("_meta") if isinstance(update.get("_meta"), Mapping) else {}
-        message_id = _text(meta.get(items.CLIENT_MESSAGE_META))
+        message_id = _text(items.wire_value(update, self.extensions.client_message))
         content = update.get("content")
         pending = self._pending
         if pending is not None and pending["id"] == message_id and message_id:
@@ -131,7 +133,7 @@ class Replay:
         self._pending = {
             "id": message_id,
             "parts": [content],
-            "time": items.parse_time(meta.get(items.TIMESTAMP_META)),
+            "time": items.parse_time(items.wire_value(update, self.extensions.timestamp)),
         }
 
     def _flush_user(self) -> None:
@@ -179,7 +181,7 @@ class Replay:
         if not call_id:
             return
         self._block = ""
-        name, data = items.tool_spec(update)
+        name, data = items.tool_spec(update, extensions=self.extensions)
         tool = self.transcript.ensure_tool(turn, call_id, name)
         self.transcript.set_tool_input(turn, tool, data, final=True)
         diffs = items.call_diffs(update.get("content"))
@@ -204,21 +206,13 @@ class Replay:
                 final=True,
                 accept_plan=items.call_status(update.get("status")) is not ToolStatus.ERROR,
             )
-        text = items.content_text(
-            [
-                c
-                for c in update.get("content") or ()
-                if not (isinstance(c, Mapping) and c.get("type") == "diff")
-            ]
-        )
-        if text:
+        text = items.output_text(update)
+        if text is not None:
             self._outputs[call_id] = text
         diffs = items.call_diffs(update.get("content"))
         if diffs:
             self.transcript.set_tool_diffs(turn, tool, diffs)
-        meta = update.get("_meta") if isinstance(update.get("_meta"), Mapping) else {}
-        exit_info = meta.get("terminal_exit")
-        code = exit_info.get("exit_code") if isinstance(exit_info, Mapping) else None
+        code = items.wire_value(update, self.extensions.terminal_exit_code)
         if isinstance(code, int) and not isinstance(code, bool):
             self._exits[call_id] = code
         status = items.call_status(update.get("status"))
@@ -229,8 +223,10 @@ class Replay:
             self.transcript.finish_tool(turn, tool, result, status=status, at=self._last)
 
     def _stats(self, params: Mapping[str, Any]) -> None:
-        message_id = _text(params.get("turnClientMessageId"))
-        tokens = items.stats_tokens(params)
+        message_id = _text(items.wire_value(params, self.extensions.stats_message))
+        decoder = self.extensions.decode_stats
+        usage = decoder(params) if decoder is not None else None
+        tokens = usage.tokens() if usage is not None else None
         if message_id and tokens is not None:
             self.usage[message_id] = tokens
 

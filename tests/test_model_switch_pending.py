@@ -15,7 +15,8 @@ from copy import deepcopy
 
 import pytest
 
-from desktop.ui.platform import AppError
+from core.harness.errors import WittyHarnessError
+from desktop.ui.service.errors import AppError
 from core.prompt.attachment import text_attachment
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
@@ -132,8 +133,13 @@ def test_failed_send_keeps_pending_target_draft_attachments_and_history_without_
             if outcome == "stop":
                 await until(lambda: len(fake.requests) == 2)
                 await core.call("session.stop", {"id": cid})
-            with pytest.raises(AppError):
+            with pytest.raises(AppError if outcome == "stop" else WittyHarnessError) as caught:
                 await task
+            if outcome != "stop":
+                assert caught.value.reason == (
+                    "harness.request.failed" if outcome == "failure" else "harness.summary.failed"
+                )
+                assert "Summary unavailable" not in str(caught.value.to_payload())
             conv = core.sessions[cid]
             assert conv.selection.target["model"] == LUNA
             assert core.views.metadata(conv)["settings"]["model"] == LUNA

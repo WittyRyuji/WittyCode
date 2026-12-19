@@ -17,8 +17,9 @@ import re
 
 import pytest
 
-from desktop.ui.platform import AppError
-from core.fusion.policy import Policy
+from desktop.ui.service.errors import AppError
+from core.harness.errors import WittyHarnessError
+from core.fusion.team.policy import Policy
 from core.memory.launch import MemoryLaunch
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
@@ -113,7 +114,7 @@ def test_source_summary_precedes_model_commit_and_target_gets_fresh_rules_and_re
 def test_switch_into_fusion_archives_an_unanswered_tail_only_after_saving_summary(
     tmp_path, monkeypatch, save_fails
 ):
-    from core.session.turn import NoticeBlock
+    from core.session.turn.record import NoticeBlock
 
     async def go():
         core, fake, _, _, engine = await ready_core(tmp_path)
@@ -153,7 +154,7 @@ def test_switch_into_fusion_archives_an_unanswered_tail_only_after_saving_summar
             )
             assert (await choose(core, cid, "fusion"))["ok"]
             if save_fails:
-                with pytest.raises(AppError, match="保存失败"):
+                with pytest.raises(WittyHarnessError, match="harness.checkpoint.write_failed"):
                     await core.call("session.send", {"id": cid, "text": "New request"})
                 assert main.saved.items == original and not main.saved.compaction
                 assert conv.selection.target["model"] == "fusion" and main.active_team is None
@@ -214,8 +215,13 @@ def test_summary_failure_or_stop_keeps_original_model_history_and_mode(tmp_path,
             if outcome == "cancel":
                 await until(lambda: len(fake.requests) == 2)
                 await core.call("session.stop", {"id": cid})
-            with pytest.raises(AppError):
+            with pytest.raises(AppError if outcome == "cancel" else WittyHarnessError) as caught:
                 await task
+            if outcome != "cancel":
+                assert caught.value.reason == (
+                    "harness.request.failed" if outcome == "failure" else "harness.summary.failed"
+                )
+                assert "summary unavailable" not in str(caught.value.to_payload())
             assert main.model == "gpt-6.1-sol" and main.active_team is None
             assert main.saved.items == before and not main.saved.compaction
             assert main.state.value == "ready" and not core.sessions[cid].switching
@@ -280,7 +286,7 @@ def test_native_source_summary_restores_permissions_and_does_not_run_prompt_hook
             if outcome == "cancel":
                 await until(
                     lambda: source.state is SessionState.RUNNING
-                    and getattr(source, "_switch_summary", False)
+                    and getattr(source, "summarizing_switch", False)
                 )
                 await asyncio.sleep(0.1)
                 await core.call("session.stop", {"id": cid})
@@ -299,7 +305,7 @@ def test_native_source_summary_restores_permissions_and_does_not_run_prompt_hook
             assert seen == ["Inspect inventory constraints"], (
                 "compaction is not a new user-intent or memory-capture hook"
             )
-            assert source.autonomy == autonomy and not getattr(source, "_switch_summary", False)
+            assert source.autonomy == autonomy and not getattr(source, "summarizing_switch", False)
             assert source.transcript.turns[: len(before)] == before
             assert not source.transcript.pending_prompts()
             assert not core.sessions[cid].switching
@@ -336,7 +342,7 @@ def test_reselecting_source_before_send_does_not_open_an_unused_native_segment(
             )
             source = core.sessions[cid].controller
             turns = list(source.transcript.turns)
-            assert source.engine == "chatgpt" and len(fake.requests) == 1
+            assert source.engine == "wittyharness" and len(fake.requests) == 1
             await choose(core, cid, SOL)
             assert core.sessions[cid].controller is source
             assert source.transcript.turns == turns and not core.sessions[cid].selection.target
@@ -380,7 +386,7 @@ def test_acp_handoff_never_retains_image_payloads_and_respects_summary_boundary(
             ]
             if summarised:
                 main.saved.compaction = {"upto": 1, "summary": "COMPACTED_IMAGE_CONTEXT", "at": 1}
-            main.team.enable(Policy("devin:swe-2-high", (LUNA,), LUNA, 0))
+            main.team.enable(Policy("devin:swe-2-high", (LUNA,), LUNA))
             assert main.send_prompt("Continue from the handoff")
             await finish_turn(main, timeout=30)
             assert main.saved.turns[-1].status == "done", main.saved.turns[-1].error
@@ -398,14 +404,14 @@ def test_acp_handoff_never_retains_image_payloads_and_respects_summary_boundary(
             if payload == "text" and not summarised:
                 references = re.findall(r"o-[a-f0-9]{64}", text)
                 assert len(references) > 1 and len(text) < 60_000
-                carried = "".join(main._outputs.read(reference) for reference in references)
+                carried = "".join(main.outputs.read(reference) for reference in references)
                 assert (
                     "ORIGINAL_IMAGE_CONTEXT" in carried and carried.count("A") >= 17 * 1024 * 1024
                 )
             else:
                 assert ("ORIGINAL_IMAGE_CONTEXT" in text) is not summarised
             assert all(
-                path.stat().st_size < 16 * 1024 * 1024 for path in main._outputs.root.glob("*.txt")
+                path.stat().st_size < 16 * 1024 * 1024 for path in main.outputs.root.glob("*.txt")
             )
         finally:
             await core.shutdown()

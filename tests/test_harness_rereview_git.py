@@ -35,6 +35,7 @@ from core.harness.permissions import (
 )
 from core.tool.shell import SHELL
 from core.tool.registry import ToolContext
+from desktop.ui.service.errors import session_message
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="runs Windows PowerShell")
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="no Git on PATH")
@@ -53,7 +54,7 @@ def project(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def ctx(project: Path) -> ToolContext:
-    return ToolContext(project=project)
+    return ToolContext(project=project, present=session_message)
 
 
 def configure(project: Path, text: str) -> None:

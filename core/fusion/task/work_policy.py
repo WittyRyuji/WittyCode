@@ -1,0 +1,224 @@
+# --------------------------------------------------------------------------
+# Info      :   Estimate and authorize V1.2 work orders from the current policy.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-04
+# Guide     :   The planner receives a streaming port; checking the policy never constructs a worker.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Planning, estimates and authorization behind the six work-order operations."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Mapping
+from itertools import zip_longest
+from typing import Any
+
+from core.fusion.budget import step as step_budget
+from core.fusion.team import SEAT_ROLES
+from core.provider.sources import GUARDED
+from core.fusion.task.job_store import DomainError
+from core.fusion.routing import affinity
+from core.fusion.routing.model_selection import rank_order_pool
+from core.fusion.team.reasoning import requested_effort
+from core.harness import compact
+from core.harness.planning import generation_prompt
+from core.provider.inference import Shape, build_request
+from core.prompt.input import user_message
+
+PLAN_FORMAT = generation_prompt(
+    'Answer with one JSON object and nothing else: {"tasks":[{"id":"a","goal":"one deliverable",'
+    '"paths":["src"],"acceptance":"how it is checked","deps":[],"risk":30}]}. Use short local ids; '
+    'risk is 0-100, how hard and risky the task is. The "paths" of a task are only the project files or folders it may create or change: any project file can be '
+    "read, so leave out what a task only reads, and a task that only reads or checks lists none. "
+    "Tasks can run in parallel only when their prerequisites are met and write paths do not overlap. "
+    "Give dependencies by local id. An optional identity is an expert catalog stable id (default Coder; "
+    "use Researcher for experiments). Do not choose models or budgets."
+)
+DEFAULT_STEPS = 24
+
+
+class RuntimeWorkPolicy:
+    """Answer the protocol's planning and resource questions from the Main session's Fusion policy."""
+
+    def __init__(
+        self,
+        policy,
+        stream,
+        *,
+        offers: Callable[[str, str], dict | None] | None = None,
+        eligible: Callable[[str, str], bool] = lambda *_: True,
+        enabled: Callable[[str], bool] = lambda _: False,
+        step_settings: Callable[[], tuple[step_budget.Side, step_budget.Side, int]] | None = None,
+        checkpoint: Callable[[Mapping[str, Any]], bool] | None = None,
+        record_request=None,
+    ) -> None:
+        """Read the current policy at each decision, including the final delivery fence."""
+
+        self._policy, self._stream = policy, stream
+        self._offers, self._eligible, self._enabled = offers, eligible, enabled
+        self._step_settings, self._checkpoint = step_settings, checkpoint
+        self._record_request = record_request
+
+    def place(
+        self, ordinal: int, identity: str, versions: Mapping[str, int] | None = None
+    ) -> tuple[str, str, str | None, str]:
+        """Rank eligible candidates before freezing the binding; never reroute a frozen task."""
+
+        policy = self._policy()
+        roster = [
+            (seat, model)
+            for pair in zip_longest(policy.workers, policy.lights)
+            for seat, model in zip(("L2", "L3"), pair)
+            if model is not None
+        ]
+        seat, model = roster[ordinal % len(roster)]
+        reason = "fixed configured order"
+        bindings = affinity.active(policy.workers, policy.affinities, versions)
+        rank = self._offers is not None and self._enabled("order_selection")
+        if rank or bindings:
+            original = seat
+            for candidate in (seat, "L3" if seat == "L2" else "L2"):
+                pool = policy.seat_pool(candidate)
+                pivot = pool.index(model) if candidate == original else 0
+                role = SEAT_ROLES[candidate]
+                rotated = (*pool[pivot:], *pool[:pivot])
+                if rank:
+                    offers = {
+                        member: offer
+                        for member in rotated
+                        if (offer := self._offers(member, role)) is not None
+                    }
+                    available = list(offers)
+                else:
+                    available = [member for member in rotated if self._eligible(member, role)]
+                if candidate == "L2":
+                    available = affinity.tier(available, identity, bindings)
+                if not available:
+                    continue
+                seat, model = candidate, available[0]
+                if rank:
+                    choice = rank_order_pool(
+                        policy.preference, candidate, [offers[m] for m in available]
+                    )[0]
+                    model = choice["model"]
+                    reason = f"preference {policy.preference}: {choice['rank_basis']}"
+                if seat != original:
+                    reason = f"{original} has no eligible candidate; {reason}"
+                break
+            else:
+                if bindings:
+                    code = "fusion.seat.no_eligible_affinity"
+                    raise DomainError(code, model_message=code)
+                raise DomainError("fusion.order.no_candidate")
+        return seat, model, requested_effort(policy.reasoning, model, SEAT_ROLES[seat]), reason
+
+    def planner(self) -> str:
+        """The first seat model this session can request directly: L1, else L2 (Devin and Factory run their own loop)."""
+
+        policy = self._policy()
+        model = next((m for m in (policy.main, *policy.workers) if not m.startswith(GUARDED)), "")
+        if not model:
+            raise DomainError("fusion.order.no_planner")
+        return model
+
+    async def draft(self, goal: str, constraints: Any) -> str:
+        """Ask the planning seat model for a structured proposal; plan_init validates and stores it."""
+
+        from core.provider.sources import native_model
+
+        page = self.planner()
+        policy = self._policy()
+        effort = requested_effort(
+            policy.reasoning, page, "main" if page == policy.main else "worker"
+        )
+        model = native_model(page)
+        body = "Goal:\n" + goal
+        if constraints not in (None, "", {}, []):
+            body += "\n\nConstraints:\n" + json.dumps(constraints, ensure_ascii=False)
+        request = build_request(
+            model=model,
+            instructions=PLAN_FORMAT,
+            items=[user_message(body)],
+            tools=[],
+            reasoning=effort,
+            shape=Shape(
+                encrypted_reasoning=False,
+                reasoning_summary=None,
+                parallel_tool_calls=False,
+                cache_developer_instructions=False,
+            ),
+        )
+        return await compact.ask(
+            self._stream,
+            model,
+            effort,
+            "",
+            [],
+            request=request,
+            on_request=self._record_request,
+            retry=False,
+        )
+
+    def estimate(
+        self, task: Mapping[str, Any], previous: Mapping[str, Any] | None, used: Mapping[str, int]
+    ) -> Mapping[str, int]:
+        """Estimate work from the configured step and time allowances."""
+
+        policy = self._policy()
+        steps, seconds = DEFAULT_STEPS, policy.max_seconds
+        if self._step_settings is not None:
+            low, high, cap = self._step_settings()
+            if previous is None and not self._enabled("order_adaptive"):
+                steps = min(steps, cap) if high.adaptive else min(steps, cap, high.value)
+                return {"seconds": seconds, "tokens": 0, "steps": steps}
+            acceptance = str(task.get("acceptance", ""))
+            work = task["goal"] if previous is None else "\n".join(previous["remaining"])
+            size = step_budget.task_size(
+                paths=len(set(task["paths"])), acceptance=acceptance, text=work + acceptance
+            )
+            band = step_budget.resolve_curve04(
+                low, high, size, cap, difficulty=int(task.get("risk", 0)) / 100
+            )
+            steps = band.steps
+            if previous is not None and high.adaptive:
+                steps = min(band.high, max(steps, 2 * previous["usage"].get("steps", 0)))
+            if policy.max_seconds_adaptive:
+                seconds = step_budget.adaptive_seconds(steps)
+        return {"seconds": seconds, "tokens": 0, "steps": steps}
+
+    def conditions(self, task: Mapping[str, Any]) -> str:
+        """A policy change invalidates estimates made under the previous one."""
+
+        limits = None
+        if self._step_settings is not None:
+            low, high, cap = self._step_settings()
+            limits = [low.adaptive, low.value, high.adaptive, high.value, cap]
+        return json.dumps(
+            [self._policy().to_json(), self._enabled("order_adaptive"), limits], sort_keys=True
+        )
+
+    def authorize(self, task: Mapping[str, Any], estimated: Mapping[str, int]) -> bool:
+        """Verify the current authorization for the frozen seat and its estimated run."""
+
+        policy = self._policy()
+        fixed = task.get("placement")
+        if not isinstance(fixed, Mapping):
+            return False  # An older task without a frozen placement cannot silently acquire one.
+        seat, model = fixed["seat"], fixed["model"]
+        role = SEAT_ROLES.get(seat, "")
+        if (
+            not policy.allows_order(model, role, seat)
+            or fixed["effort"] != requested_effort(policy.reasoning, model, role)
+            or not self._eligible(model, role)
+        ):
+            return False
+        if self._step_settings is not None and estimated.get("steps", 0) <= 0:
+            return False
+        return estimated.get("seconds", 0) > 0
+
+    def checkpoint_valid(self, result: Mapping[str, Any]) -> bool:
+        """An unverified reference is not permission to create another attempt."""
+
+        return self._checkpoint is not None and self._checkpoint(result)

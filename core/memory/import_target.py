@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
 
 from core.importer.base import ImportFailed, MemoryCandidate
 from core.importer.ports import ExistingNote, Receipt
@@ -17,11 +16,8 @@ from core.memory.store import MemoryRejected, MemoryStore, agent
 
 
 class ImportedNotes:
-    def __init__(
-        self, store: MemoryStore, *, rejection_text: Callable[[MemoryRejected], str] = str
-    ):
+    def __init__(self, store: MemoryStore) -> None:
         self.store = store
-        self._rejection_text = rejection_text
         self._revisions: dict[str, int] = {}
         self._lock = threading.Lock()
 
@@ -43,7 +39,9 @@ class ImportedNotes:
                 by=agent(candidate.app),
             )
         except MemoryRejected as error:
-            raise ImportFailed(self._rejection_text(error)) from error
+            raise ImportFailed(
+                error.reason, params=error.params, sent=error.sent, detail=error.detail
+            ) from error
         with self._lock:
             self._revisions[entry.id] = entry.rev
         return Receipt(entry.id, entry.title)

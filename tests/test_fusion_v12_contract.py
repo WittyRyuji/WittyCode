@@ -11,7 +11,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
+import json
+import os
+import shlex
 import re
 import sqlite3
 import subprocess
@@ -21,11 +25,31 @@ from typing import Any
 
 import pytest
 
-from core.fusion.job_store import Binding, DomainError, JobStore, Observation, Ticket
-from core.fusion.plan_init import plan_view
-from core.fusion.protocol import FusionProtocol
-from core.fusion.task_get_result import record_result
-from core.fusion.task_push import Delivery, capture
+from core.fusion.task.types import Binding, Observation
+from core.fusion.task.job_store import DomainError, JobStore, Ticket, task_of
+from core.fusion.plan.plan_init import plan_view
+from core.fusion.task.protocol import FusionProtocol
+from core.fusion.task.task_get_result import record_result
+from core.fusion.task.task_push import Delivery, capture, commit_start
+from core.tool.shell import run_shell
+from tests.test_fusion_detail_flow import proposal
+
+
+def test_order_repairs_stay_on_the_model_channel_and_preserve_the_v12_status():
+    from core.fusion.errors import WittyFusionError
+    from desktop.localization.messages import message
+
+    repair = "User limit tokens: remaining private task text"
+    error = DomainError("fusion.order.user_limit", model_message=repair, receipt_code=409)
+    assert isinstance(error, WittyFusionError)
+    assert error.receipt() == [409, repair]
+    assert str(error) == "fusion.order.user_limit"
+    assert error.to_payload(message) == {
+        "ErrorCode": 429,
+        "ErrorMsg": message("error.fusion.order.user_limit"),
+        "ErrorDetail": "",
+    }
+    assert repair not in str(error.to_payload())
 
 
 class _Driver:
@@ -116,11 +140,11 @@ def _queue(api: FusionProtocol, task: str) -> Ticket:
 def test_order_seat_survives_amendment_takeover_and_revocation(tmp_path) -> None:
     from dataclasses import replace
 
-    from core.fusion.policy import Policy
-    from core.fusion.work_policy import RuntimeWorkPolicy
+    from core.fusion.team.policy import Policy
+    from core.fusion.task.work_policy import RuntimeWorkPolicy
 
     async def scenario():
-        policy = Policy("devin:lead", ("api:first", "api:second"), "chatgpt:light", 0)
+        policy = Policy("devin:lead", ("api:first", "api:second"), "chatgpt:light")
         fixed = RuntimeWorkPolicy(lambda: policy, None)
         driver = _Driver()
         driver.place, driver.authorize = fixed.place, fixed.authorize
@@ -157,7 +181,7 @@ def test_order_seat_survives_amendment_takeover_and_revocation(tmp_path) -> None
 
 def test_v12_public_signatures_independent_join_and_notification_levels(tmp_path) -> None:
     required = {
-        "plan_init": ["goal", "constraints", "plan_id"],
+        "plan_init": ["goal", "constraints", "plan_id", "preview"],
         "task_join": ["task_id"],
         "task_budget": ["task_id", "is_newrun", "last_run_result"],
         "task_push": ["task_id"],
@@ -200,7 +224,15 @@ def test_v12_public_signatures_independent_join_and_notification_levels(tmp_path
         assert await api.task_push(b) == 0 and await api.task_push(a) == 0
         assert driver.starts == [first, second]
         assert record_result(api, first, _formal("failed")) == 0
-        assert api.task_get_result(a, 0) == [0, {"task_id": a, "run_turn": 0, **_formal("failed")}]
+        assert api.task_get_result(a, 0) == [
+            0,
+            {
+                "task_id": a,
+                "run_turn": 0,
+                **_formal("failed"),
+                "usage": {"tokens": 7, "tokens_known": 0, "approval_seconds": 0},
+            },
+        ]
         assert _get_plan(api, plan)["state"] == "active", "execution is not acceptance"
         assert [p["event"] for p in notices].count("plan_active") == 1
         for event in notices:
@@ -216,8 +248,38 @@ def test_v12_public_signatures_independent_join_and_notification_levels(tmp_path
     asyncio.run(scenario())
 
 
+def test_broken_notice_listener_cannot_revoke_a_committed_turn(tmp_path) -> None:
+    received = []
+
+    def broken_listener(event):
+        received.append(event["event"])
+        raise RuntimeError("listener disconnected")
+
+    async def scenario():
+        path = tmp_path / "ledger.sqlite"
+        driver = _Driver()
+        api = _api(path, driver, notify=broken_listener)
+        _, task, _ = await _plan(api)
+        ticket = _queue(api, task)
+        assert await api.task_push(task) == 0
+        assert record_result(api, ticket, _formal("completed")) == 0
+        reopened = _api(path, driver)
+        code, result = reopened.task_get_result(task, 0)
+        assert code == 0 and result["outcome"] == "completed"
+        assert driver.starts == [ticket]
+        assert received == [
+            "plan_ready",
+            "task_queued",
+            "plan_active",
+            "turn_started",
+            "turn_ended",
+        ]
+
+    asyncio.run(scenario())
+
+
 def test_report_text_cannot_finish_a_running_ticket_or_replace_its_formal_result(tmp_path) -> None:
-    from core.fusion.job_store import DomainError
+    from core.fusion.task.job_store import DomainError
 
     async def scenario():
         notices, driver = [], _Driver()
@@ -235,7 +297,15 @@ def test_report_text_cannot_finish_a_running_ticket_or_replace_its_formal_result
         assert record_result(api, ticket, facts) == record_result(api, ticket, facts) == 0
         with pytest.raises(DomainError):
             record_result(api, ticket, _formal("failed"))
-        assert api.task_get_result(task, 0) == [0, {"task_id": task, "run_turn": 0, **facts}]
+        assert api.task_get_result(task, 0) == [
+            0,
+            {
+                "task_id": task,
+                "run_turn": 0,
+                **facts,
+                "usage": {"tokens": 7, "tokens_known": 0, "approval_seconds": 0},
+            },
+        ]
         _error(api.task_get_result(other, 0), 404)
         assert len([n for n in notices if n["event"] == "turn_ended"]) == 1
         assert driver.starts == [ticket]
@@ -540,7 +610,7 @@ def test_a_refusal_raised_mid_read_leaves_the_ledger_writable(tmp_path) -> None:
     def refuse_while_reading(db: sqlite3.Connection) -> None:
         rows = db.execute("SELECT id FROM plans")  # A named read, as a lease check holds it.
         for _row in rows:
-            raise DomainError(409, "refused while reading")
+            raise DomainError("fusion.order.writable", model_message="refused while reading")
 
     with pytest.raises(DomainError) as refused:
         with store.transaction(write=True) as db:
@@ -557,3 +627,86 @@ def test_a_refusal_raised_mid_read_leaves_the_ledger_writable(tmp_path) -> None:
         other.execute("COMMIT")
     finally:
         other.close()
+
+
+async def write_with_shell(root, path, expression):
+    args = [
+        sys.executable,
+        "-c",
+        f"from pathlib import Path; Path('{path}').write_bytes({expression})",
+    ]
+    command = "& " + subprocess.list2cmdline(args) if os.name == "nt" else shlex.join(args)
+    output, code, timed_out, aborted = await run_shell(command, root, 30)
+    assert (code, timed_out, aborted) == (0, False, False), output
+
+
+@pytest.mark.parametrize("state", ["new", "changed", "unchanged"])
+def test_baseline_and_content_changes_determine_shell_delivery(tmp_path, state):
+    async def run():
+        api = _api(tmp_path / "orders.db", _Driver())
+        api.project, api.plan_quality = tmp_path, lambda: 50
+        (tmp_path / "design.txt").write_text("inventory = 4", encoding="utf-8")
+        path = tmp_path / "report.txt"
+        if state != "new":
+            path.write_bytes(b"before")
+        code, plan = await api.plan_init("Report", proposal(5))
+        assert code == 0 and plan["complexity"]["complex"]
+        task = plan["tasks"][0]["task_id"]
+        ticket = _queue(api, task)
+        assert await api.task_push(task) == 0
+        with api.store.transaction() as db:
+            row = db.execute("SELECT * FROM delivery_baseline WHERE task=?", (task,)).fetchone()
+            assert (row["generation"], row["path"], row["sha256"]) == (
+                ticket.generation,
+                "report.txt",
+                None if state == "new" else hashlib.sha256(b"before").hexdigest(),
+            )
+        expression = "b'before'" if state == "unchanged" else "b'x' * (9 * 1024 * 1024)"
+        await write_with_shell(tmp_path, "report.txt", expression)
+        record_result(
+            api, ticket, {**_formal("completed"), "completed": ["shell generated report"]}
+        )
+        with api.store.transaction() as db:
+            receipt = db.execute(
+                "SELECT artifacts FROM contract_receipts WHERE task=?", (task,)
+            ).fetchone()
+        artifacts = json.loads(receipt[0])
+        expected = (
+            {}
+            if state == "unchanged"
+            else {"report.txt": hashlib.sha256(path.read_bytes()).hexdigest()}
+        )
+        assert artifacts == expected
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("tool", ["create_file", "edit_file"])
+def test_old_dispatch_without_baseline_uses_its_editor_receipt(tmp_path, tool):
+    async def run():
+        api = _api(tmp_path / "orders.db", _Driver())
+        api.project, api.plan_quality = tmp_path, lambda: 50
+        (tmp_path / "design.txt").write_text("inventory = 4", encoding="utf-8")
+        code, plan = await api.plan_init("Report", proposal(5))
+        assert code == 0
+        task = plan["tasks"][0]["task_id"]
+        ticket = _queue(api, task)
+        # A pre-F15 dispatch claimed its binding without recording output baselines.
+        with api.store.transaction(write=True) as db:
+            db.execute(
+                "UPDATE dispatch SET phase='claimed' WHERE task=? AND generation=?",
+                (task, ticket.generation),
+            )
+            commit_start(
+                db, task_of(db, api.owner, task), ticket, Binding("legacy", "legacy-session")
+            )
+            assert db.execute("SELECT COUNT(*) FROM delivery_baseline").fetchone()[0] == 0
+        (tmp_path / "report.txt").write_bytes(b"4")
+        record_result(api, ticket, {**_formal("completed"), "completed": [tool + " report.txt"]})
+        with api.store.transaction() as db:
+            receipt = db.execute(
+                "SELECT artifacts FROM contract_receipts WHERE task=?", (task,)
+            ).fetchone()
+        assert json.loads(receipt[0]) == {"report.txt": hashlib.sha256(b"4").hexdigest()}
+
+    asyncio.run(run())

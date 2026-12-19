@@ -17,10 +17,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mutate_harness_g678 as base  # noqa: E402
 
-CORE = Path("desktop") / "core"
-API = Path("core/provider/api")
-AWS, BED, BACKEND = API / "aws.py", CORE / "llm/bedrock.py", CORE / "llm/backend.py"
-PROV, ERR, LOOP, CTL, HTTP = API / "store.py", CORE / "chatgpt" / "errors.py", CORE / "harness" / "loop.py", CORE / "chatgpt" / "controller.py", CORE / "chatgpt" / "http.py"
+CORE = Path("core")
+API, COMMON = CORE / "provider/api", CORE / "provider/common"
+AWS, BED, BACKEND = COMMON / "aws_sigv4.py", COMMON / "bedrock_converse.py", API / "transport.py"
+PROV, ERR, API_ERR = API / "account.py", CORE / "provider/errors.py", API / "errors.py"
+LOOP, CTL, HTTP = CORE / "harness/runtime.py", CORE / "session/view/observe.py", COMMON / "http.py"
 
 NEW = ["tests/test_llm_aws.py", "tests/test_llm_bedrock.py", "tests/test_llm_bedrock_backend.py", "tests/test_harness_loop.py"]
 OLDER = ["tests/test_llm_backend.py", "tests/test_chatgpt_errors.py", "tests/test_chatgpt_controller.py", "tests/test_providers.py"]
@@ -90,9 +91,9 @@ M = [
     ("frames: no checksum is checked", BED, 'if zlib.crc32(data[:8]) != prelude_crc or zlib.crc32(data[:-4]) != struct.unpack_from(">I", data, len(data) - 4)[0]:', "if False:"),
     ("frames: a byte-array header is not known", BED, "    if kind in (6, 7):", "    if kind == 7:"),
     ("frames: any length is a frame", BED, "            if total < 16 or total > MAX_FRAME:", "            if False:"),
-    ("frames: a stream cut in a frame is not an error", BED, '    if buffer:\n        raise ChatGPTError("The stream ended before the response was complete.", code="stream")\n', ""),
+    ("frames: a stream cut in a frame is not an error", Path("core/provider/common/bedrock_converse.py"), '    if buffer:\n        raise WittyHarnessError(\n            "harness.stream.interrupted", sent="yes", provider_code="stream", transient=False\n        )\n', ''),
     ("exception: no status", BED, "status=_EXCEPTION_STATUS.get(name)", "status=None"),
-    ("read: an exception frame is an event", BED, '        if frame.kind != "event":\n            raise failure_of(frame)\n        payload = load_json(frame.payload.decode("utf-8", "replace"))\n        if payload is None:', '        payload = load_json(frame.payload.decode("utf-8", "replace"))\n        if payload is None:'),
+    ("read: an exception frame is an event", BED, '        if frame.kind != "event":\n            raise failure(frame)\n        payload = load_json(frame.payload.decode("utf-8", "replace"))\n        if payload is None:', '        payload = load_json(frame.payload.decode("utf-8", "replace"))\n        if payload is None:'),
     ("read: a call's arguments are lost", BED, '                if found is not None:\n                    found.text += str(delta["toolUse"].get("input") or "")', "                if found is not None:\n                    pass"),
     ("read: the words are not kept", BED, 'block_at(index, "text").text += delta["text"]', 'block_at(index, "text")'),
     ("read: the signature is not kept", BED, '                if isinstance(piece.get("signature"), str):\n                    found.signature += piece["signature"]\n', ""),
@@ -108,41 +109,41 @@ M = [
     ("backend: the tags are not sent as a header", BACKEND, "            if plan.metadata:\n                headers[", "            if False:\n                headers["),
     ("backend: the user's headers are dropped", BACKEND, 'headers: dict[str, str] = {"Content-Type": "application/json", **user_headers}', 'headers: dict[str, str] = {"Content-Type": "application/json"}'),
     ("backend: the other service name is used for Mantle", BACKEND, 'service = "bedrock-mantle" if mantle and "bedrock-mantle" in urlsplit(url).netloc else "bedrock"', 'service = "bedrock"'),
-    ("failure: an expired login is not said", BACKEND, '    elif code in _EXPIRED or "security token" in text and "expired" in text:', "    elif False:"),
-    ("failure: a refused API key is a missing permission", BACKEND, '    elif "api key" in text:', "    elif False:"),
-    ("failure: a refusal is not said", BACKEND, '    elif code == "AccessDeniedException" or status == 403:', "    elif False:"),
-    ("failure: the profile cure is not said", BACKEND, '    elif "on-demand throughput" in text:', "    elif False:"),
-    ("failure: a missing model is not said", BACKEND, '    elif status == 404 or code == "ResourceNotFoundException":', "    elif False:"),
-    ("failure: a throttle is not said", BACKEND, '    elif status == 429 or code in ("ThrottlingException", "throttlingException", "ServiceQuotaExceededException"):', "    elif False:"),
+    ("failure: an expired login is not said", API_ERR, '    if code in _EXPIRED or "security token" in text and "expired" in text:', "    if False:"),
+    ("failure: a refused API key is a missing permission", API_ERR, '    if "api key" in text:', "    if False:"),
+    ("failure: a refusal is not said", API_ERR, '    if code == "AccessDeniedException" or status == 403:', "    if False:"),
+    ("failure: the profile cure is not said", API_ERR, '    if "on-demand throughput" in text:', "    if False:"),
+    ("failure: a missing model is not said", API_ERR, '    if status == 404 or code == "ResourceNotFoundException":', "    if False:"),
+    ("failure: a throttle is not said", API_ERR, '    if code in ("ThrottlingException", "throttlingException", "ServiceQuotaExceededException"):', "    if False:"),
     # ---- the entries and the plan
     ("providers: thinking is turned on by any kind", PROV, 'if entry.get("enableThinking") is True and entry["provider"] in ("anthropic", BEDROCK)', 'if entry.get("enableThinking") is True'),
     ("providers: thinking has no budget of its own", PROV, '(_positive_int(entry.get("thinkingMaxTokens")) or DEFAULT_THINKING)', "DEFAULT_THINKING"),
-    ("providers: any method name is a method", API / "entries.py", 'method=method if method in BEDROCK_METHODS else "",', 'method=method or "",'),
+    ("providers: any method name is a method", API / "models.py", 'method=method if method in BEDROCK_METHODS else "",', 'method=method or "",'),
     ("plan: every wire sends the tags", PROV, 'sends_tags = spec.kind in (BEDROCK, "anthropic")', "sends_tags = True"),
     ("plan: the tags are not checked", PROV, "        _check_metadata(metadata)\n", ""),
     ("plan: the region keeps its ${VAR}", PROV, "region=expand(raw.region),", "region=raw.region,"),
     ("plan: the endpoint keeps its ${VAR}", PROV, "base_url=expand(raw.base_url),", "base_url=raw.base_url,"),
-    ("plan: any number of tags", API / "entries.py", "    if len(pairs) > MAX_METADATA:\n", "    if False:\n"),
+    ("plan: any number of tags", API / "models.py", "    if len(pairs) > MAX_METADATA:\n", "    if False:\n"),
     # ---- failures that may pass, and the retry
-    ("errors: a quota is a hiccup", ERR, 'if code in PERMANENT_CODES or code.startswith(("subscription_sharing_", "chatpass_")):', "if False:"),
+    ("errors: a quota is a hiccup", HTTP, 'if code in _PERMANENT_CODES:', "if False:"),
     ("errors: what the source says is ignored", ERR, "    if error.transient is not None:\n        return error.transient\n", ""),
-    ("errors: a code alone is not a reason", ERR, "return error.status in TRANSIENT_STATUSES or code in TRANSIENT_CODES", "return error.status in TRANSIENT_STATUSES"),
-    ("errors: Retry-After in milliseconds is seconds", ERR, 'seconds = float(wait) / 1000 if wait else', "seconds = float(wait) if wait else"),
-    ("errors: AWS's capital Message is not read", ERR, ' or _text(parsed.get("Message"))', ""),
-    ("errors: AWS's error type is not the code", ERR, '    if code is None and headers.get("x-amzn-errortype"):', "    if False:"),
-    ("errors: a reworded failure forgets what may pass", ERR, "transient=self.transient, retry_after=self.retry_after)", ")"),
-    ("http: a broken connection is not a hiccup", HTTP, 'code="network", transient=True)', 'code="network")'),
-    ("loop: a begun answer is asked again", LOOP, "                if self._events:\n                    raise  # (part of the answer was shown and acted on: asking again would not be the same request)\n", ""),
-    ("loop: it asks again for ever", LOOP, "elif repeats < len(self._retry_delays) and is_transient(error):", "elif is_transient(error):"),
-    ("loop: it asks again whatever went wrong", LOOP, "elif repeats < len(self._retry_delays) and is_transient(error):", "elif repeats < len(self._retry_delays):"),
+    ("errors: a code alone is not a reason", HTTP, "elif code in _TRANSIENT_CODES:", "elif False:"),
+    ("errors: Retry-After in milliseconds is seconds", HTTP, 'float(wait) / 1000', "float(wait)"),
+    ("errors: AWS's capital Message is not read", HTTP, ' or _text(parsed.get("Message"))', ""),
+    ("errors: AWS's error type is not the code", HTTP, '    if code is None and headers.get(\n        "x-amzn-errortype"\n    ):', "    if False:"),
+    ("errors: a reworded failure forgets what may pass", API_ERR, "        transient=error.transient,\n        retry_after=error.retry_after,\n", ""),
+    ("http: a broken connection is not a hiccup", HTTP, 'transient=sent == "no",', 'transient=False,'),
+    ("loop: a begun answer is asked again", LOOP, "                if self._events:\n                    raise  # output was preserved; never blindly resend the original request\n", ""),
+    ("loop: it asks again for ever", LOOP, "if repeats >= limit or not is_transient(error):", "if not is_transient(error):"),
+    ("loop: it asks again whatever went wrong", LOOP, "if repeats >= limit or not is_transient(error):", "if repeats >= limit:"),
     ("loop: the server's wait is obeyed to any length", LOOP, "return min(max(float(asked), base), RETRY_LONGEST)", "return max(float(asked), base)"),
     ("loop: the server's wait may be shorter than ours", LOOP, "return min(max(float(asked), base), RETRY_LONGEST)", "return min(float(asked), RETRY_LONGEST)"),
     ("loop: the pause has no jitter", LOOP, "return base * (1 + 0.25 * self._jitter())", "return base"),
-    ("loop: the user is not told", LOOP, '                    self.observer.notice(f"{self._why(error)}，{delay:.0f} 秒后自动重试（第 {repeats}/{len(self._retry_delays)} 次）。")\n', ""),
+    ("loop: the user is not told", LOOP, '                    self.observer.notice(\n                        f"{self._why(error)}，{delay:.0f} 秒后自动重试（第 {repeats}/{limit} 次）。"\n                    )\n', ""),
     ("loop: there is no pause", LOOP, "                    await self._pause(delay)\n", "                    pass\n"),
     ("loop: the history may be shortened over and over", LOOP, "                    if shortened or not await self._prepare(history, overflow=True):", "                    if not await self._prepare(history, overflow=True):"),
     ("loop: a throttle is not called one", LOOP, 'if status == 429 or "rate" in code.lower() or "throttl" in code.lower():', "if False:"),
-    ("controller: the notice never reaches the page", CTL, "        if self.current:\n            self.ctl.transcript.add_notice(text)\n", "        if False:\n            self.ctl.transcript.add_notice(text)\n"),
+    ("controller: the notice never reaches the page", CTL, "            self.ctl.transcript.add_notice(text)\n", ""),
 ]
 
 if __name__ == "__main__":

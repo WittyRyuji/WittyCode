@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.ui.platform import AppError
+from desktop.ui.service.errors import AppError
 from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.fake_responses import fail
@@ -130,7 +130,7 @@ async def _native_disconnect(root: Path) -> list[object]:
         (
             _rejected_send,
             [
-                ["demo.png", "image", "• empty.bin：文件是空的。"],
+                ["demo.png", "image", "• empty.bin：[400] 文件是空的。"],
                 {"ok": True, "prepared": True},
                 ["try this", ["demo.png"], 1],
                 ["AppError", "这个会话已经关闭。", 1],

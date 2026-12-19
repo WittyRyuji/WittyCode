@@ -6,7 +6,7 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""The autoclean reclaim pass on the real write path (``core.session.storage_reclaim``).
+"""The autoclean reclaim pass on the real write path (``core.session.storage.reclaim``).
 
 Synthetic roots only — nothing outside ``tmp_path`` is touched. The pass runs inside the
 meter's serialized transaction when the gate refuses and the policy is ``autoclean``: the
@@ -32,11 +32,11 @@ from pathlib import Path
 
 import pytest
 
-from core.session import archive_io as io
-from core.session.archive_manifest import GapError, read_manifest
-from core.session.archive import SessionArchive
-from core.session.storage_meter import ArchiveMeter, QuotaExceeded
-from core.session.storage_policy import StoragePolicy, check_write
+from core.session.archive import io
+from core.session.archive.manifest import GapError, read_manifest
+from core.session.archive.store import SessionArchive
+from core.session.storage.meter import ArchiveMeter, QuotaExceeded
+from core.session.storage.policy import StoragePolicy, check_write
 
 
 @pytest.fixture
@@ -140,6 +140,35 @@ def test_full_write_deletes_only_the_oldest_eligible_generation(root: Path):
     )
     assert f"{archive.sid}/gpt/{inst.iid}/dumps/g000001.jsonl.gz" not in ledger_files(root)
     assert meter.usage()["dump"] == g2.stat().st_size + g3.stat().st_size
+
+
+def test_reclaim_skips_busy_dump_and_reports_only_the_removed_path(root: Path, monkeypatch):
+    gate = Gate()
+    meter = meter_for(root, gate)
+    archive = SessionArchive.create(root, meter=meter)
+    inst = archive.enter("gpt", "conn-a", "native-1")
+    for gen in range(1, 5):
+        commit_generation(archive, inst, str(gen), gen)
+    busy, removed, later, latest = (
+        generation_file(root, archive, inst, gen) for gen in range(1, 5)
+    )
+    unlink = Path.unlink
+
+    def skip_busy(path, *args, **kwargs):
+        if path == busy:
+            raise PermissionError("busy")
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", skip_busy)
+    before = dump_used(root)
+    freed = removed.stat().st_size
+    gate.policy = dump_budget_policy(before)
+    with meter.txn() as tx:
+        verdict = tx.check("dump", 10)
+        assert verdict["allowed"] and verdict["reclaimed"] == [removed.relative_to(root).as_posix()]
+        assert tx.usage()["dump"] == before - freed
+    assert not removed.exists() and all(path.exists() for path in (busy, later, latest))
+    assert dump_used(root) == before - freed
 
 
 def test_deletion_continues_oldest_first_until_the_write_fits(root: Path):

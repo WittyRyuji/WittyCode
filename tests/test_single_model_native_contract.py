@@ -13,12 +13,13 @@ import json
 import pytest
 
 from core.harness.runtime import AgentLoop
-from core.session.identity import row_id
+from core.session.binding.identity import row_id
 from core.session.state import SessionState
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 from desktop.setting.catalog import ENGINE_PREFIXES, OWN_ENGINE
-from desktop.ui.cache import Cache
+from desktop.ui.page.cache import Cache
 from tests.app_support import ready_core
+from tests.antigravity_support import make_engine as antigravity_engine, received
 from tests.devin_support import make_engine, run
 from tests.fakes import until
 from tests.test_factory import engine_for, peer_requests
@@ -54,9 +55,22 @@ def test_native_ordinary_turns_reopen_approve_and_cancel(tmp_path, monkeypatch, 
 
             def wire():
                 return [
-                    p["params"]["text"]
+                    json.dumps(p["params"]["prompt"])
                     for p in peer_requests(tmp_path / "peer")
-                    if p["method"] == "droid.add_user_message"
+                    if p["method"] == "session/prompt" and p["params"]["sessionId"] == native
+                ]
+        elif backend == "antigravity":
+            peer = antigravity_engine(tmp_path)
+            engines = {"antigravity_engine": peer.engine}
+            model = "antigravity:test-gemini"
+            tool, allow, hold = "[approve]", "allow", "[hold]"
+
+            def wire():
+                return [
+                    json.dumps(row["params"]["prompt"])
+                    for row in received(peer)
+                    if row.get("method") == "session/prompt"
+                    and row["params"]["sessionId"] == native
                 ]
         else:
             pytest.fail(f"Missing single-model peer for the registered native engine {backend}")
@@ -72,6 +86,9 @@ def test_native_ordinary_turns_reopen_approve_and_cancel(tmp_path, monkeypatch, 
         )
 
         def uses(tab):
+            if backend in ("factory", "antigravity"):
+                assert core.views.metadata(tab)["usageModels"] == {}
+                return tab.controller.context.used or 0
             return sum(core.views.metadata(tab)["usageModels"].values())
 
         async def send(cid, text):

@@ -10,9 +10,9 @@
 
 from __future__ import annotations
 
-from core.provider.openai.models import (
+from core.provider.model import ModelInfo
+from core.provider.chatgpt.models import (
     FALLBACK_MODELS,
-    ChatGPTModel,
     model_from_entry,
     models_from_entries,
     models_from_result,
@@ -25,7 +25,7 @@ def entry(slug: str = "gpt-x", **more):
 
 def test_the_documented_fields_make_a_model_and_the_rest_is_optional():
     model = model_from_entry(entry())
-    assert model == ChatGPTModel("gpt-x", "GPT X", (), "", None, "", True)
+    assert model == ModelInfo("gpt-x", "GPT X", (), "", None, "", True)
 
 
 def test_a_model_without_a_display_name_is_called_by_its_id():

@@ -336,19 +336,19 @@ def real_engine(
 ) -> Any:
     """The engine of a real run: the ChatGPT sign-in kept in ``account`` (the ``chatgpt`` folder beside a settings file),
     or, for an ``api:`` model, the providers of the ``models.json`` given. The conversations are saved in ``sessions``."""
-    from core.session.model_engine import ModelSessionEngine
-    from core.session.store import SessionStore
-    from core.provider.api.backend import ApiBackend
+    from core.session.harness_engine import ModelSessionEngine
+    from core.session.record.store import SessionStore
+    from core.provider.api.transport import ApiTransport
     from core.provider.api import is_api_model
-    from core.provider.api.store import ProviderStore
+    from core.provider.api.account import ApiAccount
 
     # (the providers' names are kept beside the models file, as the application keeps them: never read from the user's folder)
     store = (
-        ProviderStore(models_file=models, sidecar=models.with_name("providers.json"))
+        ApiAccount(models_file=models, sidecar=models.with_name("providers.json"))
         if is_api_model(model) and models is not None
         else None
     )
-    api = ApiBackend(store) if store is not None else None
+    api = ApiTransport(store) if store is not None else None
     engine = ModelSessionEngine(settings, account, api=api)
     engine.sessions = SessionStore(sessions)
     return engine
@@ -356,7 +356,7 @@ def real_engine(
 
 async def preflight(engine: Any, model: str, reasoning: str = "") -> str:
     """Why a run with this model cannot start (``""``: it can), found without asking a model anything."""
-    from core.provider.openai.errors import ChatGPTError
+    from core.provider.chatgpt.errors import GPTPlanError
     from core.provider.api import is_api_model
 
     if is_api_model(model):
@@ -368,7 +368,7 @@ async def preflight(engine: Any, model: str, reasoning: str = "") -> str:
         return _effort_problem(engine, model, reasoning)
     try:
         await engine.subscription.require_ready()
-    except ChatGPTError as error:
+    except GPTPlanError as error:
         return f"no usable ChatGPT sign-in in {engine.root} ({error})"
     known = [item.id for item in await engine.list_models()]
     if model not in known:

@@ -19,14 +19,14 @@ from typing import Any
 
 import pytest
 
-from core.session import archive_manifest
-from core.session import archive_index
-from core.session import archive_io
-from desktop.ui.platform import AppError
+from core.session.archive import manifest as archive_manifest
+from core.session.archive import index as archive_index
+from core.session.archive import io as archive_io
+from desktop.ui.service.errors import AppError
 from desktop.setting import preferences
 from desktop.setting.profile import load_settings
-from core.session.archive import SessionArchive
-from core.session.archive_binding import ARCHIVE_ORIGIN
+from core.session.archive.store import SessionArchive
+from core.session.archive.binding import ARCHIVE_ORIGIN
 from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.devin_support import make_engine as make_devin
@@ -126,7 +126,7 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
         await core.handoff.change(conv, "devin:swe-2-high")
         devin = conv.controller
         assert devin is not gpt_first and devin.engine == "devin"
-        assert devin._archive_sid == sid and devin._archive.sid == sid, (
+        assert devin.archive_sid == sid and devin.archive.sid == sid, (
             "the same sid follows into the Devin segment"
         )
         manifest = manifest_of(tmp_path, sid)
@@ -137,12 +137,12 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
         ), "the Devin segment binds the native id its endpoint actually returned"
 
         # A reopened native controller has only the native id, not its in-memory archive binding.
-        devin._archive = None
-        devin._archive_sid = None
+        devin.archive = None
+        devin.archive_sid = None
         (archive_root(tmp_path) / archive_io.INDEX_NAME).unlink()
         await core.handoff.change(conv, "chatgpt:gpt-6-luna")
         gpt_second = conv.controller
-        assert gpt_second is not gpt_first and gpt_second.engine == "chatgpt"
+        assert gpt_second is not gpt_first and gpt_second.engine == "wittyharness"
         assert gpt_second.saved.origin[ARCHIVE_ORIGIN] == sid, (
             "the restored binding lands in the checkpointed origin"
         )
@@ -151,7 +151,7 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
             and gpt_second.archive_mirror.binding.archive.sid == sid
         )
         assert not gpt_second.archive_mirror.pending
-        assert gpt_second._outputs.root == archive_root(tmp_path) / sid / "output", (
+        assert gpt_second.outputs.root == archive_root(tmp_path) / sid / "output", (
             "one output store per logical session"
         )
 
@@ -198,7 +198,7 @@ def test_closing_during_native_archive_lookup_cannot_open_a_replacement(
             cid = await new_session(core, events, tmp_path / "proj")
             conv = core.sessions[cid]
             await core.handoff.change(conv, "devin:swe-2-high")
-            assert conv.controller.engine == "devin" and not conv.controller._archive_sid
+            assert conv.controller.engine == "devin" and not conv.controller.archive_sid
             existing = {id(ctl) for ctl in engine.controllers}
             switch = asyncio.create_task(core.handoff.change(conv, "chatgpt:gpt-6-luna"))
             try:
@@ -254,8 +254,11 @@ def test_binding_and_row_preferences_commit_together(tmp_path, monkeypatch, fail
                 monkeypatch.setattr(SessionArchive, "enter", refuse_entry)
             switch = core.handoff.change(conv, "devin:swe-2-high")
             if failure:
-                with pytest.raises(AppError, match="refused"):
+                with pytest.raises(AppError, match="没有切换成功") as caught:
                     await switch
+                assert "refused" in str(caught.value.__cause__) and "refused" not in str(
+                    caught.value
+                )
                 assert conv.controller is source and conv.sidebar_key == old
                 assert manifest_of(tmp_path, sid)["timeline"] == timeline
             else:
@@ -308,8 +311,11 @@ def test_cold_resume_requires_the_native_entry_not_just_the_settings_alias(
 
                     patch.setattr(preferences, "save_settings", save_only_candidate)
                     patch.setattr(SessionArchive, "enter", refuse_entry)
-                    with pytest.raises(AppError, match="rollback refused"):
+                    with pytest.raises(AppError, match="没有切换成功") as caught:
                         await core.handoff.change(conv, "devin:swe-2-high")
+                    assert "rollback refused" in str(
+                        caught.value.__cause__
+                    ) and "rollback refused" not in str(caught.value)
                     assert conv.sidebar_key == old and old not in core.settings.session_links
             # A graceful shutdown must not repair the crash image used by the new app.
             core.preferences.persist = False

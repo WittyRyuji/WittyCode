@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.provider.inference import (
     CallBegun,
     CallDone,
@@ -22,15 +22,15 @@ from core.provider.inference import (
     TextDone,
     call_output,
 )
-from core.provider.openai.responses import build_request
+from core.provider.common.responses import build_request
 from core.prompt.input import user_message
-from core.provider.api.anthropic_messages import (
-    anthropic_body,
+from core.provider.common.anthropic_messages import (
+    build_body as anthropic_build_body,
     anthropic_messages,
-    read_anthropic,
+    read_stream as anthropic_read_stream,
     thinking_for,
 )
-from core.provider.api.wire import ANTHROPIC, Route
+from core.provider.common.route import ANTHROPIC, Route
 from tests.llm_support import collect, kinds, lines_of
 
 ROUTE = Route(ANTHROPIC, "https://api.anthropic.com", "claude-x", max_output=16_000)
@@ -60,7 +60,7 @@ def thinking(text: str, signature: str = "sig", origin: str = ORIGIN) -> dict:
 
 
 def read(events) -> list:
-    return collect(read_anthropic(lines_of(events), ORIGIN))
+    return collect(anthropic_read_stream(lines_of(events), ORIGIN))
 
 
 def start(input_tokens: int = 100, **usage) -> tuple:
@@ -230,7 +230,7 @@ def test_the_body_caches_the_prefix_declares_the_tools_and_sets_the_thinking_bud
             }
         ],
     )
-    body = anthropic_body(request, ROUTE)
+    body = anthropic_build_body(request, ROUTE)
     assert body["model"] == "claude-x" and body["max_tokens"] == 16_000 and body["stream"] is True
     assert body["system"] == [
         {"type": "text", "text": "be brief", "cache_control": {"type": "ephemeral"}}
@@ -257,7 +257,7 @@ def test_without_a_level_there_is_no_thinking_and_the_users_arguments_have_the_l
         "claude-x",
         extra_args={"temperature": 0.3, "max_tokens": 99},
     )
-    body = anthropic_body(
+    body = anthropic_build_body(
         build_request(
             model="m", instructions="", items=[user_message("hi")], tools=[], reasoning=None
         ),
@@ -389,7 +389,7 @@ def test_the_reasons_an_answer_stops_short():
 
 
 def test_an_error_event_is_raised_and_a_stream_that_stops_early_is_an_error():
-    with pytest.raises(ChatGPTError, match="Overloaded") as error:
+    with pytest.raises(WittyHarnessError, match="harness.request.failed") as error:
         read(
             [
                 start(),
@@ -402,12 +402,12 @@ def test_an_error_event_is_raised_and_a_stream_that_stops_early_is_an_error():
                 ),
             ]
         )
-    assert error.value.code == "overloaded_error"
-    with pytest.raises(ChatGPTError) as cut:
+    assert error.value.provider_code == "overloaded_error"
+    with pytest.raises(WittyHarnessError) as cut:
         read(
             [start(), block(0, {"type": "text", "text": ""}), delta(0, type="text_delta", text="x")]
         )
-    assert cut.value.code == "stream"
+    assert cut.value.provider_code == "stream"
 
 
 def test_pings_and_unknown_events_are_ignored():

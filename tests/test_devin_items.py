@@ -16,23 +16,27 @@ import pytest
 
 from core.prompt.attachment import image_attachment, pdf_attachment, text_attachment
 from core.provider.acp import items
+from core.provider.devin.session import DevinSessionProfile, stats_usage
+from core.provider.inference import Usage
 from core.provider.acp.history import Replay
-from core.provider.acp.policy import (
-    CANCELLED,
+from core.provider.devin.policy import (
     LEVEL_OF_MODE,
     MODE_OF_LEVEL,
     level_of,
-    mode_of,
+    levels,
+    to_native,
     normalize_level,
-    option_views,
-    outcome_for,
-    reject_option,
+    option_label,
 )
+from core.provider.acp.values import CANCELLED, option_views, outcome_for, reject_option
 from desktop.setting.profile import DEVIN_PERMISSIONS
-from core.session.turn import ActivityBlock, TextBlockView, ToolStatus, TurnStatus, UserBlock
-from core.session.transcript import Transcript
-from core.session.token_count import Tokens
+from core.session.turn.record import ActivityBlock, TextBlockView, ToolStatus, TurnStatus, UserBlock
+from core.session.view.transcript import Transcript
+from core.session.meter.token_count import Tokens
 from tests.support import tiny_png
+
+
+EXTENSIONS = DevinSessionProfile().extensions
 
 
 def call(native, kind="", raw=None, content=None, **more):
@@ -40,7 +44,7 @@ def call(native, kind="", raw=None, content=None, **more):
         "sessionUpdate": "tool_call",
         "toolCallId": f"{native}:0#abc",
         "kind": kind,
-        "_meta": {items.TOOL_NAME_META: native},
+        "_meta": {EXTENSIONS.tool_name[-1]: native},
         **more,
     }
     if raw is not None:
@@ -55,7 +59,7 @@ def call(native, kind="", raw=None, content=None, **more):
 
 def test_a_command_is_an_execute_with_its_command_and_timeout():
     assert items.tool_spec(
-        call("exec", "execute", {"command": "ping -n 2 x", "timeout": 20000})
+        call("exec", "execute", {"command": "ping -n 2 x", "timeout": 20000}), extensions=EXTENSIONS
     ) == ("Execute", {"command": "ping -n 2 x", "timeout": 20000})
     # no raw input: the command is what the preview shows
     preview = [
@@ -67,72 +71,92 @@ def test_a_command_is_an_execute_with_its_command_and_timeout():
             },
         }
     ]
-    assert items.tool_spec(call("exec", "execute", None, preview)) == (
+    assert items.tool_spec(call("exec", "execute", None, preview), extensions=EXTENSIONS) == (
         "Execute",
         {"command": "dir /b"},
     )
-    assert items.tool_spec({"toolCallId": "exec:9#z", "kind": "execute"}) == (
+    assert items.tool_spec(
+        {"toolCallId": "exec:9#z", "kind": "execute"}, extensions=EXTENSIONS
+    ) == (
         "Execute",
         {"command": ""},
     )
 
 
 def test_reading_writing_editing_searching_and_fetching_have_the_names_the_page_knows():
-    assert items.tool_spec(call("read", "read", {"file_path": "D:\\p\\a.txt"})) == (
+    assert items.tool_spec(
+        call("read", "read", {"file_path": "D:\\p\\a.txt"}), extensions=EXTENSIONS
+    ) == (
         "Read",
         {"file_path": "D:\\p\\a.txt"},
     )
-    assert items.tool_spec(call("read", "read", None, locations=[{"path": "D:\\p\\b.txt"}])) == (
+    assert items.tool_spec(
+        call("read", "read", None, locations=[{"path": "D:\\p\\b.txt"}]), extensions=EXTENSIONS
+    ) == (
         "Read",
         {"file_path": "D:\\p\\b.txt"},
     )
     new = [{"type": "diff", "path": "D:\\p\\n.txt", "newText": "x\n"}]
     old = [{"type": "diff", "path": "D:\\p\\n.txt", "oldText": "x\n", "newText": "y\n"}]
     assert items.tool_spec(
-        call("write", "edit", {"file_path": "D:\\p\\n.txt", "content": "x\n"}, new)
+        call("write", "edit", {"file_path": "D:\\p\\n.txt", "content": "x\n"}, new),
+        extensions=EXTENSIONS,
     ) == ("Create", {"file_path": "D:\\p\\n.txt"})
-    assert items.tool_spec(call("edit", "edit", {"file_path": "D:\\p\\n.txt"}, old)) == (
+    assert items.tool_spec(
+        call("edit", "edit", {"file_path": "D:\\p\\n.txt"}, old), extensions=EXTENSIONS
+    ) == (
         "Edit",
         {"file_path": "D:\\p\\n.txt"},
     )
-    assert items.tool_spec(call("edit", "edit", None, old))[1] == {"file_path": "D:\\p\\n.txt"}, (
-        "the path comes from the diff when the input has none"
-    )
+    assert items.tool_spec(call("edit", "edit", None, old), extensions=EXTENSIONS)[1] == {
+        "file_path": "D:\\p\\n.txt"
+    }, "the path comes from the diff when the input has none"
     two = [*new, {"type": "diff", "path": "D:\\p\\m.txt", "oldText": "a", "newText": "b"}]
-    assert items.tool_spec(call("multi_edit", "edit", None, two)) == (
+    assert items.tool_spec(call("multi_edit", "edit", None, two), extensions=EXTENSIONS) == (
         "ApplyPatch",
         {"file_path": "D:\\p\\n.txt", "files": ["D:\\p\\n.txt", "D:\\p\\m.txt"]},
     )
-    assert items.tool_spec(call("grep", "search", {"query": "beta", "path": "D:\\p"})) == (
+    assert items.tool_spec(
+        call("grep", "search", {"query": "beta", "path": "D:\\p"}), extensions=EXTENSIONS
+    ) == (
         "Grep",
         {"pattern": "beta", "path": "D:\\p"},
     )
     assert items.tool_spec(
-        call("find_file_by_name", "search", {"query": "*.txt", "path": "D:\\p"})
+        call("find_file_by_name", "search", {"query": "*.txt", "path": "D:\\p"}),
+        extensions=EXTENSIONS,
     ) == ("Glob", {"pattern": "*.txt", "path": "D:\\p"})
-    assert items.tool_spec(call("code_search", "search", {"pattern": "x"})) == (
+    assert items.tool_spec(
+        call("code_search", "search", {"pattern": "x"}), extensions=EXTENSIONS
+    ) == (
         "Grep",
         {"pattern": "x", "path": ""},
     )
-    assert items.tool_spec(call("read_url", "fetch", {"url": "https://x.y"})) == (
+    assert items.tool_spec(
+        call("read_url", "fetch", {"url": "https://x.y"}), extensions=EXTENSIONS
+    ) == (
         "FetchUrl",
         {"url": "https://x.y"},
     )
 
 
 def test_a_tool_nobody_taught_the_page_keeps_devins_name_and_input():
-    assert items.tool_spec(call("get_output", "other", {"shell_id": "cc03", "timeout": 30000})) == (
+    assert items.tool_spec(
+        call("get_output", "other", {"shell_id": "cc03", "timeout": 30000}), extensions=EXTENSIONS
+    ) == (
         "get_output",
         {"shell_id": "cc03", "timeout": 30000},
     )
-    assert items.tool_spec({"toolCallId": "x", "title": "Think hard", "rawInput": {"a": 1}}) == (
+    assert items.tool_spec(
+        {"toolCallId": "x", "title": "Think hard", "rawInput": {"a": 1}}, extensions=EXTENSIONS
+    ) == (
         "Think hard",
         {"a": 1},
     )
-    assert items.tool_spec({"toolCallId": "x"}) == ("tool", {})
+    assert items.tool_spec({"toolCallId": "x"}, extensions=EXTENSIONS) == ("tool", {})
     assert (
-        items.native_name({"toolCallId": "grep:3#q"}) == "grep"
-        and items.native_name({"toolCallId": "plain"}) == ""
+        items.native_name({"toolCallId": "grep:3#q"}, extensions=EXTENSIONS) == "grep"
+        and items.native_name({"toolCallId": "plain"}, extensions=EXTENSIONS) == ""
     )
 
 
@@ -199,21 +223,19 @@ def test_a_prompts_cost_is_read_from_its_turn_stats():
             dimension("cached_input_tokens", 512.0),
         ]
     }
-    assert items.stats_tokens(stats) == Tokens(13912, 34, None, 512)
-    assert items.stats_tokens({"responseDimensions": [dimension("output_tokens", 5.0)]}) == Tokens(
-        0, 5, None, 0
+    assert stats_usage(stats) == Usage(input_tokens=14424, cached_tokens=512, output_tokens=34)
+    assert stats_usage({"responseDimensions": [dimension("output_tokens", 5.0)]}) == Usage(
+        output_tokens=5
     )
-    assert items.stats_tokens({"turnClientMessageId": "x"}) is None, (
-        "a stopped turn reports no figures"
-    )
+    assert stats_usage({"turnClientMessageId": "x"}) is None, "a stopped turn reports no figures"
     assert (
-        items.stats_tokens(
+        stats_usage(
             {"responseDimensions": [{"uid": "model", "kind": {"type": "metric", "value": "SWE-2"}}]}
         )
         is None
     )
     assert (
-        items.stats_tokens({"responseDimensions": ["junk", {"uid": "input_tokens", "kind": "odd"}]})
+        stats_usage({"responseDimensions": ["junk", {"uid": "input_tokens", "kind": "odd"}]})
         is None
     )
 
@@ -228,12 +250,25 @@ def test_a_usage_update_is_one_model_call_with_its_cached_part_taken_out_of_the_
             "cognition.ai/cachedReadTokens": 512,
         },
     }
-    assert items.usage_call(update) == (Tokens(14172, 104, None, 512), 14788, 262000)
-    assert items.usage_call({"used": 0, "size": -1, "_meta": {}}) == (None, None, None)
+    assert items.usage_call(update, extensions=EXTENSIONS) == (
+        Tokens(14172, 104, None, 512),
+        14788,
+        262000,
+    )
+    assert items.usage_call({"used": 0, "size": -1, "_meta": {}}, extensions=EXTENSIONS) == (
+        None,
+        None,
+        None,
+    )
     assert items.usage_call(
-        {"_meta": {"cognition.ai/inputTokens": 10, "cognition.ai/cachedReadTokens": 50}}
+        {"_meta": {"cognition.ai/inputTokens": 10, "cognition.ai/cachedReadTokens": 50}},
+        extensions=EXTENSIONS,
     )[0] == Tokens(0, 0, None, 50), "never below zero"
-    assert items.usage_call({"used": True, "_meta": "junk"}) == (None, None, None)
+    assert items.usage_call({"used": True, "_meta": "junk"}, extensions=EXTENSIONS) == (
+        None,
+        None,
+        None,
+    )
 
 
 def test_times_come_with_nanoseconds_and_zones():
@@ -283,7 +318,7 @@ def test_a_prompt_is_the_typed_text_then_the_pictures_then_the_files():
         items.prompt_blocks("x", [pdf_attachment("scan.pdf", b"%PDF-1.4", parsed_text="")])
 
 
-def test_a_saved_message_gives_back_the_typed_text_and_its_attachments():
+def test_a_saved_message_gives_back_the_typed_text_and_its_attachments(desktop_language):
     picture = base64.b64encode(tiny_png()).decode()
     text, attachments, handoff = items.user_text_and_attachments(
         [
@@ -310,7 +345,7 @@ def test_a_saved_message_gives_back_the_typed_text_and_its_attachments():
 
 def test_the_levels_are_devins_modes_and_nothing_else_is_a_level():
     assert (
-        set(DEVIN_PERMISSIONS) == set(MODE_OF_LEVEL)
+        set(DEVIN_PERMISSIONS) == set(MODE_OF_LEVEL) == set(levels())
         and LEVEL_OF_MODE["accept-edits"] == "code"
         and LEVEL_OF_MODE["bypass"] == "full"
     )
@@ -319,8 +354,8 @@ def test_the_levels_are_devins_modes_and_nothing_else_is_a_level():
         for v in ("code", "accept-edits", " bypass ", "full", "readonly", "", None, 3)
     ] == ["code", "code", "full", "full", None, None, None, None]
     assert (
-        mode_of("smart") == "smart"
-        and mode_of("nonsense") == "accept-edits"
+        to_native("smart") == "smart"
+        and to_native("nonsense") == "accept-edits"
         and level_of("plan") == "plan"
         and level_of("x") is None
         and level_of(None) is None
@@ -350,7 +385,11 @@ def offered():
 
 
 def test_the_buttons_keep_every_choice_devin_gave_with_a_chinese_label_and_its_scope():
-    views = option_views(offered())
+    from desktop.ui.service.errors import session_message
+
+    views = option_views(
+        offered(), label=lambda ident, name: option_label(ident, name, present=session_message)
+    )
     assert [(v.value, v.tone) for v in views] == [
         ("allow_once", "primary"),
         ("allow_session", "normal"),
@@ -403,7 +442,7 @@ def user(text, message_id, at="2026-11-01T10:00:00.000000000+00:00", **more):
             "update": {
                 "sessionUpdate": "user_message_chunk",
                 "content": {"type": "text", "text": text},
-                "_meta": {items.CLIENT_MESSAGE_META: message_id, items.TIMESTAMP_META: at},
+                "_meta": {EXTENSIONS.client_message[-1]: message_id, EXTENSIONS.timestamp[-1]: at},
                 **more,
             }
         },
@@ -413,7 +452,7 @@ def user(text, message_id, at="2026-11-01T10:00:00.000000000+00:00", **more):
 def agent(kind, text, at=None):
     update = {"sessionUpdate": kind, "content": {"type": "text", "text": text}}
     if at:
-        update["_meta"] = {items.TIMESTAMP_META: at}
+        update["_meta"] = {EXTENSIONS.timestamp[-1]: at}
     return ("session/update", {"update": update})
 
 
@@ -426,7 +465,7 @@ def tool(call_id, native, kind, raw=None, **more):
                 "toolCallId": call_id,
                 "kind": kind,
                 "rawInput": raw or {},
-                "_meta": {items.TOOL_NAME_META: native},
+                "_meta": {EXTENSIONS.tool_name[-1]: native},
                 **more,
             }
         },
@@ -457,7 +496,7 @@ def stats(message_id, read=None, write=0, cached=0):
 
 def replayed(*messages):
     transcript = Transcript()
-    replay = Replay(transcript)
+    replay = Replay(transcript, extensions=EXTENSIONS)
     for method, params in messages:
         replay.feed(method, params)
     return transcript, replay, replay.finish()
@@ -530,7 +569,7 @@ def test_a_message_in_several_pieces_is_one_message():
                 "update": {
                     "sessionUpdate": "user_message_chunk",
                     "content": {"type": "text", "text": "look"},
-                    "_meta": {items.CLIENT_MESSAGE_META: "m1"},
+                    "_meta": {EXTENSIONS.client_message[-1]: "m1"},
                 }
             },
         ),
@@ -544,7 +583,7 @@ def test_a_message_in_several_pieces_is_one_message():
                         "data": base64.b64encode(tiny_png()).decode(),
                         "mimeType": "image/png",
                     },
-                    "_meta": {items.CLIENT_MESSAGE_META: "m1"},
+                    "_meta": {EXTENSIONS.client_message[-1]: "m1"},
                 }
             },
         ),
@@ -651,7 +690,7 @@ def test_the_title_the_context_and_noise_of_a_replay():
                     "sessionUpdate": "usage_update",
                     "used": 99,
                     "size": 1,
-                    "_meta": {items.SUBAGENT_META: {"parentAgentId": "root"}},
+                    "_meta": {EXTENSIONS.subagent[-1]: {"parentAgentId": "root"}},
                 }
             },
         ),
@@ -670,3 +709,150 @@ def test_the_title_the_context_and_noise_of_a_replay():
 
 def test_nothing_replayed_is_no_turns():
     assert replayed()[2] == []
+
+
+def test_standard_acp_does_not_guess_backend_names_or_decode_private_metadata():
+    update = {
+        "toolCallId": "exec:opaque-id",
+        "title": "Native lookup",
+        "kind": "read",
+        "locations": [{"path": "sample.txt"}],
+        "_meta": {"cognition.ai/inferenceToolName": "exec"},
+    }
+    assert items.native_name(update) == ""
+    assert items.tool_spec(update) == ("Read", {"file_path": "sample.txt"})
+    usage = {
+        "used": 128,
+        "size": 4096,
+        "_meta": {"cognition.ai/inputTokens": 100, "cognition.ai/outputTokens": 8},
+    }
+    assert items.usage_call(usage) == (None, 128, 4096)
+    replay = Replay(Transcript())
+    replay.feed(
+        "_cognition.ai/turn_stats",
+        {"turnClientMessageId": "prompt-1", "responseDimensions": [dimension("output_tokens", 8)]},
+    )
+    assert replay.usage == {}
+    replay.feed("session/update", {"update": {"sessionUpdate": "usage_update", **usage}})
+    assert (replay.context_used, replay.context_window) == (128, 4096)
+
+
+def test_configured_nested_extensions_drive_replay_identity_time_tools_and_usage():
+    from tests.acp_extension_support import EXTENSIONS as foreign, STATS, TOOL, TOOL_DONE
+
+    assert items.native_name(TOOL, extensions=foreign) == "exec"
+    assert items.native_name({"toolCallId": "exec:opaque"}, extensions=foreign) == ""
+    replay = Replay(Transcript(), extensions=foreign)
+    replay.feed(
+        "session/update",
+        {
+            "update": {
+                "sessionUpdate": "user_message_chunk",
+                "content": {"type": "text", "text": "sample"},
+                "native": {"message": {"id": "prompt-1"}, "clock": "2026-12-11T00:00:00Z"},
+            }
+        },
+    )
+    for update in (TOOL, TOOL_DONE):
+        replay.feed("session/update", {"update": update})
+    replay.feed(
+        "session/update",
+        {
+            "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "finished"},
+                "native": {"clock": "2026-12-11T00:00:05Z"},
+            }
+        },
+    )
+    replay.feed(foreign.stats_method, STATS)
+    (turn,) = replay.finish()
+    assert turn.user_block.message_id == "prompt-1"
+    assert turn.duration == 5
+    tool = turn.tools[TOOL["toolCallId"]]
+    assert tool.name == "Execute" and tool.input == {"command": "echo sample"}
+    assert tool.status is ToolStatus.DONE and "7" in tool.result and "sample" in tool.result
+    assert replay.usage == {"prompt-1": Tokens(90, 8, None, 30)}
+
+
+def test_nested_subagent_marker_filters_replay_context_even_when_null():
+    from tests.acp_extension_support import EXTENSIONS as foreign
+
+    replay = Replay(Transcript(), extensions=foreign)
+    for native, used in (({}, 128), ({"child": None}, 999), ({"child": {}}, 888)):
+        replay.feed(
+            "session/update",
+            {
+                "update": {
+                    "sessionUpdate": "usage_update",
+                    "used": used,
+                    "size": 4096,
+                    "native": native,
+                }
+            },
+        )
+    assert (replay.context_used, replay.context_window) == (128, 4096)
+    assert not items.wire_present({"native": {}}, foreign.subagent)
+    assert items.wire_present({"native": {"child": None}}, foreign.subagent)
+
+
+def test_live_session_uses_the_same_nested_extensions_as_replay(tmp_path):
+    from dataclasses import replace
+    from tests.acp_extension_support import EXTENSIONS as foreign, STATS, TOOL, TOOL_DONE
+    from tests.devin_support import make_engine, run
+
+    async def scenario():
+        harness = make_engine(tmp_path)
+        harness.engine.session_profile = replace(harness.engine.session_profile, extensions=foreign)
+        session = await harness.engine.open_new(tmp_path, model="swe-2-high")
+        turn = session._turn = session.transcript.start_turn("sample")
+        for update in (TOOL, TOOL_DONE):
+            session._on_notification("session/update", {"update": update})
+        tool = turn.tools[TOOL["toolCallId"]]
+        assert tool.name == "Execute" and tool.input == {"command": "echo sample"}
+        assert tool.status is ToolStatus.DONE and "7" in tool.result and "sample" in tool.result
+        session._on_notification(
+            "session/update",
+            {
+                "update": {
+                    "sessionUpdate": "agent_thought_chunk",
+                    "content": {"type": "text", "text": "checking"},
+                }
+            },
+        )
+        session._on_notification(foreign.thinking_complete_method, {"native": {"elapsed": 1250}})
+        activity = next(block for block in turn.blocks if isinstance(block, ActivityBlock))
+        assert activity.entries[-1].duration == 1.25
+        session._on_notification(
+            "session/update",
+            {
+                "update": {
+                    "sessionUpdate": "usage_update",
+                    "used": 128,
+                    "size": 4096,
+                    "native": STATS["native"],
+                }
+            },
+        )
+        assert session.usage_pending() == Tokens(90, 8, None, 30)
+        session._on_notification(
+            "session/update",
+            {
+                "update": {
+                    "sessionUpdate": "usage_update",
+                    "used": 999,
+                    "size": 1,
+                    "native": {"child": None},
+                }
+            },
+        )
+        assert (session.context.used, session.context.window) == (128, 4096)
+        assert session.usage_pending() == Tokens(90, 8, None, 30)
+        session._on_notification(foreign.stats_method, STATS)
+        assert session.usage_series() == {"turn:prompt-1": Tokens(90, 8, None, 30)}
+        assert session.usage_pending() is None
+        session.transcript.finish_turn(turn, TurnStatus.DONE)
+        session._end_turn(turn, quiet=True)
+        assert harness.requests("session/prompt") == []
+
+    run(scenario())

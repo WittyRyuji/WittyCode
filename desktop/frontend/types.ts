@@ -1,5 +1,8 @@
-// The view model the page renders. It mirrors core/session/turn.py and core/prompt/interaction.py (Turn, blocks, activity
+// The view model the page renders. It mirrors core/session/turn/record.py and core/prompt/interaction.py (Turn, blocks, activity
 // groups, tool items, prompts), flattened to plain JSON so Python can send it as it is.
+
+export type ErrorPayload = { ErrorCode: number; ErrorMsg: string; ErrorDetail: string };
+export type DisplayMessage = string | ErrorPayload;
 
 export type ThemeChoice = "system" | "light" | "dark";
 export type FontScale = "sm" | "md" | "lg";
@@ -50,6 +53,7 @@ export interface ToolItem {
   diffs?: FileDiff[];
   todos?: TodoEntry[];
   decision?: string; // what the user answered to the approval
+  decisionLabel?: string;
   seconds?: number;
 }
 
@@ -89,6 +93,8 @@ export interface UserBlock {
   steer?: boolean;
   /** a steer the engine has not taken in yet (the own loop reads it before its next request) */
   pending?: boolean;
+  retractable?: boolean;
+  retracting?: boolean;
 }
 
 export interface TextBlock {
@@ -115,6 +121,7 @@ export interface ErrorBlock {
   kind: "error";
   id: string;
   message: string;
+  error?: ErrorPayload;
   recoverable?: boolean;
   resolved?: boolean;
 }
@@ -123,6 +130,7 @@ export interface NoticeBlock {
   kind: "notice";
   id: string;
   text: string;
+  error?: ErrorPayload;
 }
 
 /** The line where a conversation changed engine (the own loop ⇄ Devin): what carries over and what does not. */
@@ -170,6 +178,7 @@ export interface QuestionView {
   topic: string;
   question: string;
   options: string[];
+  optionLabels?: string[];
   multiSelect: boolean;
 }
 
@@ -180,6 +189,7 @@ export interface QuestionPrompt {
   status: PromptStatus;
   /** The actual asker at the time of the request; older cached cards may not have it. */
   who?: string;
+  source?: string;
   optionsOnly?: boolean;
 }
 
@@ -248,6 +258,28 @@ export interface PendingHandoff {
   to: string;
 }
 
+export interface WorkOrderUsage {
+  steps: number | null;
+  seconds: number | null;
+  tokens: number | null;
+  tokensKnown: boolean;
+}
+
+export interface WorkOrderCard {
+  continuations: number;
+  round: WorkOrderUsage | null;
+  wrapup: WorkOrderUsage | null;
+  handoff: {
+    confirmed: boolean;
+    reason: string;
+    completed: string[];
+    remaining: string[];
+    next: string;
+    evidence: string[];
+    need_steps: number | null;
+  } | null;
+}
+
 /** A sub-agent an engine started for the conversation: its own thread, shown in the side panel. */
 export interface AgentInfo {
   /** its thread id */
@@ -258,13 +290,14 @@ export interface AgentInfo {
   effort: string;
   /** what it was asked */
   task: string;
+  workOrder?: WorkOrderCard;
   /** its cumulative token usage, when reported */
   tokens: Usage | null;
   /** `waiting`: it asks the user something (an approval), in its panel */
   status: "pending" | "working" | "waiting" | "done" | "stopped" | "failed";
   fusionState?: "idle" | "running" | "done" | "failed" | "interrupted" | "retired" | null;
   fusionModel?: string | null;
-  fusionRole?: "worker" | "light" | null;
+  fusionRole?: "main" | "worker" | "light" | null;
   /** The actual Fusion assignment (e.g. Coder), independent of the model pool above. */
   fusionIdentity?: string | null;
   unstartedTransfer?: boolean;
@@ -287,12 +320,6 @@ export interface Speed {
 export interface FusionSessionPolicy {
   workers: string[];
   light: string;
-  maxCalls: number;
-  calls: number;
-  maxTokens: number;
-  knownTokens: number;
-  unknown: boolean;
-  hadUnknown: boolean;
 }
 
 export interface TurnHistory {
@@ -300,6 +327,12 @@ export interface TurnHistory {
   more: boolean;
   /** A current plan can have been created before the loaded display window. */
   olderPlan?: Turn["plan"] | null;
+}
+
+export interface AgentPrompt {
+  agentId: string;
+  name: string;
+  prompt: Prompt;
 }
 
 export interface Session {
@@ -311,6 +344,7 @@ export interface Session {
   handoff?: PendingHandoff;
   /** the sub-agents of an open conversation, oldest first */
   agents?: AgentInfo[];
+  agentPrompts?: AgentPrompt[];
   /** Fixed own-harness multi-agent session. */
   fusion?: boolean;
   fusionPolicy?: FusionSessionPolicy | null;
@@ -323,6 +357,9 @@ export interface Session {
   engine?: Engine;
   /** the engine's own session id of an open conversation */
   nativeId?: string;
+  /** The current runtime's declared ability, including guarded native seats. */
+  canSteer?: boolean;
+  steerUnavailableReason?: string;
   turns: Turn[];
   turnHistory?: TurnHistory;
   historyNeedsPreparation?: boolean;
@@ -351,7 +388,9 @@ export interface Session {
  *  asked for one at a time, `files.page`); pictures and Office files get their bytes from `files.page`. */
 export type OfficeKind = "word" | "sheet" | "slides";
 export interface FileView {
-  kind: "text" | "pdf" | "image" | "video" | OfficeKind;
+  kind: "text" | "pdf" | "image" | "video" | "html" | OfficeKind;
+  /** Isolated preview origin issued by the desktop host for an explicitly opened HTML file. */
+  previewUrl?: string;
   pages: { w: number; h: number }[];
   path: string;
   name: string;
@@ -373,7 +412,8 @@ export interface FilePanelState {
   ref: string;
   status: "loading" | "ready" | "error";
   file?: FileView;
-  error?: string;
+  webUrl?: string;
+  error?: DisplayMessage;
 }
 
 export interface QueuedMessage {
@@ -391,13 +431,42 @@ export interface Project {
   sessionIds: string[];
 }
 
-/** Which program runs a session. "chatgpt" is WittyCode's own agent loop: it calls OpenAI with the user's ChatGPT plan
+/** Which program runs a session. "wittyharness" is WittyCode's own agent loop: it calls OpenAI with the user's ChatGPT plan
  *  ("Sign in with ChatGPT") and the user's API providers directly, so its sessions are WittyCode's own files. Devin
  *  (Cognition's `devin acp`, optional) runs the models of a Devin account. Each keeps its own native sessions, and neither
  *  can read the other's context. A conversation can still change engine: WittyCode starts a fresh native session on the
  *  other side and puts the earlier conversation's text (not its tool calls) in front of the next message, see
  *  `lib/handoff.ts`. */
-export type Engine = "devin" | "chatgpt" | "factory";
+export interface BackendSource {
+  id: string;
+  engine: string;
+  prefix: string;
+  rowPrefix: string;
+  labelKey: string;
+  engineLabelKey: string;
+  memoryAuthor: string;
+  fusionBackend: string;
+  guarded: boolean;
+  billing: string;
+  permissionProfile: string;
+  permissions: string[];
+  defaultPermission: string;
+  capabilities: {
+    steering: "harness" | "initialize" | "documented" | "undeclared";
+    retractBeforeAdmissionVersion: number | null;
+    sessionList: string;
+  };
+}
+
+export interface BackendRegistry {
+  ownEngine: string;
+  sources: BackendSource[];
+  memoryAuthors: Record<string, string>;
+  importLabels: Record<string, string>;
+}
+
+/** Runtime engine ids come from the provider registry, not a second handwritten union. */
+export type Engine = BackendSource["engine"];
 
 /** Where a model comes from: "chatgpt" (the ChatGPT plan through WittyCode's own loop), "devin" (a Devin account) or
  *  "api:<providerId>" (one of the user's API providers, also run by the own loop). */
@@ -448,7 +517,7 @@ export interface DevinAccount {
   /** show the Devin models in the model menu */
   enabled: boolean;
   /** why the account could not be read, when it could not */
-  error?: string;
+  error?: DisplayMessage;
 }
 
 /** One ChatGPT account the user signed in with ("Sign in with ChatGPT"). */
@@ -462,7 +531,7 @@ export interface ChatGPTSavedAccount {
   active: boolean;
 }
 
-/** The ChatGPT plan as an engine (WittyCode's own harness, `desktop/core/chatgpt`). The tokens stay in WittyCode's
+/** The ChatGPT Plan account used by WittyHarness. The tokens stay in WittyCode's
  *  folder; the page only learns who is signed in and whether the plan may be used. */
 export interface ChatGPTAccount {
   /** signed-out; signing-in (the browser is open: also what the page shows right after the click); signed-in */
@@ -476,7 +545,7 @@ export interface ChatGPTAccount {
   enabled: boolean;
   /** the one-time "You're using your ChatGPT plan" note was seen */
   welcomed: boolean;
-  /** false: this build has no ChatGPT Plan engine */
+  /** false: this build has no ChatGPT Plan integration */
   available: boolean;
   /** the backend is waiting for the browser */
   signingIn?: boolean;
@@ -588,11 +657,11 @@ export interface MemoryReviewSummary {
   next: number;
 }
 
-/** The other applications whose memories and conversations can be brought in (desktop/core/importers). */
+/** The other applications whose memories and conversations can be brought in (core/importer). */
 export type ImportApp = "claude" | "codex" | "devin" | "factory";
 
 /** What one application has to bring: found on this computer or not, and how much (`import.scan`). */
-export interface ImportSource {
+export interface ImportSource extends Partial<ErrorPayload> {
   app: ImportApp;
   label: string;
   available: boolean;
@@ -621,7 +690,7 @@ export interface ImportMemory {
   exists: boolean;
 }
 
-/** A conversation of another application that can become a conversation of the ChatGPT plan engine. */
+/** A conversation of another application that can become a WittyHarness conversation. */
 export interface ImportSession {
   key: string;
   app: ImportApp;
@@ -640,7 +709,7 @@ export interface ImportSession {
 export interface ImportResult {
   notes: { key: string; id: string; title: string }[];
   sessions: { key: string; id: string; title: string; row: string }[];
-  skipped: { key: string; title: string; reason: string }[];
+  skipped: ({ key: string; title: string; reason: string } & Partial<ErrorPayload>)[];
 }
 
 /** The API formats an API provider's model entry (`customModels[].provider`) can name. */
@@ -703,7 +772,7 @@ export interface ApiProvider {
   extraArgs: string; // extraArgs, as JSON text
   reasoningArgs?: string; // effort -> top-level request body fragment; null fields are removed
   reasoningArgsMixed?: boolean; // Keep distinct per-entry mappings unless the shared editor explicitly replaces them.
-  status?: { ok: boolean; text: string };
+  status?: { busy: true } | { busy?: false; ok: boolean; text: DisplayMessage };
 }
 
 /** Sent to save / test / listModels only. A stored index reuses ciphertext at the same endpoint. */

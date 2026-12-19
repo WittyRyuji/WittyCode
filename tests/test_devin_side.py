@@ -22,13 +22,13 @@ from pathlib import Path
 import pytest
 
 from core.provider.acp import side
-from core.provider.acp.errors import DevinRpcError
-from core.provider.acp.locate import DevinBinary
-from core.provider.acp.models import DevinModel
+from core.provider.acp.errors import ACPRpcError
+from core.provider.devin.locate import DevinBinary
+from core.provider.devin.models import DevinModel, DevinModels
 from core.memory.launch import MemoryLaunch
 from core.session.state import SessionState
 from desktop.setting.profile import AppSettings
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 from tests.devin_support import make_engine, run, until
 
 SIDE_FAKE = Path(__file__).with_name("fake_devin_side.py")
@@ -108,7 +108,7 @@ def test_the_answer_comes_back_from_a_free_model_in_ask_mode_and_the_session_is_
         since = Since(harness)
         assert await side.ask(engine, str(project), PROMPT) == "echo: " + PROMPT
         session = asked(since)
-        assert since.requests("session/new") == [{"cwd": engine._scratch(), "mcpServers": []}]
+        assert since.requests("session/new") == [{"cwd": engine.scratch(), "mcpServers": []}]
         assert since.options() == [("model", "swe-2-flash-medium"), ("thought_level", "medium")], (
             "the free cheap one, its lowest level"
         )
@@ -122,9 +122,9 @@ def test_the_answer_comes_back_from_a_free_model_in_ask_mode_and_the_session_is_
         )
         assert str(project) not in json.dumps(harness.received())
         assert session not in sessions(harness) and session not in await listed(
-            harness, engine._scratch()
+            harness, engine.scratch()
         )
-        assert await engine.list_sessions(engine._scratch()) == []
+        assert await engine.list_sessions(engine.scratch()) == []
         assert (
             not engine.endpoints.session_ids() and engine.controllers == [] and not engine.running
         )
@@ -185,7 +185,7 @@ def test_a_permission_devin_asks_for_is_refused_and_the_answer_is_what_follows_t
 
 def test_the_side_question_answers_only_permission_requests(tmp_path):
     async def scenario():
-        question = side._Question(None, None)
+        question = side._Question(make_engine(tmp_path).engine, None)
         refused = await question._on_server_request(
             "session/request_permission",
             {"options": [{"optionId": "allow_once", "kind": "allow_once"}]},
@@ -194,9 +194,9 @@ def test_the_side_question_answers_only_permission_requests(tmp_path):
         assert refused == {"outcome": {"outcome": "cancelled"}}, (
             "no option to say no with: cancelled"
         )
-        with pytest.raises(DevinRpcError) as raised:
+        with pytest.raises(ACPRpcError) as raised:
             await question._on_server_request("fs/read_text_file", {}, 2)
-        assert raised.value.code == -32601
+        assert raised.value.rpc_code == -32601 and raised.value.backend == "devin"
 
     run(scenario())
 
@@ -238,7 +238,7 @@ def test_the_answer_is_what_was_said_after_the_last_tool_call():
 # ---------------------------------------------------------------------------------------------- the model
 
 
-class _Engine:
+class _Models(DevinModels):
     def __init__(self, *free):
         self.free = free
 
@@ -260,22 +260,21 @@ def test_a_free_model_is_chosen_else_the_swe_2_family_else_the_default():
         "gpt-6-luna-medium",
     ]
     assert (
-        side.side_model(offered, _Engine("swe-2-high", "swe-2-flash-medium"))
-        == "swe-2-flash-medium"
+        _Models("swe-2-high", "swe-2-flash-medium").side_model(offered) == "swe-2-flash-medium"
     ), "free, and the cheaper kind"
-    assert side.side_model(offered, _Engine("swe-2-high")) == "swe-2-high"
-    assert side.side_model(offered, _Engine("glm-5-2")) == "glm-5-2", "free comes before the family"
-    assert (
-        side.side_model(offered, _Engine("gpt-6-luna-medium", "glm-5-2")) == "gpt-6-luna-medium"
-    ), "the cheapest kind of the free ones"
-    assert side.side_model(offered, _Engine()) == "swe-2-flash-medium", (
+    assert _Models("swe-2-high").side_model(offered) == "swe-2-high"
+    assert _Models("glm-5-2").side_model(offered) == "glm-5-2", "free comes before the family"
+    assert _Models("gpt-6-luna-medium", "glm-5-2").side_model(offered) == "gpt-6-luna-medium", (
+        "the cheapest kind of the free ones"
+    )
+    assert _Models().side_model(offered) == "swe-2-flash-medium", (
         "nothing known to be free: the SWE-2 family"
     )
-    assert side.side_model(["swe-2-high", "swe-1-7-medium"], _Engine()) == "swe-2-high"
-    assert side.side_model(["adaptive", "claude-opus-5-5-medium", "swe-1-6"], _Engine()) is None, (
+    assert _Models().side_model(["swe-2-high", "swe-1-7-medium"]) == "swe-2-high"
+    assert _Models().side_model(["adaptive", "claude-opus-5-5-medium", "swe-1-6"]) is None, (
         "the session's default stays"
     )
-    assert side.side_model([], _Engine()) is None
+    assert _Models().side_model([]) is None
 
 
 def test_with_the_model_list_a_free_model_of_another_family_is_chosen(tmp_path):
@@ -547,12 +546,12 @@ def test_two_questions_in_a_row_each_get_their_own_session_and_delete_it(tmp_pat
 def test_metadata_discovery_cannot_close_an_inflight_side_question(tmp_path):
     async def scenario():
         harness = await connected(tmp_path)
-        client = harness.engine._client
+        client = harness.engine.active_client
         since = Since(harness)
         asking = asyncio.create_task(side.ask(harness.engine, str(tmp_path), "[slow] inspect"))
         await until(lambda: bool(since.requests("session/prompt")))
         assert await harness.engine.list_models(refresh=True)
-        assert client.running and harness.engine._client is client
+        assert client.running and harness.engine.active_client is client
         await client.notify("session/cancel", {"sessionId": asked(since)})
         assert await asking is None
         assert not client.running and not harness.engine.running

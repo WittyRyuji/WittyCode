@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { CATALOGS } from "../src/lib/locale.ts";
 
 const src = readFileSync(new URL("../src/components/StorageSettings.tsx", import.meta.url), "utf8");
 function pure(name) {
@@ -59,11 +60,16 @@ test("the running total reports real hundredths", () => {
 });
 
 test("the page states only the cleanup that really exists", () => {
-  assert.ok(src.includes("自动清理最老的合格对象"), "the autoclean choice names the real behaviour");
-  assert.ok(src.includes("只有转储的清理已实现"), "the hint scopes the working cleanup to dumps");
+  const zh = CATALOGS["zh-CN"], en = CATALOGS["en-US"];
+  for (const key of ["storage.auto", "storage.consent_hint", "storage.no_clean", "storage.full_hint"]) {
+    assert.ok(src.includes(`t("${key}")`));
+  }
+  assert.match(zh["storage.auto"], /自动清理最老的合格对象/);
+  assert.match(zh["storage.consent_hint"], /只有转储的清理已实现/);
+  assert.match(en["storage.full_hint"], /Only snapshots currently support cleanup/);
   assert.ok(src.includes('c.id === "dump"'), "dump is the implemented category");
   assert.ok(src.includes("disabled={!implemented}"), "unimplemented categories stay disabled, not toggleable");
-  assert.ok(src.includes("（清理未实现）"), "unimplemented rows are marked in place");
-  assert.ok(src.includes("拒写"), "the cap's actual behaviour — refuse writes — is stated");
-  assert.ok(!src.includes("都可以自动清理") && !src.includes("（未实现）`}"), "no blanket promise remains");
+  assert.match(zh["storage.no_clean"], /清理未实现/);
+  assert.match(zh["storage.full_hint"], /拒写/);
+  assert.match(en["storage.full_hint"], /writes are rejected/);
 });

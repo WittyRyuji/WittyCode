@@ -16,19 +16,17 @@ import inspect
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import Any, Protocol
 
 from core.prompt.estimate import estimate_text
 from core.harness.compact import estimate_item, estimate_items, fixed_tokens
 from core.prompt.history import prune_tool_images
 from core.provider.inference import CallDone, call_output
 
-if TYPE_CHECKING:
-    from core.harness.runtime import Observer
 
-log = logging.getLogger("desktop.harness")
+log = logging.getLogger(__name__)
 
 OUTPUT_LIMIT = 60_000
 """A tool result longer than this is cut (head and tail kept) before the model sees it."""
@@ -80,6 +78,19 @@ class Outcome:
     """Immutable full output, retained separately from the model preview."""
     images: list[dict[str, str]] = field(default_factory=list)
     write_receipt: tuple[str, str, str] | None = None
+
+
+class ToolObserver(Protocol):
+    """Only the events and decisions a tool batch needs from the surrounding turn."""
+
+    def working(self, state: str | None) -> None: ...
+    def tool_room(self, estimate: int, step: int) -> int | None: ...
+    async def ask(self, call: Call, verdict: Verdict) -> str: ...
+    def call_running(self, call: Call) -> Awaitable[None] | None: ...
+    async def retain_output(self, call: Call, outcome: Outcome) -> None: ...
+    def call_done(self, call: Call, outcome: Outcome) -> None: ...
+    def history_grew(self, items: Sequence[dict[str, Any]]) -> None: ...
+    def finish_requested(self) -> str: ...
 
 
 class Tools(Protocol):
@@ -185,7 +196,7 @@ def parse_call(done: CallDone) -> Call:
 class ToolDispatcher:
     """Apply one tool policy to own-loop calls and to delegated native callbacks."""
 
-    def __init__(self, tools: Tools, observer: Observer, *, instructions: str = "") -> None:
+    def __init__(self, tools: Tools, observer: ToolObserver, *, instructions: str = "") -> None:
         """Bind the current turn's tool policy, history observer and instruction text."""
 
         self.tools = tools
@@ -230,7 +241,7 @@ class ToolDispatcher:
             await self.observer.retain_output(call, outcome)
             notified.add(index)
             self.observer.call_done(call, outcome)
-            from core.session.output_store import hint
+            from core.session.record.output import hint
 
             reference_note = "\n" + hint(outcome.reference) if outcome.reference else ""
             _, reminder, _ = self.reminder(call, outcome)
@@ -266,6 +277,11 @@ class ToolDispatcher:
                     self._image_prefix_changed(first)
             answered.add(call.call_id)
             self.observer.history_grew([item])
+            if not outcome.cancelled and (
+                completed := getattr(self.observer, "tool_completed", None)
+            ):
+                if review := completed(call, outcome):
+                    await review()
 
         async def execute(index: int) -> None:
             outcomes[index] = await self._execute(calls[index])
@@ -287,6 +303,8 @@ class ToolDispatcher:
                     message = (
                         "Not run: Observer paused the expert."
                         if reason == "observer"
+                        else "Not run: no confirmed token allowance remains."
+                        if reason == "token_limit"
                         else f"Not run: this turn ended after the {reason} was submitted."
                     )
                     for position in range(index, len(calls)):
@@ -369,7 +387,7 @@ class ToolDispatcher:
                     note += "Inspect the state before repeating any side effect.\n"
                     item = call_output(call.call_id, note + clip_output(outcome.output))
                     if outcome.reference:
-                        from core.session.output_store import hint
+                        from core.session.record.output import hint
 
                         item["output"] += "\n" + hint(outcome.reference)
                         item["wc_output_ref"] = outcome.reference

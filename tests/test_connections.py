@@ -15,6 +15,8 @@ import sys
 
 import pytest
 
+from desktop.ui.service.errors import error_payload
+
 from core.extension.local_sources import ConnectionError
 from core.extension.connections import ConnectionStore
 from core.extension import skills
@@ -105,8 +107,9 @@ def test_one_confirmation_imports_and_enables_the_whole_local_config(rig):
     )
     preview = store.preview(str(file), str(project))
     assert len(preview["commands"]) == 1
-    with pytest.raises(ConnectionError, match="确认"):
+    with pytest.raises(ConnectionError) as caught:
         store.commit(preview["preview"], False)
+    assert "确认" in error_payload(caught.value)["ErrorMsg"]
     assert not store.file.exists()
     store.commit(preview["preview"], True)
     assert len(store.mcp_commands(project)) == 1
@@ -114,7 +117,7 @@ def test_one_confirmation_imports_and_enables_the_whole_local_config(rig):
     assert len(restarted.mcp_commands(project)) == 1
     entry = restarted.active("mcp", project)[0]
     result = asyncio.run(restarted.test(entry["id"], project))
-    assert result == {"ok": True, "text": "连接成功 · 1 个工具", "tools": ["echo"]}
+    assert result == ["echo"]
     restarted.update(entry["id"], enabled=False, project=str(project))
     assert restarted.mcp_commands(project) == []
 
@@ -126,8 +129,9 @@ def test_source_change_after_preview_and_after_import_requires_review(rig):
     )
     preview = store.preview(str(file), str(project))
     write_json(file, {"mcpServers": {"demo": {"command": "python", "args": ["two.py"]}}})
-    with pytest.raises(ConnectionError, match="发生变化"):
+    with pytest.raises(ConnectionError) as caught:
         store.commit(preview["preview"], True)
+    assert "发生变化" in error_payload(caught.value)["ErrorMsg"]
     trust(store, file, project)
     file.write_text(file.read_text() + "\n", encoding="utf-8")
     assert store.active("mcp", project) == []
@@ -180,8 +184,9 @@ def test_plugin_paths_cannot_escape_the_plugin_root(rig):
     store, _, project = rig
     root = project / "bad-plugin"
     write_json(root / ".codex-plugin/plugin.json", {"name": "bad", "skills": "../outside"})
-    with pytest.raises(ConnectionError, match="越出"):
+    with pytest.raises(ConnectionError) as caught:
         store.preview(str(root))
+    assert "越出" in error_payload(caught.value)["ErrorMsg"]
 
 
 def test_codex_skill_can_be_disabled_without_editing_it(rig):
@@ -209,8 +214,9 @@ def test_invalid_and_insecure_remote_configs_are_explicitly_rejected(rig):
         file = write_json(project / ".mcp.json", {"mcpServers": {"demo": config}})
         with pytest.raises(ConnectionError):
             store.preview(str(file))
-    with pytest.raises(ConnectionError, match="本地"):
+    with pytest.raises(ConnectionError) as caught:
         store.preview(r"\\example\share\config.json")
+    assert "本地" in error_payload(caught.value)["ErrorMsg"]
 
 
 def test_plaintext_secrets_never_reach_the_page_during_discovery(rig):
@@ -241,10 +247,11 @@ def test_editing_configs_requires_confirmation_and_leaves_source_unchanged(rig):
     trust(store, file, project)
     before = file.read_bytes()
     entry = store.active("mcp", project)[0]
-    with pytest.raises(ConnectionError, match="确认"):
+    with pytest.raises(ConnectionError) as caught:
         store.update(
             entry["id"], config={"command": "python", "args": ["other.py"]}, project=str(project)
         )
+    assert "确认" in error_payload(caught.value)["ErrorMsg"]
     store.update(
         entry["id"],
         config={"command": "python", "args": ["other.py"]},
@@ -284,8 +291,9 @@ def test_command_hooks_run_only_after_import_and_can_deny(rig):
         },
     )
     trust(store, file, project)
-    with pytest.raises(ConnectionError, match="拒绝"):
+    with pytest.raises(ConnectionError) as caught:
         asyncio.run(store.hooks("PreToolUse", project, {"tool_name": "shell"}))
+    assert "拒绝" in error_payload(caught.value)["ErrorMsg"]
     assert asyncio.run(store.hooks("PreToolUse", project, {"tool_name": "read_file"})) == ""
 
 
@@ -356,8 +364,9 @@ def test_trusted_switches_do_not_reprompt_until_the_source_or_config_changes(rig
     store.update(entry["id"], enabled=True, project=str(project))
     assert len(store.active("mcp", project)) == 1
     file.write_text(file.read_text() + "\n", encoding="utf-8")
-    with pytest.raises(ConnectionError, match="来源已经变化"):
+    with pytest.raises(ConnectionError) as caught:
         store.update(entry["id"], enabled=True, confirmed=True, project=str(project))
+    assert "来源已经变化" in error_payload(caught.value)["ErrorMsg"]
 
 
 def test_project_mcp_overrides_same_name_global_server(rig):
@@ -391,15 +400,18 @@ def test_unsupported_hook_types_and_env_var_shapes_are_not_silently_accepted(rig
         project / "hooks.json",
         {"hooks": {"PreToolUse": [{"hooks": [{"type": "prompt", "prompt": "decide"}]}]}},
     )
-    with pytest.raises(ConnectionError, match="暂支持"):
+    with pytest.raises(ConnectionError) as caught:
         store.preview(str(hook))
+    assert "暂支持" in error_payload(caught.value)["ErrorMsg"]
     mcp = write_json(
         project / ".mcp.json", {"mcpServers": {"demo": {"command": "python", "env_vars": "WRONG"}}}
     )
-    with pytest.raises(ConnectionError, match="env_vars"):
+    with pytest.raises(ConnectionError) as caught:
         store.preview(str(mcp))
-    with pytest.raises(ConnectionError, match="预览标识"):
+    assert "env_vars" in error_payload(caught.value)["ErrorMsg"]
+    with pytest.raises(ConnectionError) as caught:
         store.commit({}, True)
+    assert "预览标识" in error_payload(caught.value)["ErrorMsg"]
 
 
 def test_environment_values_are_resolved_only_for_a_trusted_process(rig, monkeypatch):
@@ -414,8 +426,9 @@ def test_environment_values_are_resolved_only_for_a_trusted_process(rig, monkeyp
     )
     trust(store, file, project)
     monkeypatch.delenv("WITTYCODE_CONNECTION_DEMO", raising=False)
-    with pytest.raises(ConnectionError, match="尚未设置"):
+    with pytest.raises(ConnectionError) as caught:
         store.mcp_commands(project)
+    assert "尚未设置" in error_payload(caught.value)["ErrorMsg"]
     monkeypatch.setenv("WITTYCODE_CONNECTION_DEMO", "runtime-only-demo")
     assert store.mcp_commands(project)[0].env == {"DEMO": "runtime-only-demo"}
     assert (
@@ -447,7 +460,7 @@ def test_prompt_hook_can_stop_a_real_turn_before_any_model_request(tmp_path, rig
             assert plan.requests == []
             assert controller.transcript.turns[-1].status.value == "failed"
             assert any(
-                block.kind == "error" and "扩展连接" in block.message
+                block.kind == "error" and "Hook" in block.message and "拒绝" in block.message
                 for block in controller.transcript.turns[-1].blocks
             )
         finally:

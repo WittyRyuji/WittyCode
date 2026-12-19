@@ -1,30 +1,30 @@
 # 使用细节
 
-[`README.md`](../README.md) 讲 WittyCode 是什么、怎么装；这里是细节：启动与设置的零碎、离线回放、会话控件、换引擎时带什么、附件的限制、窗口的边界。下面有些段落写于只有 Droid 的时候，说「Droid」的地方，对 Codex、Devin、ChatGPT Plan 一样适用，除非另有说明。
+安装步骤见 [README](../README.zh-CN.md)。这里补充启动、离线预览、会话控件、交接、附件和窗口行为。文中的旧版 Droid 和 Codex 记录不代表现行后端能力，当前来源与运行引擎见 [项目说明](project.md)。
 
 ## 启动与设置的零碎
 
 - 凭据：Factory、Codex、Devin 的凭据由它们各自的程序管理，WittyCode 不读取、不保存。ChatGPT Plan 的登录凭据保存在 `%APPDATA%\WittyCode\chatgpt\`，只用来调用 OpenAI。
-- 找 `droid.exe`：先看设置里的 `droid_path`，再看环境变量 `WITTYCODE_DROID_EXECUTABLE`，再找 Factory 桌面版自带的，最后找 `PATH`。**没装 Factory 也没指定路径时不算错误**，启动时不提示，只是菜单里没有 Factory 的模型；指定了路径但文件不存在才会提示。
-- 日志在 `%APPDATA%\WittyCode\WittyCode.log`（用了 `--settings` 就在那个设置文件旁边）。没有控制台的进程无处打印错误，所以用 `WittyCode.pyw` 启动失败时会弹出消息框。
+- 找 `droid.exe`：设置里的 `factory_path` 优先；指定后不再回退。未指定时先查进程 `PATH`，Windows 上再查持久化的路径、用户 `bin` 和 Factory 的安装目录。见 `core/provider/factory/locate.py`。
+- 错误日志默认写入 `%APPDATA%\WittyCode\logs\error.日期.序号.log`。指定 `--settings` 后，`logs` 目录位于该设置文件旁。桌面服务和宿主使用同一个写入器 `core/error/log.py`。
 - 从旧名字升级（应用原名 droid-desk）：旧启动文件 `droid-desk.pyw` 已删除，快捷方式要指向 `WittyCode.pyw`。第一次启动会把 `%APPDATA%\droid-desk\settings.json` **复制**到 `%APPDATA%\WittyCode\settings.json`（只复制一次：旧文件不移动、不删除，新位置已有设置时不覆盖）。
-- 没有控制台的进程启动 `droid.exe`（一个控制台程序）时，Windows 会为它开一个控制台窗口。WittyCode 启动 droid 时加了 `CREATE_NO_WINDOW`（`desktop/core/winproc.py`），并在 `pythonw.exe` 下用真 droid 验证过：整个过程里 droid、它的控制台宿主、它启动的 PowerShell 都没有可见窗口；关掉这个补丁后同一脚本会看到一个整屏大小的 Windows Terminal 窗口（见 `docs/phase1.md` 第 5 节）。只在一台机器上验证过，它的默认终端是 Windows Terminal。
+- Windows 上通过 ACP 启动 CLI 时使用 `CREATE_NO_WINDOW`，见 `core/provider/acp/jsonrpc.py`。早期 Droid 的窗口实测记录见 `docs/phase1.md` 第 5 节。
 
 ## 不花钱试一下
 
-回放 Phase 0 录下的真实事件流，不启动 droid，也不调用模型：
+按 [开发说明](development.md) 构建页面和 Electron 宿主后，可在仓库根目录启动没有应用权限的设计预览：
 
 ```powershell
-.\.venv\Scripts\python.exe -m desktop --replay fixtures\stream_turn.jsonl --speed 20
+.\.venv\Scripts\python.exe -m desktop --preview
 ```
 
-窗口打开后：加一个文件夹（或在命令行里加 `--project .`）、点「新会话」、随便发一条消息，就会回放录制里的下一轮；回放里的权限卡片同样要点击才会继续。录制用完之后，再发消息只会得到一句提示。其他可回放的录制：`ask_user.jsonl`、`interrupt.jsonl`、`interrupt_running_tool.jsonl`、`resume.jsonl`。回放模式也能试附件：回放不看你发的内容，但附件的添加、缩略图和对话里的显示都是真的。
+这里的对话、工具与审批使用模拟数据，不是原生后端的协议实测。
 
 ## 会话控件与上下文
 
 模型、推理强度、权限级别和 Auto/Plan 模式在输入框下方的一排小下拉框里（顶部没有工具栏）。它们跟随当前标签页里 Droid 实际在用的值（Droid 可能替换掉无效的模型 id，控件会跟着变）；改动立刻作用于当前会话，同时保存为新会话的默认值。
 
-状态栏在累计用量左边显示上下文用量：`上下文 13K / 197K` 表示「这次会话发给模型的内容（系统提示、工具说明和全部对话）」约 13K token，模型的上下文窗口是 197K；斜线后面跟着模型走，还不知道的显示 `—`。鼠标悬停有逐项解释，包括 Droid 自动压缩对话的阈值（实际能用到的往往比窗口小）。
+状态栏的 `Context 13K/197K` 表示当前上下文约占用 13K token，模型窗口约为 197K。缺少数值时显示 `—`，悬停可看精确数字。Factory 收到 ACP `usage_update` 后按 `used` 与 `size` 显示，不把模型目录的初始窗口当作本轮实测值。用量解析见 `core/provider/acp/items.py`，状态栏见 `desktop/frontend/src/components/StatusBar.tsx`。
 
 ### 会话名字与阅读位置
 

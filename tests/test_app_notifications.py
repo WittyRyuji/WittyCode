@@ -16,8 +16,8 @@ import shutil
 
 import pytest
 
-from desktop.ui import sounds
-from desktop.ui.platform import AppError
+from desktop.ui.media import sounds
+from desktop.ui.service.errors import AppError
 from desktop.setting.profile import settings_from_dict, settings_to_dict
 from tests.app_support import ready_core, save_conversation
 from tests.fake_responses import call, fail, say
@@ -71,7 +71,7 @@ def test_three_concurrent_streams_stay_put_but_each_final_result_promotes_within
                     turn = controller.transcript.turns[-1]
                     controller.transcript.append_thinking(turn, "thought", 0, "Thinking")
                     controller.transcript.append_text(turn, "progress", 0, "Working")
-                    controller._changed()
+                    controller.changed()
                     core.sidebar.publish()
                     assert project_sessions(core, project) == expected
                     assert project_sessions(core, other) == [other_cid]
@@ -113,7 +113,7 @@ def test_new_question_and_permission_each_sound_once_and_final_failure_is_not_co
             prompt = controller.transcript.pending_prompts()[0]
             await until(lambda: len(platform.played_sounds) == 1)
             for _ in range(5):
-                controller._changed()
+                controller.changed()
                 await core.call("app.init")
             assert [Path(p).stem for p in platform.played_sounds] == ["question"]
             controller.answer_question(prompt.id, ["Files"])
@@ -128,7 +128,7 @@ def test_new_question_and_permission_each_sound_once_and_final_failure_is_not_co
             await until(lambda: controller.transcript.pending_prompts())
             prompt = controller.transcript.pending_prompts()[0]
             await until(lambda: len(platform.played_sounds) == 3)
-            controller._changed()
+            controller.changed()
             assert [Path(p).stem for p in platform.played_sounds][-1] == "question"
             controller.answer_permission(prompt.id, "cancel")
             await idle(core, cid)
@@ -137,7 +137,7 @@ def test_new_question_and_permission_each_sound_once_and_final_failure_is_not_co
             await core.call("session.send", {"id": cid, "text": "Fail this turn"})
             await idle(core, cid)
             await until(lambda: len(platform.played_sounds) == 5)
-            controller._changed()
+            controller.changed()
             assert [Path(p).stem for p in platform.played_sounds] == [
                 "question",
                 "complete",

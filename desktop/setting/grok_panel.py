@@ -8,12 +8,13 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
-from core.provider.grok import GrokError, GrokSubscription
-from desktop.ui.platform import AppError
+from core.provider.grok.account import GrokAccount
+from desktop.localization.messages import message
+from desktop.ui.service.errors import AppError
 
 
 class GrokPanel:
-    def __init__(self, provider: GrokSubscription | None) -> None:
+    def __init__(self, provider: GrokAccount | None) -> None:
         self.provider = provider
         self.commands = {
             "grok.account": self.account,
@@ -23,33 +24,36 @@ class GrokPanel:
             "grok.logout": self.logout,
         }
 
-    def _require(self) -> GrokSubscription:
+    def _require(self) -> GrokAccount:
         if self.provider is None:
-            raise AppError("Grok 订阅登录在这个版本里不可用。")
+            raise AppError("app.grok.unavailable")
         return self.provider
 
+    @staticmethod
+    def _state(provider: GrokAccount) -> dict:
+        state = provider.snapshot()
+        if error := provider.sign_in.error:
+            state["error"] = error.to_payload(message)
+        return state
+
     async def account(self, params: dict) -> dict | None:
-        return self.provider.account() if self.provider is not None else None
+        return self._state(self.provider) if self.provider is not None else None
 
     async def login(self, params: dict) -> dict:
         provider = self._require()
         provider.login()
-        return provider.account()
+        return self._state(provider)
 
     async def reopen(self, params: dict) -> dict:
         provider = self._require()
-        provider.reopen()
-        return provider.account()
+        provider.sign_in.reopen()
+        return self._state(provider)
 
     async def cancel(self, params: dict) -> dict:
         provider = self._require()
         await provider.cancel_login()
-        return provider.account()
+        return self._state(provider)
 
     async def logout(self, params: dict) -> dict:
         provider = self._require()
-        try:
-            await provider.logout()
-        except GrokError as error:
-            raise AppError(error.message) from None
-        return provider.account()
+        return await provider.sign_out()

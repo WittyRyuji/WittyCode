@@ -15,14 +15,33 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.fusion.policy import FusionError, Policy
-from core.fusion.registry import FusionRegistry
-from core.fusion.assembly import FusionTeam
+from core.fusion import FusionTeam, Policy, session_policy
+from core.fusion.errors import WittyFusionError
+from core.fusion.team.registry import FusionRegistry
+from core.session.view.transcript import Transcript
 from desktop.setting.profile import settings_from_dict
 
 
+def test_public_session_policy_snapshots_the_selected_seats_and_reports_invalid_settings():
+    settings = settings_from_dict({})
+    settings.fusion_main = "chatgpt:main"
+    settings.fusion_workers = ["factory:worker"]
+    settings.fusion_lights = ["devin:small", "chatgpt:other"]
+    settings.fusion_reasoning = {"worker:factory:worker": "medium"}
+    policy = session_policy(settings)
+    settings.fusion_workers.clear()
+    settings.fusion_lights.reverse()
+    settings.fusion_reasoning.clear()
+    assert policy.main == "chatgpt:main" and policy.workers == ("factory:worker",)
+    assert policy.lights == ("devin:small", "chatgpt:other")
+    assert policy.reasoning == {"worker:factory:worker": "medium"}
+    with pytest.raises(WittyFusionError) as failure:
+        session_policy(settings)
+    assert failure.value.reason == "fusion.policy.invalid" and failure.value.sent == "no"
+
+
 def test_unlimited_calls_and_preference_round_trip(tmp_path):
-    policy = Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:small", 0, 0, 60, 75)
+    policy = Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:small", 60, 75)
     registry = FusionRegistry(tmp_path, policy)
     expert = registry.assign("src", "chatgpt:worker", "worker")
     for _ in range(10):
@@ -33,15 +52,18 @@ def test_unlimited_calls_and_preference_round_trip(tmp_path):
     parent = SimpleNamespace(
         session_id="fusion-preference", saved=SimpleNamespace(origin={}, plan={}, goal={})
     )
-    snapshot = json.loads(FusionTeam(parent, restored).packet.context_snapshot())
-    assert snapshot["max_calls"] is None and snapshot["max_tokens"] is None
+    team = FusionTeam(parent, restored, transcript_factory=Transcript)
+    view = team.agents[expert.id]
+    assert isinstance(view.transcript, Transcript) and not view.transcript.turns
+    assert view.controller is None
     restored.begin(expert.id)  # unknown usage does not impose a hidden budget
     legacy = policy.to_json()
     del legacy["preference"]
     assert Policy.from_json(legacy).preference == 50
     for invalid in (-1, 101, True, 1.5, "50"):
-        with pytest.raises(FusionError):
-            Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:small", 0, 0, 60, invalid)
+        with pytest.raises(WittyFusionError) as refusal:
+            Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:small", 60, invalid)
+        assert refusal.value.reason == "fusion.policy.invalid"
 
 
 def test_invalid_saved_preferences_do_not_become_instructions():

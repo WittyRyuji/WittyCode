@@ -16,9 +16,11 @@ import urllib.request
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError, friendly_failure
-from core.provider.openai.http import HttpClient
-from core.provider.openai.models import FALLBACK_MODELS, models_from_result
+from core.harness.errors import WittyHarnessError
+from desktop.localization.messages import message as localized
+from core.provider.chatgpt.errors import classify
+from core.provider.common.http import HttpClient
+from core.provider.chatgpt.models import FALLBACK_MODELS, models_from_result
 from core.provider.inference import declare_tools
 from core.provider.inference import (
     CallBegun,
@@ -34,7 +36,7 @@ from core.provider.inference import (
     call_output,
     history_item,
 )
-from core.provider.openai.responses import build_request, read_events
+from core.provider.common.responses import build_request, read_stream as responses_read_stream
 from core.prompt.input import user_message
 from tests.fake_responses import FakeResponses, call, calls, cut, fail, http_error, say, usage
 
@@ -78,7 +80,7 @@ def read(fake: FakeResponses, request: dict | None = None) -> list:
             headers={"Authorization": "Bearer t"},
             json_body=request or {},
         )
-        return [event async for event in read_events(lines)]
+        return [event async for event in responses_read_stream(lines)]
 
     return asyncio.run(go())
 
@@ -149,26 +151,26 @@ def test_two_calls_in_one_answer_come_in_order():
 def test_a_failed_response_raises_with_the_servers_code_and_param():
     with FakeResponses() as fake:
         fake.script(fail("subscription_sharing_unsupported_capability", "no", param="tools[0]"))
-        with pytest.raises(ChatGPTError) as caught:
+        with pytest.raises(WittyHarnessError) as caught:
             read(fake)
-    assert caught.value.code == "subscription_sharing_unsupported_capability"
-    assert "tools[0]" in caught.value.message
+    assert caught.value.provider_code == "subscription_sharing_unsupported_capability"
+    assert "tools[0]" in caught.value.provider_message
 
 
 def test_a_usage_limit_failure_reaches_the_user_in_words():
     with FakeResponses() as fake:
         fake.script(fail("subscription_sharing_usage_limit_exceeded"))
-        with pytest.raises(ChatGPTError) as caught:
+        with pytest.raises(WittyHarnessError) as caught:
             read(fake)
-    assert "用量" in friendly_failure(caught.value)
+    assert "用量" in classify(caught.value).to_payload(localized)["ErrorMsg"]
 
 
 def test_an_http_refusal_before_the_stream_keeps_status_and_request_id():
     with FakeResponses() as fake:
         fake.script(http_error(403, {"detail": "region"}, {"x-request-id": "req_77"}))
-        with pytest.raises(ChatGPTError) as caught:
+        with pytest.raises(WittyHarnessError) as caught:
             read(fake)
-    assert (caught.value.status, caught.value.request_id, caught.value.message) == (
+    assert (caught.value.status, caught.value.request_id, caught.value.provider_message) == (
         403,
         "req_77",
         "region",
@@ -178,9 +180,9 @@ def test_an_http_refusal_before_the_stream_keeps_status_and_request_id():
 def test_a_stream_that_stops_early_is_an_error_not_a_silent_end():
     with FakeResponses() as fake:
         fake.script(say("half")[:-1])
-        with pytest.raises(ChatGPTError) as caught:
+        with pytest.raises(WittyHarnessError) as caught:
             read(fake)
-    assert caught.value.code == "stream"
+    assert caught.value.provider_code == "stream"
 
 
 def test_an_incomplete_response_says_why():

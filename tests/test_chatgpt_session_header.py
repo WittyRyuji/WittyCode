@@ -17,12 +17,12 @@ import uuid
 import pytest
 
 from core.session import side_request as side
-from core.provider.openai.plan_transport import SHAPE_ENV
+from core.provider.chatgpt.transport import SHAPE_ENV
 from core.provider.inference import Finished, Shape
-from core.provider.openai.responses import build_request
+from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 from core.harness.compact import prefix_summary_request
-from core.session.import_target import saved_id
+from core.session.record.import_target import saved_id
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, http_error, say
 
@@ -155,6 +155,25 @@ def test_the_plan_401_retry_keeps_the_session_header(tmp_path, monkeypatch):
             assert all(not key.startswith("wc_") for body in fake.requests for key in body)
 
     asyncio.run(go())
+
+
+@pytest.mark.parametrize(
+    ("model", "source"), [("api:grok-subscription:m", "grok"), ("api:custom:m", "api")]
+)
+def test_side_failure_logs_only_the_harness_and_selected_source(caplog, model, source):
+    from types import SimpleNamespace
+
+    def lookup(_model):
+        raise ValueError("private failure detail")
+
+    with caplog.at_level("INFO", logger=side.__name__):
+        assert (
+            asyncio.run(
+                side.ask(SimpleNamespace(model_info=lookup), "private prompt", model_id=model)
+            )
+            is None
+        )
+    assert caplog.messages == [f"WittyHarness side request failed (source={source})"]
 
 
 def test_a_prefix_summary_keeps_the_session_header_but_a_side_request_has_none(tmp_path):

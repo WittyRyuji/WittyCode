@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from core.prompt.attachment import text_attachment
-from core.session.messages import EmptyMessage, MessageQueue, QueuedMessage, restored_draft
+from core.session.input.messages import EmptyMessage, MessageQueue, QueuedMessage, restored_draft
 
 
 def test_submitted_input_does_not_drop_a_missing_attachment_or_consume_a_reused_id():
@@ -49,8 +49,9 @@ def test_stale_queue_item_cannot_take_or_replace_its_edit() -> None:
         "  new text  ",
         (attachment,),
     )
-    with pytest.raises(EmptyMessage):
+    with pytest.raises(EmptyMessage) as refused:
         queue.edit("second", " ")
+    assert (refused.value.reason, refused.value.sent) == ("input.queue.empty", "no")
     assert queue.edit("first", " "), "an attachment-only submission is still valid"
 
 
@@ -59,7 +60,7 @@ def test_stale_queue_item_cannot_take_or_replace_its_edit() -> None:
 )
 def test_only_the_checked_queue_head_and_binding_can_start_a_turn(change):
     import asyncio
-    from core.session.messages import DeliveryRejected
+    from core.session.input.messages import DeliveryRejected
 
     async def go():
         q = MessageQueue("tab")
@@ -139,7 +140,7 @@ def test_withdraw_preserves_order_and_puts_returned_attachments_before_draft() -
 
 def test_failed_delivery_returns_in_order_once_and_is_scoped_to_the_turn_and_binding():
     from core.session.state import SessionState
-    from core.session.turn import Turn, TurnStatus
+    from core.session.turn.record import Turn, TurnStatus
 
     queue = MessageQueue("session")
     old, new = object(), object()
@@ -163,7 +164,7 @@ def test_failed_delivery_returns_in_order_once_and_is_scoped_to_the_turn_and_bin
 
 
 def test_an_accepted_native_prompt_is_not_a_retry_draft_after_a_terminal_error():
-    from core.session.turn import Turn, TurnStatus
+    from core.session.turn.record import Turn, TurnStatus
 
     queue = MessageQueue("session")
     binding, turn = object(), Turn("t1")
@@ -177,6 +178,48 @@ def test_an_accepted_native_prompt_is_not_a_retry_draft_after_a_terminal_error()
         [("not sent", ())],
     )
     assert turn not in queue.unsent
+
+
+def test_steering_reasons_survive_both_queue_paths_without_exception_text():
+    import asyncio
+    from types import SimpleNamespace
+
+    from core.prompt.input import SubmittedInput
+    from core.session.input.steering import LiveSteers
+    from core.session.state import SessionState, SteerOutcome
+    from core.session.turn.record import TurnStatus
+
+    async def scenario():
+        queue = MessageQueue("tab")
+        message = SubmittedInput("question", (text_attachment("note.txt", "sample"),))
+        turn = SimpleNamespace(status=TurnStatus.RUNNING, stopping=False)
+
+        def encode(text, attachments):
+            raise ValueError("private diagnostic。")
+
+        async def steer(text, attachments):
+            return LiveSteers().submit(
+                turn, text, attachments, transcript=None, encode=encode, changed=None
+            )
+
+        for send, expected in [
+            (None, SteerOutcome(False, reason="steer.unsupported")),
+            (steer, SteerOutcome(False, reason="steer.attachment", params={"count": 1})),
+        ]:
+            result = await queue.submit(
+                message,
+                state=lambda: SessionState.RUNNING,
+                prefer_steer=True,
+                steer=send,
+                current=lambda: True,
+            )
+            assert result.route == "queued" and result.notice == expected
+            (item,) = queue
+            receipt = await queue.steer(item.id, send, current=lambda: True)
+            assert receipt.status == "waiting" and receipt.notice == expected
+            assert queue.withdraw(item.id) is item
+
+    asyncio.run(scenario())
 
 
 def test_steering_claim_cannot_be_delivered_twice_or_requeued_after_a_binding_change():

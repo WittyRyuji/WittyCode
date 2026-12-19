@@ -21,14 +21,15 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from core.provider.openai.errors import ChatGPTError
+from core.provider.common.http import response_failure
 from core.provider.inference import call_output
-from core.prompt.items import user_message
-from desktop.core.harness import compact
-from core.harness.permissions import decide, git_runs_own_programs
+from core.prompt.input import user_message
+from core.harness import compact
+from core.harness.permissions import decide
+from core.tool.git_metadata import git_runs_own_programs
 from core.tool.shell import SHELL
-from core.session.record import SavedTurn
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from core.session.record.saved import SavedTurn
+from core.tool.registry import ToolContext, ToolRegistry
 from tests.chatgpt_support import finish_turn, until
 from tests.fake_responses import FakeResponses, call, calls, say, usage
 from tests.test_chatgpt_controller import opened
@@ -73,7 +74,7 @@ async def tail_budget(root):
             if main_count == 1:
                 events = calls([("read_file", json.dumps({"file_path": f"part-{n}.txt"}), f"c{n}", f"i{n}") for n in range(6)], used=usage(1000, 200))
             elif request_size(request) > 272_000:
-                raise ChatGPTError("context window exceeded", code="context_length_exceeded", status=400)
+                raise response_failure("context window exceeded", code="context_length_exceeded", status=400)
             else:
                 events = say("done")
         async for event in Script(events)(request):
@@ -119,7 +120,7 @@ async def pasted_summary(root):
             called = {i.get("call_id") for i in request["input"] if i.get("type") == "function_call"}
             orphan = [i.get("call_id") for i in request["input"] if i.get("type") == "function_call_output" and i.get("call_id") not in called]
             if orphan:
-                raise ChatGPTError("Output without call: " + str(orphan), code="invalid_request_error", status=400)
+                raise response_failure("Output without call: " + str(orphan), code="invalid_request_error", status=400)
             events = say("answer")
         async for event in Script(events)(request):
             yield event

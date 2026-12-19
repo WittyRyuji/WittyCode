@@ -14,9 +14,9 @@ import threading
 
 
 from core.session import side_request as side
-from core.provider.openai import http
+from core.provider.common import http
 from core.provider.inference import Usage
-from desktop.ui.turn_delta import changed_blocks
+from desktop.ui.page.turn_delta import changed_blocks
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses, say, usage
 
@@ -93,14 +93,14 @@ def test_serial_compaction_still_counts_towards_turn_speed(tmp_path):
         engine = make_engine(tmp_path, None)
         ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
         try:
-            ctl._add_usage(Usage(input_tokens=100, output_tokens=20), measures_context=False)
-            ctl._add_usage(
+            ctl.add_usage(Usage(input_tokens=100, output_tokens=20), measures_context=False)
+            ctl.add_usage(
                 Usage(input_tokens=100, output_tokens=400),
                 measures_context=False,
                 counts_speed=False,
             )
-            ctl._add_usage(Usage(input_tokens=100, output_tokens=10))
-            assert ctl._output_so_far() == 30 and ctl.usage.output_tokens == 430
+            ctl.add_usage(Usage(input_tokens=100, output_tokens=10))
+            assert ctl.output_so_far() == 30 and ctl.usage.output_tokens == 430
             assert ctl.context.used == 110
         finally:
             await engine.close_all()
@@ -172,7 +172,7 @@ def test_live_delta_does_not_resend_large_unchanged_output():
 
 def test_a_cache_snapshot_ahead_of_the_page_cannot_supply_delta_references():
     from types import SimpleNamespace
-    from desktop.ui.turn_projection import TurnProjection
+    from desktop.ui.page.turn_projection import TurnProjection
 
     projection = TurnProjection()
     turn = SimpleNamespace(id="turn", version=1)

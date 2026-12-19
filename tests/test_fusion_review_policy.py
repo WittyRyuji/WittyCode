@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import pytest
 
-from core.fusion import review
-from core.fusion import step_budget
-from core.fusion.review import OptionalCheck, plan_review
-from core.fusion.step_budget import Side
+from core.fusion.check import review
+from core.fusion.budget import step as step_budget
+from core.fusion.check.review import OptionalCheck, plan_review
+from core.fusion.budget.step import Side
 
 
 # --------------------------------------------------------------------------- plan_review

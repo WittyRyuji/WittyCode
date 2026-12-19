@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { useStore } from "../store";
@@ -8,7 +9,7 @@ import { Switch } from "./formkit";
 function byMaker(models: ModelChoice[]): [string | null, ModelChoice[]][] {
   if (!models.some((m) => m.group)) return [[null, models]];
   const groups = new Map<string, ModelChoice[]>();
-  for (const m of models) groups.set(m.group ?? "其他", [...(groups.get(m.group ?? "其他") ?? []), m]);
+  for (const m of models) groups.set(m.group ?? t("visibility.other"), [...(groups.get(m.group ?? t("visibility.other")) ?? []), m]);
   return [...groups];
 }
 
@@ -26,20 +27,20 @@ export function ModelVisibility({ source }: { source: string }) {
   return (
     <div className="mvis" data-source={source}>
       <button type="button" className="disclose" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <ChevronRight size={14} className={open ? "down" : ""} /> 对话页显示的模型
+        <ChevronRight size={14} className={open ? "down" : ""} /> {t("visibility.title")}
         <span className="mvis-count num">
           {shown} / {own.length}
         </span>
       </button>
       {open && (
         <div className="mvis-body">
-          <p className="mvis-hint">关掉的模型不会出现在输入框下面的模型菜单里。正在用的模型照常显示。</p>
+          <p className="mvis-hint">{t("visibility.hint")}</p>
           <div className="mvis-bulk">
             <button type="button" className="btn small" disabled={shown === own.length} onClick={() => setVisible(ids, true)}>
-              全部显示
+              {t("visibility.show_all")}
             </button>
             <button type="button" className="btn small" disabled={shown === 0} onClick={() => setVisible(ids, false)}>
-              全部隐藏
+              {t("visibility.hide_all")}
             </button>
           </div>
           {byMaker(own).map(([maker, list]) => (
@@ -51,7 +52,7 @@ export function ModelVisibility({ source }: { source: string }) {
                     <span>{m.label}</span>
                     {m.note && <span className="mvis-note">{m.note}</span>}
                   </div>
-                  <Switch on={!hidden.includes(m.id)} onChange={(v) => setVisible([m.id], v)} label={`在对话页显示 ${m.label}`} />
+                  <Switch on={!hidden.includes(m.id)} onChange={(v) => setVisible([m.id], v)} label={t("visibility.show", { name: m.label })} />
                 </div>
               ))}
             </div>

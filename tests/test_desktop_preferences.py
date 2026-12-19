@@ -11,12 +11,38 @@ from unittest.mock import Mock
 
 import pytest
 
-from desktop.ui.cache import Cache
+from desktop.ui.page.cache import Cache
 from desktop.setting.preferences import Preferences
 from desktop.setting.profile import AppSettings, load_settings
 from desktop.setting.storage import StorageSettings
-from desktop.ui.audio import DesktopAudio
-from desktop.ui.platform import AppError
+from desktop.ui.media.audio import DesktopAudio
+from desktop.ui.service.errors import AppError
+
+
+def test_failed_settings_write_emits_safe_diagnostics(tmp_path, monkeypatch, caplog):
+    emit = Mock()
+    panel = Preferences(
+        AppSettings(),
+        tmp_path / "settings.json",
+        Mock(),
+        Mock(),
+        persist=True,
+        recent=str,
+        check_speed=pytest.fail,
+        find_model=pytest.fail,
+        path_changed=None,
+        defaults=dict,
+        emit=emit,
+    )
+    monkeypatch.setattr(
+        "desktop.setting.preferences.save_settings", Mock(side_effect=OSError(28, "private path"))
+    )
+    panel.save()
+    name, notice = emit.call_args.args
+    assert name == "notice" and notice["error"]["ErrorCode"] == 507
+    assert notice["error"]["ErrorDetail"] == '{"errno": 28}'
+    assert notice["text"] == f"[507] {notice['error']['ErrorMsg']}"
+    assert "private path" not in str(notice) + caplog.text
 
 
 def test_single_chat_and_work_order_edits_are_independent_and_invalid_edits_do_not_commit(tmp_path):

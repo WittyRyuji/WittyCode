@@ -12,7 +12,7 @@ import asyncio
 
 import pytest
 
-from core.fusion.acp import AcpRun
+from core.fusion.native.guard import AcpRun
 from core.fusion.drive.fingerprint import fingerprint
 from core.fusion.drive.retention import Retention
 from core.fusion.drive.store import Drive
@@ -57,7 +57,7 @@ def test_ordinary_conversation_has_no_record_tool_and_cannot_access_store(tmp_pa
         engine = make_engine(tmp_path, None)
         main = await engine.open_new(project, model="gpt-6.1-sol", autonomy="full")
         try:
-            tools = await main._ensure_tools()
+            tools = await main.ensure_tools()
             assert not tools.known("read_record") and "read_record" not in {
                 tool["name"] for tool in tools.declarations()
             }

@@ -16,13 +16,14 @@ import urllib.request
 import pytest
 
 from core.harness.runtime import AgentLoop
-from core.provider import grok
-from core.provider.api.backend import ApiBackend
-from core.provider.api.entries import KINDS
-from core.provider.openai.http import HttpClient
-from core.session.identity import row_id
+from core.provider.grok import account as grok
+from core.provider.grok.transport import GrokTransport
+from core.provider.api.transport import ApiTransport
+from core.provider.api.models import KINDS
+from core.provider.common.http import HttpClient
+from core.session.binding.identity import row_id
 from core.session.state import SessionState
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 from tests.app_support import MODEL, ready_core
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses, call, say
@@ -113,13 +114,13 @@ async def ordinary_peer(root, route, packets):
             http = FakeGrok()
             # This peer receives the title on the same endpoint before the user's requests.
             http.responses = [say("Inventory"), *packets]
-            sub = grok.GrokSubscription(
-                root / "fixture.bin", open_browser=lambda _: None, http=http
-            )
+            sub = grok.GrokAccount(root / "fixture.bin", open_browser=lambda _: None, http=http)
             await sign_in(sub)
-            api_backend = ApiBackend(providers, http=http, grok_subscription=sub)
-            (spec,) = api_backend.specs()
-            engine, model = make_engine(root, None, signed_in=False, api=api_backend), spec.id
+            (info,) = await sub.directory.list_models()
+            engine, model = (
+                make_engine(root, None, signed_in=False, grok=GrokTransport(sub)),
+                info.id,
+            )
 
             def requests():
                 return [body for _, _, _, body in http.inference if body.get("tools")]
@@ -142,7 +143,7 @@ async def ordinary_peer(root, route, packets):
             providers = store_for(write_settings(root, config), environ=environ)
             (spec,) = providers.api_models()
             http = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
-            engine = make_engine(root, None, signed_in=False, api=ApiBackend(providers, http))
+            engine = make_engine(root, None, signed_in=False, api=ApiTransport(providers, http))
             model = spec.id
             api.title_turn = text_packet(route, "Inventory")
             api.script(*packets)

@@ -1,3 +1,5 @@
+import { useStore } from "../store";
+import { t } from "../lib/locale";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { Minus, Plus } from "lucide-react";
 import type { MemoryEntry } from "../../types";
@@ -97,14 +99,15 @@ function fitOf(layout: StarMapLayout, w: number, h: number) {
 
 const nodeElement = (target: EventTarget | null) => (target instanceof Element ? target.closest<SVGElement>("[data-id]") : null);
 
-const scopeText = (e: MemoryEntry) => (e.scope === "global" ? "全局" : `项目 · ${e.projectName || "（未命名）"}`);
+const scopeText = (e: MemoryEntry) => (e.scope === "global" ? t("memory.global") : t("stars.project", { name: e.projectName || t("stars.unnamed") }));
 
 export function MemoryStarMap({ entries, selectedId, matchIds = null, colorBy: initialColor = "kind", onSelect, height = DEFAULT_HEIGHT }: MemoryStarMapProps) {
   const uid = `sm${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
   const [colorBy, setColorBy] = useState<ColorBy>(initialColor);
   useEffect(() => setColorBy(initialColor), [initialColor]);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
-  const layout = useMemo(() => layoutStarMap(entries, { collapsed, matchIds, selectedId }), [entries, collapsed, matchIds, selectedId]);
+  const language = useStore((s) => s.uiLanguage);
+  const layout = useMemo(() => layoutStarMap(entries, { collapsed, matchIds, selectedId }), [entries, collapsed, matchIds, selectedId, language]);
   const byId = useMemo(() => new Map(layout.nodes.map((n) => [n.id, n])), [layout]);
 
   const panelRef = useRef<HTMLDivElement>(null);
@@ -334,7 +337,7 @@ export function MemoryStarMap({ entries, selectedId, matchIds = null, colorBy: i
         viewBox={`0 0 ${size.w} ${size.h}`}
         preserveAspectRatio="xMidYMid meet"
         role="group"
-        aria-label={empty ? "记忆星图：没有笔记" : `记忆星图：${layout.shown} 颗星`}
+        aria-label={empty ? t("stars.empty") : t("stars.shown", { count: layout.shown })}
         aria-describedby={tipNode ? `${uid}-tip` : undefined}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -361,42 +364,42 @@ export function MemoryStarMap({ entries, selectedId, matchIds = null, colorBy: i
       {empty ? (
         <div className="sm-empty">
           <span className="sm-empty-star" aria-hidden="true" />
-          还没有笔记，星图是空的
+          {t("stars.none")}
         </div>
       ) : (
         <>
           <div className="sm-cap" aria-hidden="true">
-            <span className="sm-cap-t">记忆星图</span>
+            <span className="sm-cap-t">{t("stars.map")}</span>
             <span className="sm-cap-n">
-              {entries.length} 条{layout.hidden ? ` · 收起 ${layout.hidden}` : ""}
-              {matchIds ? ` · 匹配 ${matched}` : ""}
+              {t("memory.count", { count: entries.length })}{layout.hidden ? t("stars.hidden", { count: layout.hidden }) : ""}
+              {matchIds ? t("stars.matches", { count: matched }) : ""}
             </span>
           </div>
           <div className="sm-tools">
-            <div className="sm-seg" role="group" aria-label="星的颜色">
+            <div className="sm-seg" role="group" aria-label={t("stars.color_by")}>
               <span className="sm-seg-k" aria-hidden="true">
-                颜色
+                {t("stars.color")}
               </span>
               {(["kind", "source"] as const).map((id) => (
                 <button key={id} type="button" className={colorBy === id ? "on" : ""} aria-pressed={colorBy === id} onClick={() => setColorBy(id)}>
-                  {id === "kind" ? "类型" : "来源"}
+                  {id === "kind" ? t("memory.type") : t("stars.source")}
                 </button>
               ))}
             </div>
-            <div className="sm-zoom" role="group" aria-label="缩放">
-              <button type="button" aria-label="缩小" title="缩小（-）" disabled={view.z <= ZOOM_MIN + 1e-9} onClick={() => zoomBy(1 / ZOOM_STEP)}>
+            <div className="sm-zoom" role="group" aria-label={t("stars.zoom")}>
+              <button type="button" aria-label={t("stars.out")} title={t("stars.out_key")} disabled={view.z <= ZOOM_MIN + 1e-9} onClick={() => zoomBy(1 / ZOOM_STEP)}>
                 <Minus size={13} />
               </button>
-              <button type="button" aria-label="放大" title="放大（+）" disabled={view.z >= ZOOM_MAX - 1e-9} onClick={() => zoomBy(ZOOM_STEP)}>
+              <button type="button" aria-label={t("stars.in")} title={t("stars.in_key")} disabled={view.z >= ZOOM_MAX - 1e-9} onClick={() => zoomBy(ZOOM_STEP)}>
                 <Plus size={13} />
               </button>
-              <button type="button" className="sm-reset" title="回到整张星图（0）" disabled={isHome} onClick={() => setView(HOME)}>
-                重置视图
+              <button type="button" className="sm-reset" title={t("stars.home")} disabled={isHome} onClick={() => setView(HOME)}>
+                {t("stars.reset")}
               </button>
             </div>
           </div>
           <Legend entries={entries} colorBy={colorBy} forgotten={forgotten} />
-          {size.w >= 640 && isHome && <div className="sm-hint">滚轮缩放 · 拖动平移 · 点分支收起或展开</div>}
+          {size.w >= 640 && isHome && <div className="sm-hint">{t("stars.help")}</div>}
         </>
       )}
     </div>
@@ -526,7 +529,7 @@ function Node({ node: n, colorBy, uid, stop }: { node: StarNode; colorBy: ColorB
         data-scope={n.scope ?? ""}
         data-kind={n.kind ?? ""}
         data-source={n.source ?? ""}
-        aria-label={`${n.name}，${kindLabel(n.kind ?? "") || "其他"}${n.forgotten ? "，已忘记" : ""}`}
+        aria-label={`${n.name}${t("common.comma")}${kindLabel(n.kind ?? "") || t("stars.other")}${n.forgotten ? t("stars.forgotten") : ""}`}
         aria-pressed={n.selected}
       >
         {!n.forgotten && <circle className="sm-halo" r={round(n.r * 3.2)} fill={`url(#${uid}-g-${key})`} fillOpacity={glow} />}
@@ -543,7 +546,7 @@ function Node({ node: n, colorBy, uid, stop }: { node: StarNode; colorBy: ColorB
   }
   if (n.type === "cluster") {
     return (
-      <g className={`sm-cluster${flags(n)}`} transform={place} {...focusable} data-branch={n.branch ?? ""} aria-expanded={false} aria-label={`${n.name}，按 Enter 展开`}>
+      <g className={`sm-cluster${flags(n)}`} transform={place} {...focusable} data-branch={n.branch ?? ""} aria-expanded={false} aria-label={t("stars.expand", { name: n.name })}>
         <circle className="sm-halo" r={17} fill={`url(#${uid}-g-${key})`} />
         <circle className="sm-cl-ring" r={9.5} />
         <circle className="sm-core" r={n.r} fill={`url(#${uid}-c-${key})`} />
@@ -551,14 +554,14 @@ function Node({ node: n, colorBy, uid, stop }: { node: StarNode; colorBy: ColorB
       </g>
     );
   }
-  const title = n.type === "kind" ? `${n.name}：${n.count} 条笔记` : `${n.name.split("\n")[0]}：${n.count} 条笔记${n.name.includes("\n") ? `\n${n.name.split("\n").slice(1).join("\n")}` : ""}`;
+  const title = n.type === "kind" ? t("stars.count", { name: n.name, count: n.count }) : t("stars.details", { name: n.name.split("\n")[0], count: n.count, path: n.name.includes("\n") ? `\n${n.name.split("\n").slice(1).join("\n")}` : "" });
   return (
     <g
       className={`sm-node sm-${n.type}${flags(n)}`}
       transform={place}
       {...focusable}
       aria-expanded={!n.collapsed}
-      aria-label={`${n.name.split("\n")[0]}，${n.count} 条笔记，${n.collapsed ? "已收起，按 Enter 展开" : "按 Enter 收起"}`}
+      aria-label={t("stars.node", { name: n.name.split("\n")[0], count: n.count, action: n.collapsed ? t("stars.collapsed") : t("stars.collapse") })}
     >
       <title>{title}</title>
       <circle className="sm-orbit" r={n.type === "scope" ? 8.5 : 6.4} />
@@ -708,9 +711,9 @@ function Tip({ node, at, panel, colorBy, id, byId }: { node: StarNode; at: { x: 
     const branch = node.branch ? byId.get(node.branch) : undefined;
     return (
       <div className="sm-tip" role="tooltip" id={id} style={style}>
-        <div className="sm-tip-title">{node.count} 条笔记已收起</div>
+        <div className="sm-tip-title">{t("stars.hidden_count", { count: node.count })}</div>
         <div className="sm-tip-meta">{branch ? branch.name.split("\n")[0] : ""}</div>
-        <div className="sm-tip-hint">点一下或按 Enter 展开</div>
+        <div className="sm-tip-hint">{t("stars.click")}</div>
       </div>
     );
   }
@@ -725,7 +728,7 @@ function Tip({ node, at, panel, colorBy, id, byId }: { node: StarNode; at: { x: 
       <div className="sm-tip-meta">
         <span className="sm-tip-i">
           <i className="sm-tip-dot" style={{ background: kindColor, opacity: colorBy === "kind" ? 1 : 0.6 }} />
-          {kindLabel(e.kind) || "其他"}
+          {kindLabel(e.kind) || t("stars.other")}
         </span>
         <span>{scopeText(e)}</span>
       </div>
@@ -733,22 +736,23 @@ function Tip({ node, at, panel, colorBy, id, byId }: { node: StarNode; at: { x: 
         <span className="sm-tip-i">
           <i className="sm-tip-dot" style={{ background: sourceColor, opacity: colorBy === "source" ? 1 : 0.6 }} />
           {sourceLine(e)}
-          {conversation ? ` · 会话「${conversation.title || "（无标题）"}」` : ""}
+          {conversation ? t("stars.session", { title: conversation.title || t("common.untitled") }) : ""}
         </span>
         <span className="num">{formatRelative(e.updated)}</span>
       </div>
       {text && <div className="sm-tip-text">{text}</div>}
-      {node.forgotten && <div className="sm-tip-flag">已忘记</div>}
+      {node.forgotten && <div className="sm-tip-flag">{t("memory.forgotten")}</div>}
     </div>
   );
 }
 
 const Legend = memo(function Legend({ entries, colorBy, forgotten }: { entries: MemoryEntry[]; colorBy: ColorBy; forgotten: boolean }) {
+  useStore((s) => s.uiLanguage);
   const items = legendItems(entries, colorBy);
   return (
-    <div className="sm-legend" aria-label="图例">
+    <div className="sm-legend" aria-label={t("stars.legend")}>
       <div className="sm-leg-row">
-        <span className="sm-leg-k">颜色</span>
+        <span className="sm-leg-k">{t("stars.color")}</span>
         {items.map((item) => (
           <span key={item.key} className="sm-leg-i">
             <i className="sm-leg-dot" style={{ background: item.color, color: item.color }} />
@@ -757,28 +761,28 @@ const Legend = memo(function Legend({ entries, colorBy, forgotten }: { entries: 
         ))}
       </div>
       <div className="sm-leg-row">
-        <span className="sm-leg-k">大小</span>
+        <span className="sm-leg-k">{t("stars.size")}</span>
         <span className="sm-leg-sizes" aria-hidden="true">
           <i />
           <i />
           <i />
         </span>
-        内容越长星越大
+        {t("stars.size_hint")}
       </div>
       <div className="sm-leg-row">
-        <span className="sm-leg-k">亮度</span>
+        <span className="sm-leg-k">{t("stars.brightness")}</span>
         <span className="sm-leg-glow" aria-hidden="true">
           <i />
           <i />
           <i />
         </span>
-        越新越亮
+        {t("stars.brightness_hint")}
       </div>
       {forgotten && (
         <div className="sm-leg-row">
-          <span className="sm-leg-k">空心</span>
+          <span className="sm-leg-k">{t("stars.hollow")}</span>
           <span className="sm-leg-ring" aria-hidden="true" />
-          已忘记的笔记
+          {t("stars.hollow_hint")}
         </div>
       )}
     </div>

@@ -22,12 +22,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from core.tool.builtin_tools import builtin_registry
 from core.harness import recall_tool
-from core.session import output_store as outputs
+from core.session.record import output as outputs
 from core.tool.read_output import read_output
 from core.harness.command_call import ALLOW, DENY, Call
-from core.session.recall_budget import FILENAME, RecallLedger
+from core.session.recall.budget import FILENAME, RecallLedger
 from core.tool.registry import ToolContext
 from core.harness.toolset import IDENTITY_REFUSAL, HarnessTools
 
@@ -88,7 +90,7 @@ def controller(
         turn = SimpleNamespace(id="t-1", user_block=SimpleNamespace(text=user_text))
     ctl = SimpleNamespace(
         archive_mirror=SimpleNamespace(pending=False, broken=False, binding=None),
-        _turn=turn,
+        current_turn=turn,
         saved=SimpleNamespace(items=items or [], compaction=None, prompt={}),
         session_id="s-1",
         running_model="model-x",
@@ -156,9 +158,11 @@ def test_a_pending_binding_declares_the_tool_before_enabling_reads(tmp_path):
 # ---------------------------------------------------------------------- the call
 
 
-def test_a_bound_session_recalls_the_archived_original(tmp_path):
+@pytest.mark.parametrize("identity_tools", [None, frozenset({"all"})])
+def test_a_bound_session_recalls_the_archived_original(tmp_path, identity_tools):
     ctl = controller(tmp_path, {1: gen(None, [rec("e1", "我们把超时上限定为 30 秒")])})
     t = tools(tmp_path, ctl)
+    t.identity_tools = identity_tools
     ask = call("超时上限定为多少", "核对当时定的超时上限原值")
     assert t.check(ask).verdict == ALLOW
     outcome = run(t.run(ask))

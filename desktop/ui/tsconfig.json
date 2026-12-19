@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "noEmitOnError": true
   },
-  "include": ["*.ts", "tests/*.ts"]
+  "include": ["host/*.ts", "tests/*.ts"]
 }

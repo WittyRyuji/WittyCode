@@ -13,13 +13,13 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from core.prompt.input import SubmittedInput
-from core.session.delivery import SessionDelivery
-from core.session.messages import DeliveryRejected, DeliveryUncertain, MessageQueue
-from core.session.outbox import SessionOutbox
-from core.session.preparation import Preparation
-from core.session.registry import SessionRegistry
+from core.session.input.delivery import SessionDelivery
+from core.session.input.messages import DeliveryRejected, DeliveryUncertain, MessageQueue
+from core.session.input.outbox import SessionOutbox
+from core.session.turn.preparation import Preparation
+from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState
-from core.session.switch_intent import SwitchIntent
+from core.session.binding.switch_intent import SwitchIntent
 from core.session.title import FirstTitle
 
 
@@ -151,14 +151,14 @@ def test_steer_receipt_only_wakes_the_same_still_ready_binding(close):
 
 
 def test_disconnect_settles_unsent_and_waiting_inputs_once_in_order_only_for_the_owner():
-    from core.session.turn import Turn, TurnStatus
+    from core.session.turn.record import Turn, TurnStatus
 
     registry, session, delivery, _ = setup()
     source = session.controller
     session.queue, session.switching = MessageQueue(session.cid), False
     session.preparation = SimpleNamespace(task=None)
     turn = Turn("t1", status=TurnStatus.FAILED)
-    source.state, source.transcript, source._unsent_prompt = (
+    source.state, source.transcript, source.unsent_prompt = (
         SessionState.DEAD,
         SimpleNamespace(turns=[turn]),
         turn.id,
@@ -182,7 +182,7 @@ def test_unknown_prompt_receipt_cannot_reuse_even_a_current_permit():
         permit = await delivery.prepare(
             session, session.controller, SubmittedInput("hello", ()), lambda: True
         )
-        send = Mock(side_effect=DeliveryUncertain("no receipt"))
+        send = Mock(side_effect=DeliveryUncertain("input.delivery.unknown"))
         with pytest.raises(DeliveryUncertain):
             permit.dispatch(send)
         with pytest.raises(DeliveryRejected):

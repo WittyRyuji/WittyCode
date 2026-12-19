@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.ui import sounds
+from desktop.ui.media import sounds
 from tests.electron_support import open_rig, run
 from tests.fake_responses import http_error
 from tests.ui_support import wait_for
@@ -146,6 +146,7 @@ def test_program_forms_align_in_auto_and_custom_modes_and_api_provider_is_last(
                 "ChatGPT Plan",
                 "Devin 账号",
                 "Factory CLI（可选）",
+                "Antigravity CLI（可选）",
                 "API Provider",
             ]
             await rig.click_text(".snav", "外部程序")

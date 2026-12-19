@@ -66,7 +66,7 @@ from core.tool.registry import (
 )
 from core.winproc import CREATE_NO_WINDOW
 
-log = logging.getLogger("desktop.harness.shell")
+log = logging.getLogger(__name__)
 IS_WINDOWS = sys.platform == "win32"
 
 DEFAULT_TIMEOUT = 120
@@ -153,7 +153,7 @@ class _Capture:
 
     def feed(self, chunk: bytes) -> None:
         if self.full is not None:
-            from core.session.output_store import MAX_OUTPUT_BYTES
+            from core.session.record.output import MAX_OUTPUT_BYTES
 
             room = max(0, MAX_OUTPUT_BYTES - 4096 - len(self.full))
             self.full += chunk[:room]
@@ -605,35 +605,39 @@ def _cwd(ctx: ToolContext, raw: str | None) -> Path:
     path, _ = resolve_path(ctx, raw)
     if ctx.protected and is_protected(ctx, path):
         raise ToolError(
-            f"Access denied: {path} is a protected location (application settings or credentials)."
+            "tool.denied",
+            f"Access denied: {path} is a protected location (application settings or credentials).",
         )
     if not path.exists():
-        raise ToolError(f"cwd does not exist: {path}")
+        raise ToolError("tool.not_found", f"cwd does not exist: {path}")
     if not path.is_dir():
-        raise ToolError(f"cwd must be a folder, but {path} is a file.")
+        raise ToolError("tool.arguments", f"cwd must be a folder, but {path} is a file.")
     return path
 
 
 async def shell(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     command: str = args["command"]
     if not command.strip():
-        raise ToolError("command is empty.")
+        raise ToolError("tool.arguments", "command is empty.")
     if len(command) > MAX_COMMAND_CHARS:
         raise ToolError(
+            "tool.too_large",
             f"command is {len(command)} characters; the limit is {MAX_COMMAND_CHARS}. "
-            "Write the script to a file with create_file and run that file."
+            "Write the script to a file with create_file and run that file.",
         )
     cwd = _cwd(ctx, args.get("cwd"))
     hit = mentioned_protected(command, ctx.protected)
     if hit is not None:
         raise ToolError(
-            f"Access denied: the command mentions {hit}, a protected location (application settings or credentials)."
+            "tool.denied",
+            f"Access denied: the command mentions {hit}, a protected location (application settings or credentials).",
         )
     leads = protected_argument(command, cwd, ctx.protected)
     if leads is not None:
         raise ToolError(
+            "tool.denied",
             f"Access denied: the argument {leads[0]!r} leads to {leads[1]}, a protected location "
-            "(application settings or credentials)."
+            "(application settings or credentials).",
         )
     watch = ctx.shell_watch
     # Only Fusion's bounded Runner installs a watch through the Harness toolset. Its owner cancels the call at deadline.
@@ -649,7 +653,7 @@ async def shell(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
             watch=watch,
         )
     except OSError as error:
-        raise ToolError(f"Could not start the shell: {error}") from None
+        raise ToolError("tool.unavailable", f"Could not start the shell: {error}") from None
     failure = watch.failure if watch is not None else ""
     lines = [output or "(no output)"]
     if timed_out:

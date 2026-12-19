@@ -1,3 +1,4 @@
+import { t } from "./locale.ts";
 // The commands typed into the message box with a slash. Pure: the box, the menu and Python's `session.compact` / `session.goal`
 // are in Composer.tsx, store.ts and live.ts. A line is a command only when it is one word after a slash that names one of
 // these (`/compact`, `/goal fix the tests`): a path such as `/usr/bin` or any other text is an ordinary message.
@@ -20,10 +21,10 @@ export interface SlashCommand {
   source?: string;
 }
 
-export const COMMANDS: SlashCommand[] = [
-  { name: "compact", hint: "现在就压缩上下文：更早的对话变成摘要，完整记录还在（Devin 自己管上下文）" },
-  { name: "plan", hint: "在 Auto 和 Plan 之间切换：Plan 先出方案，批准后再动手" },
-  { name: "goal", args: "<目标>", hint: "给模型一个目标，让它一轮轮做下去，直到完成或需要你" },
+export const builtInCommands = (): SlashCommand[] => [
+  { name: "compact", hint: t("command.compact") },
+  { name: "plan", hint: t("command.plan") },
+  { name: "goal", args: t("command.goal_arg"), hint: t("command.goal") },
 ];
 
 export interface Slash {
@@ -53,12 +54,13 @@ export function suggestions(draft: string, extra: readonly SlashCommand[] = []):
   const slash = parseSlash(draft);
   if (!slash || !slash.typing) return [];
   const typed = slash.name.toLowerCase();
-  const taken = new Set(COMMANDS.map((c) => c.name));
-  return [...COMMANDS, ...extra.filter((c) => !taken.has(c.name))].filter((c) => c.name.startsWith(typed));
+  const commands = builtInCommands();
+  const taken = new Set(commands.map((c) => c.name));
+  return [...commands, ...extra.filter((c) => !taken.has(c.name))].filter((c) => c.name.startsWith(typed));
 }
 
 export function commandNamed(name: string): SlashCommand | undefined {
-  return COMMANDS.find((c) => c.name === name.toLowerCase());
+  return builtInCommands().find((c) => c.name === name.toLowerCase());
 }
 
 /** What a command depends on. `engine`: the open session's, or the one the next new session would use. */
@@ -77,18 +79,18 @@ const STOP = /^\s*(off|stop|clear|cancel|关闭|停止|取消|清除)\s*$/i;
 export function unavailable(name: string, scene: Scene, args = ""): string | null {
   switch (name) {
     case "compact":
-      if (!scene.session) return "先打开一个会话，再压缩它的上下文。";
-      if (scene.engine === "devin") return "Devin 没有提供手动压缩：它自己管上下文。";
-      if (scene.running) return "本轮还在运行，结束后再压缩。";
+      if (!scene.session) return t("command.no_session");
+      if (scene.engine === "devin") return t("command.devin");
+      if (scene.running) return t("command.compact_wait");
       return null;
     case "plan":
       return null;
     case "goal":
-      if (!scene.session && STOP.test(args)) return "现在没有进行中的目标。";
+      if (!scene.session && STOP.test(args)) return t("command.no_goal");
       if (STOP.test(args)) return null;
-      if (scene.running) return "本轮还在运行，结束后再设目标。";
-      if (scene.plan) return "Plan 模式只出方案、不动手，做不了目标：先用 /plan 回到 Auto。";
-      if (!args.trim()) return "用法：/goal 目标，例如 /goal 让所有测试通过。";
+      if (scene.running) return t("command.goal_wait");
+      if (scene.plan) return t("command.plan_goal");
+      if (!args.trim()) return t("command.usage");
       return null;
     default:
       return null;

@@ -1,3 +1,4 @@
+import { t } from "./locale.ts";
 // The ChatGPT Plan engine's words on the page. OpenAI's UI guidelines for apps that use a ChatGPT plan ask for these: the
 // sign-in button says "Continue with ChatGPT", an app that is using the plan says "Using ChatGPT plan" near the composer
 // or the model selector with a "Manage usage" link to the user's ChatGPT usage settings (the page writes the plan with a
@@ -12,13 +13,13 @@ export type Tone = "ok" | "warn" | "off" | "busy";
 
 /** The state line of the account card, and its tone. */
 export function chatgptState(a: ChatGPTAccount): { text: string; tone: Tone } {
-  if (!a.available) return { text: "这个版本里没有", tone: "off" };
-  if (a.auth === "signing-in") return { text: "正在等你在浏览器里完成登录…", tone: "busy" };
+  if (!a.available) return { text: t("account.unavailable"), tone: "off" };
+  if (a.auth === "signing-in") return { text: t("account.wait"), tone: "busy" };
   if (a.auth === "signed-in") {
-    if (!a.planEnabled) return { text: `已登录 · ${a.email || "ChatGPT"} · 还没有允许使用套餐`, tone: "warn" };
-    return { text: ["已登录", a.email, "使用你的 ChatGPT 套餐"].filter(Boolean).join(" · "), tone: "ok" };
+    if (!a.planEnabled) return { text: t("account.no_plan", { account: a.email || "ChatGPT" }), tone: "warn" };
+    return { text: [t("account.signed_in"), a.email, t("account.use_plan")].filter(Boolean).join(" · "), tone: "ok" };
   }
-  return { text: "未登录", tone: "off" };
+  return { text: t("account.signed_out"), tone: "off" };
 }
 
 /** The account a conversation is paid by is usable: signed in and the plan allowed. */
@@ -30,8 +31,8 @@ export const chatgptReady = (a: ChatGPTAccount) => a.available && a.auth === "si
 export type PlanUsage = { known: true; percent: number; plan: string; windows: LimitWindow[] } | { known: false; why: string };
 
 export function planUsage(chatgpt: ChatGPTAccount): PlanUsage {
-  if (!chatgptReady(chatgpt)) return { known: false, why: "还没有用 ChatGPT 套餐登录。" };
-  return { known: false, why: "OpenAI 不向这种登录方式提供额度数据，请在 ChatGPT 的用量页面查看。" };
+  if (!chatgptReady(chatgpt)) return { known: false, why: t("account.no_login") };
+  return { known: false, why: t("account.no_usage") };
 }
 
 /** The ring's colour class: the same thresholds as the Limit figures of the status bar. */

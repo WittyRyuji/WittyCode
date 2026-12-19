@@ -105,7 +105,7 @@ class ImportWorkflow:
             if available:
                 entry["memories"] = len(self._read(lambda s: s.memories(), source))
                 entry["sessions"] = len(self._read(lambda s: s.sessions(), source))
-            problem = next(iter(source.report.problems), "")
+            problem = next(iter(source.report.problems), None)
             if problem:
                 entry["error"] = problem
             out.append(entry)
@@ -197,7 +197,7 @@ class ImportWorkflow:
     def commit(self, params: Mapping[str, Any]) -> dict[str, Any]:
         notes: list[dict[str, Any]] = []
         sessions: list[dict[str, Any]] = []
-        skipped: list[dict[str, str]] = []
+        skipped: list[dict[str, Any]] = []
         projects: list[str] = []
         wanted = _keys(params.get("memories"))
         if wanted:
@@ -208,7 +208,7 @@ class ImportWorkflow:
         return {"notes": notes, "sessions": sessions, "skipped": skipped, "projects": projects}
 
     def _import_memories(
-        self, wanted: Sequence[str], notes: list[dict[str, Any]], skipped: list[dict[str, str]]
+        self, wanted: Sequence[str], notes: list[dict[str, Any]], skipped: list[dict[str, Any]]
     ) -> None:
         existing = self.notes.existing()
         found: dict[str, MemoryCandidate] = {}
@@ -221,11 +221,17 @@ class ImportWorkflow:
         for key in wanted:
             candidate = found.get(key)
             if candidate is None:
-                skipped.append({"key": key, "title": "", "reason": "来源文件变了，找不到这条了。"})
+                skipped.append(
+                    {"key": key, "title": "", "error": ImportFailed("import.memory.gone")}
+                )
                 continue
             if candidate.digest in have:
                 skipped.append(
-                    {"key": key, "title": candidate.title, "reason": "记忆里已经有同样的内容了。"}
+                    {
+                        "key": key,
+                        "title": candidate.title,
+                        "error": ImportFailed("import.memory.exists"),
+                    }
                 )
                 continue
             kept = planned.get(key)
@@ -234,14 +240,14 @@ class ImportWorkflow:
                     {
                         "key": key,
                         "title": candidate.title,
-                        "reason": "和这次要导入的另一条内容相同。",
+                        "error": ImportFailed("import.memory.duplicate"),
                     }
                 )
                 continue
             try:
                 entry = self.notes.add(kept)
             except ImportFailed as rejected:
-                skipped.append({"key": key, "title": candidate.title, "reason": rejected.message})
+                skipped.append({"key": key, "title": candidate.title, "error": rejected})
                 continue
             except OSError:
                 log.warning("could not write an imported note", exc_info=True)
@@ -249,7 +255,7 @@ class ImportWorkflow:
                     {
                         "key": key,
                         "title": candidate.title,
-                        "reason": "记忆正被别的程序写入，请稍后再试。",
+                        "error": ImportFailed("import.memory.busy"),
                     }
                 )
                 continue
@@ -260,7 +266,7 @@ class ImportWorkflow:
         self,
         wanted: Sequence[str],
         saved: list[dict[str, Any]],
-        skipped: list[dict[str, str]],
+        skipped: list[dict[str, Any]],
         projects: list[str],
     ) -> None:
         if self.histories is None:
@@ -269,7 +275,7 @@ class ImportWorkflow:
                     {
                         "key": key,
                         "title": "",
-                        "reason": "这个版本里没有 ChatGPT Plan 引擎，会话没地方放。",
+                        "error": ImportFailed("import.session.unavailable"),
                     }
                 )
             return
@@ -283,7 +289,7 @@ class ImportWorkflow:
             pair = found.get(key)
             if pair is None:
                 skipped.append(
-                    {"key": key, "title": "", "reason": "来源文件变了，找不到这个会话了。"}
+                    {"key": key, "title": "", "error": ImportFailed("import.session.gone")}
                 )
                 continue
             source, info = pair
@@ -292,7 +298,7 @@ class ImportWorkflow:
                     {
                         "key": key,
                         "title": info.title,
-                        "reason": "不知道它在哪个项目里，导入后侧栏没有地方放它。",
+                        "error": ImportFailed("import.session.project"),
                     }
                 )
                 continue
@@ -304,7 +310,7 @@ class ImportWorkflow:
                     else self.histories.add(info, source.read(info))
                 )
             except ImportFailed as failed:
-                skipped.append({"key": key, "title": info.title, "reason": failed.message})
+                skipped.append({"key": key, "title": info.title, "error": failed})
                 continue
             except (OSError, ValueError):
                 log.warning("could not save an imported conversation", exc_info=True)
@@ -312,7 +318,7 @@ class ImportWorkflow:
                     {
                         "key": key,
                         "title": info.title,
-                        "reason": "没能写进 ChatGPT Plan 的存档，请稍后再试。",
+                        "error": ImportFailed("import.session.save"),
                     }
                 )
                 continue
@@ -321,7 +327,7 @@ class ImportWorkflow:
                     {
                         "key": key,
                         "title": info.title,
-                        "reason": "已经导入过这个会话，保留现有记录。",
+                        "error": ImportFailed("import.session.exists"),
                     }
                 )
                 continue

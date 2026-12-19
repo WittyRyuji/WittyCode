@@ -10,8 +10,6 @@
 
 from __future__ import annotations
 
-import codecs
-import locale
 import stat
 import struct
 from collections.abc import Callable, Iterable, Sequence
@@ -21,8 +19,17 @@ from pathlib import Path, PurePath
 
 from PIL import Image, ImageOps
 
+from core.error.base import ui_text, WittyError
+from core.prompt.file_content import (
+    MAX_TEXT_BYTES,
+    MIB,
+    decode_text,
+    is_pdf,
+    is_text_name,
+    sniff_image,
+)
 
-MIB = 1024 * 1024
+
 SOFT_ATTACHMENTS = 10
 SOFT_TOTAL_BYTES = 20 * MIB
 """What one message usually holds. More is the user's call: they are told by how much and confirm (``Overage``); nothing
@@ -34,8 +41,6 @@ memory, be base64-encoded by the page and sent through the bridge. Five times wh
 MAX_IMAGE_BYTES = 5 * MIB
 """The SDK refuses pictures (and text) above this."""
 MAX_PDF_BYTES = 3 * MIB
-MAX_TEXT_BYTES = MIB
-"""Much lower than the SDK's 5 MiB on purpose: 1 MiB of text is already ~250k tokens, more than most context windows."""
 MAX_SOURCE_BYTES = 64 * MIB
 """Largest file that is even looked at (a picture can be shrunk, anything else must be far smaller)."""
 MAX_PARSED_PDF_CHARS = 400_000
@@ -45,31 +50,6 @@ DEFAULT_PROMPT = "请查看附件。"
 IMAGE = "image"
 TEXT = "text"
 PDF = "pdf"
-
-TEXT_SUFFIXES = frozenset(
-    """
-    .txt .text .md .markdown .rst .adoc .org .log .csv .tsv .json .jsonl .ndjson .json5 .jsonc .yaml .yml .toml .ini .cfg
-    .conf .config .env .properties .xml .xsd .xsl .xslt .html .htm .xhtml .svg .css .scss .sass .less .js .mjs .cjs .jsx
-    .ts .tsx .py .pyi .pyw .ipynb .java .kt .kts .scala .groovy .gradle .c .h .cc .cpp .cxx .hpp .hh .hxx .cs .fs .go
-    .rs .rb .php .pl .pm .lua .r .swift .m .mm .sql .sh .bash .zsh .fish .bat .cmd .ps1 .psm1 .psd1 .vb .vbs .dart .ex
-    .exs .erl .hs .clj .cljs .lisp .el .vue .svelte .astro .tex .bib .diff .patch .gitignore .gitattributes .editorconfig
-    .dockerfile .makefile .mk .cmake .proto .graphql .gql .tf .tfvars .lock .srt .vtt .sln .csproj .vcxproj .props
-    .targets .manifest .reg .inf .plist .tmpl .j2 .jinja .cshtml .razor .asm .s .v .sv .vhd .nix .zig .nim .jl .ml .mli
-    """.split()
-)
-TEXT_NAMES = frozenset(
-    "makefile dockerfile license licence readme authors changelog notice copying procfile gemfile rakefile vagrantfile "
-    "cmakelists.txt .gitignore .gitattributes .editorconfig .env .npmrc .prettierrc .eslintrc .babelrc".split()
-)
-
-_NATIVE_IMAGES = {
-    b"\x89PNG\r\n\x1a\n": "image/png",
-    b"\xff\xd8\xff": "image/jpeg",
-    b"GIF87a": "image/gif",
-    b"GIF89a": "image/gif",
-}
-_CONTROL_CHARACTERS = frozenset(range(32)) - {8, 9, 10, 12, 13, 27}
-_SAMPLE = 8192
 
 
 @dataclass(frozen=True, slots=True, eq=False, weakref_slot=True)
@@ -120,7 +100,7 @@ class Attachment:
 @dataclass(frozen=True, slots=True)
 class Rejection:
     name: str
-    reason: str
+    error: WittyError
     path: str = ""
     """The file's location; when set the user can have it inserted into the prompt instead."""
 
@@ -188,20 +168,6 @@ def pdf_attachment(
     )
 
 
-def sniff_image(data: bytes) -> str | None:
-    """Media type of the four picture formats Droid takes, by signature."""
-    for magic, media_type in _NATIVE_IMAGES.items():
-        if data.startswith(magic):
-            return media_type
-    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
-
-
-def is_pdf(data: bytes) -> bool:
-    return data.startswith(b"%PDF-")
-
-
 def image_size(data: bytes) -> tuple[int, int] | None:
     """Pixel size of an encoded picture, read from its header alone (``None``: not recognized or damaged)."""
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -266,64 +232,6 @@ def _webp_size(data: bytes) -> tuple[int, int] | None:
     return None
 
 
-def is_text_name(name: str) -> bool:
-    lowered = name.lower()
-    return (
-        lowered in TEXT_NAMES
-        or PurePath(lowered).suffix in TEXT_SUFFIXES
-        or lowered in TEXT_SUFFIXES
-    )
-
-
-def _decode_with(data: bytes, encoding: str, partial: bool) -> str:
-    if not partial:
-        return data.decode(encoding)
-    return codecs.getincrementaldecoder(encoding)().decode(data, final=False)
-
-
-def _legacy_decode(data: bytes, partial: bool) -> tuple[str, str]:
-    """The file is a text file but not UTF-8: try the machine's ANSI code page, then GB18030, then give up gracefully."""
-    for encoding in dict.fromkeys((locale.getpreferredencoding(False), "gb18030")):
-        try:
-            return _decode_with(data, encoding, partial), codecs.lookup(encoding).name.upper()
-        except (UnicodeDecodeError, LookupError):
-            continue
-    return data.decode("utf-8", errors="replace"), "UTF-8"
-
-
-def decode_text(
-    data: bytes, *, trusted: bool = False, partial: bool = False
-) -> tuple[str, str] | None:
-    """Text and the name of the encoding it was read with, or ``None`` when ``data`` is not text.
-
-    UTF-8 (with or without BOM) and UTF-16 with BOM are always accepted. ``trusted`` (the file name says
-    it is a text or source file) also takes the machine's legacy code page (GBK on Chinese Windows) and
-    GB18030, and as a last resort UTF-8 with replacement characters; untrusted data must decode cleanly.
-    ``partial`` means ``data`` is only the beginning of a file, so a character cut off at the end is fine.
-    """
-    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        try:
-            text, encoding = _decode_with(data, "utf-16", partial), "UTF-16"
-        except UnicodeDecodeError:
-            return None
-    elif b"\x00" in data[:_SAMPLE]:
-        return None
-    else:
-        try:
-            text, encoding = _decode_with(data, "utf-8-sig", partial), "UTF-8"
-        except UnicodeDecodeError:
-            if not trusted:
-                return None
-            text, encoding = _legacy_decode(data, partial)
-    sample = text[:_SAMPLE]
-    if (
-        sample
-        and sum(1 for char in sample if ord(char) in _CONTROL_CHARACTERS) / len(sample) > 0.02
-    ):
-        return None
-    return text, encoding
-
-
 def unique_name(name: str, taken: Iterable[str]) -> str:
     """``name`` or, when it is in use, ``name (2)``, ``name (3)`` ... (the extension stays last)."""
     used = set(taken)
@@ -355,7 +263,7 @@ def admit(
             rejected.append(
                 Rejection(
                     item.name,
-                    f"一次最多附加 {HARD_ATTACHMENTS} 个文件（再多多半是误操作）。",
+                    WittyError("attachment.count", params={"limit": HARD_ATTACHMENTS}),
                     item.path,
                 )
             )
@@ -363,7 +271,10 @@ def admit(
             rejected.append(
                 Rejection(
                     item.name,
-                    f"附件总大小不能超过 {HARD_TOTAL_BYTES // MIB} MB（已有 {format_size(total)}）。",
+                    WittyError(
+                        "attachment.total",
+                        params={"limit": HARD_TOTAL_BYTES // MIB, "size": format_size(total)},
+                    ),
                     item.path,
                 )
             )
@@ -400,40 +311,32 @@ class Overage:
         """Past the safety ceiling (``HARD_*``): not a question, it is refused."""
         return self.count > HARD_ATTACHMENTS or self.total > HARD_TOTAL_BYTES
 
-    def describe(self) -> str:
-        """By how much, in the words the page uses as well (``desktop/frontend/src/lib/carry.ts``): ``""`` when not over."""
-        if not self.over:
-            return ""
-        parts = []
+    def limit_params(self) -> dict[str, object]:
+        return {
+            "limit": HARD_ATTACHMENTS,
+            "mb": HARD_TOTAL_BYTES // MIB,
+            "count": self.count,
+            "size": format_size(self.total),
+        }
+
+    def excess(self) -> tuple[str, dict[str, object]]:
+        params: dict[str, object] = {
+            "count": self.count,
+            "size": format_size(self.total),
+            "limit": SOFT_ATTACHMENTS,
+            "mb": SOFT_TOTAL_BYTES // MIB,
+        }
         if self.files:
-            parts.append(f"多 {self.files} 个文件")
+            params["files"] = self.files
         if self.bytes:
-            parts.append(f"多 {format_size(self.bytes)}")
-        return (
-            f"比一条消息通常带的量{'、'.join(parts)}"
-            f"（这条消息有 {self.count} 个附件、{format_size(self.total)}；通常最多 {SOFT_ATTACHMENTS} 个、{SOFT_TOTAL_BYTES // MIB} MB）"
-        )
+            params["extra"] = format_size(self.bytes)
+        return ("both" if self.files and self.bytes else "files" if self.files else "size"), params
 
 
 def overage(attachments: Iterable[Attachment]) -> Overage:
     """What a message with these attachments holds against what one usually does."""
     items = list(attachments)
     return Overage(len(items), sum(item.size or len(item.data) for item in items))
-
-
-def too_many(o: Overage) -> str:
-    """The sentence for a message past the safety ceiling (``HARD_*``)."""
-    return (
-        f"附件太多了：一条消息最多 {HARD_ATTACHMENTS} 个、{HARD_TOTAL_BYTES // MIB} MB，"
-        f"现在有 {o.count} 个、{format_size(o.total)}：再多多半是误操作，请分几条消息发。"
-    )
-
-
-def describe_rejections(rejections: Sequence[Rejection], *, limit: int = 6) -> str:
-    lines = [f"• {item.name}：{item.reason}" for item in rejections[:limit]]
-    if len(rejections) > limit:
-        lines.append(f"• 还有 {len(rejections) - limit} 个文件……")
-    return "\n".join(lines)
 
 
 def insertable_path(path: str) -> str:
@@ -450,10 +353,6 @@ def is_system_reminder(text: str) -> bool:
     return stripped.startswith("<system-reminder>") and stripped.endswith("</system-reminder>")
 
 
-PASTED_NAME = "粘贴的图片"
-COMPRESSED = "已压缩"
-BINARY = "这是二进制文件，不是图片、PDF 或文本，模型读不了它的内容。"
-BROKEN_IMAGE = "图片已损坏，或者格式无法识别。"
 TRUNCATED = "\n[…已截断]"
 MAX_SIDE = 2048
 PIXEL_LIMIT = 8000
@@ -537,18 +436,22 @@ def _picture(name: str, where: str, data: bytes, media_type: str) -> Attachment 
         with Image.open(BytesIO(data)) as image:
             width, height = image.size
             if not width or not height or width * height > _MAX_IMAGE_PIXELS:
-                return Rejection(name, BROKEN_IMAGE, where)
+                return Rejection(name, WittyError("attachment.image"), where)
             if media_type and max(image.size) <= PIXEL_LIMIT and len(data) <= MAX_IMAGE_BYTES:
                 image.verify()
                 return image_attachment(name, data, media_type, path=where)
             fitted = _fit_image(image, lossless=media_type != "image/jpeg")
     except _IMAGE_ERRORS:
-        return Rejection(name, BROKEN_IMAGE, where)
+        return Rejection(name, WittyError("attachment.image"), where)
     if fitted is None:
         ceiling = MAX_IMAGE_BYTES // MIB
-        return Rejection(name, f"图片太大，压缩之后仍然超过 {ceiling} MB。", where)
+        return Rejection(
+            name, WittyError("attachment.image_size", params={"limit": ceiling}), where
+        )
     payload, fitted_type, compressed = fitted
-    note = COMPRESSED if media_type or compressed else "已转为 PNG"
+    note = ui_text(
+        "attachment.compressed" if media_type or compressed else "attachment.converted_png"
+    )
     return image_attachment(name, payload, fitted_type, note=note, path=where)
 
 
@@ -602,7 +505,10 @@ def _classify(
 
     if is_pdf(head):
         if size > MAX_PDF_BYTES:
-            reason = f"PDF 有 {format_size(size)}，超过 {MAX_PDF_BYTES // MIB} MB 的上限。"
+            reason = WittyError(
+                "attachment.pdf_size",
+                params={"size": format_size(size), "limit": MAX_PDF_BYTES // MIB},
+            )
             return Rejection(name, reason, where)
         data = whole()
         return pdf_attachment(name, data, parsed_text=pdf_text(data), path=where)
@@ -610,26 +516,37 @@ def _classify(
         return _picture(name, where, whole(), media_type)
     if kind := archive_attachments.archive_kind(name):
         if size > archive_attachments.MAX_SOURCE:
-            reason = f"压缩包超过 {archive_attachments.MAX_SOURCE // MIB} MB。"
+            reason = archive_attachments.ArchiveError(
+                "attachment.archive.source", params={"limit": archive_attachments.MAX_SOURCE // MIB}
+            )
             return Rejection(name, reason, where)
-        return archive_attachments.unpack_text(name, where, kind, whole())
+        try:
+            text, note = archive_attachments.unpack_text(kind, whole())
+        except archive_attachments.ArchiveError as error:
+            return Rejection(name, error, where)
+        return text_attachment(name, text, note=note, path=where)
     trusted = is_text_name(name)
     text = decode_text(head, trusted=trusted, partial=len(head) < size) if trusted else None
     if text is None and _may_be_picture(head):
         picture = _picture(name, where, whole(), "")
-        if isinstance(picture, Attachment) or picture.reason != BROKEN_IMAGE:
+        if isinstance(picture, Attachment) or picture.error.reason != "attachment.image":
             return picture
     if not trusted:
         text = decode_text(head, partial=len(head) < size)
     if text is None:
-        return Rejection(name, BINARY, where)
+        return Rejection(name, WittyError("attachment.binary"), where)
     if size > MAX_TEXT_BYTES:
-        reason = f"文本文件有 {format_size(size)}，超过 {MAX_TEXT_BYTES // MIB} MB 的上限。"
+        reason = WittyError(
+            "attachment.text_size",
+            params={"size": format_size(size), "limit": MAX_TEXT_BYTES // MIB},
+        )
         return Rejection(name, reason, where)
     if len(head) != size:
         raise OSError("attachment size changed while reading")
     content, encoding = text
-    note = "" if encoding in ("UTF-8", "UTF-16") else f"按 {encoding} 读取"
+    note = (
+        "" if encoding in ("UTF-8", "UTF-16") else ui_text("attachment.decoded", encoding=encoding)
+    )
     return text_attachment(name, content, note=note, path=where)
 
 
@@ -642,34 +559,38 @@ def load_path(path: str | Path) -> Attachment | Rejection:
     try:
         info = file.stat()
     except OSError:
-        return Rejection(name, "找不到这个文件，或者没有权限读取它。")
+        return Rejection(name, WittyError("attachment.missing"))
     if stat.S_ISDIR(info.st_mode):
-        return Rejection(name, "这是文件夹，附件只能是文件。", where)
+        return Rejection(name, WittyError("attachment.folder"), where)
     if not stat.S_ISREG(info.st_mode):
-        return Rejection(name, "这不是普通文件。", where)
+        return Rejection(name, WittyError("attachment.special"), where)
     size = info.st_size
     if size == 0:
-        return Rejection(name, "文件是空的。")
+        return Rejection(name, WittyError("attachment.empty"))
     if size > MAX_SOURCE_BYTES:
-        reason = f"文件太大（{format_size(size)}，上限 {MAX_SOURCE_BYTES // MIB} MB）。"
+        reason = WittyError(
+            "attachment.size", params={"size": format_size(size), "limit": MAX_SOURCE_BYTES // MIB}
+        )
         return Rejection(name, reason, where)
     try:
         with file.open("rb") as handle:
             head = handle.read(min(size, _FIRST_READ))
             return _classify(name, where, size, head, lambda: handle.read(size - len(head) + 1))
     except OSError:
-        return Rejection(name, "读取文件失败（可能被其他程序占用，或没有权限）。", where)
+        return Rejection(name, WittyError("attachment.read"), where)
 
 
 def load_bytes(name: str, data: bytes) -> Attachment | Rejection:
     """Prepare uploaded bytes with no implied filesystem path."""
 
-    name = name.strip() or PASTED_NAME
+    name = name.strip() or ui_text("attachment.pasted_image")
     size = len(data)
     if size == 0:
-        return Rejection(name, "文件是空的。")
+        return Rejection(name, WittyError("attachment.empty"))
     if size > MAX_SOURCE_BYTES:
-        reason = f"文件太大（{format_size(size)}，上限 {MAX_SOURCE_BYTES // MIB} MB）。"
+        reason = WittyError(
+            "attachment.size", params={"size": format_size(size), "limit": MAX_SOURCE_BYTES // MIB}
+        )
         return Rejection(name, reason)
     return _classify(name, "", size, data[:_FIRST_READ], lambda: data[_FIRST_READ:])
 
@@ -685,6 +606,10 @@ def load_paths(paths: Sequence[str | Path], *, room: int = HARD_ATTACHMENTS) -> 
             file = Path(path)
             where = str(file.absolute())
             loaded.add(
-                Rejection(file.name or where, f"一次最多附加 {HARD_ATTACHMENTS} 个文件。", where)
+                Rejection(
+                    file.name or where,
+                    WittyError("attachment.count", params={"limit": HARD_ATTACHMENTS}),
+                    where,
+                )
             )
     return loaded

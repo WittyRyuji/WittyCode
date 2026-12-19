@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from desktop.ui.browse_session import BrowseSession
-from desktop.ui.cache import Cache
+from desktop.ui.session.browse import BrowseSession
+from desktop.ui.page.cache import Cache
 from core.session.state import SessionState
 from tests.app_support import save_conversation
 from tests.devin_support import make_engine as make_devin
@@ -54,6 +54,34 @@ def test_dragging_the_real_sidebar_saves_order_and_survives_a_page_reload(tmp_pa
             await rig.reload()
             await rig.wait_for(".srow", 2)
             assert await rig.texts(".srow .stitle") == ["Older conversation", "Newer conversation"]
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
+def test_reopening_an_unlisted_row_keeps_the_unnamed_tab_translatable(tmp_path):
+    async def scenario():
+        rig = await open_rig(tmp_path, saved=[("empty", "", 5)])
+        try:
+            await rig.wait_text(".srow .stitle", "（无标题）")
+            rig.core.sidebar.replace_saved(rig.project, [])
+            await rig.click(".srow")
+            await rig.wait_text(".tab.current .tab-title", "新会话")
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".tab.current", Path(evidence) / "unnamed-zh.png")
+            await rig.press(",", modifiers=2)
+            await rig.wait_text(".settings-body h2", "外观")
+            await rig.click_text(".segc button", "English")
+            await rig.wait_text(".settings-body h2", "Appearance")
+            await rig.press("Escape")
+            await rig.wait_for(".settings", 0)
+            await rig.wait_text(".tab.current .tab-title", "New conversation")
+            if evidence:
+                await rig.shot(".tab.current", Path(evidence) / "unnamed-en.png")
+            (tab,) = rig.core.order
+            await rig.core.tabs.activate(tab)
+            assert not tab.controller._snapshot().title
         finally:
             await rig.finish()
 
@@ -99,7 +127,7 @@ def test_concurrent_thinking_does_not_move_real_rows_but_each_final_answer_does(
                 turn = controller.transcript.turns[-1]
                 controller.active_at = 1
                 controller.transcript.append_thinking(turn, "thought", 0, "Thinking")
-                controller._changed()
+                controller.changed()
                 rig.core.sidebar.publish()
                 await rig.wait_text(".srow:first-child .stitle", "Newest")
                 assert await rig.texts(".srow .stitle") == ["Newest", "Middle", "Oldest"]
@@ -183,7 +211,7 @@ def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and
             assert "1K/262K" in await rig.text(".ctxmeter") and "1.5K" in await rig.text(".usage")
             await asyncio.sleep(2.2)
             assert isinstance(conv.controller, BrowseSession)
-            assert not harness.engine.controllers and harness.engine._client is None
+            assert not harness.engine.controllers and harness.engine.active_client is None
             assert not harness.requests("session/load") and not harness.requests("session/prompt")
 
             await rig.send("Resume and continue")

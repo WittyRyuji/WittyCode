@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from core.provider.openai.input import user_item
-from core.session.record import SavedTurn
+from core.provider.common.responses import user_item
+from core.session.record.saved import SavedTurn
 from core.session.state import SessionState
 from tests.electron_support import open_rig, run
 from tests.ui_support import wait_for

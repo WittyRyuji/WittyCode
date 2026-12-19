@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useStore } from "../store";
 import { baseModelForChoice, findModel, planSpeedChoice, sourceLabel, unavailablePlanSpeed } from "../lib/models";
-import { effortLabel, reasoningChoices } from "../lib/vocab";
+import { effortLabel, fusionPreferenceText, reasoningChoices } from "../lib/vocab";
 import { fusionEffort, withFusionEffort, type FusionRole } from "../lib/fusionReasoning";
-import type { FusionSettingKey, SettingValue } from "../../protocol";
-import { Field, Select } from "./formkit";
+import { t } from "../lib/locale";
+import type { ExpertCatalogView, FusionSettingKey, SettingValue } from "../../protocol";
+import { Field, Select, Switch } from "./formkit";
 import { fusionChoices, fusionDisabledReason } from "./fusionModels";
 import { FusionStepBudget, SideRow } from "./FusionStepBudget";
 import type { MenuItem } from "./ui";
@@ -20,18 +21,11 @@ function TimeoutInput({ seconds, adaptive, onSave }: { seconds: number; adaptive
   const remembered = valid ? n : seconds;
   const dirty = (auto || valid) && (auto !== adaptive || remembered !== seconds);
   const save = () => { if (dirty) onSave(remembered, auto); };
-  return <div className="fusion-step-budget fusion-timeout" role="group" aria-label="单个专家最长运行秒数" onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type === "number") { e.preventDefault(); save(); } }}>
-    <SideRow label="最长秒数" limit={86400} adaptive={auto} value={draft} onAdaptive={setAuto} onValue={setDraft} />
-    <button type="button" className="btn step-save" disabled={!dirty} onClick={save}>保存</button>
-    {!auto && !valid && <div className="field-hint err" role="alert">手填值需要 1 到 86400 的整数。</div>}
+  return <div className="fusion-step-budget fusion-timeout" role="group" aria-label={t("fusion.timeout")} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type === "number") { e.preventDefault(); save(); } }}>
+    <SideRow label={t("fusion.seconds")} limit={86400} adaptive={auto} value={draft} onAdaptive={setAuto} onValue={setDraft} />
+    <button type="button" className="btn step-save" disabled={!dirty} onClick={save}>{t("common.save")}</button>
+    {!auto && !valid && <div className="field-hint err" role="alert">{t("fusion.seconds_range")}</div>}
   </div>;
-}
-
-export function fusionPreferenceText(value: number): string {
-  const n = Math.max(0, Math.min(100, Math.round(value)));
-  if (n === 0) return "0：成本优先";
-  if (n === 100) return "100：质量优先";
-  return `${n}；0 为成本优先，100 为质量优先`;
 }
 
 function PreferenceInput({ value, onChange }: { value: number; onChange: (value: number) => void }) {
@@ -42,26 +36,27 @@ function PreferenceInput({ value, onChange }: { value: number; onChange: (value:
     if (next !== sent.current) { sent.current = next; onChange(next); }
   };
   return <div className="fusion-preference">
-    <input type="range" min={0} max={100} step={1} value={draft} aria-label="成本与质量倾向"
+    <input type="range" min={0} max={100} step={1} value={draft} aria-label={t("fusion.preference")}
       aria-valuetext={fusionPreferenceText(draft)}
       onChange={(e) => setDraft(Number(e.target.value))}
       onPointerUp={(e) => commit(Number(e.currentTarget.value))}
       onKeyUp={(e) => commit(Number(e.currentTarget.value))}
       onBlur={(e) => commit(Number(e.currentTarget.value))} />
-    <div className="fusion-preference-labels"><span>0 · 成本优先</span><span>100 · 质量优先</span></div>
-    <div className="fusion-preference-weights">当前 {draft}</div>
+    <div className="fusion-preference-labels"><span>{t("fusion.cost_label")}</span><span>{t("fusion.quality_label")}</span></div>
+    <div className="fusion-preference-weights">{t("fusion.current")} {draft}</div>
   </div>;
 }
 
 export function FusionSettings() {
   const s = useStore();
-  const name = (id: string) => findModel(s.models, id)?.label ?? unavailablePlanSpeed(s.models, id) ?? (id || "请选择");
+  const [catalog, setCatalog] = useState<ExpertCatalogView | null>(null);
+  const name = (id: string) => findModel(s.models, id)?.label ?? unavailablePlanSpeed(s.models, id) ?? (id || t("fusion.select"));
   const available = fusionChoices(s.models, s.hiddenModels);
   const items = (selected: string[], choose: (id: string) => void, main = false, current = ""): MenuItem[] => available.map((model) => ({
     id: model.id,
     label: model.label,
     labelSuffix: model.labelSuffix,
-    description: fusionDisabledReason(model, main) || (model.labelSuffix ? "可能消耗更多套餐额度" : sourceLabel(model.source, s.providers)),
+    description: fusionDisabledReason(model, main) || (model.labelSuffix ? t("menu.usage") : sourceLabel(model.source, s.providers)),
     checked: selected.includes(model.id),
     disabled: model.disabled || (model.id !== current && selected.includes(model.id)),
     onSelect: () => choose(model.id),
@@ -69,28 +64,59 @@ export function FusionSettings() {
   const set = (key: FusionSettingKey, value: SettingValue) => s.setFusionSetting(key, value);
   const setReasoning = (role: FusionRole, id: string, effort: string) => set("fusionReasoning", withFusionEffort(s.fusionReasoning, role, id, effort));
 
+  const affinityRow = (id: string, label: string) => {
+    const saved = s.fusionAffinities[id];
+    const selected = catalog?.experts.find((e) => e.stableId === saved?.identity && e.enabled);
+    const save = (identity: string, exclusive: boolean) => {
+      const next = { ...s.fusionAffinities };
+      if (identity) next[id] = { identity, exclusive };
+      else delete next[id];
+      set("fusionAffinities", next);
+    };
+    const none = t("fusion.affinity.none");
+    const exclusive = t("fusion.affinity.exclusive");
+    return <div className="fusion-affinity">
+      <span>{t("fusion.affinity.label")}</span>
+      <Select value={selected?.name ?? none} disabled={!catalog} ariaLabel={`${label} ${t("fusion.affinity.label")}`} items={[
+        { id: "", label: none, checked: !selected, onSelect: () => save("", false) },
+        ...(catalog?.experts ?? []).map((entry) => ({
+          id: entry.stableId, label: entry.name, description: entry.name === entry.stableId ? undefined : entry.stableId,
+          checked: selected?.stableId === entry.stableId, disabled: !entry.enabled,
+          onSelect: () => save(entry.stableId, !!selected && saved.exclusive),
+        })),
+      ]} />
+      <span>{exclusive}</span>
+      <Switch label={`${label} ${exclusive}`} disabled={!selected} on={!!selected && saved.exclusive}
+        onChange={(on) => selected && save(selected.stableId, on)} />
+      {catalog && saved && !selected && <div className="field-hint err" role="status">
+        {t("fusion.affinity.unavailable", { identity: saved.identity })}
+      </div>}
+    </div>;
+  };
+
   const modelRow = (id: string, role: FusionRole, modelItems: MenuItem[], index = 0, remove?: () => void) => {
-    const base = role === "main" ? "主模型" : role === "worker" ? "工作模型" : "轻量模型";
+    const base = role === "main" ? t("fusion.main") : role === "worker" ? t("fusion.worker") : t("fusion.light");
     const label = role === "main" ? base : `${base} ${index + 1}`;
     const model = baseModelForChoice(s.models, id);
     const effort = fusionEffort(s.fusionReasoning, role, id);
     const choices = model ? reasoningChoices(model) : [];
     const unsupported = !!effort && !choices.some((item) => item.value === effort);
-    const value = !id ? "思考等级" : effort ? `${effortLabel(effort)}${unsupported ? "（已不支持）" : ""}` : !model ? "模型不可用" : choices.length ? "默认" : "不支持";
-    const removeLabel = `删除${label}：${name(id)}`;
+    const value = !id ? t("fusion.effort") : effort ? `${effortLabel(effort)}${unsupported ? t("fusion.no_longer") : ""}` : !model ? t("fusion.unavailable") : choices.length ? t("common.default") : t("fusion.unsupported");
+    const removeLabel = t("fusion.remove", { role: label, model: name(id) });
     return <div className="fusion-model-row" key={`${role}:${index}:${id || "empty"}`} data-role={role} data-model={id} role="group" aria-label={`${label} ${name(id)}`}>
       <div className="fusion-model-picker" title={name(id)}>
-        <Select value={model?.label ?? name(id)} valueSuffix={planSpeedChoice(model, id)?.label} items={modelItems} ariaLabel={`${label}选择：${name(id)}`} />
+        <Select value={model?.label ?? name(id)} valueSuffix={planSpeedChoice(model, id)?.label} items={modelItems} ariaLabel={t("fusion.pick", { role: label, model: name(id) })} />
       </div>
-      <div className="fusion-effort-picker" title={`${value}；思考等级按角色和模型独立保存，同一模型的其他角色不受影响。默认保留原有行为。`}>
-        <Select value={value} disabled={!id || (!effort && !choices.length)} minWidth={160} ariaLabel={`${label}思考等级：${value}`} items={[
-          { id: "default", label: "默认", checked: !effort, onSelect: () => setReasoning(role, id, "") },
+      <div className="fusion-effort-picker" title={t("fusion.level_hint", { value })}>
+        <Select value={value} disabled={!id || (!effort && !choices.length)} minWidth={160} ariaLabel={t("fusion.level", { role: label, level: value })} items={[
+          { id: "default", label: t("common.default"), checked: !effort, onSelect: () => setReasoning(role, id, "") },
           ...choices.map((choice) => ({ id: choice.value, label: choice.label, checked: effort === choice.value, onSelect: () => setReasoning(role, id, choice.value) })),
         ]} />
       </div>
       {remove && <button type="button" className="btn danger fusion-model-remove" title={removeLabel} aria-label={removeLabel} onClick={remove}>
         <X size={16} aria-hidden="true" />
       </button>}
+      {role === "worker" && id && affinityRow(id, label)}
     </div>;
   };
 
@@ -107,7 +133,7 @@ export function FusionSettings() {
     const pool = role === "worker" ? s.fusionWorkers : s.fusionLights;
     const rows = pool.length ? pool : [""];
     const key = role === "worker" ? "fusionWorkers" : "fusionLights";
-    const label = role === "worker" ? "工作模型" : "轻量模型";
+    const label = role === "worker" ? t("fusion.worker") : t("fusion.light");
     return <div className="fusion-model-list" data-pool={role}>
       {rows.map((id, index) => modelRow(
         id,
@@ -118,15 +144,15 @@ export function FusionSettings() {
       ))}
       <div className="fusion-model-add">
         <Select
-          value={`添加${label}`}
-          ariaLabel={`添加${label}`}
+          value={t("fusion.add", { role: label })}
+          ariaLabel={t("fusion.add", { role: label })}
           minWidth={180}
           disabled={!available.some((model) => !pool.includes(model.id) && !model.disabled)}
           items={available.filter((model) => !pool.includes(model.id)).map((model) => ({
             id: model.id,
             label: model.label,
             labelSuffix: model.labelSuffix,
-            description: fusionDisabledReason(model) || (model.labelSuffix ? "可能消耗更多套餐额度" : sourceLabel(model.source, s.providers)),
+            description: fusionDisabledReason(model) || (model.labelSuffix ? t("menu.usage") : sourceLabel(model.source, s.providers)),
             disabled: model.disabled,
             onSelect: () => set(key, [...pool, model.id]),
           }))}
@@ -137,33 +163,33 @@ export function FusionSettings() {
 
   return (
     <>
-      <h3 className="settings-section-title">自有 Fusion</h3>
-      <p className="page-note">在输入框的模型菜单选择 Fusion；已有会话也可在空闲时切换。修改配置后，Fusion 会话在下一轮发送时应用，不打断正在运行的主代理或专家。</p>
+      <h3 className="settings-section-title">{t("fusion.title")}</h3>
+      <p className="page-note">{t("fusion.hint")}</p>
       <div className="fusion-seats">
-        <Field label="主模型" hint="主代理负责任务分析、分配和最终验收。更换基础模型时，下轮发送前交接上下文；只换速度档不交接。">
+        <Field label={t("fusion.main")} hint={t("fusion.main_hint")}>
           {modelRow(s.fusionMain, "main", items([s.fusionMain], (id) => set("fusionMain", id), true, s.fusionMain))}
         </Field>
-        <Field label="工作模型" hint="供 Sub-Agent 执行工单；可以添加多位候选，由 Fusion 绑定具体模型。">
+        <Field label={t("fusion.worker")} hint={t("fusion.affinity.hint")}>
           {poolRows("worker")}
         </Field>
-        <Field label="轻量模型" hint="供简单任务使用，不会为了保活定时调用；顺序保留优先级，第一个仍写入旧版兼容字段。">
+        <Field label={t("fusion.light")} hint={t("fusion.light_hint")}>
           {poolRows("light")}
         </Field>
       </div>
-      <Field label="成本与质量倾向" hint="按已有的参考成本和质量给可用候选模型排序：0 是成本优先，100 是质量优先。不改变已绑定的工单，不承诺价格、结果质量、费用上限或账单金额。">
+      <Field label={t("fusion.preference")} hint={t("fusion.balance_hint")}>
         <PreferenceInput value={s.fusionPreference} onChange={(v) => set("fusionPreference", v)} />
       </Field>
-      <Field label="单个专家最长运行秒数" hint="Adaptive 为本次工单执行估时，不使用灰色数字。取消勾选可为同一工单设累计秒数上限，续跑不会清零。超时会停止本次执行，不会自动重派。">
+      <Field label={t("fusion.timeout")} hint={t("fusion.time_hint")}>
         <TimeoutInput seconds={s.fusionMaxSeconds} adaptive={s.fusionMaxSecondsAdaptive}
           onSave={(seconds, adaptive) => set("fusionMaxSeconds", { seconds, adaptive })} />
       </Field>
-      <Field label="委派步数范围" hint="勾选 Adaptive 的一侧由 Fusion 估算，取消勾选则使用记住的手填值。手填最大步数是同一工单的累计上限；全局单轮步数上限仍生效。普通对话不受这个范围限制。">
+      <Field label={t("fusion.band")} hint={t("fusion.band_hint")}>
         <FusionStepBudget min={s.fusionStepsMin} minAdaptive={s.fusionStepsMinAdaptive} max={s.fusionStepsMax} maxAdaptive={s.fusionStepsMaxAdaptive}
           onSave={(lo, loAd, hi, hiAd) => set("fusionSteps", { min: lo, minAdaptive: loAd, max: hi, maxAdaptive: hiAd })} />
       </Field>
-      <ExpertCatalog />
-      <p className="page-note">主代理决定委派次数；首次启用不设调用次数或 Token 上限，实际费用取决于模型和用量。已隐藏的模型不会出现在选择菜单；已选模型仍保留。</p>
-      <p className="page-note">主代理和专家共用 WittyCode 权限、Plan 审批与证据保存。Devin 和 Factory 通过受控工具桥接入。Factory 还需要兼容的 CLI、机器托管策略和独立鉴权；无法确认时拒绝运行，不会改用其他模型。</p>
+      <ExpertCatalog view={catalog} setView={setCatalog} />
+      <p className="page-note">{t("fusion.cost_hint")}</p>
+      <p className="page-note">{t("fusion.permission_hint")}</p>
     </>
   );
 }

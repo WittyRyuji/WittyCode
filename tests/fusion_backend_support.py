@@ -9,23 +9,20 @@
 """Explicit offline profiles; a newly registered backend without a peer is a contract failure, not a skip."""
 
 from contextlib import asynccontextmanager
-import io
 import json
 import os
 from pathlib import Path
-import struct
 import sys
 import urllib.request
-import zipfile
 
-from pip._vendor import distlib
-
-from core.fusion import factory_guard
-from core.provider.openai.http import HttpClient
-from core.provider.factory_engine import FactoryEngine
-from core.fusion.backends import BACKENDS
-from core.provider.api.backend import ApiBackend
-from core.provider.api.store import ProviderStore
+from core.provider.acp.ordered import OrderedRpcClient
+from core.provider.common.http import HttpClient
+from core.provider.factory.engine import FactoryEngine
+from core.provider.antigravity.engine import AntigravityEngine
+from types import SimpleNamespace
+from core.provider.sources import BACKENDS
+from core.provider.api.transport import ApiTransport
+from core.provider.api.account import ApiAccount
 from tests.app_support import ready_core
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses
@@ -33,14 +30,15 @@ from tests.fakes import until
 from tests.fusion_acp_support import make_guarded_engine
 from tests.llm_support import FakeApi
 from tests.test_app_api import chunk
-from tests.test_factory_guard import site_policy
 
-RUNNERS = tuple(b.name for b in BACKENDS)
+RUNNERS = tuple(b.fusion_backend for b in BACKENDS)
 PROFILES = {
     "plan": ("gpt-6.1-terra", "low"),
     "api": ("deepseek-v4.1-flash", "low"),
+    "grok": ("grok-4.7", "low"),
     "devin": ("swe-2-high", "medium"),
     "factory": ("demo-wire", "low"),
+    "antigravity": ("test-gemini", "low"),
 }
 
 
@@ -64,41 +62,76 @@ def api_call(arguments, name="delegate_tasks", call_id="matrix_delegate"):
 
 
 def factory_peer(tmp_path, monkeypatch):
-    """Model a machine with its own policy, CLI and ancestors, without replacing the guard checks."""
-    work = Path(os.environ["WITTYCODE_TEST_WORK"]).resolve(strict=True)
-    assert tmp_path.resolve(strict=True).is_relative_to(work), (
-        "keep the fake peer in the managed run"
-    )
-    ancestors = factory_guard._scratch_ancestors
-
-    def in_test_machine(base):
-        assert base.is_relative_to(work), "the offline seat must use this run's scratch space"
-        return tuple(path for path in ancestors(base) if path.is_relative_to(work))
-
-    # Only model the absence of config above the test machine's root. All marker checks inside it are real.
-    monkeypatch.setattr(factory_guard, "_scratch_ancestors", in_test_machine)
     root = tmp_path / "factory-peer"
     root.mkdir()
-    policy = root / "site.json"
-    policy.write_text(json.dumps(site_policy()))
-    monkeypatch.setattr(factory_guard, "_SYSTEM_POLICY", policy)
-    monkeypatch.setenv("FACTORY_API_KEY", "test-" + "fixture")
-    # A standard Python console launcher is an actual .exe, including for the subprocess version check.
-    exe = root / "peer.exe"
-    zipdata = io.BytesIO()
-    with zipfile.ZipFile(zipdata, "w") as archive:
-        archive.writestr(
-            "__main__.py",
-            f"import sys\nsys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r})\n"
-            "from tests.fake_fusion_factory import serve\nserve()\n",
+
+    def client(project, *, acp_args, **handlers):
+        env = dict(handlers.pop("env", os.environ))
+        env.update(
+            FAKE_DEVIN_HOME=env.get("FAKE_DEVIN_HOME") or str(root / Path(project).name),
+            FAKE_FACTORY_RECORDS=str(root),
+            PYTHONPATH=str(Path(__file__).resolve().parents[1]),
         )
-    launcher = Path(distlib.__file__).with_name(f"t{struct.calcsize('P') * 8}.exe")
-    exe.write_bytes(launcher.read_bytes() + f'#!"{sys.executable}"\n'.encode() + zipdata.getvalue())
-    return FactoryEngine(None, tmp_path / "factory-index", locate=lambda _: str(exe))
+        return OrderedRpcClient(
+            [sys.executable, "-m", "tests.fake_fusion_factory", *acp_args],
+            cwd=project,
+            env=env,
+            **handlers,
+        )
+
+    return private_peer_home(
+        FactoryEngine(
+            None,
+            tmp_path / "factory-index",
+            client_factory=client,
+            locate=lambda _: sys.executable,
+        ),
+        root,
+    )
+
+
+def private_peer_home(engine, folder):
+    create = engine.guarded_profile.create_client
+
+    async def private(root, environment, configuration, **options):
+        return await create(
+            root,
+            {**environment, "FAKE_DEVIN_HOME": str(folder / root.name)},
+            configuration,
+            **options,
+        )
+
+    engine.guarded_profile.create_client = private
+    return engine
+
+
+def antigravity_peer(tmp_path):
+    root = tmp_path / "antigravity-peer"
+    root.mkdir()
+
+    def client(argv, **options):
+        env = dict(options.pop("env", None) or os.environ)
+        env.update(
+            FAKE_DEVIN_HOME=env.get("FAKE_DEVIN_HOME") or str(root / "metadata"),
+            FAKE_FACTORY_RECORDS=str(root),
+            PYTHONPATH=str(Path(__file__).resolve().parents[1]),
+        )
+        return OrderedRpcClient([sys.executable, "-m", "tests.fake_fusion_agy"], env=env, **options)
+
+    settings = SimpleNamespace(
+        antigravity_enabled=True, antigravity_path=sys.executable, antigravity_autonomy="code"
+    )
+    engine = AntigravityEngine(
+        settings,
+        tmp_path / "antigravity-index",
+        project=lambda: tmp_path / "proj",
+        client_factory=client,
+    )
+    return private_peer_home(engine, root)
 
 
 @asynccontextmanager
-async def peers(tmp_path, monkeypatch):
+async def peers(tmp_path, monkeypatch, *, subscription=None):
     terra = {**DEFAULT_MODELS[0], "slug": PROFILES["plan"][0], "display_name": "Terra 6.1"}
     with FakeResponses(models=[*DEFAULT_MODELS, terra]) as plan, FakeApi() as api:
         profile = tmp_path / "models.json"
@@ -120,14 +153,16 @@ async def peers(tmp_path, monkeypatch):
             ),
             encoding="utf-8",
         )
-        providers = ProviderStore(
+        providers = ApiAccount(
             models_file=profile,
             sidecar=tmp_path / "providers.json",
             environ={"MATRIX_TEST_KEY": "test-fixture"},
             registry_env=lambda: {},
         )
         http = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
-        engine = make_engine(tmp_path, plan, api=ApiBackend(providers, http=http))
+        engine = make_engine(
+            tmp_path, plan, api=ApiTransport(providers, http=http), grok=subscription
+        )
         devin = make_guarded_engine(
             tmp_path, FAKE_FUSION_BRIDGE_NOTICE="id-only", FAKE_FUSION_MCP_WRAPPERS="1"
         )
@@ -136,24 +171,25 @@ async def peers(tmp_path, monkeypatch):
             chatgpt_engine=engine,
             devin_engine=devin.engine,
             factory_engine=factory_peer(tmp_path, monkeypatch),
+            antigravity_engine=antigravity_peer(tmp_path),
             providers=providers,
         )
         try:
             await until(lambda: core.catalog.find("devin:" + PROFILES["devin"][0]), timeout=20)
             models = {}
             for backend in BACKENDS:
-                native, _ = PROFILES[backend.name]
+                native, _ = PROFILES[backend.fusion_backend]
                 (row,) = [
                     r
                     for r in core.catalog.models
-                    if r.get("fusionBackend") == backend.name
+                    if r.get("fusionBackend") == backend.fusion_backend
                     and (
                         r["id"] == backend.prefix + native
-                        or backend.name == "api"
+                        or backend.fusion_backend == "api"
                         and r["label"] == "DS 4.1 Flash"
                     )
                 ]
-                models[backend.name] = row["id"]
+                models[backend.fusion_backend] = row["id"]
             yield core, models, plan, api
         finally:
             await core.shutdown()
@@ -171,8 +207,8 @@ async def configure(core, models, main, worker, light):
         await core.call("settings.set", {"key": key, "value": value})
 
 
-def factory_turns(tmp_path):
+def factory_turns(tmp_path, backend="factory"):
     return [
         json.loads(path.read_text(encoding="utf-8"))
-        for path in (tmp_path / "factory-peer").glob("*.turn")
+        for path in (tmp_path / f"{backend}-peer").glob("*.turn")
     ]

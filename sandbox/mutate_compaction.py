@@ -27,6 +27,7 @@ TESTS = {
     LOOP: PURE + ["tests/test_harness_loop.py"] + WIRED,
     STORE: ["tests/test_harness_store.py"] + PURE + WIRED,
     CONTROLLER: WIRED + ["tests/test_chatgpt_controller.py", "tests/test_chatgpt_recovery_crash.py"],
+    ROOT / "core/session/view/observe.py": WIRED + ["tests/test_chatgpt_controller.py", "tests/test_chatgpt_recovery_crash.py"],
     APP: ["tests/test_app_standalone.py", "tests/test_app_core.py"],
     SETTINGS: ["tests/test_settings.py"],
 }
@@ -90,7 +91,7 @@ M = [
     ("store: pairing in place copies the turns", STORE, "    session.turns, session.compaction = _remapped(session, items, position, copy=False)", "    session.turns, session.compaction = _remapped(session, items, position, copy=True)"),
     ("store: the output written for a call without one is always LOST", STORE, "\"output\": missing})", "\"output\": LOST})"),
     # ---- the controller
-    ("controller: a stopped loop still owns the conversation", CONTROLLER, "    @property\n    def current(self) -> bool:\n        return self.ctl._turn is self.owner", "    @property\n    def current(self) -> bool:\n        return True"),
+    ("controller: a stopped loop still owns the conversation", ROOT / "core/session/view/observe.py", "    @property\n    def current(self) -> bool:\n        return self.ctl.current_turn is self.owner", "    @property\n    def current(self) -> bool:\n        return True"),
     ("controller: the log does not grow", CONTROLLER, "            self.ctl.saved.items.extend(items)  # (the loop works", "            pass  # (the loop works"),
     ("controller: a turn given up on leaves its calls without outputs", CONTROLLER, "            pair_in_place(self.saved, INTERRUPTED)\n", ""),
     ("controller: a turn given up on says the application crashed", CONTROLLER, "            pair_in_place(self.saved, INTERRUPTED)\n", "            pair_in_place(self.saved)\n"),

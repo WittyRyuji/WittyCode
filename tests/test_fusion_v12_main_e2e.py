@@ -195,9 +195,8 @@ def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path, aut
             expert = next(
                 c for c in main.manager.controllers if c.saved.origin.get("app") == "fusion"
             )
-            assert expert._tools.frozen_paths == (("notes",) if autonomy == "code" else ())
             # The expert's tool checks defer to Main's live permissions, including approvals Main grants later.
-            assert expert._tools.permission_parent is main._tools
+            assert expert.tools.permission_parent is main.tools
             assert expert.usage.total > 0 and main.active_team.registry.tokens == expert.usage.total
             assert (
                 main.manager.sessions.load(main.session_id).fusion["tokens"] == expert.usage.total
@@ -208,17 +207,68 @@ def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path, aut
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("acknowledged", [True, False])
+def test_stop_while_waiting_cancels_the_expert_and_accepts_the_next_message(tmp_path, acknowledged):
+    async def scenario():
+        core, model, _, _, _ = await ready_core(tmp_path)
+        try:
+            core.settings.fusion_main = MODEL
+            core.settings.fusion_workers = [OTHER_MODEL]
+            core.settings.fusion_light = OTHER_MODEL
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
+            main = core.sessions[cid].controller
+            await until(lambda: main.state.value == "ready")
+            proposal = {"tasks": [{"id": "a", "goal": "Count parts", "paths": []}]}
+            first, *rest = say("Two parts")
+            model.script(
+                call("plan_init", {"goal": "Count", "constraints": proposal}, call_id="plan"),
+                lambda body: call("task_join", {"task_id": _task(body)}, call_id="join"),
+                lambda body: call(
+                    "task_budget", {"task_id": _task(body), "is_newrun": 1}, call_id="budget"
+                ),
+                lambda body: call("task_push", {"task_id": _task(body)}, call_id="push"),
+                [first, ("hold", "expert"), *rest]
+                if acknowledged
+                else [("hold", "expert"), first, *rest],
+            )
+            if acknowledged:
+                model.script(call("work_order_notice", {}, call_id="waiting"))
+            await core.call("session.send", {"id": cid, "text": "Count the parts"})
+            requests = 6 if acknowledged else 5
+            await until(lambda: len(model.requests) == requests)
+            api = main.active_team.orders.for_turn(main.slot.turn.id)
+            task = _task(model.requests[3])
+            await core.call("session.stop", {"id": cid})
+            await until(lambda: main.state.value == "ready" and not api.driver.busy, timeout=5)
+            assert api.task_get_result(task, 0)[1]["outcome"] == "cancelled"
+            assert [view.status for view in main.active_team.agents.values()] == ["stopped"]
+            assert await asyncio.wait_for(api.next_notice(), 1) is None
+            model.script(say("Fresh answer."))
+            await core.call("session.send", {"id": cid, "text": "New question"})
+            await finish_turn(main)
+            assert len(model.requests) == requests + 1 and main.saved.turns[-1].status == "done"
+        finally:
+            model.release("expert")
+            await core.shutdown()
+
+    asyncio.run(scenario())
+
+
 def test_plans_are_drafted_by_the_first_directly_callable_seat() -> None:
     """Devin and Factory run their own loop, so a guarded L1 hands drafting to L2; two guarded seats refuse."""
 
     from types import SimpleNamespace
 
-    from core.fusion.job_store import DomainError
-    from core.fusion.policy import Policy
-    from core.fusion.work_policy import RuntimeWorkPolicy
+    from core.fusion.task.job_store import DomainError
+    from core.fusion.team.policy import Policy
+    from core.fusion.task.work_policy import RuntimeWorkPolicy
 
     def planner(main: str, worker: str) -> str:
-        policy = Policy(main, (worker,), "chatgpt:light", 0)
+        policy = Policy(main, (worker,), "chatgpt:light")
         return RuntimeWorkPolicy(lambda: policy, None).planner()
 
     assert planner("chatgpt:main", "devin:worker") == "chatgpt:main"
@@ -232,8 +282,8 @@ def test_plans_are_drafted_by_the_first_directly_callable_seat() -> None:
 def test_only_the_owning_turn_waits_for_an_unannounced_attempt(tmp_path: Path) -> None:
     from types import SimpleNamespace
 
-    from core.fusion.job_store import JobStore
-    from core.fusion.main_turn import MainTurnProtocol
+    from core.fusion.task.job_store import JobStore
+    from core.fusion.turn.main_turn import MainTurnProtocol
 
     async def scenario() -> None:
         active = {}
@@ -249,25 +299,25 @@ def test_only_the_owning_turn_waits_for_an_unannounced_attempt(tmp_path: Path) -
         task = "A" * 16
         for number in range(2):
             result = active[(task, number)] = asyncio.get_running_loop().create_future()
-            first._notice("turn_started", "plan", task, number)
+            first.notices("turn_started", "plan", task, number)
             assert await later.next_notice() is None
             waiting = asyncio.create_task(first.next_notice())
             await asyncio.sleep(0)
             assert not waiting.done()
-            first._notice("turn_ended", "plan", task, number)
+            first.notices("turn_ended", "plan", task, number)
             result.set_result(None)
             notice = await asyncio.wait_for(waiting, 1)
             assert (notice["task_id"], notice["run_turn"]) == (task, number)
             assert await first.next_notice() is None
         # A lost settlement cannot manufacture a receipt or keep Main waiting indefinitely.
         active[(task, 3)] = asyncio.get_running_loop().create_future()
-        first._notice("turn_started", "plan", task, 2)
+        first.notices("turn_started", "plan", task, 2)
         assert await first.next_notice() is None and await later.next_notice() is None
 
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("autonomy", ["code", "ask"])
+@pytest.mark.parametrize("autonomy", ["code"])
 def test_the_formal_result_carries_the_expert_answer_writes_and_refusals(
     tmp_path: Path, autonomy: str
 ) -> None:
@@ -329,23 +379,9 @@ def test_the_formal_result_carries_the_expert_answer_writes_and_refusals(
             ledger = (
                 main.manager.sessions.outputs(main.session_id).root.parent / "work_orders.sqlite"
             )
-            assert delivery_verified(main, experts, starts, ledger, "notes/a.txt") is (
-                autonomy == "code"
-            )
-            if autonomy == "code":
-                assert result["completed"] == ["create_file notes/a.txt"]
-                assert (
-                    result["remaining"] == [] and (tmp_path / "proj" / "notes" / "a.txt").is_file()
-                )
-            else:
-                assert (
-                    result["completed"] == []
-                    and not (tmp_path / "proj" / "notes" / "a.txt").exists()
-                )
-                # (a completed result does not report its refused steps; a failed or paused one does)
-                assert result["outcome"] != "completed" or "refused" not in result
-                if result["outcome"] != "completed":
-                    assert result["refused"][0].startswith("Refused create_file: Refused")
+            assert delivery_verified(main, experts, starts, ledger, "notes/a.txt")
+            assert result["completed"] == ["create_file notes/a.txt"]
+            assert result["remaining"] == [] and (tmp_path / "proj" / "notes" / "a.txt").is_file()
         finally:
             await core.shutdown()
 

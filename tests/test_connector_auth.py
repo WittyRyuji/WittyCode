@@ -17,6 +17,8 @@ import urllib.parse
 
 import pytest
 
+from desktop.ui.service.errors import error_payload
+
 from core.http_response import HttpResponse
 from core.extension.connector_auth import ConnectorStore, PROVIDERS, _token_response
 from core.extension.plugin_http import PluginError
@@ -141,8 +143,12 @@ def test_cancel_and_browser_denial_leave_no_credentials_and_release_the_callback
                 else:
                     asyncio.get_running_loop().call_soon(store.cancel, "google-workspace")
 
-            with pytest.raises(PluginError, match="取消|拒绝"):
+            with pytest.raises(PluginError) as caught:
                 await store.login("google-workspace", opened)
+            assert (
+                "取消" in error_payload(caught.value)["ErrorMsg"]
+                or "拒绝" in error_payload(caught.value)["ErrorMsg"]
+            )
             if pending:
                 await asyncio.gather(*pending)
             assert not store.flows and store.tokens.load("google-workspace") is None
@@ -212,7 +218,8 @@ def test_token_errors_do_not_echo_service_bodies_or_injected_authorization_heade
         )
         with pytest.raises(PluginError) as raised:
             await store.access_token("google-workspace")
-        assert "demo-private-detail" not in str(raised.value)
+        assert raised.value.detail == {"status": 400} and raised.value.sent == "yes"
+        assert "demo-private-detail" not in str(raised.value.to_payload())
         for value in ("", "demo\r\nX-Demo: injected", "中文"):
             with pytest.raises(PluginError):
                 _token_response({"access_token": value})
@@ -235,6 +242,7 @@ def test_invalid_configuration_is_rejected_without_changing_an_existing_file(tmp
             store.configure("github", value)
         assert store.file.read_bytes() == before
     unregistered = ConnectorStore(tmp_path / "unregistered", http=FakeHttp())
-    with pytest.raises(PluginError, match="注册"):
+    with pytest.raises(PluginError) as caught:
         asyncio.run(unregistered.login("github", lambda url: None))
+    assert "注册" in error_payload(caught.value)["ErrorMsg"]
     assert unregistered.tokens.load("github") is None and not unregistered.http.calls

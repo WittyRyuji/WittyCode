@@ -258,3 +258,106 @@ def test_a_status_refusal_before_any_stream_is_rejected_not_blocking_and_waiver_
     seen = report(path)
     assert seen["unreceipted"] == 0 and seen["charged"] == 500_000, "the reservation still counts"
     CampaignBudget(path, 3_000_000).check()
+
+
+@pytest.mark.parametrize("fault", ["missing", "duplicate", "malformed", "conflicting", "unpaired"])
+def test_ambiguous_devin_usage_keeps_the_reservation(tmp_path, monkeypatch, fault):
+    from core.provider.acp.ordered import OrderedRpcClient
+    from evals.live.devin_meter import MeteredDevin
+    from tests.devin_support import fake_binary
+
+    async def respond(client, method, params, **options):
+        dimensions = [
+            {"uid": uid, "kind": {"value": value}}
+            for uid, value in (
+                ("input_tokens", 10),
+                ("output_tokens", 5),
+                ("cached_input_tokens", 2),
+            )
+        ]
+        if fault == "missing":
+            dimensions.pop()
+        elif fault == "duplicate":
+            dimensions.insert(0, {"uid": "input_tokens", "kind": {"value": -1}})
+        elif fault == "malformed":
+            dimensions = 42
+        report = {"sessionId": "a", "turnClientMessageId": "m", "responseDimensions": dimensions}
+        client.observe(client.extensions.stats_method, report)
+        if fault == "conflicting":
+            client.observe(client.extensions.stats_method, {**report, "responseDimensions": []})
+        elif fault == "unpaired":
+            client.observe(
+                client.extensions.stats_method, {**report, "turnClientMessageId": "other"}
+            )
+        return {}
+
+    monkeypatch.setattr(OrderedRpcClient, "request", respond)
+    path = tmp_path / "budget.sqlite"
+    initialize(path)
+    campaign = CampaignBudget(path, 3_000_000)
+    client = MeteredDevin(fake_binary(), campaign=campaign, receipts=[], backend="devin")
+    asyncio.run(client.request("session/prompt", {"sessionId": "a"}))
+    assert not client.receipts and campaign.totals()["measured"] == 0
+    assert live_ledger.pending_posts(path)["unreceipted_posts"] == [1]
+    assert campaign.totals()["charged"] == live_ledger.RESERVE
+
+
+def test_live_devin_reserves_merged_prompts_before_send_and_never_rebooks_replay(tmp_path):
+    from evals.live.devin_meter import MeteredDevin
+    from tests.devin_support import fake_binary, fake_env, until
+
+    async def run():
+        path = tmp_path / "budget.sqlite"
+        initialize(path)
+        campaign = CampaignBudget(path, 3_000_000)
+        receipts = []
+        notified = []
+        client = MeteredDevin(
+            fake_binary(),
+            campaign=campaign,
+            receipts=receipts,
+            on_notification=lambda method, params: notified.append(method),
+            backend="devin",
+            env=fake_env(tmp_path / "devin"),
+            cwd=tmp_path,
+        )
+        await client.start()
+        try:
+            await client.request("initialize", {"protocolVersion": 1, "clientCapabilities": {}})
+            config = {"cwd": str(tmp_path), "mcpServers": []}
+            session = await client.request("session/new", config)
+            sid = session["sessionId"]
+
+            def prompt(text):
+                return client.request(
+                    "session/prompt",
+                    {
+                        "sessionId": sid,
+                        "prompt": [{"type": "text", "text": text}],
+                    },
+                )
+
+            first = asyncio.create_task(prompt("[slow] first"))
+            await until(lambda: "session/update" in notified and sid in client.turns)
+            assert live_ledger.pending_posts(path)["open_posts"] == [1]
+            await asyncio.gather(first, prompt("follow-up"))
+            assert [r["input"] + r["output"] for r in receipts] == [1010, 1325]
+            assert [r["cached"] for r in receipts] == [100, 1000]
+            assert all(r["window"] for r in receipts)
+            assert campaign.totals()["measured"] == 2335
+            await client.request("session/load", {**config, "sessionId": sid})
+            assert notified.count("_cognition.ai/turn_stats") == 4
+            assert campaign.totals()["trial_posts"] == 2 and len(receipts) == 2
+            next_turn = asyncio.create_task(prompt("[slow] stopped"))
+            await until(lambda: sid in client.turns and client.turns[sid].window)
+            await client.notify("session/cancel", {"sessionId": sid})
+            await next_turn
+            assert live_ledger.pending_posts(path)["unreceipted_posts"] == [3]
+            with pytest.raises(MeterBlocked):
+                await prompt("not sent")
+            assert campaign.totals()["charged"] == 2335 + live_ledger.RESERVE
+        finally:
+            await client.close()
+            campaign.close()
+
+    asyncio.run(run())

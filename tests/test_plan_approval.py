@@ -14,8 +14,8 @@ import asyncio
 
 import pytest
 
-from desktop.ui.platform import AppError
-from core.provider.openai.errors import ChatGPTError
+from desktop.ui.service.errors import AppError
+from core.harness.errors import WittyHarnessError
 from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.fake_responses import call, say
@@ -68,7 +68,7 @@ def test_submitting_plan_stops_later_tools_in_the_same_response(tmp_path):
     asyncio.run(go())
 
 
-def test_plan_waits_for_approval_and_uses_the_same_session(tmp_path):
+def test_plan_waits_for_approval_and_uses_the_same_session(tmp_path, monkeypatch):
     async def go():
         core, model, events, _, _ = await ready_core(tmp_path)
         try:
@@ -92,9 +92,19 @@ def test_plan_waits_for_approval_and_uses_the_same_session(tmp_path):
                 "ok"
             ]
             assert ctl.mode == "spec" and len(model.requests) == 1
+            assert ctl.manager.sessions.load(native).plan == pending
+            send = ctl.send_prompt
+            starts = []
+
+            def observe_start(*args, **kwargs):
+                starts.append(ctl.manager.sessions.load(native).plan)
+                return send(*args, **kwargs)
+
+            monkeypatch.setattr(ctl, "send_prompt", observe_start)
             assert (await core.call("session.approvePlan", {"id": cid, "planId": pending["id"]}))[
                 "ok"
             ]
+            assert starts == [{**pending, "status": "approved", "execution": "starting"}]
             await until(lambda: ctl.state is SessionState.READY and len(model.requests) == 2)
             assert ctl.mode == "auto" and ctl.model == selected and ctl.session_id == native
             assert any(
@@ -106,6 +116,7 @@ def test_plan_waits_for_approval_and_uses_the_same_session(tmp_path):
             assert (
                 ctl.saved.plan["status"] == "approved" and ctl.saved.plan["execution"] == "started"
             )
+            assert ctl.manager.sessions.load(native).plan == ctl.saved.plan
             assert not (
                 await core.call("session.approvePlan", {"id": cid, "planId": pending["id"]})
             )["ok"]
@@ -270,10 +281,10 @@ def test_approval_and_revision_do_not_run_when_checkpoint_fails(tmp_path, monkey
                 raise OSError("demo checkpoint failure")
 
             monkeypatch.setattr(ctl.manager.sessions, "save", fail)
-            with pytest.raises(ChatGPTError):
+            with pytest.raises(WittyHarnessError):
                 await core.call("session.approvePlan", {"id": cid, "planId": plan["id"]})
             assert ctl.mode == "spec" and ctl.saved.plan == plan and len(model.requests) == 1
-            with pytest.raises(ChatGPTError):
+            with pytest.raises(WittyHarnessError):
                 await core.call("session.send", {"id": cid, "text": "Revise this"})
             assert ctl.mode == "spec" and ctl.saved.plan == plan and len(model.requests) == 1
             monkeypatch.setattr(ctl.manager.sessions, "save", original)

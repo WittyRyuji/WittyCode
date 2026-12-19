@@ -11,9 +11,9 @@ import threading
 
 import pytest
 
-from desktop.ui.cache import Cache
-from desktop.ui import display_cache
-from desktop.ui.display_cache import DisplayCache
+from desktop.ui.page.cache import Cache
+from desktop.ui.page import display_cache
+from desktop.ui.page.display_cache import DisplayCache
 
 
 def test_exit_publishes_last_index_after_an_older_write_finishes(tmp_path, monkeypatch):

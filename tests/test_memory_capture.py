@@ -100,7 +100,7 @@ def event(text, project, **more):
     return PromptEvent("codex", project, text, **more)
 
 
-def test_the_hook_writes_the_note_and_says_so(tmp_path):
+def test_the_hook_writes_the_note_and_says_so(desktop_language, tmp_path):
     launch = MemoryLaunch(tmp_path / "memory", python="py.exe")
     project = tmp_path / "proj"
     project.mkdir()
@@ -123,7 +123,9 @@ def test_the_hook_writes_the_note_and_says_so(tmp_path):
     )
 
 
-def test_the_note_just_written_is_not_also_offered_back_as_a_related_note(tmp_path):
+def test_the_note_just_written_is_not_also_offered_back_as_a_related_note(
+    desktop_language, tmp_path
+):
     launch = MemoryLaunch(tmp_path / "memory", python="py.exe")
     context = launch.prompt_hook(event("记住：部署命令是 make ship-it", tmp_path))
     assert "带上了" not in context.notice
@@ -136,7 +138,7 @@ def test_the_note_just_written_is_not_also_offered_back_as_a_related_note(tmp_pa
     )
 
 
-def test_the_same_request_twice_makes_one_note(tmp_path):
+def test_the_same_request_twice_makes_one_note(desktop_language, tmp_path):
     launch = MemoryLaunch(tmp_path / "memory", python="py.exe")
     assert launch.prompt_hook(event("记住：部署命令是 make ship-it", tmp_path)).notice.startswith(
         "已记下"
@@ -146,7 +148,7 @@ def test_the_same_request_twice_makes_one_note(tmp_path):
     assert len(MemoryStore(launch.root).entries()) == 1
 
 
-def test_a_secret_is_not_written_and_the_user_is_told(tmp_path):
+def test_a_secret_is_not_written_and_the_user_is_told(desktop_language, tmp_path):
     launch = MemoryLaunch(tmp_path / "memory", python="py.exe")
     key = "sk-" + "abcdefghijklmnopqrstuvwxyz0123456789"
     context = launch.prompt_hook(event(f"记住 API 密钥是 {key}", tmp_path))
@@ -154,7 +156,7 @@ def test_a_secret_is_not_written_and_the_user_is_told(tmp_path):
     assert MemoryStore(launch.root).entries() == []
 
 
-def test_the_switches_decide(tmp_path):
+def test_the_switches_decide(desktop_language, tmp_path):
     off = MemoryLaunch(tmp_path / "a", python="py.exe", capture=lambda: False)
     assert off.prompt_hook(event("记住：部署命令是 make ship-it", tmp_path)) is None
     assert MemoryStore(off.root).entries() == []
@@ -170,7 +172,7 @@ def test_the_switches_decide(tmp_path):
     )
 
 
-def test_a_full_memory_says_so(tmp_path, monkeypatch):
+def test_a_full_memory_says_so(desktop_language, tmp_path, monkeypatch):
     from core.memory import store as store_module
 
     monkeypatch.setattr(store_module, "MAX_ACTIVE", 1)

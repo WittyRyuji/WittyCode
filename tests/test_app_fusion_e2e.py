@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from desktop.ui.browse_session import BrowseSession
-from desktop.ui.cache import Cache
+from desktop.ui.session.browse import BrowseSession
+from desktop.ui.page.cache import Cache
 from core.session.state import SessionState
 from tests.electron_support import open_rig, run
 from tests.fake_responses import call, fail, say
@@ -237,6 +237,22 @@ def test_fusion_settings_multi_pools_and_expert_editor_use_real_bridge(tmp_path)
             await rig.wait_text(".connection-result", "专家已创建")
             await rig.wait_text(".expert-editor .pstate", "v1 · 启用")
             await rig.wait_for('input[aria-label="专家显示名"]:enabled')
+            first = f'[data-role="worker"][data-model="{luna}"] .fusion-affinity'
+            second = f'[data-role="worker"][data-model="{sol}"] .fusion-affinity'
+            await choose(first, "Researcher")
+            await rig.wait_text(first, "Researcher")
+            await choose(second, "界面检查")
+            await rig.wait_text(second, "界面检查")
+            await rig.click(second + ' [role="switch"]')
+            await until(lambda: rig.core.settings.fusion_affinities[sol].exclusive)
+            assert rig.core.settings.fusion_affinities[sol].identity == "review-ui"
+            assert rig.core.settings.fusion_affinities[luna].identity == "Researcher"
+            assert not rig.core.settings.fusion_affinities[luna].exclusive
+            assert (
+                await rig.count('.fusion-model-row:not([data-role="worker"]) .fusion-affinity') == 0
+            )
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot('[data-pool="worker"]', Path(evidence) / "fusion-affinities.png")
 
             await rig.click('input[aria-label="专家显示名"]')
             await rig.js("document.querySelector('input[aria-label=\"专家显示名\"]').select()")
@@ -255,6 +271,8 @@ def test_fusion_settings_multi_pools_and_expert_editor_use_real_bridge(tmp_path)
             assert rig.core.expert_panel.source.open().get("review-ui").name == "界面复核"
             await rig.wait_text(".connection-result", "已保存版本 2")
             await rig.wait_text(".expert-editor .pstate", "v2 · 启用")
+            await rig.wait_text(second, "界面复核")
+            assert rig.core.settings.fusion_affinities[sol].identity == "review-ui"
 
             await wait_for(
                 lambda: enabled_button("停用"),
@@ -266,6 +284,19 @@ def test_fusion_settings_multi_pools_and_expert_editor_use_real_bridge(tmp_path)
             assert not rig.core.expert_panel.source.open().get("review-ui").enabled
             await rig.wait_text(".connection-result", "专家已停用")
             await rig.wait_text(".expert-editor .pstate", "v3 · 停用")
+            await rig.wait_text(second, "review-ui 已停用或删除，按无亲和选席。")
+            await rig.wait_for(second + ' [role="switch"]:disabled[aria-checked="false"]')
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.js(
+                    'document.querySelector(\'[data-pool="worker"]\').scrollIntoView({block:"center"})'
+                )
+                await rig.shot('[data-pool="worker"]', Path(evidence) / "fusion-stale-affinity.png")
+            await choose(second, "无亲和")
+            await until(lambda: sol not in rig.core.settings.fusion_affinities)
+            await rig.wait_for(second + ' [role="status"]', 0)
+            await rig.js(
+                'document.querySelector(".expert-editor").scrollIntoView({block:"center"})'
+            )
             await wait_for(
                 lambda: enabled_button("启用"),
                 10,
@@ -414,16 +445,15 @@ def test_configure_and_start_fusion_with_a_local_fake(tmp_path, monkeypatch):
             await rig.wait_text(".chip-model .chip-v", "Fusion")
             assert not await rig.exists(".chip-reasoning")
             assert not await rig.exists(".hint .fusion-choice, .fusion-badge")
-            proposal = {
-                "tasks": [
-                    {
-                        "id": "inspect",
-                        "goal": "Inspect the module.",
-                        "paths": [],
-                        "acceptance": "Report findings.",
-                    }
-                ]
-            }
+            from tests.fusion_verified_support import (
+                detail_question,
+                evidence_responses,
+                read_constraints,
+            )
+
+            goal = "Inspect the module."
+            evidence = "This module is ready for inspection."
+            (rig.project / "evidence.txt").write_text(evidence, encoding="utf-8")
 
             def task(body):
                 output = next(
@@ -435,8 +465,14 @@ def test_configure_and_start_fusion_with_a_local_fake(tmp_path, monkeypatch):
 
             rig.plan.script(
                 _declare(),
-                call("plan_init", {"goal": "Inspect the module."}, call_id="plan"),
-                say(json.dumps(proposal)),
+                call("get_detail", detail_question(), call_id="detail"),
+                *(say(json.dumps(r)) for r in evidence_responses(evidence)),
+                call("plan_init", {"goal": goal, "preview": True}, call_id="preview"),
+                call(
+                    "plan_init",
+                    {"goal": goal, "constraints": read_constraints(goal)},
+                    call_id="plan",
+                ),
                 lambda body: call("task_join", {"task_id": task(body)}, call_id="join"),
                 lambda body: call(
                     "task_budget", {"task_id": task(body), "is_newrun": 1}, call_id="budget"
@@ -458,6 +494,8 @@ def test_configure_and_start_fusion_with_a_local_fake(tmp_path, monkeypatch):
             await rig.wait_for(".block.activity .irow")
             steps = await rig.texts(".block.activity .tname")
             assert [s for s in steps if s != "declare_topic"] == [
+                "get_detail",
+                "正在计划",
                 "正在计划",
                 "任务排序",
                 "正在计算预算",
@@ -473,13 +511,14 @@ def test_configure_and_start_fusion_with_a_local_fake(tmp_path, monkeypatch):
             await rig.click(".agent-history-toggle")
             await rig.wait_text(".agentbar", "Inspect the module.")
             assert len(rig.core.order) == 1
-            # Main drafts the plan and runs the six operations on Sol; the one pushed expert runs on Luna at its own level.
-            assert [request["model"] for request in rig.plan.requests] == ["gpt-6.1-sol"] * 6 + [
-                "gpt-6-luna"
-            ] + ["gpt-6.1-sol"] * 3
+            # The read-only seat opens and cites the file; the separate implementation seat runs after push.
+            sol, luna = "gpt-6.1-sol", "gpt-6-luna"
+            assert [r["model"] for r in rig.plan.requests] == [sol] * 2 + [luna] * 2 + [sol] * 5 + [
+                luna
+            ] + [sol] * 3
             assert [
                 r["reasoning"]["effort"] for r in rig.plan.requests if r["model"] == "gpt-6-luna"
-            ] == ["low"]
+            ] == ["low"] * 3
             assert rig.core.order[0].controller.active_team.registry.policy.reasoning == levels
             await rig.click_text(".agent-chip", "Inspect the module.")
             await rig.wait_text(".agentpanel", "专家检查完成")
@@ -503,21 +542,123 @@ def test_configure_and_start_fusion_with_a_local_fake(tmp_path, monkeypatch):
             assert "chatgpt:gpt-6.1-sol" not in main.active_team.registry.policy.workers
             await rig.capture(tmp_path / "fusion-settings-shortcut.png")
             await rig.click('.settings-body button[aria-label="关闭"]')
-            assert len(rig.plan.requests) == 10 and len(main.agents) == 1
+            assert len(rig.plan.requests) == 13 and len(main.agents) == 1
             assert all(view.record.status == "done" for view in main.agents.values())
             assert not await rig.exists(".fusion-budget")
-            assert (
-                main.active_team.registry.policy.max_calls,
-                main.active_team.registry.policy.max_tokens,
-                main.active_team.registry.policy.preference,
-            ) == (0, 0, 100)
-            assert "Work order task." in str(rig.plan.requests[6]["input"])
+            assert main.active_team.registry.policy.preference == 100
+            assert "Work order task." in str(rig.plan.requests[9]["input"])
             await rig.click(".tab.current .tab-x")
             await rig.wait_text(".srow:not(.open) .stitle", title)
             await rig.click_text(".srow:not(.open)", title)
             await rig.wait_text(".tab-title", title)
             await rig.wait_text(".transcript", "主代理已检查报告")
             assert len(rig.plan.fake.title_requests) == 1
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
+@pytest.mark.fusion_gates("v3")
+def test_work_order_card_shows_settled_rounds_and_last_handoff(tmp_path):
+    from tests.fake_responses import usage
+    from tests.test_fusion_detail_flow import action, proposal
+    from tests.test_fusion_v12_main_e2e import _receipt, _task
+
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        try:
+            for key, value in {
+                "fusionMain": "chatgpt:gpt-6.1-sol",
+                "fusionWorkers": ["chatgpt:gpt-6-luna"],
+                "fusionLight": "chatgpt:gpt-6-luna",
+                "fusionSteps": {"min": 1, "minAdaptive": False, "max": 1, "maxAdaptive": False},
+            }.items():
+                await rig.core.call("settings.set", {"key": key, "value": value})
+            await select_fusion(rig)
+            (rig.project / "design.txt").write_text("inventory = 4", encoding="utf-8")
+            plan = proposal(1)
+            plan["tasks"][0]["goal"] = "核对库存报告"
+
+            def after_push(body):
+                if not isinstance(body.get("tool_choice"), dict):
+                    return say("正在核对。")
+                return call(
+                    "budget_handoff",
+                    {
+                        "completed": [],
+                        "remaining": ["核对清单中的四件库存"],
+                        "next": "对照原始记录确认数量",
+                        "reason": "budget.steps",
+                        "need_steps": 1,
+                        "evidence": [],
+                    },
+                    used=usage(8, 3),
+                )
+
+            rig.plan.script(
+                action(
+                    "declare_topic",
+                    "declare",
+                    intent="execute",
+                    topic="Inventory",
+                    discussion=False,
+                ),
+                action("plan_init", "plan", goal="核对库存", constraints=plan),
+                lambda body: action("task_join", "join", task_id=_task(body)),
+                lambda body: action("task_budget", "budget", task_id=_task(body), is_newrun=1),
+                lambda body: action("task_push", "push", task_id=_task(body)),
+                call("list_dir", {"directory_path": "."}, used=usage(20, 5)),
+                after_push,
+                after_push,
+                lambda body: action("task_get_result", "read", task_id=_task(body), run_turn=0),
+                lambda body: action(
+                    "task_budget",
+                    "again",
+                    task_id=_task(body),
+                    is_newrun=0,
+                    last_run_result=_receipt(body, "read")[1],
+                ),
+                lambda body: action("resume", "resume", typeid=1, id=_task(body)),
+                say("共四件。", used=usage(50, 4)),
+                say("核对中。"),
+                lambda body: action("task_get_result", "final", task_id=_task(body), run_turn=1),
+                say("已核对，共四件。"),
+            )
+            await rig.send("请核对库存")
+            await rig.wait_text(".transcript", "已核对，共四件。")
+            await rig.click(".agent-history-toggle")
+            await rig.click_text(".agent-chip", "核对库存报告")
+            await rig.wait_text(".agent-order", "续派 1 次")
+            rows = await rig.texts(".agent-order-usage")
+            assert "执行累计" in rows[0] and "2 步" in rows[0] and "79 Token" in rows[0], rows
+            assert "收尾（另计）" in rows[1] and "1 步" in rows[1] and "11 Token" in rows[1], rows
+            await rig.click(".agent-order summary")
+            await rig.wait_text(
+                ".agent-order details[open] .agent-order-handoff", "对照原始记录确认数量", timeout=4
+            )
+            assert await rig.js(
+                "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector('.agent-order-handoff').offsetHeight > 0))))"
+            )
+            assert "专家已确认" in await rig.text(".agent-order summary")
+            assert "核对清单中的四件库存" in await rig.text(".agent-order-handoff")
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".agentpanel", Path(evidence) / "fusion-order-card.png")
+            await rig.core.call("settings.set", {"key": "uiLanguage", "value": "en-US"})
+            await rig.wait_text(".agent-order", "Continuations: 1")
+            assert "Confirmed by expert" in await rig.text(".agent-order summary")
+            assert "核对清单中的四件库存" in await rig.text(".agent-order details[open]")
+            rows = await rig.texts(".agent-order-usage")
+            assert "Execution total" in rows[0] and "79 Token" in rows[0]
+            assert "Wrap-up (separate)" in rows[1] and "11 Token" in rows[1]
+            assert "1 step ·" in rows[1] and "2 steps ·" in rows[0]
+            assert "Worker" in await rig.text(".agentpanel")
+            assert "工作专家" not in await rig.text(".agentpanel")
+            if evidence:
+                await rig.js(
+                    "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))"
+                )
+                await rig.shot(".agentpanel", Path(evidence) / "fusion-order-card-en.png")
         finally:
             await rig.finish()
 
@@ -708,7 +849,7 @@ def test_devin_fusion_main_through_the_real_page(tmp_path, monkeypatch, preview)
 
 def test_fusion_model_menus_respect_visibility_and_include_devin(tmp_path):
     import json
-    from core.provider.api.store import ProviderStore
+    from core.provider.api.account import ApiAccount
     from tests.devin_support import make_engine
 
     async def scenario():
@@ -730,7 +871,7 @@ def test_fusion_model_menus_respect_visibility_and_include_devin(tmp_path):
             ),
             encoding="utf-8",
         )
-        providers = ProviderStore(
+        providers = ApiAccount(
             models_file=path,
             sidecar=tmp_path / "providers.json",
             environ={},
@@ -815,7 +956,7 @@ def test_a_menu_item_stays_under_the_pointer_when_settings_finishes_opening(tmp_
 
 
 def test_the_step_band_saves_as_one_group_in_fusion_settings(tmp_path):
-    from desktop.ui.platform import AppError
+    from desktop.ui.service.errors import AppError
 
     async def scenario():
         rig = await open_rig(tmp_path)
@@ -829,7 +970,8 @@ def test_the_step_band_saves_as_one_group_in_fusion_settings(tmp_path):
             await rig.wait_for(button, 1)
             await rig.wait_for(seconds + " .step-save", 1)
             copy = await rig.js('document.querySelector(".settings").textContent')
-            assert "续跑不会清零" in copy and "普通对话不受这个范围限制" in copy
+            assert "每位专家每轮使用手填秒数，等待审批不计时" in copy
+            assert "续派时重新计算" in copy and "普通对话不受这个范围限制" in copy
             box = steps + ' input[aria-label="委派最小步数 Adaptive"]'
             low = steps + ' input[aria-label="委派最小步数"]'
             hi_box = steps + ' input[aria-label="委派最大步数 Adaptive"]'

@@ -17,8 +17,8 @@ from types import SimpleNamespace
 import pytest
 
 from core.tool.builtin_tools import builtin_registry
-from core.session.observe import TurnObserver as _Watch
-from core.provider.openai.errors import ChatGPTError
+from core.session.view.observe import TurnObserver as _Watch
+from core.harness.errors import WittyHarnessError
 from core.provider.inference import ItemDone, Started, TextDelta
 from core.prompt.input import user_message
 from core.harness.command_call import Call
@@ -93,7 +93,7 @@ def test_two_engines_cannot_write_the_same_open_conversation(tmp_path):
                 ctl.send_prompt("one")
                 await finish_turn(ctl)
                 original = copy.deepcopy(ctl.saved.items)
-                with pytest.raises(ChatGPTError, match="另一个窗口"):
+                with pytest.raises(WittyHarnessError, match="harness.session.locked"):
                     await second.open_saved(project, ctl.session_id)
                 assert second.sessions.load(ctl.session_id).items == original
                 await ctl.close()
@@ -125,7 +125,7 @@ def test_economic_window_only_applies_to_known_direct_api_pricing(tmp_path, host
     engine.api = SimpleNamespace(
         spec=lambda _: SimpleNamespace(base_url="https://" + host, native=model)
     )
-    assert ctl._economic_window(1050000) == expected
+    assert ctl.economic_window(1050000) == expected
     watch = _Watch(ctl, SimpleNamespace(), None)
     assert watch._compact_at(1050000) == int(expected * 0.85)
 
@@ -138,7 +138,9 @@ def test_transport_continuation_is_bounded_and_user_stop_is_not_recovered(tmp_pa
             requests.append(request)
             yield Started()
             yield TextDelta("partial", f"Verified part {len(requests)}.")
-            raise ChatGPTError("reset", code="stream")
+            raise WittyHarnessError(
+                "harness.stream.interrupted", provider_code="stream", sent="unknown", transient=None
+            )
 
         engine = make_engine(tmp_path, None)
         engine.stream = stream
@@ -215,7 +217,7 @@ def test_models_connections_and_profile_are_protected_even_at_full_access(tmp_pa
         engine = make_engine(tmp_path, None)
         ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol", autonomy="full")
         try:
-            tools = await ctl._ensure_tools()
+            tools = await ctl.ensure_tools()
             for name in ("models.json", "connections.json", "settings.json", "providers.json"):
                 target = engine.root.parent / name
                 assert (

@@ -11,9 +11,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.session.attempt_record import AttemptRecord
-from core.session.record import SavedSession
-from core.session.store import FIRST_PROMPT
+from core.session.turn.attempt import AttemptRecord
+from core.session.record.saved import SavedSession
+from core.session.record.store import FIRST_PROMPT
 from core.harness.checkpoint import TurnDispatch
 
 

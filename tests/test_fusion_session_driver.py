@@ -19,12 +19,13 @@ from typing import Any
 
 import pytest
 
-from core.fusion.agent_model_selection import change_main
-from core.fusion.job_store import Binding, JobStore
-from core.fusion.protocol import FusionProtocol
-from core.fusion.session_driver import SessionDriver
-from core.fusion.worker_order import PreparedOrder
-from core.fusion.task_push import capture
+from core.fusion.task.types import Binding
+from core.fusion.team.agent_model_selection import change_main
+from core.fusion.task.job_store import JobStore
+from core.fusion.task.protocol import FusionProtocol
+from core.fusion.task.session_driver import SessionDriver
+from core.fusion.task.worker_order import PreparedOrder
+from core.fusion.task.task_push import capture
 from core.harness.attempt import Status
 from core.session.conversation import HarnessSession
 from core.harness.result import ExecutionFacts
@@ -34,8 +35,67 @@ from tests.test_fusion_identity_runtime import _fusion
 from tests.test_fusion_v12_contract import _Driver, _error, _get_plan, _queue
 
 
+def test_managed_plan_uses_the_actual_team_roster_and_quality_without_a_model_call(tmp_path):
+    async def scenario():
+        async with _fusion(tmp_path, active=("v3",)) as (main, fake):
+            runtime = main.active_team
+            api = runtime.orders.for_turn("first")
+            policy = runtime.registry.policy
+            assert api.plan_quality() == policy.preference
+            code, preview = await api.plan_init("Inspect planning candidates", preview=True)
+            assert code == 0
+            assert [row["model_id"] for row in preview["candidates"]] == [
+                policy.main,
+                *policy.workers,
+                *policy.lights,
+            ]
+            assert not fake.requests
+            with api.store.transaction() as db:
+                assert db.execute("SELECT COUNT(*) FROM plans").fetchone()[0] == 0
+
+    asyncio.run(scenario())
+
+
+def test_frozen_effort_refusal_releases_unsubmitted_order_for_retry(tmp_path, monkeypatch):
+    from core.fusion.errors import WittyFusionError
+
+    async def scenario():
+        async with _fusion(tmp_path) as (main, fake):
+            runtime = main.active_team
+            api = runtime.orders.for_turn("effort")
+            code, plan = await api.plan_init(
+                "Count parts", {"tasks": [{"id": "a", "goal": "Count parts"}]}
+            )
+            assert code == 0
+            task = plan["tasks"][0]["task_id"]
+            _queue(api, task)
+            problem = WittyFusionError("fusion.policy.effort", sent="no")
+
+            def unavailable(*args):
+                raise problem
+
+            start = api.driver.start
+
+            async def after_authorization(delivery, packet):
+                with monkeypatch.context() as changed:
+                    changed.setattr(runtime.experts, "reasoning_for", unavailable)
+                    return await start(delivery, packet)
+
+            with monkeypatch.context() as changed:
+                changed.setattr(api.driver, "start", after_authorization)
+                assert await api.task_push(task) == [409, problem.to_payload()["ErrorMsg"]]
+            assert not fake.requests and not runtime.orders.driver.busy
+            _queue(api, task)
+            fake.script(say("Two parts"))
+            assert await api.task_push(task) == 0
+            assert (await api.next_notice())["run_turn"] == 0
+            assert len(fake.requests) == 1
+
+    asyncio.run(scenario())
+
+
 def test_runtime_fences_rebinding_and_drains_its_accepted_attempt(tmp_path: Path) -> None:
-    from core.fusion.policy import FusionError
+    from core.fusion.errors import WittyFusionError
 
     async def scenario() -> None:
         async with _fusion(tmp_path) as (main, fake):
@@ -56,12 +116,15 @@ def test_runtime_fences_rebinding_and_drains_its_accepted_attempt(tmp_path: Path
             fake.script([first, ("hold", "answer"), *rest])
             try:
                 assert await api.task_push(task) == 0 and runtime.orders.driver.busy
-                with pytest.raises(FusionError, match="idle"):
+                with pytest.raises(WittyFusionError) as refusal:
                     change_main(runtime, runtime.registry.policy.main)
-                with pytest.raises(FusionError, match="current turn"):
+                assert refusal.value.reason == "fusion.main.busy"
+                with pytest.raises(WittyFusionError) as refusal:
                     runtime.settings.apply(prepared, None)
-                with pytest.raises(FusionError, match="idle"):
+                assert refusal.value.reason == "fusion.team.settings_busy"
+                with pytest.raises(WittyFusionError) as refusal:
                     main.team.disable(main.model, "")
+                assert refusal.value.reason == "fusion.team.busy"
                 await asyncio.wait_for(main.close(), 5)
                 assert not api.driver.busy
                 code, result = api.task_get_result(task, 0)
@@ -76,6 +139,35 @@ def test_runtime_fences_rebinding_and_drains_its_accepted_attempt(tmp_path: Path
     asyncio.run(scenario())
 
 
+def test_stopped_inbox_refuses_delayed_dispatch_without_retiring_the_team(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        async with _fusion(tmp_path) as (main, fake):
+            orders = main.active_team.orders
+            first = orders.for_turn("first")
+            proposal = {"tasks": [{"id": "count", "goal": "Count", "paths": []}]}
+            _, plan = await first.plan_init("Count", proposal)
+            task = plan["tasks"][0]["task_id"]
+            _queue(first, task)
+            pending = first.task_push(task)
+            orders.stop_turn("unrelated")
+            assert not first.stopped
+            orders.stop_turn("first")
+            orders.stop_turn("first")
+            _error(await pending, 409)
+            first.notices("turn_ended", plan["plan_id"], task, 0, "completed")
+            assert await first.next_notice() is None
+            assert not fake.requests and not orders.driver.busy
+            later = orders.for_turn("later")
+            _, plan = await later.plan_init("Count again", proposal)
+            task = plan["tasks"][0]["task_id"]
+            _queue(later, task)
+            fake.script(say("Two parts"))
+            assert await later.task_push(task) == 0
+            assert (await later.next_notice())["status"] == "completed"
+
+    asyncio.run(scenario())
+
+
 def test_work_order_accepts_and_commits_a_real_harness_attempt_through_the_ledger(
     tmp_path: Path,
 ) -> None:
@@ -86,8 +178,7 @@ def test_work_order_accepts_and_commits_a_real_harness_attempt_through_the_ledge
                 main.manager,
                 main.project,
                 requested_model="gpt-6.1-sol",
-                _fusion_parent=main,
-                _fusion_read_only=True,
+                fusion_parent=main,
             )
             child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
             main.manager.owned.register(child)
@@ -187,92 +278,6 @@ def test_work_order_accepts_and_commits_a_real_harness_attempt_through_the_ledge
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("grant", [(), ("inventory",), ("other",), ("inventory/../other",)])
-def test_work_order_uses_only_trusted_write_paths(tmp_path: Path, grant: tuple[str, ...]) -> None:
-    async def scenario() -> None:
-        async with _fusion(tmp_path) as (main, fake):
-            professor = "synthetic-expert"
-            child = HarnessSession(
-                main.manager,
-                main.project,
-                requested_model="gpt-6.1-sol",
-                _fusion_parent=main,
-                autonomy="full",
-            )
-            child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
-            main.manager.owned.register(child)
-            await child.open_new()
-            await child.checkpoints.durable(required=True)
-            (main.project / "inventory").mkdir()
-            (main.project / "other").mkdir()
-
-            class Policy(_Driver):
-                async def draft(self, goal: str, constraints: Any) -> object:
-                    return {"tasks": [{"id": "a", "goal": goal, "paths": ["inventory"]}]}
-
-            def formal(facts: ExecutionFacts, status: Status) -> Mapping[str, Any]:
-                assert facts.committed and status[0] == 0
-                return {
-                    "outcome": "completed",
-                    "reason": "The session settled",
-                    "usage": {},
-                    "completed": [],
-                    "remaining": [],
-                }
-
-            async def prepare(
-                task: Mapping[str, Any],
-                previous: Mapping[str, Any] | None,
-            ) -> PreparedOrder:
-                return PreparedOrder(professor, child, task["goal"], formal, write_paths=grant)
-
-            driver = SessionDriver(Policy(), prepare=prepare)
-            api = FusionProtocol(
-                JobStore(tmp_path / "jobs.sqlite"), driver, owner=main.session_id, user_turn="first"
-            )
-            code, proposal = await api.plan_init("Record inventory")
-            assert code == 0
-            task = proposal["tasks"][0]["task_id"]
-            _queue(api, task)
-            fake.script(
-                call(
-                    "create_file",
-                    {"file_path": "other/sibling.txt", "content": "ungranted"},
-                    call_id="outside",
-                ),
-                call(
-                    "create_file",
-                    {"file_path": "inventory/note.txt", "content": "recorded"},
-                    call_id="inside",
-                ),
-                call(
-                    "shell",
-                    {"command": "Set-Content inventory/shell.txt 'not a scoped edit'"},
-                    call_id="shell",
-                ),
-                say("Done."),
-            )
-            if grant and grant != ("inventory",):
-                _error(await api.task_push(task), 409)
-                assert not fake.requests and child.execution is None
-                return
-            assert await api.task_push(task) == 0
-            await until(lambda: api.task_get_result(task, 0)[0] == 0)
-            assert not (main.project / "other" / "sibling.txt").exists()
-            assert (main.project / "inventory" / "note.txt").exists() is bool(grant)
-            assert not (main.project / "inventory" / "shell.txt").exists()
-            outputs = {
-                item["call_id"]: item["output"]
-                for item in child.saved.items
-                if item.get("type") == "function_call_output"
-            }
-            assert "outside frozen" in outputs["outside"].lower()
-            assert "read-only" in outputs["shell"].lower()
-            assert len(fake.requests) == 4
-
-    asyncio.run(scenario())
-
-
 @pytest.mark.parametrize("unwritable", [False, True])
 def test_work_order_packets_use_exact_drive_keys_and_project_paths(
     tmp_path: Path,
@@ -320,7 +325,7 @@ def test_work_order_packets_use_exact_drive_keys_and_project_paths(
             ) -> PreparedOrder:
                 professor = "expert-" + task["paths"][0]
                 child = HarnessSession(
-                    main.manager, main.project, requested_model="gpt-6.1-sol", _fusion_parent=main
+                    main.manager, main.project, requested_model="gpt-6.1-sol", fusion_parent=main
                 )
                 child.saved.origin = {
                     "app": "fusion",
@@ -384,7 +389,7 @@ def test_work_order_packets_use_exact_drive_keys_and_project_paths(
                 prompt = str(fake.requests[-1]["input"])
                 match = re.search(r"o-[0-9a-f]{64}", prompt)
                 assert match is not None
-                evidence = json.loads(children[task]._outputs.read(match[0]))
+                evidence = json.loads(children[task].outputs.read(match[0]))
                 assert evidence == [{"id": record.id, "summary": "Scoped evidence"}]
             assert len(fake.requests) == len(set(wanted)) == 2
 
@@ -422,8 +427,7 @@ def test_resume_uses_a_real_checkpoint_and_keeps_both_results(tmp_path: Path) ->
                 main.manager,
                 main.project,
                 requested_model="gpt-6.1-sol",
-                _fusion_parent=main,
-                _fusion_read_only=True,
+                fusion_parent=main,
             )
             child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
             main.manager.owned.register(child)
@@ -511,7 +515,7 @@ def test_work_order_steps_bind_only_the_accepted_attempt(tmp_path: Path) -> None
             main.manager.settings.max_steps = 4
             professor = "inventory-expert"
             child = HarnessSession(
-                main.manager, main.project, requested_model="gpt-6.1-sol", _fusion_parent=main
+                main.manager, main.project, requested_model="gpt-6.1-sol", fusion_parent=main
             )
             child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
             main.manager.owned.register(child)

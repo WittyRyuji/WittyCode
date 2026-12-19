@@ -16,6 +16,8 @@ import threading
 from collections.abc import Mapping
 from pathlib import Path
 
+from core.provider.sources import runtime_engine, stored_engine
+
 MAX_RUNS = 600
 
 
@@ -48,13 +50,14 @@ class RunIndex:
                         key: str(entry.get(key) or "")
                         for key in ("engine", "native", "title", "project")
                     }
+                    self._runs[run]["engine"] = runtime_engine(self._runs[run]["engine"])
 
     def note_run(self, run: str, engine: str, native: str, title: str, project: str) -> bool:
         """Remember that ``run`` is this conversation (``True``: it is news, ``flush_runs`` has something to write)."""
         with self._lock:
             self._load()
             entry = {
-                "engine": engine,
+                "engine": runtime_engine(engine),
                 "native": native or "",
                 "title": title or "",
                 "project": project,
@@ -75,7 +78,10 @@ class RunIndex:
             with self._lock:
                 if not self._runs_dirty:
                     return
-                snapshot = self._runs.copy()
+                snapshot = {
+                    run: {**item, "engine": stored_engine(item["engine"])}
+                    for run, item in self._runs.items()
+                }
                 self._runs_dirty = False
             path = self.root / "runs.json"
             try:

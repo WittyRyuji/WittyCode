@@ -44,10 +44,13 @@ import logging
 import re
 import time
 from collections import deque
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from core.error.base import WittyError
+from core.harness.errors import WittyHarnessError
+from core.provider.contracts import Stream
 from core.provider.errors import is_transient
 from core.provider.inference import (
     Finished,
@@ -63,7 +66,7 @@ from core.prompt.input import user_message
 from core.prompt.history import tool_images_of
 from core.prompt.instructions import context_refresh, context_update
 
-log = logging.getLogger("desktop.harness.compact")
+log = logging.getLogger(__name__)
 
 AFTER_SHARE = 0.10
 """What a compacted request is aimed at, its instructions and tools included: this share of the window. The summary is
@@ -126,7 +129,7 @@ PIECE_LABEL = 40
 """Tokens set aside for the label of one piece of a long message of the user."""
 
 
-class CompactionFailed(Exception):
+class CompactionFailed(WittyHarnessError):
     """The summary could not be written (the request failed, or the answer was empty or cut short)."""
 
 
@@ -443,7 +446,9 @@ def render(item: Mapping[str, Any]) -> str:
 
 
 def render_parts(items: Sequence[Mapping[str, Any]]) -> list[str]:
-    return [part for part in (render(item) for item in items) if part]
+    from core.prompt.history import snapshot_items
+
+    return [part for _, item in snapshot_items(items) if (part := render(item))]
 
 
 def _longest(text: str, start: int, budget: int) -> int:
@@ -539,9 +544,6 @@ def _joined(*texts: str) -> str:
 
 
 # ---------------------------------------------------------------------- asking the model
-
-
-Stream = Callable[[dict[str, Any]], AsyncIterator[Any]]
 
 
 def _request(
@@ -643,10 +645,10 @@ async def ask(
                     if event.usage is not None and on_usage is not None:
                         on_usage(event.usage)
                     if event.incomplete:
-                        raise CompactionFailed(f"the summary was cut short ({event.incomplete})")
+                        raise CompactionFailed("harness.summary.truncated", sent="yes")
                     break
             if not finished:
-                raise CompactionFailed("the summary ended without a terminal response")
+                raise CompactionFailed("harness.summary.unfinished", sent="unknown")
             failed = False
         except CompactionFailed:
             raise
@@ -657,7 +659,7 @@ async def ask(
                 not retry
                 or (
                     acknowledged
-                    and getattr(error, "code", None)
+                    and getattr(error, "provider_code", None)
                     in ("network", "stream", "stream_idle", "timeout")
                 )
                 or finished
@@ -690,7 +692,7 @@ async def ask(
                         await close()
         text = "\n".join(texts).strip()
         if not text:
-            raise CompactionFailed("the summary came back empty")
+            raise CompactionFailed("harness.summary.empty", sent="yes")
         return text
 
 
@@ -714,9 +716,7 @@ async def summarise(
         overhead = _request_tokens(empty)
         available = min(budget, ceiling - overhead - 16) if ceiling is not None else budget
         if available < PIECE_LABEL + 8:
-            raise CompactionFailed(
-                "The previous summary and instructions leave no room for more evidence; use a larger context window."
-            )
+            raise CompactionFailed("harness.summary.previous", sent="no")
         group: list[str] = []
         used = 0
         while pending:
@@ -735,9 +735,7 @@ async def summarise(
             used += cost
         request = _request(model, reasoning, summary, group)
         if ceiling is not None and _request_tokens(request) > ceiling:
-            raise CompactionFailed(
-                "The complete summary request exceeds the model's context budget; no request was sent."
-            )
+            raise CompactionFailed("harness.summary.large", sent="no")
         summary = await ask(
             stream,
             model,
@@ -814,7 +812,7 @@ async def compact(
     cut: int | None
     if handoff:
         if not boundary_ok(view, len(view), after_turn=True):
-            raise CompactionFailed("The conversation contains an unfinished tool call.")
+            raise CompactionFailed("harness.summary.pending", sent="no")
         cut = len(view)
     elif whole and ends_whole(view, synthetic):
         cut = len(view)
@@ -863,7 +861,7 @@ async def compact(
     parts = summary_parts(covered, chunk)
     if handoff and not parts:
         if not told.strip():
-            raise CompactionFailed("There is no conversation text to summarise.")
+            raise CompactionFailed("harness.summary.blank", sent="no")
         # Refit an already complete summary when the destination has a smaller window.
         parts, told = pieces(told, chunk), ""
     problem = ""
@@ -902,15 +900,12 @@ async def compact(
             )
         if has_retained:
             summary += "\n\n[Earlier full tool results remain in this conversation's output store. Use read_output without a reference to list them, then read the required ranges; do not infer success from a preview.]"
-    except CompactionFailed as error:
+    except Exception as error:  # A cancellation still passes through.
         if not fallback:
             raise
-        problem, mechanical = str(error), True
-    except Exception as error:  # (a stop is a CancelledError and passes through) a failed request must not end the conversation
-        if not fallback:
-            raise
-        log.warning("the conversation could not be summarised: %s", error)
-        problem, mechanical = f"{type(error).__name__}: {error}", True
+        problem = error.reason if isinstance(error, WittyError) else "harness.loop.internal"
+        log.warning("the conversation could not be summarised: %s", problem)
+        mechanical = True
     if mechanical:
         summary = digest(covered, told)
     words = _joined(
@@ -951,10 +946,10 @@ _OVERFLOW_CODES = frozenset(
 
 def is_overflow(error: BaseException) -> bool:
     """Whether the server refused a request because the conversation is too big for the model."""
-    code = str(getattr(error, "code", "") or "")
+    code = str(getattr(error, "provider_code", "") or "")
     if code.startswith("subscription_sharing"):
         return False
     if code in _OVERFLOW_CODES:
         return True
-    message = str(getattr(error, "message", "") or error)
+    message = str(getattr(error, "provider_message", "") or error)
     return bool(_OVERFLOW_TEXT.search(message))

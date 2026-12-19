@@ -20,8 +20,9 @@ import {
 import { MOCK_MEMORY_LATEST, MOCK_PENDING } from "./memory";
 import { readFiles } from "./attachments";
 import { cancelRun, runTurn, settlePrompt } from "./simulator";
-import { engineLabel, engineOfSource, findModel } from "../lib/models";
+import { engineOfSession, engineOfSource, findModel, runtimeEngineLabel } from "../lib/models";
 import { fusionEffort } from "../lib/fusionReasoning";
+import { memoryEngines, sourceOf } from "../lib/sources";
 import { handoffOf } from "../lib/handoff";
 import { frontOfPartition, pinnedOrder, sameSessionPartition } from "../../page/sessionOrder";
 import { moveBefore, orderProjects } from "../lib/projectOrder";
@@ -36,7 +37,7 @@ const DEMO_SKILLS: SkillItem[] = [
 
 /** The ChatGPT plan's models, Devin's, and those of the user's API providers: the one list the model menu and the settings use. */
 export function buildModels(providers: ApiProvider[]): ModelChoice[] {
-  return [...CHATGPT_MODELS, ...DEVIN_MODELS, ...providers.flatMap(modelsOfProvider)].map((m) => ({ ...m, fusionBackend: m.source === "chatgpt" ? "plan" : m.source.split(":")[0] }));
+  return [...CHATGPT_MODELS, ...DEVIN_MODELS, ...providers.flatMap(modelsOfProvider)].map((m) => ({ ...m, fusionBackend: sourceOf(m.source)?.fusionBackend }));
 }
 let sessionCounter = 0;
 let projectCounter = 0;
@@ -78,6 +79,8 @@ export function mockData(): LiveData {
     reconnectLimit: DEFAULT_RECONNECT_LIMIT,
     devinPath: "",
     hiddenModels: [],
+    uiLanguage: "zh-CN",
+    logFolder: "%APPDATA%\\WittyCode\\logs",
     themeChoice: "dark",
     fontScale: "md",
     followUp: "queue",
@@ -88,7 +91,7 @@ export function mockData(): LiveData {
     memoryRecall: true,
     memoryCapture: true,
     memoryCurate: true,
-    memoryEngines: ["devin", "chatgpt", "factory"],
+    memoryEngines: memoryEngines(),
     compactAuto: true,
     compactAt: COMPACT_AT_DEFAULT,
     maskAuto: true,
@@ -99,9 +102,8 @@ export function mockData(): LiveData {
     fusionLights: [],
     fusionLight: "",
     fusionReasoning: {},
+    fusionAffinities: {},
     fusionPreference: 50,
-    fusionMaxCalls: 8,
-    fusionMaxTokens: 500000,
     fusionMaxSeconds: 900,
     fusionMaxSecondsAdaptive: true,
     fusionStepsMin: 16,
@@ -224,7 +226,7 @@ export function previewCommands({ setState: set, getState: get }: StoreApi<Store
         title: s.title,
         modified: s.modified,
         modifiedAt: s.modifiedAt ?? Date.now(),
-        engine: s.engine ?? "chatgpt",
+        engine: engineOfSession(get().models, s),
         pinned: !!s.pinned,
         settings: { ...s.settings, model: "" },
         usage: null,
@@ -290,8 +292,17 @@ export function previewCommands({ setState: set, getState: get }: StoreApi<Store
     },
 
     unqueue: (id, queueId) => {
-      // the design prototype: a queue is only ever shown, but the buttons work on it
-      get().patchSession(id, (s) => ({ ...s, queued: queueId ? s.queued?.filter((m) => m.id !== queueId) : undefined }));
+      get().patchSession(id, (s) => {
+        let returned = "";
+        const turns = s.turns.map((turn) => ({ ...turn, blocks: turn.blocks.filter((block) => {
+          if (block.kind === "user" && block.id === queueId && block.pending && block.retractable) {
+            returned = block.text;
+            return false;
+          }
+          return true;
+        }) }));
+        return { ...s, turns, draft: returned ? [returned, s.draft].filter(Boolean).join("\n") : s.draft, queued: queueId ? s.queued?.filter((m) => m.id !== queueId) : undefined };
+      });
     },
     editQueued: (id, queueId, text) => {
       get().patchSession(id, (s) => ({ ...s, queued: s.queued?.map((m) => (m.id === queueId ? { ...m, text: text.trim() } : m)) }));
@@ -304,7 +315,6 @@ export function previewCommands({ setState: set, getState: get }: StoreApi<Store
     closeAgent: () => set({ agentPanel: null, agentTurns: [] }),
     transferFusionExpert: () => get().say("（演示）已确认转交。"),
     resumeFusionExpert: () => get().say("（演示）已允许继续。"),
-    updateFusionBudget: () => get().say("（演示）已调整会话预算。"),
     authorizeFusionModel: () => get().say("（演示）已授权工作模型。"),
     changeFusionMain: () => get().say("（演示）已更换主模型。"),
     openFile: (ref, how = "panel") => {
@@ -403,7 +413,7 @@ export function previewCommands({ setState: set, getState: get }: StoreApi<Store
       if (!model) return;
       if (session.fusion) get().patchSession(id, (s) => ({ ...s, fusion: false }));
       const was = findModel(st.models, session.settings.model);
-      if (engineOfSource(model.source) !== engineOfSource(was?.source ?? "chatgpt")) return switchEngine(get(), id, model, was);
+      if (engineOfSource(model.source) !== engineOfSession(st.models, session)) return switchEngine(get(), id, model, was);
       const { settings, changed } = settingsForModel(st.models, session.settings, value);
       get().patchSession(id, (s) => ({ ...s, settings, context: { ...s.context, model: value, window: model.window } }));
       if (changed.includes("reasoning")) {
@@ -435,6 +445,7 @@ export function previewCommands({ setState: set, getState: get }: StoreApi<Store
       settlePrompt(sessionId, promptId, answers ? answers.map(joined).join("；") : "cancel");
     },
 
+    setUiLanguage: (uiLanguage) => set({ uiLanguage }),
     setTheme: (themeChoice) => set({ themeChoice }),
     setFontScale: (fontScale) => set({ fontScale }),
     setFollowUp: (followUp) => set({ followUp }),
@@ -468,7 +479,7 @@ export function previewCommands({ setState: set, getState: get }: StoreApi<Store
     testProvider: async (id) => {
       const p = get().providers.find((x) => x.id === id);
       if (!p) return;
-      set((s) => ({ providers: s.providers.map((x) => (x.id === id ? { ...x, status: { ok: true, text: "正在测试…" } } : x)) }));
+      set((s) => ({ providers: s.providers.map((x) => (x.id === id ? { ...x, status: { busy: true } } : x)) }));
       const r = await bridge.providers.test(p);
       set((s) => ({ providers: s.providers.map((x) => (x.id === id ? { ...x, status: { ok: r.ok, text: r.text } } : x)) }));
     },
@@ -566,8 +577,8 @@ function switchEngine(st: Store<File>, id: string, model: ModelChoice, was: Mode
   const block: SwitchBlock = {
     kind: "switch",
     id: `sw-${++switchCounter}`,
-    from: { model: was?.label ?? session.settings.model, engine: engineLabel(was?.source ?? "chatgpt") },
-    to: { model: model.label, engine: engineLabel(model.source) },
+    from: { model: was?.label ?? session.settings.model, engine: runtimeEngineLabel(engineOfSession(st.models, session)) },
+    to: { model: model.label, engine: runtimeEngineLabel(engine) },
     carried: h.carried,
     total: h.total,
     bytes: h.bytes,
@@ -576,6 +587,7 @@ function switchEngine(st: Store<File>, id: string, model: ModelChoice, was: Mode
   st.patchSession(id, (s) => ({
     ...s,
     settings,
+    engine,
     // Tokens add up over the whole conversation, whatever engine used them; the context window is the new model's own.
     context: { used: null, model: model.id, window: model.window },
     handoff: h.carried > 0 ? { carried: h.carried, truncated: h.truncated, to: model.label } : undefined,
@@ -583,6 +595,6 @@ function switchEngine(st: Store<File>, id: string, model: ModelChoice, was: Mode
   }));
   const level = permissionsFor(engine).find((l) => l.value === settings.autonomy)?.label;
   st.say(
-    `已换到 ${model.label}（${engineLabel(model.source)}）。${h.carried > 0 ? `之前 ${h.carried} 条对话的文字会随下一条消息交给它。` : ""}${changed.includes("autonomy") ? `权限回到「${level}」。` : ""}`,
+    `已换到 ${model.label}（${runtimeEngineLabel(engine)}）。${h.carried > 0 ? `之前 ${h.carried} 条对话的文字会随下一条消息交给它。` : ""}${changed.includes("autonomy") ? `权限回到「${level}」。` : ""}`,
   );
 }

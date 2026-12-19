@@ -11,15 +11,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from core.fusion.agent_model_selection import change_main
-from core.fusion.backends import native_model
-from core.fusion.policy import FusionError
-from core.provider.openai.models import split_speed_model
-from core.session.registry import SessionRegistry
+from core.fusion import change_main
+from core.provider.sources import backend_for, native_model, split_speed_model
+from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState
 from desktop.setting.catalog import SPEED_PREFIX, settings_for_model
 from desktop.setting.model_menu import ModelMenu
-from desktop.ui.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 @dataclass(frozen=True)
@@ -63,14 +61,13 @@ class FusionPanel:
             "fusion.transferExpert": self.transfer,
             "fusion.changeMain": self.change_main,
             "fusion.authorizeModel": self.authorize,
-            "fusion.updateBudget": self.budget,
             "fusion.resumeExpert": self.resume,
         }
 
     async def _team(self, params: dict, *, valid: bool) -> _Team | None:
         session = self._sessions.get(params["id"])
         if session is None:
-            raise AppError("这个会话已经关闭。")
+            raise AppError("session.closed")
         if not valid:
             return None
         await self._activate(session)
@@ -89,21 +86,16 @@ class FusionPanel:
             and role in ("worker", "light"),
         )
         if team is None:
-            raise AppError("会话未就绪，暂时不能转交专家。")
+            raise AppError("app.fusion.transfer")
         edits = team.runtime.settings.edits(team.ready)
         await self._menu.check_saved_speed(model)
-        try:
-            return {"ok": True, "agentId": await edits.transfer(expert, model, role)}
-        except FusionError as error:
-            raise AppError(
-                "无法转交：请确认原专家存档完整、新模型可用且已在本会话的授权池中。"
-            ) from error
+        return {"ok": True, "agentId": await edits.transfer(expert, model, role)}
 
     async def change_main(self, params: dict) -> dict:
         model = params.get("model")
         team = await self._team(params, valid=isinstance(model, str) and bool(model))
         if team is None:
-            raise AppError("会话未就绪，暂时不能更换 Fusion 主模型。")
+            raise AppError("app.fusion.change")
         if split_speed_model(model):
             await self._menu.verified_target(model)
         catalog = self._menu.catalog
@@ -113,9 +105,9 @@ class FusionPanel:
             or not chosen
             or chosen.get("disabled")
             or model.startswith(SPEED_PREFIX)
-            or catalog.target(model).engine not in ("chatgpt", "devin")
+            or backend_for(model) is None
         ):
-            raise AppError("主模型当前不可用；未自动更换其他模型。")
+            raise AppError("app.fusion.missing")
         session = team.session
         settings, changed = settings_for_model(catalog, catalog.binding_settings(session), model)
         reasoning = settings.get("reasoning", "") if "reasoning" in changed else None
@@ -125,13 +117,11 @@ class FusionPanel:
             if team.handle.model != native_model(model):
                 await self._compact(session, model)
             if not team.owns():
-                raise AppError("会话已关闭或更换，主模型未改变。")
+                raise AppError("app.fusion.stale")
             changed_main = change_main(team.runtime, model, reasoning)
             if changed_main:
                 await team.handle.team.release_inactive_acp()
             return {"ok": changed_main}
-        except FusionError as error:
-            raise AppError("无法更换主模型：请先处理待审批计划，并确认所选模型可用。") from error
         finally:
             session.switching = False
             if team.owns():
@@ -141,39 +131,14 @@ class FusionPanel:
         model = params.get("model")
         team = await self._team(params, valid=isinstance(model, str) and bool(model))
         if team is None:
-            raise AppError("会话未就绪，暂时不能授权模型。")
+            raise AppError("app.fusion.grant")
         edits = team.runtime.settings.edits(team.ready)
         await self._menu.check_saved_speed(model)
-        try:
-            return {"ok": edits.authorize_worker(model)}
-        except FusionError as error:
-            raise AppError("模型当前不可用，或本会话的工作模型池已满。") from error
-
-    async def budget(self, params: dict) -> dict:
-        unknown = params.get("acceptUnknown", False)
-        team = await self._team(
-            params,
-            valid=type(unknown) is bool
-            and all(type(params.get(key)) is int for key in ("maxCalls", "maxTokens")),
-        )
-        if team is None:
-            raise AppError("会话未就绪，暂时不能调整 Fusion 预算。")
-        if team.session.first_title.running or team.handle.team.title.running:
-            raise AppError("正在记录会话标题的用量，请稍后再调整预算。")
-        try:
-            team.runtime.settings.edits(team.ready).update_budget(
-                params.get("maxCalls"), params.get("maxTokens"), accept_unknown=unknown
-            )
-        except FusionError as error:
-            raise AppError("预算不能低于原上限或已知用量；存在未知用量时须明确确认。") from error
-        return {"ok": True}
+        return {"ok": edits.authorize_worker(model)}
 
     async def resume(self, params: dict) -> dict:
         expert = params.get("agentId")
         team = await self._team(params, valid=isinstance(expert, str) and bool(expert))
         if team is None:
             return {"ok": False}
-        try:
-            return {"ok": await team.runtime.settings.edits(team.ready).resume_expert(expert)}
-        except FusionError as error:
-            raise AppError("专家存档无法读取，未自动创建新专家。") from error
+        return {"ok": await team.runtime.settings.edits(team.ready).resume_expert(expert)}

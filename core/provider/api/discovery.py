@@ -17,10 +17,12 @@ import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from core.error.base import WittyError
+
 from core.provider.api.draft import (
     _Draft,
 )
-from core.provider.api.entries import (
+from core.provider.api.models import (
     _host,
     _positive_int,
 )
@@ -28,8 +30,6 @@ from core.provider.api.entries import (
 REQUEST_TIMEOUT = 10.0
 
 MAX_BODY_BYTES = 1_048_576
-
-BEDROCK_TEST_NOTE = "Bedrock 暂不支持在这里测试连接，保存后在会话里试一下。"
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -141,35 +141,41 @@ def _models_url(draft: _Draft) -> str:
     return base + "/models"
 
 
-def _http_problem(code: int, reason: str) -> str:
-    if code == 401:
-        return "401：密钥无效"
-    if code == 403:
-        return "403：没有权限，密钥无效或没有开通这个接口"
-    if code == 404:
-        return "404：没有找到 /models 接口，Base URL 可能不对"
-    if code == 429:
-        return "429：请求太频繁，或者额度用完了"
-    if code >= 500:
-        return f"{code}：服务端出错了"
-    return f"{code}：{reason.strip()}" if reason.strip() else str(code)
+def _http_problem(code: int) -> WittyError:
+    reason = {
+        401: "api.probe.key",
+        403: "api.probe.denied",
+        404: "api.probe.missing",
+        429: "api.probe.quota",
+    }.get(code)
+    return WittyError(
+        reason or ("api.probe.upstream" if code >= 500 else "api.probe.http"),
+        backend="api",
+        sent="yes",
+        params={} if reason else {"status": code},
+        detail={"status": code},
+    )
 
 
-def _network_problem(host: str, error: BaseException) -> str:
+def _network_problem(host: str, error: BaseException) -> WittyError:
     reason = error.reason if isinstance(error, urllib.error.URLError) else error
     if isinstance(reason, TimeoutError):
-        return f"连不上 {host}：{int(REQUEST_TIMEOUT)} 秒内没有响应"
+        return WittyError(
+            "api.probe.timeout",
+            backend="api",
+            params={"host": host, "seconds": int(REQUEST_TIMEOUT)},
+        )
     if isinstance(reason, ConnectionRefusedError) or getattr(reason, "winerror", None) == 10061:
-        return f"连不上 {host}：服务没有运行？"
+        return WittyError("api.probe.refused", backend="api", params={"host": host}, sent="no")
     if isinstance(reason, ssl.SSLError):
-        return f"{host} 的 HTTPS 证书没有通过验证"
+        return WittyError("api.probe.certificate", backend="api", params={"host": host})
     if isinstance(reason, socket.gaierror):
-        return f"连不上 {host}：找不到这个域名"
-    return f"连不上 {host}：网络错误（{type(reason).__name__}）"
+        return WittyError("api.probe.dns", backend="api", params={"host": host}, sent="no")
+    return WittyError("api.probe.network", backend="api", params={"host": host})
 
 
-def _fail(text: str) -> dict[str, Any]:
-    return {"ok": False, "text": text.rstrip("。"), "ms": None, "models": None}
+def _fail(error: WittyError) -> dict[str, Any]:
+    return {"ok": False, "error": error, "ms": None, "models": None}
 
 
 def discover_models(
@@ -202,13 +208,13 @@ def discover_models(
         with opener(request, timeout=REQUEST_TIMEOUT) as response:
             body = response.read(MAX_BODY_BYTES)
     except urllib.error.HTTPError as error:
-        code, reason = error.code, str(error.reason or "")
+        code = error.code
         try:
             error.close()
         except Exception:  # an HTTPError built without a body has nothing to close
             pass
         # Servers can put arbitrary text (including the supplied key) in the HTTP reason.
-        return _fail(_http_problem(code, "" if spec.key_mode == "protected" else reason))
+        return _fail(_http_problem(code))
     except (urllib.error.URLError, OSError) as error:
         return _fail(_network_problem(host, error))
     elapsed = max(0, int((time.perf_counter() - started) * 1000))
@@ -222,5 +228,4 @@ def discover_models(
         # A broken endpoint may reflect the Authorization header in its advertised model ids.
         ids = [model_id for model_id in ids if key not in model_id] if ids is not None else None
         details = [entry for entry in details if key not in entry["id"]]
-    text = f"连接成功 · {elapsed} ms" + (f" · {len(ids)} 个模型" if ids is not None else "")
-    return {"ok": True, "text": text, "ms": elapsed, "models": ids, "details": details}
+    return {"ok": True, "ms": elapsed, "models": ids, "details": details}

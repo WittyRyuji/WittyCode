@@ -14,24 +14,27 @@ import asyncio
 from pathlib import Path
 
 from desktop.setting.catalog import build_catalog
-from core.provider.acp.account import DevinStatus, account_json, parse_status
-from core.provider.acp.engine import DevinEngine, cwd_variants, saved_session
+from core.provider.devin.account import DevinStatus, account_json, parse_status
+from core.provider.devin.engine import DevinEngine, cwd_variants, saved_session
 from core.provider.acp.errors import (
-    DevinNotFoundError,
-    DevinProcessError,
-    DevinRpcError,
-    DevinSignedOutError,
-    friendly_failure,
+    ACPError,
+    ACPProcessError,
+    ACPRpcError,
+    classify,
 )
-from core.provider.acp.locate import DevinBinary, devin_candidates, locate_devin, probe_version
-from core.provider.acp.models import (
+from core.provider.devin.locate import DevinBinary, devin_candidates, locate, probe_version
+from core.provider.devin.models import (
     FamilyInfo,
+    FUSION_PREFIX,
+    SUPPORTS_IMAGES,
     build_models,
     cli_info,
     known_about,
-    model_entries,
-    thought_levels,
 )
+from core.provider.acp.options import model_entries, thought_levels
+from core.provider.contracts import Models
+from core.provider.model import ModelInfo
+from core.provider.devin.session import DevinSessionProfile
 from core.session.state import SessionState
 from desktop.setting.profile import AppSettings
 from tests.devin_support import FAKE, fake_binary, finish_turn, make_engine, run, until
@@ -133,10 +136,76 @@ def test_locating_runs_the_candidate_and_keeps_the_one_that_answers(tmp_path):
         returncode = 0
         stdout = "devin 9.9.9 (abc)"
 
-    found = locate_devin(str(exe), run=lambda *a, **k: Done())
-    assert found == DevinBinary(path=exe, version="9.9.9", source="settings", command=(str(exe),))
-    assert found.argv("acp") == [str(exe), "acp"]
-    assert locate_devin(str(tmp_path / "nope.exe"), run=lambda *a, **k: Done()) is None
+    found = locate(str(exe), run=lambda *a, **k: Done())
+    assert found == exe.resolve()
+    assert locate(str(tmp_path / "nope.exe"), run=lambda *a, **k: Done()) is None
+
+
+def test_cli_default_locator_keeps_binary_metadata_and_runs_its_argv(tmp_path, monkeypatch):
+    from importlib import import_module
+    from tests.devin_support import fake_env
+
+    module = import_module("core.provider.devin.locate")
+    binary, choices = fake_binary(), []
+    monkeypatch.setattr(module, "_resolve", lambda configured: choices.append(configured) or binary)
+
+    async def scenario():
+        cli = module.DevinCli(lambda: "selected-native-cli", env=fake_env(tmp_path / "home"))
+        assert await cli.binary() is binary
+        assert await cli.binary() is binary
+        assert choices == ["selected-native-cli"]
+        code, text = await cli.run("--version")
+        assert code == 0 and binary.version in text
+        assert binary.argv("acp") == [*binary.command, "acp"]
+
+    run(scenario())
+
+
+def test_engine_public_client_factory_owns_an_actual_native_turn(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        ordinary, binaries = harness.engine.client, []
+
+        def client(binary, **handlers):
+            binaries.append(binary)
+            return ordinary(binary, **handlers)
+
+        harness.engine.client = client
+        controller = await harness.engine.open_new(tmp_path)
+        assert controller.state is SessionState.READY
+        turn = await finish_turn(controller, "Check the relocated native engine")
+        assert turn.status.value == "done"
+        assert binaries == [fake_binary()]
+        assert len(harness.requests("session/prompt")) == 1
+        await harness.engine.close_all()
+        assert all(not item.running for item in harness.clients)
+
+    run(scenario())
+
+
+def test_native_models_contract_owns_discovery_invalidation_and_reported_windows(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        directory = harness.engine.models
+        assert isinstance(directory, Models)
+        models = await directory.list_models()
+        assert models and all(isinstance(item, ModelInfo) for item in models)
+        created = len(harness.requests("session/new"))
+        assert await directory.list_models() == models
+        assert len(harness.requests("session/new")) == created
+        directory.invalidate()
+        assert await directory.list_models() == models
+        assert len(harness.requests("session/new")) == created + 1
+        assert await directory.list_models(refresh=True) == models
+        assert len(harness.requests("session/new")) == created + 2
+        assert len(harness.requests("session/delete")) == created + 2
+        assert not harness.requests("session/prompt")
+        directory.learn_window("reported-model", 123456)
+        assert directory.model_window("reported-model") == 123456
+        directory.invalidate(clear_windows=True)
+        assert directory.model_window("reported-model") is None
+
+    run(scenario())
 
 
 def test_session_rows_are_read_from_the_list():
@@ -175,9 +244,20 @@ def test_models_are_read_from_the_config_options():
             "options": [{"value": "medium"}, {"value": "high"}],
         },
     ]
-    assert model_entries(options) == [("a", "A", True), ("b-high", "B", False), ("c", "C", True)]
-    assert thought_levels(options) == (("medium", "high"), "high")
-    assert thought_levels([{"id": "model", "options": []}]) == ((), "")
+    entries = model_entries(
+        options,
+        DevinSessionProfile().model_option,
+        images_meta=SUPPORTS_IMAGES,
+        excluded_prefixes=(FUSION_PREFIX,),
+    )
+    assert entries == [("a", "A", True), ("b-high", "B", False), ("c", "C", True)]
+    assert thought_levels(options, DevinSessionProfile().thought_option) == (
+        ("medium", "high"),
+        "high",
+    )
+    assert thought_levels(
+        [{"id": "model", "options": []}], DevinSessionProfile().thought_option
+    ) == ((), "")
     info = cli_info(
         {
             "families": [
@@ -198,7 +278,7 @@ def test_models_are_read_from_the_config_options():
         and known_about("b-low", info).window == 100
         and known_about("zzz", info) == FamilyInfo()
     )
-    models = build_models(model_entries(options), {"a": (("medium", "high"), "high")}, info)
+    models = build_models(entries, {"a": (("medium", "high"), "high")}, info)
     assert [
         (m.id, m.efforts, m.default_effort, m.supports_images, m.context_window, m.note)
         for m in models
@@ -227,7 +307,9 @@ def test_default_thought_suffixes_are_not_part_of_display_names():
         ("copied-medium", "Copied Medium", medium_high, "medium", "Copied"),
     ]
     entries = [(model_id, name, True) for model_id, name, _, _, _ in cases]
-    raw = model_entries([{"id": "model", "options": [{"value": "raw-medium"}]}])
+    raw = model_entries(
+        [{"id": "model", "options": [{"value": "raw-medium"}]}], DevinSessionProfile().model_option
+    )
     assert raw == [("raw-medium", "raw-medium", True)]
     entries += raw
     levels = {model_id: (efforts, default) for model_id, _, efforts, default, _ in cases}
@@ -289,19 +371,22 @@ def test_default_thought_suffixes_are_not_part_of_display_names():
 
 
 def test_failures_are_put_into_words_with_devins_name():
-    assert "Devin" in friendly_failure(DevinNotFoundError()) and "登录" in friendly_failure(
-        DevinSignedOutError()
-    )
+    from desktop.ui.service.errors import session_message
+
+    def describe(error):
+        return session_message(
+            "session.failure", backend="Devin", failure=classify(error, backend="devin")
+        )
+
+    assert "Devin" in describe(ACPError("acp.cli.missing", backend="devin", sent="no"))
+    assert "登录" in describe(ACPError("acp.auth.required", backend="devin", sent="no"))
+    assert "退出码 3" in describe(ACPProcessError(backend="devin", exit_code=3))
+    assert "连接已关闭" in describe(ACPProcessError(backend="devin", closed=True))
     assert (
-        friendly_failure(DevinProcessError("x", exit_code=3))
-        == "Devin 进程异常退出（exit code 3）。"
+        describe(ACPRpcError(-32000, "Insufficient credits", backend="devin"))
+        == "Devin [502] 原生后端返回 RPC 错误"
     )
-    assert friendly_failure(DevinProcessError("x", closed=True)) == "与 Devin 的连接已关闭。"
-    assert (
-        friendly_failure(DevinRpcError(-32000, "Insufficient credits"))
-        == "Devin 报错：Insufficient credits"
-    )
-    assert friendly_failure(ValueError("boom")) == "ValueError: boom"
+    assert describe(ValueError("boom")) == "Devin [500] 处理原生后端请求时发生内部错误"
 
 
 # ---------------------------------------------------------------------------------------------- the account
@@ -331,7 +416,9 @@ def test_without_a_cli_the_account_is_missing_and_nothing_opens(tmp_path):
         engine = DevinEngine(AppSettings(), profile_root=tmp_path, locate=lambda explicit: None)
         assert await engine.account_service.account() == {"cli": "missing", "auth": "signed-out"}
         controller = await engine.open_new(tmp_path)
-        assert controller.state is SessionState.CLOSED and "找不到 Devin" in controller.last_error
+        assert (
+            controller.state is SessionState.CLOSED and controller.last_error == "acp.cli.missing"
+        )
         assert engine.controllers == [] and await engine.list_sessions(tmp_path) == []
 
     run(scenario())
@@ -344,7 +431,7 @@ def test_signing_in_runs_the_cli_and_reports_the_account(tmp_path):
         account = await harness.engine.account_service.login()
         assert account["auth"] == "signed-in" and account["email"] == "me@example.com"
         assert [a["auth"] for a in harness.accounts] == ["signing-in", "signed-in"]
-        account = await harness.engine.account_service.logout()
+        account = await harness.engine.account_service.sign_out()
         assert account["auth"] == "signed-out" and harness.accounts[-1]["auth"] == "signed-out"
 
     run(scenario())
@@ -435,7 +522,7 @@ def test_the_models_are_listed_without_the_cli_table(tmp_path):
         models = await harness.engine.list_models()
         assert len(models) == 4 and all(m.context_window is None and m.note == "" for m in models)
         # the window a session reports is learned
-        harness.engine._learn_window("swe-2-high", 123456)
+        harness.engine.models.learn_window("swe-2-high", 123456)
         assert (
             harness.engine.model_window("swe-2-high") == 123456
             and harness.engine.model_info("swe-2-high").context_window == 123456

@@ -10,12 +10,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.session.messages import MessageQueue
-from core.session.token_count import UsageLedger
+from core.session.input.messages import MessageQueue
+from core.session.meter.token_count import UsageLedger
 from desktop.setting.catalog import Catalog
-from desktop.ui.browse_session import BrowseSession
-from desktop.ui.display_cache import DisplayIndex
-from desktop.ui.session_presentation import PageFrame, SessionPresentation
+from desktop.ui.session.browse import BrowseSession
+from desktop.ui.page.display_cache import DisplayIndex
+from desktop.ui.session.presentation import PageFrame, SessionPresentation
 
 
 def test_refreshing_the_activity_age_never_timestamps_the_session_or_a_replacement():
@@ -80,3 +80,14 @@ def test_lost_renderer_frame_replays_full_state_without_promoting_a_browse_tab(l
     assert patch["historyNeedsPreparation"] and patch["title"] == handle.title
     assert view.present(session, lambda *_: pytest.fail("unchanged frame")) == ("ready", False)
     assert not session.queue and session.controller is handle
+
+
+def test_failed_restore_retains_fusion_display_identity():
+    from core.session.state import SessionState
+
+    conv = SimpleNamespace(
+        controller=SimpleNamespace(state=SessionState.DEAD),
+        selection=SimpleNamespace(target=None),
+        opening_row=SimpleNamespace(fusion=True),
+    )
+    assert SessionPresentation.shows_fusion(conv)

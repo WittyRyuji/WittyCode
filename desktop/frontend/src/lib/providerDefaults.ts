@@ -1,3 +1,4 @@
+import { t } from "./locale.ts";
 import type { ApiKind, ApiModel, RemoteModel } from "../../types";
 import specifications from "../../../../core/provider/api/model_specs.json" with { type: "json" };
 
@@ -12,7 +13,7 @@ export const contextWindowOf = (model: ApiModel): number | undefined => model.co
 
 export const contextProblem = (model: ApiModel): string => {
   const window = contextWindowOf(model);
-  return window && Number.isSafeInteger(window) && window > 0 ? "" : `「${model.id}」的上下文窗口未知或不合法：请获取服务端数据，或填写服务商公布的上限。`;
+  return window && Number.isSafeInteger(window) && window > 0 ? "" : t("provider.context_required", { model: model.id });
 };
 
 /** A catalog fallback is not a user override: keep it empty in the draft so later table updates still apply. */

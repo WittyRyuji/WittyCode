@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from core.error.base import ui_text
 from core.extension.hooks import PromptContext, PromptEvent
 
 from core.extension.skill_sources import SkillSources, Source
@@ -301,6 +302,12 @@ def _expand_root(text: str, plugin: Path | None) -> str:
 # ---------------------------------------------------------------------------------------------------------- skills
 
 
+def read_body(path: Path) -> str:
+    """Read the instructions without front matter from an explicit SKILL.md path."""
+    text = _read(path)
+    return split_front_matter(text)[1].strip()[:BODY_LIMIT] if text is not None else ""
+
+
 @dataclass(frozen=True, slots=True)
 class Skill:
     name: str
@@ -317,10 +324,7 @@ class Skill:
         return self.path.parent
 
     def body(self) -> str:
-        text = _read(self.path)
-        if text is None:
-            return ""
-        return _expand_root(split_front_matter(text)[1].strip()[:BODY_LIMIT], self.plugin)
+        return _expand_root(read_body(self.path), self.plugin)
 
     def files(self) -> list[str]:
         """The files beside ``SKILL.md`` (relative, forward slashes), a few."""
@@ -575,7 +579,7 @@ def prompt_hook(
             command, arguments = called
             return PromptContext(
                 text=f'The user ran the custom command /{command.name}. Do what it asks.\n<command name="{command.name}">\n{command.prompt(arguments)}\n</command>',
-                notice=f"已载入命令 /{command.name}",
+                notice=ui_text("hook.command", name=command.name),
             )
         used = named_in(event.text, discover(event.project, connections=connections))
         if not used:
@@ -589,7 +593,8 @@ def prompt_hook(
                 f'<skill name="{skill.name}" folder="{skill.folder}">\n{skill.body()}\n</skill>'
             )
         return PromptContext(
-            text="\n".join(parts), notice="已载入技能 " + "、".join(skill.name for skill in used)
+            text="\n".join(parts),
+            notice=ui_text("hook.skills", names=tuple(skill.name for skill in used)),
         )
     except Exception:
         log.exception("reading skills for a message failed")

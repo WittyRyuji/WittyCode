@@ -24,7 +24,7 @@ def test_factory_does_not_copy_the_first_sentence_while_waiting_for_its_native_l
         controller = await engine.open_new(project, model="demo-model")
         try:
             assert controller.send_prompt("检查库存接口的参数校验")
-            assert controller.title == "新会话", (
+            assert controller.title == "sidebar.new", (
                 "wait for session_title_updated instead of copying the question"
             )
         finally:

@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pytest
 
-from core.provider.acp.account import DevinStatus
-from core.provider.acp.errors import DevinProcessError, DevinSignedOutError
-from core.provider.acp.locate import DevinBinary
+from core.provider.devin.account import DevinStatus
+from core.provider.acp.errors import ACPProcessError, ACPError
+from core.provider.devin.locate import DevinBinary
 from tests.devin_support import make_engine, run, until
 
 
@@ -137,9 +137,10 @@ def test_cancel_during_cli_spawn_acquires_and_reaps_the_process(tmp_path, monkey
 def test_signed_out_account_cannot_cache_guest_models(tmp_path):
     async def go():
         harness = make_engine(tmp_path, account="signed-out")
-        with pytest.raises(DevinSignedOutError):
+        with pytest.raises(ACPError) as failed:
             await harness.engine.list_models()
-        assert harness.engine._models is None
+        assert (failed.value.reason, failed.value.backend) == ("acp.auth.required", "devin")
+        assert harness.engine.models._models is None
         assert not harness.requests("session/new")
 
     run(go())
@@ -150,14 +151,30 @@ def test_account_transition_invalidates_the_model_catalog(tmp_path, monkeypatch)
         harness = make_engine(tmp_path)
         await harness.engine.account_service.account()
         await harness.engine.list_models()
-        assert harness.engine._models
+        assert harness.engine.models._models
 
         async def signed_out(*args, **kwargs):
             return 0, "Not logged in."
 
         monkeypatch.setattr(harness.engine.cli, "run", signed_out)
         assert (await harness.engine.account_service.account())["auth"] == "signed-out"
-        assert harness.engine._models is None
+        assert harness.engine.models._models is None
+
+    run(go())
+
+
+def test_cli_spawn_failure_is_a_local_devin_error(tmp_path, monkeypatch):
+    async def go():
+        harness = make_engine(tmp_path)
+
+        async def fail(*args, **kwargs):
+            raise OSError("private startup diagnostic")
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fail)
+        with pytest.raises(ACPProcessError) as failed:
+            await harness.engine.cli.start(["test-cli"])
+        assert (failed.value.backend, failed.value.sent) == ("devin", "no")
+        assert "private" not in str(failed.value.to_payload())
 
     run(go())
 
@@ -174,7 +191,7 @@ def test_status_failure_is_not_misreported_as_signed_out(tmp_path, monkeypatch):
         result = await harness.engine.account_service.account()
         assert result["auth"] == "signed-in" and result["error"]
         assert harness.engine.account_service.snapshot()["auth"] == "signed-in"
-        with pytest.raises(DevinProcessError):
+        with pytest.raises(ACPProcessError):
             await harness.engine.account_service.ensure_signed_in()
         assert not harness.requests("session/new")
 
@@ -197,7 +214,7 @@ def test_status_from_a_replaced_program_cannot_authorize_a_session(tmp_path, mon
         await started.wait()
         await harness.engine.path_changed()
         release.set()
-        with pytest.raises(DevinProcessError):
+        with pytest.raises(ACPProcessError):
             await pending
         assert service.snapshot()["auth"] == "checking" and not harness.requests("session/new")
 

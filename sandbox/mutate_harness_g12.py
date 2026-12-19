@@ -24,20 +24,20 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
-HARNESS = Path("desktop") / "core" / "harness"
+HARNESS = Path("core") / "harness"
 GIT_METADATA = Path("core/tool/git_metadata.py")
-PERM, SHELL = HARNESS / "permissions.py", HARNESS / "shell.py"
+PERM, SHELL = HARNESS / "permissions.py", Path("core/tool/git_environment.py")
 TESTS = ["tests/test_harness_g1_g2_git.py", "tests/test_harness_rereview_git.py"]
 WATCHED = [GIT_METADATA, PERM, SHELL, Path("core/tool/file_inventory.py"), Path(TESTS[0]), Path(TESTS[1])]
 
 REMOTE_CHECKS = [
-    ("    if is_remote_path(told):\n        raise GitMetadataUnknown(_GIT_REMOTE)\n", "", 1),
-    ("    if is_remote_path(str(joined)):\n        raise GitMetadataUnknown(_GIT_REMOTE)\n", "", 1),
+    ("    if is_remote_path(told):\n        raise GitMetadataUnknown(\"tool.git.remote\")\n", "", 1),
+    ("    if is_remote_path(str(joined)):\n        raise GitMetadataUnknown(\"tool.git.remote\")\n", "", 1),
 ]
 ENTRY_CHECKS = [
-    ("    if is_remote_path(str(path)):\n        raise GitMetadataUnknown(_GIT_REMOTE)\n", "", 2),  # _git_stat, _git_bytes
-    ("    if is_remote_path(str(folder)):\n        raise GitMetadataUnknown(_GIT_REMOTE)\n", "", 1),  # _submodule_folders
-    ("    if is_remote_path(str(git_dir)):\n        raise GitMetadataUnknown(_GIT_REMOTE)\n", "", 1),  # _shared_indexes
+    ("    if is_remote_path(str(path)):\n        raise GitMetadataUnknown(\"tool.git.remote\")\n", "", 2),  # _git_stat, _git_bytes
+    ("    if is_remote_path(str(folder)):\n        raise GitMetadataUnknown(\"tool.git.remote\")\n", "", 1),  # _submodule_folders
+    ("    if is_remote_path(str(git_dir)):\n        raise GitMetadataUnknown(\"tool.git.remote\")\n", "", 1),  # _shared_indexes
 ]
 
 # (name, file, [(old, new, how many times old is there)])
@@ -64,8 +64,8 @@ M = [
         "            pending += _checked_out_submodules(where, settings)\n            pending += [(where.root, module) for module in _submodule_folders(where.shared)]\n",
         1,
     )]),
-    ("G1 the Git folder budget is not kept", GIT_METADATA, [("            if len(seen) > _GIT_FOLDERS:\n                raise GitMetadataUnknown(_GIT_TOO_MANY)\n", "            if False:\n                raise GitMetadataUnknown(_GIT_TOO_MANY)\n", 1)]),
-    ("G1 the submodule budget of an index is not kept", GIT_METADATA, [("        if len(links) > _GIT_LINKS:\n            raise GitMetadataUnknown(_GIT_TOO_MANY)\n", "        if False:\n            raise GitMetadataUnknown(_GIT_TOO_MANY)\n", 1)]),
+    ("G1 the Git folder budget is not kept", GIT_METADATA, [("            if len(seen) > _GIT_FOLDERS:\n                raise GitMetadataUnknown(\"tool.git.folders\")\n", "            if False:\n                raise GitMetadataUnknown(\"tool.git.folders\")\n", 1)]),
+    ("G1 the submodule budget of an index is not kept", GIT_METADATA, [("        if len(links) > _GIT_LINKS:\n            raise GitMetadataUnknown(\"tool.git.folders\")\n", "        if False:\n            raise GitMetadataUnknown(\"tool.git.folders\")\n", 1)]),
     ("G1 what the check finds is not asked about", PERM, [('                if setting is not None:\n                    return Decision(\n                        "ask"', '                if False:\n                    return Decision(\n                        "ask"', 1)]),
     # ---- G1: the configuration as Git reads it
     ("G1 only a space separates a section from its subsection", GIT_METADATA, [("    parts = inside.strip().split(None, 1)\n", '    parts = inside.strip().split(" ", 1)\n', 1)]),
@@ -91,7 +91,7 @@ M = [
     ("index: names are not padded to eight bytes", GIT_METADATA, [("offset + ((end - offset + 8) & ~7)", "end + 1", 1)]),
     ("index: a long name is cut at the length field", GIT_METADATA, [('            end = data.index(b"\\0", start) if length == 0xFFF else start + length\n', "            end = start + length\n", 1)]),
     ("index: a damaged index records no submodule", GIT_METADATA, [(
-        "        except (ValueError, IndexError, struct.error):  # a UnicodeDecodeError is a ValueError\n            raise GitMetadataUnknown(_GIT_UNREADABLE) from None\n",
+        "        except (ValueError, IndexError, struct.error):  # a UnicodeDecodeError is a ValueError\n            raise GitMetadataUnknown(\"tool.git.unreadable\") from None\n",
         "        except (ValueError, IndexError, struct.error):  # a UnicodeDecodeError is a ValueError\n            continue\n",
         1,
     )]),
@@ -99,14 +99,14 @@ M = [
     # ---- G2: no entry to a network or device path
     ("G2 nothing in the Git metadata is checked for a network path", GIT_METADATA, [*REMOTE_CHECKS, *ENTRY_CHECKS]),
     ("G2 only the paths the metadata names are checked, not the files opened", GIT_METADATA, ENTRY_CHECKS),
-    ("G2 a check that failed reads as nothing runs", GIT_METADATA, [("    except GitMetadataUnknown as unknown:\n        return unknown.reason\n", "    except GitMetadataUnknown:\n        return None\n", 1)]),
+    ("G2 a check that failed reads as nothing runs", GIT_METADATA, [("    except GitMetadataUnknown as unknown:\n        return unknown.public_copy()\n", "    except GitMetadataUnknown:\n        return None\n", 1)]),
     ("G2 a file that cannot be looked at counts as absent", GIT_METADATA, [(
-        "        return os.stat(path)\n    except (FileNotFoundError, NotADirectoryError):\n        return None\n    except (OSError, ValueError):\n        raise GitMetadataUnknown(_GIT_UNREADABLE) from None\n",
+        "        return os.stat(path)\n    except (FileNotFoundError, NotADirectoryError):\n        return None\n    except (OSError, ValueError):\n        raise GitMetadataUnknown(\"tool.git.unreadable\") from None\n",
         "        return os.stat(path)\n    except (OSError, ValueError):\n        return None\n",
         1,
     )]),
     ("G2 a file that cannot be read counts as absent", GIT_METADATA, [(
-        "        return path.read_bytes()\n    except (FileNotFoundError, NotADirectoryError):\n        return None\n    except (OSError, ValueError):\n        raise GitMetadataUnknown(_GIT_UNREADABLE) from None\n",
+        "        return path.read_bytes()\n    except (FileNotFoundError, NotADirectoryError):\n        return None\n    except (OSError, ValueError):\n        raise GitMetadataUnknown(\"tool.git.unreadable\") from None\n",
         "        return path.read_bytes()\n    except (OSError, ValueError):\n        return None\n",
         1,
     )]),

@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from core.provider.acp.errors import DevinRpcError
+from core.provider.acp.errors import ACPRpcError
 from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn as finish_own_turn
@@ -107,14 +107,14 @@ def test_failed_or_cancelled_metadata_queries_do_not_leave_a_process(tmp_path, m
             waiting.set()
             if cancel:
                 await asyncio.Event().wait()
-            raise DevinRpcError(-32603, "Metadata unavailable")
+            raise ACPRpcError(-32603, "Metadata unavailable", backend="devin")
 
         monkeypatch.setattr(client, "request", request)
         query = asyncio.create_task(harness.engine.list_models())
         await waiting.wait()
         if cancel:
             query.cancel()
-        with pytest.raises(asyncio.CancelledError if cancel else DevinRpcError):
+        with pytest.raises(asyncio.CancelledError if cancel else ACPRpcError):
             await query
         assert not harness.engine.running and not client.running
         assert harness.engine._connection_users == 0

@@ -23,8 +23,12 @@ pytestmark = pytest.mark.ui
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_fusion_is_first_in_model_menu_and_normal_model_exits_the_selection(tmp_path, theme):
+    from tests.test_app_fusion_e2e import build_page
+
+    page = build_page(tmp_path)
+
     async def scenario():
-        rig = await open_rig(tmp_path)
+        rig = await open_rig(tmp_path, page_file=page)
         try:
             await rig.core.call("settings.set", {"key": "theme", "value": theme})
             await until(
@@ -105,6 +109,7 @@ def test_fusion_is_first_in_model_menu_and_normal_model_exits_the_selection(tmp_
             await rig.wait_text(".transcript", "Fusion 已继续执行")
             await finish_turn(main)
             assert main.active_team is not None and len(rig.plan.requests) == count + 2
+            await rig.wait_text(".plan-badge", "Using ChatGPT Plan")
             assert (await rig.text(sidebar)).split(" · ")[-1] == "WittyFusion"
             assert [r["model"] for r in rig.plan.requests[-2:]] == ["gpt-6-luna", "gpt-6.1-sol"]
             assert "/compact" not in await rig.text(".transcript")

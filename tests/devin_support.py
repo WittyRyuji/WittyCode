@@ -19,9 +19,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from core.provider.acp.engine import DevinEngine
-from core.provider.acp.locate import DevinBinary
-from core.provider.ordered_rpc import OrderedRpcClient
+from core.provider.devin.engine import DevinEngine
+from core.provider.devin.locate import DevinBinary
+from core.provider.acp.ordered import OrderedRpcClient
+from desktop.ui.service.errors import session_message
 from desktop.setting.profile import AppSettings, default_settings_path
 
 FAKE = Path(__file__).with_name("fake_devin.py")
@@ -118,7 +119,8 @@ def make_engine(
         cli_env=environment,
         open_url=harness.opened.append,
     )
-    harness.engine.account_service.subscribe(harness.accounts.append)
+    harness.engine.present = session_message
+    harness.engine.account_service.add_listener(harness.accounts.append)
     _ENGINES.append(harness.engine)
     return harness
 

@@ -14,10 +14,11 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.ui.platform import AppError
+from core.provider.chatgpt.errors import GPTPlanError
+from desktop.ui.service.errors import error_payload
 from core.session import side_request as side
-from core.fusion.model_selection import actual_model_id
-from core.fusion.prepare_order import prepare_order
+from core.fusion.routing.model_selection import actual_model_id
+from core.fusion.task.prepare_order import prepare_order
 from desktop.setting.profile import load_settings, save_settings
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, record
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, call, say
@@ -100,10 +101,12 @@ def test_saved_default_follows_the_active_account_only_after_live_confirmation(t
                 assert (
                     core.menu.defaults()["model"] == FAST
                 )  # Do not silently replace the saved selection.
-                with pytest.raises(AppError, match="请重新选择"):
+                with pytest.raises(GPTPlanError, match="gpt.plan.speed") as rejected:
                     await open_session(core, events, tmp_path)
-                with pytest.raises(AppError, match="请重新选择"):
+                assert "请重新选择" in error_payload(rejected.value)["ErrorMsg"]
+                with pytest.raises(GPTPlanError, match="gpt.plan.speed") as rejected:
                     await core.call("session.send", {"id": first, "text": "Do not send."})
+                assert rejected.value.sent == "no" and rejected.value.code == 409
                 assert len(fake.requests) == 2
                 await set_model(core, SOL)
                 assert core.menu.defaults()["model"] == SOL
@@ -225,10 +228,14 @@ def test_fusion_main_worker_and_light_choices_keep_native_models_and_selected_ti
                 )
                 fake.models = directory()
                 await engine.list_models(refresh=True)
-                with pytest.raises(AppError, match="请重新选择"):
+                with pytest.raises(GPTPlanError, match="gpt.plan.speed") as rejected:
                     await core.call(
                         "session.send", {"id": cid, "text": "Do not fall back in Fusion."}
                     )
+                assert (
+                    rejected.value.sent == "no"
+                    and "请重新选择" in error_payload(rejected.value)["ErrorMsg"]
+                )
                 assert len(fake.requests) == 5 and runtime.registry.policy.main == FAST
             finally:
                 await core.shutdown()

@@ -18,8 +18,8 @@ import base64
 
 import pytest
 
-from desktop.ui.platform import AppError
-from desktop.ui.cache import Cache
+from desktop.ui.service.errors import AppError
+from desktop.ui.page.cache import Cache
 from core.session.state import SessionState, SteerOutcome
 from desktop.setting.profile import FOLLOW_UPS, AppSettings, settings_from_dict
 from tests.app_support import ready_core, without_numbered_reply
@@ -115,9 +115,9 @@ def blocks_of_last_turn(events):
     return []
 
 
-def refused(message="busy"):
+def refused():
     async def steer(text, attachments=()):
-        return SteerOutcome(False, message=message)
+        return SteerOutcome(False, reason="steer.stopping")
 
     return steer
 
@@ -160,7 +160,7 @@ def test_messages_typed_while_a_turn_runs_wait_in_line_and_each_goes_out_as_its_
 def test_queue_rechecks_saved_speed_and_never_sends_after_refusal_or_withdrawal(
     tmp_path, monkeypatch, action
 ):
-    from core.provider.openai.errors import ChatGPTError
+    from core.provider.chatgpt.errors import GPTPlanError
 
     async def scenario():
         core, turns, events, cid = await running_turn(tmp_path)
@@ -172,7 +172,7 @@ def test_queue_rechecks_saved_speed_and_never_sends_after_refusal_or_withdrawal(
             enter.set()
             await resume.wait()
             if action == "deny":
-                raise ChatGPTError("所选速度档不再可用。")
+                raise GPTPlanError("gpt.plan.speed")
             return "priority"
 
         try:
@@ -193,7 +193,7 @@ def test_queue_rechecks_saved_speed_and_never_sends_after_refusal_or_withdrawal(
             assert turns.prompts == ["first"]
             assert [e["text"] for e in events.of("restore")] == ["queued"]
             if action == "deny":
-                assert "速度档不再可用" in events.last("notice")["text"]
+                assert "速度档已不可用" in events.last("notice")["text"]
         finally:
             resume.set()
             await stop_all(core, turns)
@@ -218,7 +218,8 @@ def test_queued_send_with_a_lost_receipt_never_starts_a_second_turn(tmp_path, mo
             turns.end()
             await until(lambda: turns.prompts == ["first", "uncertain"] and events.of("restore"))
             assert events.last("restore")["text"] == "uncertain\n\nfollowing"
-            assert "投递状态不明" in events.last("notice")["text"]
+            assert "[502] 排队消息投递状态不明" in events.last("notice")["text"]
+            assert "unconfirmed receipt" not in events.last("notice")["text"]
             turns.end()
             await until(
                 lambda: controller.state is SessionState.READY and not core.sessions[cid].queue.ran
@@ -601,7 +602,10 @@ def test_a_steer_the_turn_refuses_is_queued_instead_and_the_user_is_told(tmp_pat
         events.clear()
         result = await core.call("session.send", {"id": cid, "text": "please", "how": "steer"})
         assert result == {"ok": True, "queued": True}
-        assert any("没能引导本轮" in n["text"] and "排队" in n["text"] for n in events.of("notice"))
+        assert any(
+            n["text"] == "没能引导本轮：本轮正在停止。已改为排队，本轮结束后发出。"
+            for n in events.of("notice")
+        )
         await until(lambda: queued_texts(events, cid) == ["please"])
         await stop_all(core, turns)
 
@@ -727,7 +731,8 @@ def test_sending_now_a_message_the_turn_cannot_take_leaves_it_where_it_was_and_s
         events.clear()
         assert await core.call("session.sendQueued", {"id": cid, "queueId": first}) == {"ok": False}
         assert any(
-            "没能引导本轮" in n["text"] and "还在排队" in n["text"] for n in events.of("notice")
+            n["text"] == "没能引导本轮：本轮正在停止。这条还在排队，本轮结束后发出。"
+            for n in events.of("notice")
         )
         assert [m.id for m in core.sessions[cid].queue] == [first, second], (
             "the same place in the line"
@@ -942,7 +947,7 @@ def test_a_switch_that_fails_does_not_disturb_the_total(tmp_path):
             await core.call(
                 "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
             )
-        assert core.sessions[cid].engine == "chatgpt", "the conversation stays where it was"
+        assert core.sessions[cid].engine == "wittyharness", "the conversation stays where it was"
         await say_and_wait(core, events, cid, "again")
         await until(lambda: (total_of(events, cid) or {}).get("input") == 1200)
         assert total_of(events, cid)["output"] == 120, "counted once, not twice"
@@ -952,8 +957,8 @@ def test_a_switch_that_fails_does_not_disturb_the_total(tmp_path):
 
 
 def test_a_cache_from_before_ledgers_is_read_as_one_sessions_total(tmp_path):
-    from desktop.ui.browse_session import ledger_from_snapshot
-    from core.session.token_count import Tokens
+    from desktop.ui.session.browse import ledger_from_snapshot
+    from core.session.meter.token_count import Tokens
 
     ledger = ledger_from_snapshot(
         {"meta": {"usage": {"input": 5, "output": 6, "cacheWrite": 0, "cacheRead": 7}}}

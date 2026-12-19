@@ -19,11 +19,11 @@ from collections import deque
 
 import pytest
 
-from desktop.ui.platform import AppError
+from desktop.ui.service.errors import AppError
 from core.memory.curator import Exchange
 from core.memory.launch import MemoryLaunch
 from core.memory.proposals import ProposalStore, make
-from core.memory.store import APP, MemoryStore
+from core.memory.store import APP, MemoryRejected, MemoryStore
 from tests.app_support import ready_core
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine
 from tests.fake_responses import FakeResponses, say
@@ -116,7 +116,7 @@ def test_a_turn_leaves_a_note_the_application_wrote_itself_and_the_user_confirms
                 item["why"],
                 item["projectName"],
                 item["suggestKeep"],
-            ) == (entry.id, "chatgpt", "步骤不在代码里", "proj", True)
+            ) == (entry.id, "wittyharness", "步骤不在代码里", "proj", True)
             assert (
                 listed["due"] is False
                 and listed["pending"] == 1
@@ -250,9 +250,9 @@ def test_a_review_that_is_not_in_shape_is_refused_and_changes_nothing(tmp_path):
                 {"keep": [entry.id], "drop": [], "edits": [1]},
                 {"keep": [entry.id], "drop": [], "edits": {entry.id: {"colour": "red"}}},
             ):
-                with pytest.raises(AppError):
+                with pytest.raises(MemoryRejected):
                     await core.call("memory.reviewApply", params)
-            with pytest.raises(AppError):
+            with pytest.raises(MemoryRejected):
                 await core.call("memory.review", {"size": 0})
             assert (
                 core.memory_panel.view.review.count_pending() == 1
@@ -332,13 +332,13 @@ def test_a_turn_that_failed_or_was_restored_is_not_asked_about(
             core, events, cid, _ = await started(tmp_path, fake)
             if startup_delay:
                 controller = core.sessions[cid].controller
-                ensure_tools = controller._ensure_tools
+                ensure_tools = controller.ensure_tools
 
                 async def slow_tools():
                     await asyncio.sleep(startup_delay)
                     return await ensure_tools()
 
-                monkeypatch.setattr(controller, "_ensure_tools", slow_tools)
+                monkeypatch.setattr(controller, "ensure_tools", slow_tools)
             try:
                 await talk(core, events, cid, "好")
                 await asyncio.sleep(0.3)
@@ -427,7 +427,7 @@ def test_devin_is_asked_through_its_own_side_channel(tmp_path, monkeypatch):
             devin_engine=SimpleNamespace(
                 marker="devin",
                 add_listener=quiet,
-                account_service=SimpleNamespace(subscribe=quiet, unsubscribe=quiet),
+                account_service=SimpleNamespace(add_listener=quiet, remove_listener=quiet),
                 close_all=close_all,
             ),
             memory=MemoryLaunch(tmp_path / "memory", python=sys.executable),

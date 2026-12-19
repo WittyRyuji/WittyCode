@@ -47,7 +47,9 @@ def _transaction(method):
             with lock_file(self.file):
                 return method(self, *args, **kwargs)
         except PluginError as error:
-            raise ConnectionError(str(error)) from error
+            raise ConnectionError(
+                error.reason, params=error.params, detail=error.detail, sent=error.sent
+            ) from error
 
     return locked
 
@@ -130,7 +132,7 @@ class ConnectionStore:
         if self.file.exists():
             existing = sources.read_config(self.file)
             if not isinstance(existing.get("entries"), list):
-                raise ConnectionError("已有连接配置损坏，未覆盖原文件。请先备份并修复。")
+                raise ConnectionError("connection.registry")
         self.file.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.file.with_suffix(".tmp")
         temporary.write_text(
@@ -142,7 +144,7 @@ class ConnectionStore:
     def _validate(self, entry):
         config = entry["config"]
         if find_secret(json.dumps(config, ensure_ascii=False)):
-            raise ConnectionError("配置疑似含密钥，请改为环境变量引用，不要填写密钥正文。")
+            raise ConnectionError("connection.secret")
         if entry["kind"] == "mcp":
             unsupported = sorted(
                 set(config)
@@ -156,82 +158,80 @@ class ConnectionStore:
             )
             if unsupported:
                 raise ConnectionError(
-                    "这份 MCP 包含本批尚未支持的选项："
-                    + "、".join(unsupported)
-                    + "。未忽略它们或启用服务器。"
+                    "connection.options", params={"options": ", ".join(unsupported)}
                 )
             if config.get("url"):
                 from core.extension.http_mcp import validate_http_config
 
                 try:
                     validate_http_config(config)
-                except ValueError as error:
-                    raise ConnectionError(str(error)) from error
+                except PluginError as error:
+                    raise ConnectionError(
+                        error.reason, params=error.params, detail=error.detail, sent=error.sent
+                    ) from error
             else:
                 unsupported = set(config) - {"command", "args", "env", "env_vars", "type"}
                 if unsupported or config.get("type") not in (None, "stdio"):
-                    raise ConnectionError("stdio MCP 含不支持的选项或传输类型，未启用。")
+                    raise ConnectionError("connection.stdio")
                 if not isinstance(config.get("command"), str) or not config["command"].strip():
-                    raise ConnectionError("MCP 需要启动命令或 HTTPS 服务地址。")
+                    raise ConnectionError("connection.command")
             if not isinstance(config.get("args", []), list) or any(
                 not isinstance(v, str) for v in config.get("args", [])
             ):
-                raise ConnectionError("MCP args 必须是字符串数组。")
+                raise ConnectionError("connection.args")
             variables = config.get("env_vars", [])
             if not isinstance(variables, list) or any(
                 not isinstance(v, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", v)
                 for v in variables
             ):
-                raise ConnectionError("MCP env_vars 必须是环境变量名称数组。")
+                raise ConnectionError("connection.env_vars")
             if not isinstance(config.get("env", {}), Mapping):
-                raise ConnectionError("MCP env 必须是环境变量引用表。")
+                raise ConnectionError("connection.env")
             if any(
                 not isinstance(v, str) or not re.fullmatch(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}", v)
                 for v in config.get("env", {}).values()
             ):
-                raise ConnectionError("MCP env 的值只接受 ${变量名}；不保存明文密钥。")
+                raise ConnectionError("connection.reference")
             if entry["name"].casefold() == "wittycode-memory":
-                raise ConnectionError("这个 MCP 名称由内置共享记忆使用，请换一个名称。")
+                raise ConnectionError("connection.memory_name")
             if entry["name"].casefold() in ("wittycode-github", "wittycode-google-workspace"):
-                raise ConnectionError("这个 MCP 名称由内置连接器使用，请换一个名称。")
+                raise ConnectionError("connection.connector_name")
         elif entry["kind"] == "skill":
             raw = config.get("path")
             if not isinstance(raw, str) or not raw.strip():
-                raise ConnectionError("技能配置需要有效的 SKILL.md 路径。")
+                raise ConnectionError("connection.skill_config")
             file = sources.local_path(raw)
             if file.name != "SKILL.md" or not file.is_file():
-                raise ConnectionError("技能路径必须指向存在的 SKILL.md 文件。")
+                raise ConnectionError("connection.skill_path")
             if config.get("pluginRoot") and not file.is_relative_to(
                 sources.local_path(config["pluginRoot"])
             ):
-                raise ConnectionError("技能路径越出了它所属的插件目录。")
+                raise ConnectionError("connection.skill_scope")
         elif entry["kind"] == "hook":
             if config.get("event") not in HOOK_EVENTS or config.get("type", "command") != "command":
-                raise ConnectionError(
-                    "本地 Hooks 暂支持 SessionStart／SessionEnd／UserPromptSubmit／PreToolUse／PostToolUse／Stop 的 command 处理器。"
-                )
+                raise ConnectionError("connection.hook_event")
             if not isinstance(config.get("command"), str) or not config["command"].strip():
-                raise ConnectionError("Hook command 不能为空。")
+                raise ConnectionError("connection.hook_command")
             timeout = config.get("timeout", 10)
             if (
                 isinstance(timeout, bool)
                 or not isinstance(timeout, (int, float))
                 or not 0 < timeout <= 120
             ):
-                raise ConnectionError("Hook timeout 必须在 0–120 秒之间。")
+                raise ConnectionError("connection.hook_timeout")
             matcher = config.get("matcher", "")
             if not isinstance(matcher, str) or len(matcher) > 500:
-                raise ConnectionError("Hook matcher 必须是至多 500 字的正则。")
+                raise ConnectionError("connection.hook_matcher")
             try:
                 if matcher not in ("", "*"):
                     re.compile(matcher)
             except re.error as error:
-                raise ConnectionError("Hook matcher 不是有效正则。") from error
+                raise ConnectionError("connection.hook_regex") from error
 
     def preview(self, path, project=""):
         entries = manifest.read_manifest(path, project)
         if not entries:
-            raise ConnectionError("没有找到可导入的 Skill、Plugin、Hook 或 MCP 配置。")
+            raise ConnectionError("connection.empty")
         for entry in entries:
             self._validate(entry)
         key = sources.digest(entries)
@@ -254,15 +254,15 @@ class ConnectionStore:
     @_transaction
     def commit(self, key, confirmed):
         if not isinstance(key, str) or not key:
-            raise ConnectionError("导入预览标识不合法，请重新预览。")
+            raise ConnectionError("connection.preview")
         if confirmed is not True:
-            raise ConnectionError("请先确认本次导入包含的可执行命令。")
+            raise ConnectionError("connection.confirm_import")
         entries = self._preview.get(key)
         if entries is None:
-            raise ConnectionError("导入预览已过期，请重新预览。")
+            raise ConnectionError("connection.expired")
         for entry in entries:
             if sources.source_hash(Path(entry["source"])) != entry["fingerprint"]:
-                raise ConnectionError("预览后源文件发生变化，请重新预览和确认。")
+                raise ConnectionError("connection.changed")
         old = {entry["id"]: entry for entry in self._load()}
         for entry in entries:
             if entry["kind"] == "skill":
@@ -295,7 +295,7 @@ class ConnectionStore:
                 errors.append(
                     {
                         "source": str(skill.path),
-                        "text": "无法读取这个技能来源，请检查本地路径、目录链接和权限。",
+                        "reason": "connection.skill_read",
                     }
                 )
         roots = [(sources.codex_home(self.home), "")]
@@ -312,7 +312,7 @@ class ConnectionStore:
             try:
                 root = sources.local_path(root)
             except ConnectionError as error:
-                errors.append({"source": str(root), "text": str(error)})
+                errors.append({"source": str(root), "reason": error.reason, "params": error.params})
                 continue
             key = os.path.normcase(str(root))
             if key in seen_roots:
@@ -325,11 +325,11 @@ class ConnectionStore:
                     if file.is_file():
                         detected += manifest.config_entries(file, scope, fingerprint=False)
                 except ConnectionError as error:
-                    errors.append({"source": str(file), "text": str(error)})
-                except OSError:
                     errors.append(
-                        {"source": str(file), "text": "连接配置不可访问，请检查文件权限。"}
+                        {"source": str(file), "reason": error.reason, "params": error.params}
                     )
+                except OSError:
+                    errors.append({"source": str(file), "reason": "connection.config_read"})
         seen_plugins = set()
         for plugins, scope in extension_roots:
             try:
@@ -353,20 +353,26 @@ class ConnectionStore:
                         if child.is_dir() and manifest_path.is_file():
                             detected += manifest.read_manifest(child, scope, fingerprint=False)
                     except ConnectionError as error:
-                        errors.append({"source": str(manifest_path), "text": str(error)})
+                        errors.append(
+                            {
+                                "source": str(manifest_path),
+                                "reason": error.reason,
+                                "params": error.params,
+                            }
+                        )
                     except OSError:
                         errors.append(
                             {
                                 "source": str(manifest_path),
-                                "text": "插件配置不可访问，请检查文件权限。",
+                                "reason": "connection.plugin_read",
                             }
                         )
             except ConnectionError as error:
-                errors.append({"source": str(plugins), "text": str(error)})
-            except OSError:
                 errors.append(
-                    {"source": str(plugins), "text": "插件目录不可访问，请检查文件权限。"}
+                    {"source": str(plugins), "reason": error.reason, "params": error.params}
                 )
+            except OSError:
+                errors.append({"source": str(plugins), "reason": "connection.directory_read"})
         managed_skills = {
             os.path.normcase(entry["source"])
             for entry in stored.values()
@@ -384,7 +390,9 @@ class ConnectionStore:
             try:
                 self._validate(entry)
             except ConnectionError as error:
-                errors.append({"source": entry["source"], "text": str(error)})
+                errors.append(
+                    {"source": entry["source"], "reason": error.reason, "params": error.params}
+                )
                 continue
             stored.setdefault(entry["id"], entry)
         items = []
@@ -421,7 +429,12 @@ class ConnectionStore:
             )
         )
         unique_errors = {
-            (os.path.normcase(error["source"]), error["text"]): error for error in errors
+            (
+                os.path.normcase(error["source"]),
+                error["reason"],
+                tuple(error.get("params", {}).items()),
+            ): error
+            for error in errors
         }
         return {
             "items": items,
@@ -431,7 +444,7 @@ class ConnectionStore:
 
     def add_mcp(self, name, config_text, project="", *, confirmed=False):
         if not isinstance(config_text, str) or len(config_text) > sources.LIMIT:
-            raise ConnectionError("MCP 配置内容不合法或过长。")
+            raise ConnectionError("connection.config_size")
         try:
             config = (
                 json.loads(config_text)
@@ -439,16 +452,16 @@ class ConnectionStore:
                 else tomllib.loads(config_text)
             )
         except (ValueError, tomllib.TOMLDecodeError) as error:
-            raise ConnectionError("MCP 配置必须是有效的 JSON 或 TOML。") from error
+            raise ConnectionError("connection.config_parse") from error
         if not isinstance(config, dict):
-            raise ConnectionError("MCP 配置必须是对象。")
+            raise ConnectionError("connection.config_type")
         servers = config.get("mcp_servers", config.get("mcpServers"))
         if servers is not None:
             if not isinstance(servers, dict) or len(servers) != 1:
-                raise ConnectionError("每次添加一个 MCP 服务器。")
+                raise ConnectionError("connection.multiple")
             parsed_name, config = next(iter(servers.items()))
             if name and name != parsed_name:
-                raise ConnectionError("名称与配置中的服务器名称不一致。")
+                raise ConnectionError("connection.server_name")
             name = parsed_name
         return self.create_mcp(name, config, project, confirmed=confirmed)
 
@@ -459,9 +472,9 @@ class ConnectionStore:
             or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", name)
             or not isinstance(config, dict)
         ):
-            raise ConnectionError("MCP 名称只使用英文字母、数字、点、短横线或下划线。")
+            raise ConnectionError("connection.name")
         if confirmed is not True:
-            raise ConnectionError("请先确认这个 MCP 的命令或服务地址。")
+            raise ConnectionError("connection.confirm_mcp")
         entries = self._load()
         if any(
             e["kind"] == "mcp"
@@ -469,14 +482,14 @@ class ConnectionStore:
             and e["project"] == str(project)
             for e in entries
         ):
-            raise ConnectionError("这个范围已有同名 MCP，请编辑已有项。")
+            raise ConnectionError("connection.duplicate")
         entry = {"kind": "mcp", "name": name, "config": dict(config)}
         self._validate(entry)
         source = sources.local_path(
             self.file.parent / "custom-mcp" / (sources.digest([name, str(project)])[:24] + ".json")
         )
         if source.exists():
-            raise ConnectionError("同名 MCP 配置文件已存在，未覆盖。")
+            raise ConnectionError("connection.existing")
         source.parent.mkdir(parents=True, exist_ok=True)
         with source.open("x", encoding="utf-8") as stream:
             json.dump({"mcpServers": {name: config}}, stream, ensure_ascii=False, indent=2)
@@ -496,36 +509,36 @@ class ConnectionStore:
         if entry is None:
             entry = next((e for e in self.scan(project)["items"] if e["id"] == entry_id), None)
         if entry is None:
-            raise ConnectionError("找不到这个连接。")
+            raise ConnectionError("connection.missing")
         entry = dict(entry)
         if entry.get("project") and entry["project"] != str(project):
-            raise ConnectionError("这个连接属于另一个项目。")
+            raise ConnectionError("connection.project")
         if config is not None:
             if not isinstance(config, Mapping):
-                raise ConnectionError("连接配置必须是 JSON 对象。")
+                raise ConnectionError("connection.configuration")
             entry["config"] = dict(config)
         if (
             entry["kind"] in ("hook", "mcp", "plugin")
             and (config is not None or (enabled is True and not entry.get("imported")))
             and not confirmed
         ):
-            raise ConnectionError("启用或更改可执行配置前，需要确认命令。")
+            raise ConnectionError("connection.confirm_command")
         self._validate(entry)
         if entry["kind"] == "skill":
             file = sources.local_path(entry["config"]["path"])
             entry["config"]["path"] = entry["source"] = str(file)
             entry["name"] = manifest.skill_name(file, file.parent.name)
         if entry["kind"] == "plugin" and config is not None:
-            raise ConnectionError("请用导入预览更新插件，以便一次确认它包含的全部命令。")
+            raise ConnectionError("connection.preview_required")
         if (
             entry["kind"] != "skill"
             and (enabled is True or config is not None)
             and sources.source_hash(Path(entry["source"])) != entry["fingerprint"]
         ):
-            raise ConnectionError("连接来源已经变化，请重新预览导入并确认。")
+            raise ConnectionError("connection.source_changed")
         if enabled is not None:
             if not isinstance(enabled, bool):
-                raise ConnectionError("启用状态必须是布尔值。")
+                raise ConnectionError("connection.enabled")
             entry["enabled"] = enabled
         if config is not None or enabled is True:
             entry["imported"] = True
@@ -644,7 +657,7 @@ class ConnectionStore:
         for name, reference in config.get("env", {}).items():
             variable = reference[2:-1]
             if variable not in os.environ:
-                raise ConnectionError(f"MCP 环境变量 {variable} 尚未设置。")
+                raise ConnectionError("connection.variable", params={"variable": variable})
             env[name] = os.environ[variable]
         for name in config.get("env_vars", []):
             if name in os.environ:
@@ -655,9 +668,10 @@ class ConnectionStore:
                 *config.get("env_http_headers", {}).values(),
             ]:
                 if variable:
-                    if variable not in os.environ:
-                        raise ConnectionError(f"MCP 环境变量 {variable} 尚未设置。")
-                    env[variable] = os.environ[variable]
+                    if variable not in env and variable not in os.environ:
+                        raise ConnectionError("connection.variable", params={"variable": variable})
+                    if variable not in env:
+                        env[variable] = os.environ[variable]
             return McpCommand.bundled(
                 entry["name"],
                 "core.extension.plugin_server",
@@ -668,13 +682,14 @@ class ConnectionStore:
                 "--project",
                 entry["project"],
                 env=env,
+                http_config=dict(config),
             )
         return McpCommand(entry["name"], config["command"], tuple(config.get("args", [])), env)
 
-    async def test(self, entry_id, project):
+    async def test(self, entry_id, project) -> list[str]:
         entry = next((e for e in self.active("mcp", project) if e["id"] == entry_id), None)
         if entry is None:
-            raise ConnectionError("请先导入并确认启用这个 MCP，再测试连接。")
+            raise ConnectionError("connection.inactive")
         command = self._mcp_command(entry)
         client = McpClient(
             command.name,
@@ -685,30 +700,7 @@ class ConnectionStore:
         )
         try:
             await client.start()
-            return {
-                "ok": True,
-                "text": f"连接成功 · {len(client.tools)} 个工具",
-                "tools": [t.name for t in client.tools],
-            }
-        except Exception as error:
-            causes = []
-            while error is not None and error not in causes:
-                causes.append(error)
-                error = error.__cause__
-            if any(isinstance(cause, FileNotFoundError) for cause in causes):
-                text = "MCP 连接失败：找不到启动程序，请先安装依赖或填写可执行文件的完整路径。"
-            elif any(isinstance(cause, PermissionError) for cause in causes):
-                text = "MCP 连接失败：没有启动程序或访问工作目录的权限。"
-            elif any(isinstance(cause, TimeoutError) for cause in causes):
-                text = "MCP 连接失败：服务器握手或工具列表读取超时，请检查本地依赖与运行环境。"
-            elif any("the server exited" in str(cause) for cause in causes):
-                text = (
-                    "MCP 连接失败：服务器在握手或读取工具列表时提前退出，请检查程序依赖与运行环境。"
-                )
-            else:
-                text = "MCP 连接失败：未能完成握手或读取工具列表，请检查命令、依赖和环境变量。"
-            # Server output and raw exception text can contain credentials; never send them to the page.
-            return {"ok": False, "text": text, "tools": []}
+            return [tool.name for tool in client.tools]
         finally:
             await client.close()
 
@@ -780,7 +772,7 @@ class ConnectionStore:
                 await process.wait()
                 if asyncio.current_task().cancelling():
                     raise
-                raise ConnectionError("Hook 超时，已停止本次 Hook；没有继续执行工具。")
+                raise ConnectionError("connection.hook_expired")
             text = stdout[:60_000].decode("utf-8-sig", "replace").strip()
             try:
                 result = json.loads(text) if text else {}
@@ -795,9 +787,9 @@ class ConnectionStore:
                 or result.get("decision") == "block"
                 or specific.get("permissionDecision") == "deny"
             ):
-                raise ConnectionError("操作被已启用的 Hook 拒绝。")
+                raise ConnectionError("connection.hook_denied")
             if process.returncode:
-                raise ConnectionError("Hook 执行失败，没有继续执行工具。")
+                raise ConnectionError("connection.hook_failed")
             context = specific.get("additionalContext") or result.get("additionalContext")
             if isinstance(context, str):
                 contexts.append(context[:12_000])

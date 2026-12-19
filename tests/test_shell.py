@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from desktop.ui import sounds
+from desktop.ui.media import sounds
 from tests.app_support import MODEL
 from tests.electron_support import Rig, open_rig, run
 from tests.ui_support import wait_for
@@ -40,8 +40,10 @@ async def _rpc(rig: Rig, method: str, params: dict[str, Any] | None = None) -> t
     return await rig.js(f"""(async () => {{
         const name = {json.dumps(method)}, args = {json.dumps(params or {})};
         if (!Object.hasOwn(wittycode.commands, name)) return [false, '没有这个操作'];
-        try {{ return [true, await wittycode.commands[name](args) ?? null]; }}
-        catch (error) {{ return [false, error.message]; }}
+        try {{
+            const reply = await wittycode.commands[name](args);
+            return reply.ok ? [true, reply.value ?? null] : [false, typeof reply.error === 'string' ? reply.error : '[' + reply.error.ErrorCode + '] ' + reply.error.ErrorMsg];
+        }} catch (error) {{ return [false, error.message]; }}
     }})()""")
 
 

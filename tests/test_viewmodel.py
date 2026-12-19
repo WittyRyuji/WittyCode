@@ -12,9 +12,16 @@ from __future__ import annotations
 
 from core.prompt.attachment import Thumbnail, image_attachment
 from core.prompt.handoff import build_handoff
-from core.session.transcript import Transcript
-from desktop.ui.viewmodel import OUTPUT_LIMIT, context_json, turn_json, turns_json, usage_json
-from core.session.context import ContextState
+from core.session.view.transcript import Transcript
+from desktop.ui.page.viewmodel import (
+    OUTPUT_LIMIT,
+    context_json,
+    prompt_json,
+    turn_json,
+    turns_json,
+    usage_json,
+)
+from core.session.meter.context import ContextState
 from types import SimpleNamespace
 
 from tests.support import tiny_png
@@ -24,6 +31,88 @@ from tests.transcript_support import tool as use_tool
 
 def activity_of(turn_data):
     return next(block for block in turn_data["blocks"] if block["kind"] == "activity")
+
+
+def test_question_cards_label_the_captured_source_and_keep_native_askers():
+    for source, label in (
+        ("chatgpt", "ChatGPT Plan"),
+        ("api", "API 模型"),
+        ("grok", "Grok 订阅"),
+        ("antigravity", "Antigravity"),
+        ("factory", "Factory"),
+        ("devin", "Devin"),
+        ("unknown", "未知"),
+        ("", "Fusion"),
+    ):
+        transcript = Transcript()
+        transcript.start_turn("question")
+        card = prompt_json(transcript.add_question_prompt("ask", (), who="Fusion", source=source))
+        assert (card.get("source", ""), card["who"]) == (source, label)
+
+
+def test_live_turn_error_keeps_only_public_facts_and_history_retains_the_v1_caption(tmp_path):
+    from core.error.base import WittyError
+    from core.harness.errors import WittyHarnessError
+    from core.session.record.history import ConversationHistory
+
+    transcript = Transcript()
+    transcript.start_turn("sample")
+    failure = WittyHarnessError(
+        "harness.request.denied",
+        provider_message="private reply",
+        detail={"status": 403, "body": "private"},
+    )
+    transcript.add_notice("refused", failure=failure)
+    block = transcript.fail_turn("[403] refused", failure=failure)
+    assert type(block.diagnostic) is WittyError and block.diagnostic is not failure
+    live = turn_json(transcript.turns[0])["blocks"][-1]
+    assert live["error"] == {
+        "ErrorCode": 403,
+        "ErrorMsg": "模型服务拒绝了这次请求，请检查地区或权限限制。",
+        "ErrorDetail": '{"status": 403}',
+    }
+    notice = turn_json(transcript.turns[0])["blocks"][-2]
+    assert notice["kind"] == "notice" and notice["error"] == live["error"]
+    assert "private" not in str((notice, live))
+    history = ConversationHistory(tmp_path)
+    history.save("sample", {"turns": transcript.turns})
+    saved = turn_json(history.load("sample")["turns"][0])["blocks"][-1]
+    assert saved == {key: value for key, value in live.items() if key != "error"}
+    assert saved["message"] == "[403] refused"
+
+
+def test_live_failure_and_reconnect_hint_follow_language_without_retaining_wire_data(tmp_path):
+    from core.provider.acp.errors import ACPProcessError, ACPRpcError
+    from core.session.record.history import ConversationHistory
+    from desktop.localization.messages import using_language
+    from desktop.setting.profile import AppSettings
+    from desktop.ui.service.errors import session_message
+
+    profile = AppSettings()
+    transcript = Transcript()
+    history = ConversationHistory(tmp_path)
+    with using_language(profile):
+        turn = transcript.start_turn("sample")
+        rpc = ACPRpcError(-32602, "private reply", backend="devin")
+        note = session_message("session.failure", backend="Devin", failure=rpc)
+        assert "private reply" not in note and "private reply" not in repr(vars(note))
+        transcript.add_notice(note, failure=rpc)
+        failure = ACPProcessError(backend="devin", exit_code=12)
+        reason = session_message("session.failure", backend="Devin", failure=failure)
+        hint = session_message("session.lost", failure=reason)
+        transcript.fail_turn(hint, recoverable=True, failure=failure)
+        history.save("sample", {"turns": [turn]})
+        assert "退出码 12" in hint and "重新连接" in hint
+        profile.ui_language = "en-US"
+        notice, error = turn_json(turn)["blocks"][-2:]
+        assert notice["error"]["ErrorMsg"] in notice["text"] and "private reply" not in str(notice)
+        assert error["message"] == (
+            f"Devin [{failure.code}] Native backend connection failed (exit code 12) "
+            "Click Reconnect to restore the session."
+        )
+        assert error["error"]["ErrorDetail"] == '{"exit_code": 12}'
+        saved = turn_json(history.load("sample")["turns"][0])["blocks"][-1]
+        assert saved["message"] == hint and "error" not in saved
 
 
 def test_a_finished_turn_has_user_text_activity_and_a_summary():
@@ -154,6 +243,41 @@ def test_prompts_are_listed_while_pending_and_settled_ones_are_dropped():
     assert turn_json(transcript.turns[0])["prompts"] == []
 
 
+def test_factory_and_session_approval_scopes_do_not_share_a_caption():
+    from core.prompt.interaction import APPROVAL_OPTIONS, OptionView
+    from core.provider.factory.policy import option_label
+    from desktop.localization.messages import using_language
+    from desktop.setting.profile import AppSettings
+    from desktop.ui.service.errors import session_message
+
+    profile = AppSettings()
+    with using_language(profile):
+        native = OptionView(
+            "proceed_always",
+            option_label("proceed_always", "Low risk", present=session_message),
+            "Low risk",
+            "normal",
+        )
+        for options, expected in [
+            (APPROVAL_OPTIONS, "Allow similar actions for this session"),
+            ((native,), "Allow and always allow low-risk actions"),
+        ]:
+            transcript = Transcript()
+            turn = transcript.start_turn("go")
+            use_tool(transcript, "t0", "Execute", command="echo ok")
+            prompt = transcript.add_permission_prompt(["t0"], [], options)
+            profile.ui_language = "en-US"
+            shown = next(
+                row for row in prompt_json(prompt)["options"] if row["value"] == "proceed_always"
+            )
+            assert shown["label"] == expected
+            assert transcript.answer_permission(prompt.id, "proceed_always")
+            tool = activity_of(turn_json(turn))["entries"][0]
+            assert (tool["decision"], tool["decisionLabel"]) == ("proceed_always", expected)
+            profile.ui_language = "zh-CN"
+            assert "允许" in activity_of(turn_json(turn))["entries"][0]["decisionLabel"]
+
+
 def test_a_question_prompt_and_its_answer_block():
     transcript = Transcript()
     transcript.start_turn("go")
@@ -209,7 +333,7 @@ def test_an_image_whose_size_cannot_be_read_sends_no_dimensions():
 
 def test_a_truncated_diff_says_so_in_a_gap_line_the_page_shows():
     from core.tool.diffs import diff_for_new_file
-    from desktop.ui.viewmodel import diff_json
+    from desktop.ui.page.viewmodel import diff_json
 
     diff = diff_for_new_file("big.txt", "\n".join(f"line {n}" for n in range(10)), limit=4)
     assert diff.truncated == 6

@@ -15,11 +15,14 @@ import threading
 
 import pytest
 
+from desktop.ui.service.errors import error_payload
+
 from core.extension.local_sources import ConnectionError
 from core.extension.connections import ConnectionStore
 from core.extension.mcp import McpClient
 from core.extension.http_mcp import HttpMcp, validate_http_config
-from core.extension.plugin_http import PluginError, PluginHttp
+from core.extension.plugin_http import PluginError, PluginHttp, checked_json
+from core.http_response import HttpResponse
 from tests.test_connections import mcp_script
 
 
@@ -28,8 +31,9 @@ def test_direct_codex_toml_and_json_addition_survives_restart_without_external_c
     project.mkdir()
     store = ConnectionStore(profile / "connections.json", home=tmp_path / "home")
     text = '[mcp_servers.local]\ncommand = "python"\nargs = ["-m", "demo_tools"]\nenv_vars = ["DEMO_SERVICE_VALUE"]\n'
-    with pytest.raises(ConnectionError, match="确认"):
+    with pytest.raises(ConnectionError) as caught:
         store.add_mcp("", text, str(project))
+    assert "确认" in error_payload(caught.value)["ErrorMsg"]
     assert not store.file.exists()
     added = store.add_mcp("", text, str(project), confirmed=True)
     restarted = ConnectionStore(store.file, home=store.home)
@@ -37,8 +41,9 @@ def test_direct_codex_toml_and_json_addition_survives_restart_without_external_c
     assert restarted.active("mcp", "") == []
     source = restarted.active("mcp", project)[0]["source"]
     assert source.startswith(str(profile))
-    with pytest.raises(ConnectionError, match="同名"):
+    with pytest.raises(ConnectionError) as caught:
         restarted.add_mcp("", text, str(project), confirmed=True)
+    assert "同名" in error_payload(caught.value)["ErrorMsg"]
     restarted.add_mcp(
         "global-tools",
         json.dumps({"command": "python", "args": ["-m", "demo_global"]}),
@@ -78,10 +83,11 @@ def test_complete_addition_really_starts_a_local_stdio_peer(tmp_path):
     result = store.create_mcp(
         "local", {"command": sys.executable, "args": [str(peer)]}, confirmed=True
     )
-    assert asyncio.run(store.test(result["id"], ""))["tools"] == ["echo"]
+    assert asyncio.run(store.test(result["id"], "")) == ["echo"]
 
 
-def test_real_http_mcp_handshake_session_headers_tool_call_and_close(tmp_path, monkeypatch):
+@pytest.mark.parametrize("route", ["stdio", "native-http", "native-stdio"])
+def test_real_http_mcp_handshake_session_headers_tool_call_and_close(tmp_path, monkeypatch, route):
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -133,18 +139,65 @@ def test_real_http_mcp_handshake_session_headers_tool_call_and_close(tmp_path, m
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    monkeypatch.setenv("DEMO_HTTP_AUTH", "demo-" + "bearer")
+    monkeypatch.delenv("DEMO_HTTP_AUTH", raising=False)
+    monkeypatch.setenv("DEMO_HTTP_SOURCE", "demo-" + "bearer")
     store = ConnectionStore(tmp_path / "profile/connections.json", home=tmp_path / "home")
     store.create_mcp(
         "remote",
         {
             "url": f"http://127.0.0.1:{server.server_port}/mcp",
             "bearer_token_env_var": "DEMO_HTTP_AUTH",
+            "env": {"DEMO_HTTP_AUTH": "${DEMO_HTTP_SOURCE}"},
         },
         confirmed=True,
     )
 
     async def scenario():
+        if route != "stdio":
+            from tests.antigravity_support import make_engine, received
+
+            harness = make_engine(
+                tmp_path, FAKE_AGY_HTTP_MCP="1" if route == "native-http" else "0"
+            )
+            engine = harness.engine
+            engine.connections = store
+            try:
+                controller = await engine.open_new(harness.project, model="test-gemini")
+                assert controller.send_prompt("[http] call synthetic external MCP")
+                await controller.execution.wait()
+                turn = controller.transcript.turns[-1]
+                assert turn.status.value == "done"
+                assert "local HTTP answer" in str(turn.blocks)
+                definitions = [
+                    server
+                    for call in received(harness)
+                    if call.get("method") == "session/new"
+                    for server in call["params"]["mcpServers"]
+                ]
+                (definition,) = definitions
+                if route == "native-http":
+                    assert definition["type"] == "http" and "command" not in definition
+                    assert definition["url"].endswith("/mcp")
+                else:
+                    assert "command" in definition and "type" not in definition
+                startup = json.loads((harness.home / "startup.json").read_text("utf-8"))
+                assert "--process-per-session" in startup["argv"]
+                session = controller.session_id
+                await controller.close()
+                restored = await engine.open_saved(harness.project, session)
+                assert restored.send_prompt("[http] call again after native restore")
+                await restored.execution.wait()
+                turn = restored.transcript.turns[-1]
+                assert turn.status.value == "done" and "local HTTP answer" in str(turn.blocks)
+                load = next(
+                    call for call in received(harness) if call.get("method") == "session/load"
+                )
+                assert load["params"]["mcpServers"] == [definition]
+                await restored.close()
+            finally:
+                await engine.close_all()
+            assert not any(client.running for client in harness.clients)
+            return
         (command,) = store.mcp_commands("")
         assert not command.trusted_annotations
         client = McpClient(
@@ -163,8 +216,13 @@ def test_real_http_mcp_handshake_session_headers_tool_call_and_close(tmp_path, m
         initialized = next(
             headers for message, headers in requests if message["method"] == "tools/list"
         )
-        assert initialized["Mcp-Session-Id"] == "demo-http-session"
-        assert initialized["Authorization"] == "Bearer demo-" + "bearer"
+        initialized = {name.lower(): value for name, value in initialized.items()}
+        assert initialized["mcp-session-id"] == "demo-http-session"
+        assert initialized["authorization"] == "Bearer demo-" + "bearer"
+        assert initialized["mcp-protocol-version"] == "2025-06-18"
+        assert any(message["method"] == "tools/call" for message, _ in requests)
+        assert any(message["method"] == "delete" for message, _ in requests)
+        assert "demo-" + "bearer" not in store.file.read_text("utf-8")
     finally:
         server.shutdown()
         server.server_close()
@@ -266,10 +324,47 @@ def test_concurrent_custom_mcp_additions_preserve_both_registry_transactions(tmp
 def test_http_credentials_stay_in_environment_and_cannot_inject_headers(monkeypatch):
     config = {"url": "https://example.com/mcp", "bearer_token_env_var": "DEMO_HTTP_AUTH"}
     validate_http_config(config)
-    with pytest.raises(PluginError, match="未设置"):
+    with pytest.raises(PluginError) as caught:
         HttpMcp(config).headers()
+    assert "未设置" in error_payload(caught.value)["ErrorMsg"]
     monkeypatch.setenv("DEMO_HTTP_AUTH", "demo\r\nX-Value: bad")
-    with pytest.raises(PluginError, match="不合法"):
+    with pytest.raises(PluginError) as caught:
         HttpMcp(config).headers()
+    assert "不合法" in error_payload(caught.value)["ErrorMsg"]
     with pytest.raises(PluginError):
         asyncio.run(PluginHttp().request("GET", "http://example.com"))
+
+
+def test_plugin_errors_distinguish_preflight_from_a_response_and_unknown_delivery(monkeypatch):
+    import urllib.error
+    import urllib.request
+    from io import BytesIO
+
+    with pytest.raises(PluginError) as invalid:
+        asyncio.run(PluginHttp().request("GET", "http://example.invalid"))
+    assert (invalid.value.reason, invalid.value.sent) == ("plugin.http.scheme", "no")
+
+    class Opener:
+        def open(self, request, timeout):
+            raise urllib.error.URLError(TimeoutError("private error"))
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *args: Opener())
+    with pytest.raises(PluginError) as timed_out:
+        asyncio.run(PluginHttp().request("POST", "https://example.invalid"))
+    assert (timed_out.value.code, timed_out.value.sent) == (504, "unknown")
+
+    class Response(BytesIO):
+        headers = {}
+
+        def read(self, n):
+            raise TimeoutError("private error")
+
+    monkeypatch.setattr(Opener, "open", lambda *args, **kwargs: Response())
+    with pytest.raises(PluginError) as interrupted:
+        asyncio.run(PluginHttp().request("POST", "https://example.invalid"))
+    assert (interrupted.value.code, interrupted.value.sent) == (504, "yes")
+    with pytest.raises(PluginError) as malformed:
+        checked_json(HttpResponse(200, {}, b"private error"))
+    assert (malformed.value.reason, malformed.value.sent) == ("plugin.http.json", "yes")
+    for error in (timed_out, interrupted, malformed):
+        assert "private error" not in str(error.value.to_payload())

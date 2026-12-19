@@ -13,11 +13,31 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from core.prompt.attachment import text_attachment
-from core.session.registry import SessionRegistry
-from core.session.transcript import Transcript
-from desktop.ui import composer
-from desktop.ui.browse_session import BrowseSession
-from desktop.ui.platform import AppError
+from core.session.binding.registry import SessionRegistry
+from core.session.view.transcript import Transcript
+from desktop.ui.session import composer
+from desktop.ui.session.browse import BrowseSession
+from desktop.ui.service.errors import AppError
+
+
+@pytest.mark.parametrize("language", ["zh-CN", "en-US"])
+@pytest.mark.parametrize("key", ["steer.queued", "steer.waiting"])
+def test_steer_notices_localize_the_reason_and_its_parameters_once(language, key, monkeypatch):
+    from functools import partial
+    from core.run_state import SteerOutcome
+    from desktop.localization.messages import message
+
+    monkeypatch.setattr(composer, "translate", partial(message, language=language))
+    for reason in ("unsupported", "empty", "stopping", "not_started", "attachment"):
+        params = {"count": 2} if reason == "attachment" else {}
+        notice = composer.steer_notice(
+            key, SteerOutcome(False, reason="steer." + reason, params=params)
+        )
+        assert "steer." not in notice and "{" not in notice
+        assert "。。" not in notice and ".." not in notice
+        assert ("本轮" if language == "zh-CN" else "this turn") in notice
+        if params:
+            assert "2" in notice
 
 
 def register(sessions, cid):

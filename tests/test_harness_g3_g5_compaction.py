@@ -34,16 +34,16 @@ from typing import Any
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError
+from core.provider.common.http import response_failure
 from core.provider.inference import call_output, history_item
-from core.provider.openai.responses import read_events
+from core.provider.common.responses import read_stream as responses_read_stream
 from core.prompt.input import user_message
 from core.harness import compact
 from core.harness.command_call import Outcome
 from core.harness.runtime import AgentLoop
 from core.prompt.instructions import build_instructions
-from core.session.record import SavedSession, SavedTurn
-from core.session.turn import TurnStatus
+from core.session.record.saved import SavedSession, SavedTurn
+from core.session.turn.record import TurnStatus
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import calls, say, usage
 from tests.test_chatgpt_controller import opened, run
@@ -118,7 +118,7 @@ def _streamed(events: list[Any]):
             yield "data: " + json.dumps(event)
             yield ""
 
-    return read_events(lines())
+    return responses_read_stream(lines())
 
 
 class Strict:
@@ -153,11 +153,11 @@ class Strict:
         problem = pairing_problem(request["input"])
         if problem:
             self.refused.append(("malformed", request))
-            raise ChatGPTError(problem, code="invalid_request_error", status=400)
+            raise response_failure(problem, code="invalid_request_error", status=400)
         size = request_size(request)
         if size > budget_of(self.window) or (self.limit is not None and size > self.limit):
             self.refused.append(("too long", request))
-            raise ChatGPTError(
+            raise response_failure(
                 "Your input exceeds the context window of this model.",
                 code="context_length_exceeded",
                 status=400,
@@ -203,7 +203,7 @@ def notices(controller: Any) -> list[str]:
 
 async def fixed_of(controller: Any) -> int:
     """What every request of ``controller`` holds besides the conversation: its instructions and its tools."""
-    tools = await controller._ensure_tools()
+    tools = await controller.ensure_tools()
     instructions = build_instructions(
         controller.project,
         model=controller.model,
@@ -553,6 +553,9 @@ def test_a_request_that_cannot_be_made_to_fit_ends_the_turn_with_the_reason_and_
         assert controller.saved.items == before and controller.saved.compaction == {}, (
             "the log is as it was"
         )
+        mirror = controller.archive_mirror
+        assert not mirror.broken
+        assert len(mirror.binding.archive.source_events(controller.session_id)) == len(before)
         await engine.close_all()
 
     run(go())

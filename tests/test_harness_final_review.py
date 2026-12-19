@@ -21,15 +21,15 @@ from types import SimpleNamespace
 import pytest
 
 from core.tool.builtin_tools import builtin_registry
-from core.provider.openai.errors import ChatGPTError
-from core.provider.openai.http import HttpClient, _StreamHTTPSHandler
+from core.harness.errors import WittyHarnessError
+from core.provider.common.http import HttpClient, _StreamHTTPSHandler
 from core.prompt.input import user_message
 from core.harness.diagnostics import fingerprint
 from core.extension.connections import ConnectionStore
 from core.extension.mcp import McpClient, McpError
 from core.harness.toolset import mcp_name
-from core.provider.api.chat_completions import chat_messages
-from core.provider.api.entries import ProviderError
+from core.provider.common.chat_completions import chat_messages
+from core.provider.api.models import ProviderError
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, say
 from tests.test_harness_mcp import PRELUDE, stub
@@ -72,7 +72,7 @@ def test_authenticated_http_does_not_follow_a_cross_origin_redirect(streamed):
         args = {"headers": {"Authorization": "Bearer demo-value"}, "json_body": {"text": "demo"}}
         url = f"http://127.0.0.1:{source.server_address[1]}/responses"
         if streamed:
-            with pytest.raises(ChatGPTError) as error:
+            with pytest.raises(WittyHarnessError) as error:
                 _ = [line async for line in client.stream_lines("POST", url, **args)]
             assert error.value.status == 302
         else:
@@ -99,7 +99,7 @@ def test_streaming_preserves_an_explicit_tls_context():
 def test_broken_provider_metadata_does_not_fail_an_existing_plan_conversation(tmp_path):
     async def go():
         def broken():
-            raise ProviderError("invalid demo model config")
+            raise ProviderError("api.setup.config")
 
         with FakeResponses() as fake:
             fake.script(say("still works"))
@@ -124,7 +124,7 @@ def test_broken_mcp_launch_definition_does_not_block_the_model(tmp_path):
         from core.extension.local_sources import ConnectionError
 
         def broken(ctl):
-            raise ConnectionError("missing demo environment variable")
+            raise ConnectionError("connection.variable", params={"variable": "DEMO"})
 
         with FakeResponses() as fake:
             fake.script(say("ok"))
@@ -242,7 +242,7 @@ def test_goal_does_not_declare_success_when_stop_hook_rejects_it(tmp_path):
         class Hooks(ConnectionStore):
             async def hooks(self, event, *args):
                 if event == "Stop":
-                    raise ConnectionError("blocked")
+                    raise ConnectionError("connection.hook_denied")
                 return ""
 
         core, plan, events, _, engine = await ready_core(tmp_path)
@@ -265,7 +265,7 @@ def test_goal_does_not_declare_success_when_stop_hook_rejects_it(tmp_path):
 
 def test_responses_refusal_is_visible_without_empty_response_retries():
     from core.harness.runtime import AgentLoop
-    from core.session.replay import _assistant_text
+    from core.session.record.replay import _assistant_text
     from tests.test_harness_loop import FakeTools, Recorder, Script
 
     refusal = {

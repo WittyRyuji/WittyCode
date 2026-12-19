@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import asyncio
 
-from core.fusion import case_budget
-from core.fusion import recovery_ledger as recovery
-from core.fusion import verification_case as ledger
+from core.fusion.budget import case as case_budget
+from core.fusion.recovery import ledger as recovery
+from core.fusion.plan import verification_case as ledger
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import say
 from tests.test_fusion_debate_runtime import _declare

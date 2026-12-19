@@ -698,11 +698,11 @@ def migrate_proposals(
                 by=APP,
             )
         except MemoryRejected as rejected:
-            if rejected.code in ("limit", "busy"):
+            if rejected.reason in ("memory.limit", "memory.busy"):
                 continue  # (it can move another time)
             found = rejected.entry
             if (
-                rejected.code != "duplicate"
+                rejected.reason != "memory.duplicate"
                 or found is None
                 or found.source != APP
                 or review.get(found.id) is not None

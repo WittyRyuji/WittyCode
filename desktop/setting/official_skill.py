@@ -39,10 +39,7 @@ def body() -> str:
     """The bundled skill's instructions, without its front matter; empty when the file is unreadable."""
     from core.extension import skills
 
-    text = skills._read(FILE)
-    return (
-        skills.split_front_matter(text)[1].strip()[: skills.BODY_LIMIT] if text is not None else ""
-    )
+    return skills.read_body(FILE)
 
 
 def context() -> PromptContext | None:

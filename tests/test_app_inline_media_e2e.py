@@ -54,6 +54,94 @@ async def natural_width(rig: Rig, selector: str, width: int) -> None:
     )
 
 
+def test_chat_paths_open_the_named_lines_and_reopen_without_resending(tmp_path, monkeypatch):
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        try:
+            calls = record_file_calls(rig, monkeypatch)
+            folder = rig.project / "docs"
+            folder.mkdir()
+            (folder / "笔记(1).md").write_text(
+                "# Note\n\nsee docs/plain.txt\n\nend", encoding="utf-8"
+            )
+            (folder / "plain.txt").write_text(
+                "project file\nsecond\nthird\nfourth", encoding="utf-8"
+            )
+            prompt = "请核对（docs/笔记(1).md:3），保留 **原文** [literal](docs/other.txt)"
+            answer = (
+                "参看 [旧链接](docs/plain.txt:4) 和 `docs/笔记(1).md`，"
+                "网址 https://example.test/docs/plain.txt 与 localhost:3000/file.py ，范围：docs/plain.txt:2-3"
+            )
+            model = await new_conversation(rig)
+            events = say(answer, chunks=1)
+            i = next(i for i, e in enumerate(events) if e["type"] == "response.output_text.delta")
+            events[i : i + 1] = [
+                dict(events[i], delta=answer[:-2]),
+                ("hold", "range"),
+                dict(events[i], delta="-3"),
+            ]
+            model.next(events, hold=False)
+            await rig.send(prompt)
+            await rig.wait_text(".text-block .streaming", "plain.txt:2")
+            assert await rig.texts(".text-block .pathref") == ["旧链接", "docs/笔记(1).md"]
+            rig.plan.release("range")
+            await rig.wait_text(".statusbar .st-left", "就绪")
+            for reopened in (False, True):
+                if reopened:
+                    await rig.click(".tab-x")
+                    await rig.wait_for(".tab", 0)
+                    await rig.wait_for(".srow:not(.open)", 1)
+                    await rig.click(".srow")
+                await rig.wait_for(".text-block .pathref", 3)
+                assert model.prompts == [prompt]
+                assert await rig.text(".user .body") == prompt
+                assert await rig.texts(".user .pathref") == ["docs/笔记(1).md:3"]
+                assert await rig.texts(".text-block .pathref") == [
+                    "旧链接",
+                    "docs/笔记(1).md",
+                    "docs/plain.txt:2-3",
+                ]
+                assert await rig.texts(".text-block a[data-web-preview]") == [
+                    "https://example.test/docs/plain.txt",
+                    "localhost:3000/file.py",
+                ]
+                assert not calls
+                await rig.click(".user .pathref")
+                await rig.wait_text(".fp-facts", "第 3 行")
+                assert await rig.text(".fp-name") == "笔记(1).md"
+                assert await rig.js("document.querySelector('.fp-mark').style.top") == "48px"
+                await rig.click(".text-block .pathref", 1)
+                await rig.wait_text(".fp-doc", "see docs/plain.txt")
+                assert not await rig.exists(".fp-doc .pathref")
+                await rig.click(".text-block .pathref", 0)
+                await rig.wait_text(".fp-facts", "第 4 行")
+                assert await rig.text(".fp-name") == "plain.txt"
+                assert await rig.js("document.querySelector('.fp-mark').style.top") == "68px"
+                await rig.click(".text-block .pathref", 2)
+                await rig.wait_text(".fp-facts", "第 2–3 行")
+                assert "project file" in await rig.text(".fp-text")
+                assert await rig.js("document.querySelector('.fp-mark').style.height") == "40px"
+                assert await rig.js("document.querySelector('.fp-mark').style.top") == "28px"
+                assert [(m, p["path"]) for m, p in calls] == [
+                    ("files.read", ref)
+                    for ref in (
+                        "docs/笔记(1).md:3",
+                        "docs/笔记(1).md",
+                        "docs/plain.txt:4",
+                        "docs/plain.txt:2-3",
+                    )
+                ]
+                calls.clear()
+                if reopened and (evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE")):
+                    await rig.shot(".turn", Path(evidence) / "chat-paths.png")
+                    await rig.shot(".fp-rows", Path(evidence) / "chat-path-range.png")
+        finally:
+            rig.plan.release("range")
+            await rig.finish()
+
+    run(scenario())
+
+
 def test_inline_images_and_missing_refs_use_the_message_project(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -161,6 +249,83 @@ def test_inline_images_and_missing_refs_use_the_message_project(
     run(scenario())
 
 
+def test_svg_chart_is_isolated_in_an_image_and_uses_its_session_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.test_inline_svg import CHART
+
+    async def scenario() -> None:
+        rig = await open_rig(tmp_path, size=(1450, 900))
+        try:
+            calls = record_file_calls(rig, monkeypatch)
+            other = tmp_path / "another"
+            other.mkdir()
+            (rig.project / "chart.svg").write_bytes(CHART)
+            (other / "chart.svg").write_bytes(CHART.replace(b"600 300", b"200 100"))
+            model = await new_conversation(rig)
+            first = rig.core.order[0].cid
+            model.next(say("![中文曲线和图例](chart.svg)\n\n`chart.svg`"), hold=False)
+            await rig.send("Show chart")
+            selector = ".inline-picture img[alt='中文曲线和图例']"
+            await natural_width(rig, selector, 600)
+            assert await rig.js(
+                "document.querySelector('.inline-picture img').src.startsWith('data:image/svg+xml;base64,')"
+            )
+            assert await rig.count(".text-block svg, .text-block script") == 0
+            await rig.click(selector)
+            await natural_width(rig, ".lightbox img", 600)
+            assert "600×300" in await rig.text(".lightbox figcaption")
+            await rig.press("Escape")
+            await rig.click_text(".text-block code.pathref", "chart.svg")
+            # The panel shows the original viewBox-only file, not our sized inline rebuild.
+            await wait_for(
+                lambda: rig.js("document.querySelector('.filepanel img')?.naturalWidth > 0")
+            )
+            assert await rig.js(
+                "document.querySelector('.filepanel img').src.startsWith('data:image/svg+xml;base64,')"
+            )
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".inline-picture", Path(evidence) / "inline-svg-chart.png")
+            await rig.core.call("project.add", {"path": str(other)})
+            second = (await rig.core.call("session.new", {"projectId": str(other)}))["id"]
+            await rig.wait_for(".tab", 2)
+            await rig.wait_text(".statusbar .st-left", "就绪")
+            Model(rig).next(say("![中文曲线和图例](chart.svg)"), hold=False)
+            await rig.send("Show other chart")
+            await natural_width(rig, selector, 200)
+            assert ("files.inlineImage", {"id": second, "path": "chart.svg"}) in calls
+            await rig.click(".tab", 0)
+            await natural_width(rig, selector, 600)
+            assert any(m == "files.inlineImage" and p.get("id") == first for m, p in calls)
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
+def test_svg_unsafe_and_over_limit_are_not_rendered_in_real_window(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        rig = await open_rig(tmp_path)
+        try:
+            (rig.project / "unsafe.svg").write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><script/></svg>',
+                encoding="utf-8",
+            )
+            (rig.project / "huge.svg").write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="4001" height="4000"/>',
+                encoding="utf-8",
+            )
+            model = await new_conversation(rig)
+            model.next(say("![危险](unsafe.svg)\n\n![超限](huge.svg)"), hold=False)
+            await rig.send("Show rejected charts")
+            await rig.wait_for(".inline-media-error", 2)
+            assert await rig.count(".inline-picture img, .text-block script, .text-block svg") == 0
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
 def test_plan_markdown_does_not_auto_load_media(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -174,12 +339,15 @@ def test_plan_markdown_does_not_auto_load_media(
             await rig.core.call("session.choose", {"id": cid, "field": "mode", "value": "spec"})
             model.next(
                 call(
-                    "submit_plan", {"plan": "# Draft\n\n![Still](result.png)\n\n[Clip](sample.mp4)"}
+                    "submit_plan",
+                    {
+                        "plan": "# Draft\n\n![Still](result.png)\n\n![Chart](chart.svg)\n\n[Clip](sample.mp4)"
+                    },
                 ),
                 hold=False,
             )
             await rig.send("Draft the plan")
-            await rig.wait_for(".plan-approval-body .img-link", 1)
+            await rig.wait_for(".plan-approval-body .img-link", 2)
             assert (
                 await rig.count(".plan-approval-body .inline-media, .plan-approval-body img") == 0
             )

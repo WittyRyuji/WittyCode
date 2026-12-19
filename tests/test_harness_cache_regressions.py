@@ -19,7 +19,7 @@ import pytest
 
 from core.provider.inference import Usage, history_item
 from core.prompt import instructions as prompt
-from core.session.token_count import UsageLedger
+from core.session.meter.token_count import UsageLedger
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, call, say, usage
 
@@ -75,7 +75,7 @@ def test_changed_context_is_appended_without_rewriting_the_prefix(tmp_path, monk
                 if change == "rules":
                     assert "NEW convention" in text
                 elif change == "mode":
-                    assert "Plan mode is on" in text and ctl._tools.plan
+                    assert "Plan mode is on" in text and ctl.tools.plan
                 # An unchanged third turn must not append a redundant update.
                 ctl.send_prompt("three")
                 await finish_turn(ctl)

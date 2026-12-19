@@ -6,7 +6,7 @@ English | [简体中文](README.zh-CN.md) | [Wiki](https://deepwiki.com/WittyRyu
 [![CodeQL](https://github.com/WittyRyuji/WittyCode/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/WittyRyuji/WittyCode/actions/workflows/codeql.yml)
 [![Ask DeepWiki](docs/badges/deepwiki.svg)](https://deepwiki.com/WittyRyuji/WittyCode)
 
-WittyCode is a Windows desktop app for working with coding agents. Use WittyCode's own agent loop with your ChatGPT account or API provider, or choose **Fusion** to have a main agent coordinate a team on the same project. Tool calls fold into summaries so the conversation stays readable.
+WittyCode is a Windows desktop app for working with coding agents. Use the built-in WittyHarness loop, connect an external agent, or choose **Fusion** to have a main agent coordinate specialists on the same project. Tool calls fold into summaries so the conversation stays readable.
 
 ![A WittyCode conversation with tool calls folded into a summary](docs/screenshots/readme-conversation.png)
 
@@ -20,25 +20,26 @@ WittyCode is a Windows desktop app for working with coding agents. Use WittyCode
 
 ### Fusion and Agents Team
 
-Select **Fusion** in the composer and configure the main, work, and lightweight models and their reasoning levels in Settings. With the default routing gates enabled, multi-step edits go to a **Coder**. **Runner** and **QualitySampler** handle checks and review without edit tools. Coders can reuse their workstream context, and independent assignments with non-overlapping write scopes can run in parallel. The main agent checks the results and flags work if required verification is missing.
+Select **Fusion** in the composer and set the main, work and lightweight models in Settings. **Coder** implements changes, **Researcher** investigates, **Runner** runs checks and **QualitySampler** reviews them. You can select tools per identity, assign preferred or exclusive identities to models, and configure per-round budgets. Experts follow the main conversation’s current permissions and Plan state. Independent tasks can run in parallel; the main agent collects the results and identifies missing checks.
 
 The **Agents Team** panel shows a zoomable, animated task graph and pixel dragons that reflect each agent's state. Select an agent to inspect its brief, activity, evidence, and reported token usage. **Fusion Drive** keeps task briefs, reports, and evidence in a local project store. You can choose to keep the project map local or write it to `.witty_map.md` in the project. See the [Fusion guide](docs/fusion.md) for setup, compatibility, and limits.
 
 ## Get started
 
-**Windows 10/11 x64 · Alpha · Chinese interface.** When a build is available on [GitHub Releases](https://github.com/WittyRyuji/WittyCode/releases), download the `WittyCode-<version>-win-x64.zip` and its `.sha256`, verify the checksum, then unzip and run `WittyCode.exe`. The ZIP includes Python and the runtime dependencies. Builds are not code-signed yet. There is no in-app updater; download new builds manually.
+**Windows 10/11 x64.** When a build is available on [GitHub Releases](https://github.com/WittyRyuji/WittyCode/releases), download the `WittyCode-<version>-win-x64.zip` and its `.sha256`, verify the checksum, then unzip and run `WittyCode.exe`. The ZIP includes Python and the runtime dependencies. Builds are not code-signed yet. There is no in-app updater; download new builds manually.
 
 **Run from source** with Python **3.11.9** and Node.js **24.22.3**. The feature list describes the development source; `main` and any tagged downloads may not include all of it. Use `git switch dev` after cloning to follow the current development branch.
 
 ```powershell
 git clone https://github.com/WittyRyuji/WittyCode.git
 cd WittyCode
+git switch dev
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt -c constraints.txt
 cd desktop/frontend
 npm ci
 npm run build:app
-cd ../desktop/ui
+cd ../ui
 npm ci
 node node_modules/electron/install.js
 npm run build
@@ -52,14 +53,18 @@ Add a project folder, then open **Settings → Accounts & Models** and choose a 
 | --- | --- |
 | ChatGPT Plan | Sign in with your ChatGPT account; no separate CLI required |
 | API provider | OpenAI, Anthropic, an OpenAI-compatible endpoint (e.g. DeepSeek, OpenRouter, or Ollama), or AWS credentials for Bedrock |
-| Devin (optional) | Devin CLI or desktop app; use a compatible ACP setup for Fusion |
-| Factory (optional) | Factory CLI signed in separately; no Factory SDK required |
+| Grok Plan | Sign in with a Grok subscription, separate from an xAI API key |
+| Devin (optional) | CLI or desktop app with `devin acp` |
+| Factory (optional) | Factory Droid CLI signed in separately, with ACP support |
+| Antigravity (optional) | Install and sign in to a CLI with `agy acp` |
+
+The first three sources use WittyHarness. The last three run through their own CLIs. Steering and retraction depend on the capabilities advertised by the connection. Disconnecting affects only the selected source. For API keys, Factory and Antigravity, disconnecting locally keeps credentials, external sign-ins and conversation history intact.
 
 For an API provider, use an **environment variable** by default. If you choose **Direct entry (not recommended)**, WittyCode saves the key using Windows current-user encryption. Leave the field blank when editing to keep the saved key; changing the interface type or Base URL requires re-entering the key or choosing another source. Bedrock keeps its separate AWS credential options.
 
 Press `Ctrl+N` to start a conversation. `Ctrl+O` adds a project, `Ctrl+L` focuses the composer, `Ctrl+B` toggles the sidebar, and `Ctrl+,` opens Settings. From the command line, use `--project DIR`, `--settings FILE`, or `--debug`. See the [usage guide](docs/usage-details.md), including how to try the app with a recording instead of a model.
 
-**Data and permissions:** WittyCode keeps its own conversation and memory data locally in `%APPDATA%\WittyCode\` by default and has no telemetry. Model providers and connectors still receive the inputs you send them. Tool permissions and write scopes are **not an OS sandbox**. Review commands and extensions before allowing them to run; do not use full access in an untrusted repository. Bedrock and Factory are not yet verified end to end against real accounts.
+**Data and permissions:** WittyCode keeps its own conversation and memory data locally in `%APPDATA%\WittyCode\` by default and has no telemetry. Model providers and connectors still receive the inputs you send them. Tool permissions and write scopes are **not an OS sandbox**. Review commands and extensions before allowing them to run; do not use full access in an untrusted repository. The table describes connection options, not a guarantee that every account, model and CLI version has been tested live.
 
 ## Release notes and development
 
@@ -72,7 +77,7 @@ The app uses a React/TypeScript frontend in Electron and a Python service on pri
 .\.venv\Scripts\python.exe scripts/check_ci.py --clean --part windows
 ```
 
-The first command runs the CI checks in an isolated copy. The second runs the Electron whole-window suites, which are not part of CI. Neither calls a model.
+The first command checks the frontend, host, Python, architecture and test catalog in an isolated copy. The second builds and runs the local Electron whole-window suites. Both manage their own test runs without calling a model.
 
 ## License
 

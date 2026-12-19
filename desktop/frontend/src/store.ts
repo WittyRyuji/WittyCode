@@ -7,6 +7,7 @@ import { desktopPage } from "./live";
 import { mockData, previewCommands } from "./mock/page";
 import { LIVE, liveSeed } from "./mode";
 import { appendChatQuestion } from "./lib/copyChat";
+import { setLanguage, t } from "./lib/locale";
 import { settingsForModel } from "./lib/sessionSettings";
 export { settingsForModel };
 export type { DialogSpec } from "../page/state";
@@ -34,6 +35,7 @@ function assemblePage() {
       ...(desktop ? desktop.commands : previewCommands(api)),
       ready: !LIVE,
       bootError: null,
+      errorDetails: null,
       backendDisconnected: null,
       settingsPage: null,
       settingsDirty: false,
@@ -63,14 +65,13 @@ function assemblePage() {
       setLandingDraft: (draft) => set((s) => ({ landing: { ...s.landing, draft } })),
       setLandingProject: (projectId) => set((s) => ({ landing: { ...s.landing, projectId } })),
       setLandingFusion: (fusion) => set((s) => ({ landing: { ...s.landing, fusion } })),
-      setLandingGoal: (goal) => set((s) => ({ landing: { ...s.landing, goal } })),
 
       adoptLanding: async () => {
         const st = get();
         if (st.landing.starting) return null;
         const projectId = landingProjectId(st);
         if (!projectId) {
-          st.say("请先添加一个项目文件夹。");
+          st.say(t("live.need_project"));
           st.addProject();
           return null;
         }
@@ -83,7 +84,7 @@ function assemblePage() {
         }
         if (!id) return null;
         if (!get().sessions[id]) {
-          get().say("会话没有准备好，输入框里的内容还在，请再发一次。");
+          get().say(t("live.not_ready"));
           return null;
         }
         const draft = get().landing.draft;
@@ -95,7 +96,6 @@ function assemblePage() {
       startSession: async () => {
         const st = get();
         if (!st.landing.draft.trim() || st.landing.starting) return;
-        if (st.landing.goal) return get().startLandingGoal(st.landing.draft.trim());
         const id = await get().adoptLanding();
         if (id) get().send(id);
       },
@@ -112,11 +112,11 @@ function assemblePage() {
         const s = get().sessions[id] ?? get().archived.find((r) => r.id === id);
         if (!s) return;
         get().openDialog({
-          title: "重命名会话",
-          body: "只改 WittyCode 里显示的名字，不改引擎自己保存的标题。留空则恢复原来的标题。",
-          confirmLabel: "保存",
+          title: t("dialog.rename"),
+          body: t("dialog.rename_hint"),
+          confirmLabel: t("common.save"),
           onConfirm: () => undefined,
-          input: { value: s.title, placeholder: "会话名称", onSubmit: (value) => get().setSessionTitle(id, value) },
+          input: { value: s.title, placeholder: t("dialog.session_name"), onSubmit: (value) => get().setSessionTitle(id, value) },
         });
       },
       toggleProject: (id) => set((s) => ({ projects: s.projects.map((p) => (p.id === id ? { ...p, collapsed: !p.collapsed } : p)) })),
@@ -131,10 +131,10 @@ function assemblePage() {
       toggleItem: (key) => set((s) => ({ openItems: { ...s.openItems, [key]: !s.openItems[key] } })),
       openSettings: (settingsPage, providerEdit = null) => {
         if (settingsPage === get().settingsPage) return set({ providerEdit });
-        if (get().settingsSaving) return get().say("规则正在保存，请稍候。");
+        if (get().settingsSaving) return get().say(t("dialog.saving"));
         const leave = () => set({ settingsPage, providerEdit, settingsDirty: false });
         if (get().settingsDirty && settingsPage !== get().settingsPage) {
-          get().openDialog({ title: "放弃未保存的规则？", body: "AGENTS.md 的更改尚未保存。", confirmLabel: "放弃更改", danger: true, onConfirm: leave });
+          get().openDialog({ title: t("dialog.discard"), body: t("dialog.unsaved"), confirmLabel: t("dialog.discard_changes"), danger: true, onConfirm: leave });
         } else leave();
       },
       setProviderEdit: (providerEdit) => set({ providerEdit }),
@@ -160,6 +160,12 @@ function assemblePage() {
       patchTurn: (sessionId, turnId, fn) =>
         get().patchSession(sessionId, (s) => ({ ...s, turns: s.turns.map((t) => (t.id === turnId ? fn(t) : t)) })),
     };
+  });
+  useStore.subscribe(({ uiLanguage }, previous) => {
+    if (uiLanguage !== previous.uiLanguage) {
+      setLanguage(uiLanguage);
+      document.documentElement.lang = uiLanguage;
+    }
   });
   return { useStore, startPage() { const first = start; start = undefined; first?.(); } };
 }

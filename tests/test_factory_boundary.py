@@ -33,17 +33,18 @@ async def exercise():
     sys.meta_path.insert(0, Isolate())
     root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(root))
-    from core.provider.factory import FactoryClient
-    from core.provider.factory_engine import FactoryEngine
-    from core.session.turn import TurnStatus
+    from core.provider.acp.errors import ACPError
+    from core.provider.acp.ordered import OrderedRpcClient
+    from core.provider.factory.engine import FactoryEngine
+    from core.session.turn.record import TurnStatus
 
     work = Path.cwd()
     starts = []
 
-    def peer(project, **handlers):
+    def peer(project, *, acp_args, **handlers):
         starts.append(project)
-        return FactoryClient(
-            [sys.executable, str(root / "tests/fake_factory.py")],
+        return OrderedRpcClient(
+            [sys.executable, str(root / "tests/fake_factory.py"), *acp_args],
             cwd=project,
             env={**os.environ, "FAKE_FACTORY_HOME": str(work / "peer")},
             **handlers,
@@ -53,7 +54,7 @@ async def exercise():
     project = work / "sample"
     project.mkdir()
     assert await engine.list_sessions(project) == [] and not starts
-    assert "core.provider.factory_session" not in sys.modules
+    assert not engine.controllers and not engine.index.path.exists()
     try:
         session = await engine.open_new(project, model="demo-model")
         assert session.send_prompt("Inventory status")
@@ -67,40 +68,44 @@ async def exercise():
     before = saved.index.path.read_bytes()
     try:
         await saved.open_saved(work / "other", row.id)
-    except ValueError as error:
-        assert "项目" in str(error)
+    except ACPError as error:
+        assert (error.reason, error.backend, error.sent) == ("acp.session.project", "factory", "no")
     else:
         raise AssertionError("cross-project native binding accepted")
     assert len(starts) == 1 and not saved.controllers and saved.index.path.read_bytes() == before
 
 
-def test_factory_link_checks_ownership_again_after_waiting_for_the_user():
-    from core.provider.factory import FactoryLink
+def test_factory_route_checks_ownership_again_after_waiting_for_the_user():
+    from core.provider.acp.connection import Endpoints
+    from core.provider.acp.values import CANCELLED
 
     async def exercise():
-        current = True
-        waiting = asyncio.Event()
-        release = asyncio.Event()
+        waiting, release = asyncio.Event(), asyncio.Event()
         seen = []
+        client = object()
 
         async def approve(*_):
             waiting.set()
             await release.wait()
-            return {"selectedOption": "allow_once"}
+            return {"outcome": {"outcome": "selected", "optionId": "proceed_once"}}
 
-        link = FactoryLink(
-            current=lambda: current,
-            notify=lambda *args: seen.append(args),
-            request=approve,
-            lost=seen.append,
+        endpoint = SimpleNamespace(
+            session_id="native",
+            rpc_client=client,
+            _on_notification=lambda *args: seen.append(args),
+            _on_server_request=approve,
         )
-        pending = asyncio.create_task(link.request("droid.request_permission", {}, "one"))
+        routes = Endpoints()
+        routes.attach(endpoint)
+        params = {"sessionId": "native"}
+        pending = asyncio.create_task(
+            routes.request(client, "session/request_permission", params, "one")
+        )
         await waiting.wait()
-        current = False
+        routes.detach(endpoint)
         release.set()
-        assert await pending == {"selectedOption": "cancel"}
-        link.notification("droid.session_notification", {})
-        link.exit("old process")
+        assert await pending == CANCELLED
+        routes.notification(client, "session/update", params)
         assert not seen
 
     asyncio.run(exercise())

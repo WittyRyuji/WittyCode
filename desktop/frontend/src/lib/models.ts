@@ -1,15 +1,15 @@
 import type { ApiProvider, Engine, ModelChoice, Session } from "../../types";
+import { ownEngine, runtimeEngine, runtimeSource, sourceOf } from "./sources.ts";
+import { t } from "./locale.ts";
 
-/** The engine that runs a model of this source. An API provider's models are run by the application's own loop, the engine
- *  that also runs the ChatGPT plan's (Bedrock's too: it signs its own requests with the user's AWS credentials). */
-export const engineOfSource = (source: string): Engine => (source === "devin" ? "devin" : source === "factory" ? "factory" : "chatgpt");
+/** A model's source and its runtime engine are separate identities. */
+export const engineOfSource = (source: string): Engine => sourceOf(source)?.engine ?? ownEngine();
 
 export const GROK_SUBSCRIPTION_SOURCE = "api:grok-subscription";
-const ENGINE_NAMES: Record<Engine, string> = { devin: "Devin", chatgpt: "ChatGPT Plan", factory: "Factory" };
 
-/** What the page calls the place a model runs. An API provider's model runs in the own loop, but to the user it is
- *  "API" (the word on the model chip). */
-export const engineLabel = (source: string): string => (source === GROK_SUBSCRIPTION_SOURCE ? "Grok 订阅" : source.startsWith("api:") ? "API" : ENGINE_NAMES[engineOfSource(source)]);
+/** Billing/source labels never infer a ChatGPT Plan from the own-loop engine alone. */
+export const engineLabel = (source: string): string => t(sourceOf(source)?.labelKey ?? "source.unknown");
+export const runtimeEngineLabel = (engine: Engine): string => t(runtimeSource(engine)?.engineLabelKey ?? "source.unknown");
 
 export function planSpeedChoice(model: ModelChoice | undefined, id: string) {
   return model?.source === "chatgpt" ? model.speedChoices?.find((choice) => choice.id === id || choice.modelId === id) : undefined;
@@ -36,23 +36,28 @@ export function unavailablePlanSpeed(models: ModelChoice[], id: string): string 
   const speed = savedPlanSpeed(id);
   if (!speed || baseModelForChoice(models, id)) return undefined;
   const label = models.find((model) => model.id === speed.baseId)?.label ?? speed.baseId.slice(8);
-  return `${label} ${speed.label}（当前不可用）`;
+  return t("provider.unavailable", { label, speed: speed.label });
 }
 
 /** The engine a session runs on: what the live app says, otherwise what its model implies. */
 export function engineOfSession(models: ModelChoice[], s: Pick<Session, "settings" | "engine">): Engine {
-  if (s.engine) return s.engine;
+  if (s.engine) return runtimeEngine(s.engine);
   const m = findModel(models, s.settings.model);
-  return m ? engineOfSource(m.source) : "chatgpt";
+  return m ? engineOfSource(m.source) : ownEngine();
 }
 
-/** `Devin` / `ChatGPT Plan` / `OpenRouter` / "": what the sidebar and the model chip add. */
-export function sourceLabel(source: string, providers: ApiProvider[]): string {
-  if (source === "factory") return "Factory";
-  if (source === "devin") return "Devin";
-  if (source === "chatgpt") return "ChatGPT Plan";
-  if (source === GROK_SUBSCRIPTION_SOURCE) return "Grok 订阅";
-  return providers.find((p) => `api:${p.id}` === source)?.name.replace(/[（(].*$/, "") ?? "API";
+/** A native session identifies its CLI even before discovery. A shared runtime never identifies its provider. */
+export function sessionSourceLabel(session: Pick<Session, "engine" | "settings" | "fusion">, models: ModelChoice[], providers: ApiProvider[]): string {
+  if (session.fusion) return "WittyFusion";
+  const source = findModel(models, session.settings.model)?.source;
+  if (source) return sourceLabel(source, providers);
+  const engine = session.engine && runtimeEngine(session.engine);
+  return engine && engine !== ownEngine() ? runtimeEngineLabel(engine) : t("source.unknown");
+}
+
+export function sourceLabel(source: string, providers: ApiProvider[] = []): string {
+  if (sourceOf(source)?.billing !== "api") return engineLabel(source);
+  return providers.find((p) => `api:${p.id}` === source)?.name.replace(/[（(].*$/, "") ?? engineLabel(source);
 }
 
 /** `OPENROUTER_API_KEY` out of `${OPENROUTER_API_KEY}`; null when it is not a well-formed reference. */
@@ -88,5 +93,6 @@ export function sameProviderEndpoint(a: Pick<ApiProvider, "kind" | "baseUrl">, b
 
 /** The little tag on the model chip: where the model is billed. */
 export function sourceTag(source: string): string {
-  return source === "devin" || source === "chatgpt" || source === "factory" || source === GROK_SUBSCRIPTION_SOURCE ? "订阅" : "API";
+  const billing = sourceOf(source)?.billing;
+  return billing ? t(`source.billing.${billing}`) : t("source.unknown");
 }

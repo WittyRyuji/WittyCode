@@ -15,10 +15,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from desktop.core.provider.openai.engine import ChatGPTEngine  # noqa: E402
-from desktop.core.harness import skills  # noqa: E402
-from core.session.store import SessionStore  # noqa: E402
-from desktop.core.session_manager import SessionState  # noqa: E402
+from core.session.harness_engine import ModelSessionEngine as ChatGPTEngine  # noqa: E402
+from core.extension import skills  # noqa: E402
+from core.session.record.store import SessionStore  # noqa: E402
+from core.session.state import SessionState  # noqa: E402
 from desktop.setting.profile import AppSettings, default_settings_path  # noqa: E402
 from tests.app_support import make_core  # noqa: E402
 from tests.fakes import until  # noqa: E402
@@ -68,8 +68,8 @@ async def main() -> None:
     api = "--api" in sys.argv
     providers = None
     if api:
-        from core.provider.api.backend import ApiBackend
-        from core.provider.api.store import ProviderStore
+        from core.provider.api.transport import ApiTransport as ApiBackend
+        from core.provider.api.account import ApiAccount as ProviderStore
 
         providers = ProviderStore(profile_root=default_settings_path().parent)
         engine = ChatGPTEngine(AppSettings(), WORK / "chatgpt", api=ApiBackend(providers))

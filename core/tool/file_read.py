@@ -70,12 +70,13 @@ def _read_window(
     with path.open("rb") as handle:
         if b"\0" in handle.read(BINARY_PROBE):
             raise ToolError(
-                f"{path} looks like a binary file (it contains NUL bytes); it cannot be read as text."
+                "tool.format",
+                f"{path} looks like a binary file (it contains NUL bytes); it cannot be read as text.",
             )
         handle.seek(0)
         for number, raw in enumerate(handle, start=1):
             if number % 50_000 == 0 and ctx.abort.is_set():
-                raise ToolError("Stopped by the user.")
+                raise ToolError("tool.cancelled", "Stopped by the user.")
             if number < offset:
                 continue
             if len(lines) >= limit:
@@ -88,19 +89,21 @@ def _read_window(
 
 def _read_picture(path: Path, media_type: str, size: int, ctx: ToolContext) -> ToolResult:
     if not ctx.supports_images:
-        raise ToolError(f"{path} is a picture, but the current model does not support images.")
+        raise ToolError(
+            "tool.format", f"{path} is a picture, but the current model does not support images."
+        )
     too_large = f"{path} is over the {_human_size(MAX_READ_BYTES)} picture limit; resize or compress it before reading."
     if size > MAX_READ_BYTES:
-        raise ToolError(too_large)
+        raise ToolError("tool.too_large", too_large)
     with path.open("rb") as handle:
         data = handle.read(MAX_READ_BYTES + 1)
     size = len(data)
     if size > MAX_READ_BYTES:
-        raise ToolError(too_large)
+        raise ToolError("tool.too_large", too_large)
     try:
         width, height, animated = picture_info(path, media_type, data)
     except ValueError as error:
-        raise ToolError(str(error)) from None
+        raise ToolError("tool.format", str(error)) from None
     note = " Most models only see the first frame of an animated GIF." if animated else ""
     return ToolResult(
         f"{path} ({media_type}, {width} x {height} px, {_human_size(size)}).{note}",
@@ -116,13 +119,15 @@ def read_file(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     try:
         info = path.stat()
     except FileNotFoundError:
-        raise ToolError(_not_found("File", path)) from None
+        raise ToolError("tool.not_found", _not_found("File", path)) from None
     except OSError as error:
         raise _io_error("access", path, error) from None
     if stat.S_ISDIR(info.st_mode):
-        raise ToolError(f"{path} is a folder, not a file. Use list_dir to see its contents.")
+        raise ToolError(
+            "tool.arguments", f"{path} is a folder, not a file. Use list_dir to see its contents."
+        )
     if not stat.S_ISREG(info.st_mode):
-        raise ToolError(f"{path} is not a regular file.")
+        raise ToolError("tool.format", f"{path} is not a regular file.")
     media_type = MEDIA_TYPES.get(Path(unquoted(args["file_path"])).suffix.lower())
     if media_type:
         try:
@@ -131,8 +136,9 @@ def read_file(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
             raise _io_error("read", path, error) from None
     if info.st_size > MAX_READ_BYTES and not narrowed:
         raise ToolError(
+            "tool.too_large",
             f"{path} is {_human_size(info.st_size)}, over the {_human_size(MAX_READ_BYTES)} limit for reading a whole file. "
-            "Pass offset and limit to read a part of it, or use grep to find what you need."
+            "Pass offset and limit to read a part of it, or use grep to find what you need.",
         )
     note = ""
     encoding = args.get("encoding") or ctx.read_encodings.get(_fold(str(path)))
@@ -144,7 +150,8 @@ def read_file(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
             data = path.read_bytes()
             if _is_binary(data):
                 raise ToolError(
-                    f"{path} looks like a binary file (it contains NUL bytes); it cannot be read as text."
+                    "tool.format",
+                    f"{path} looks like a binary file (it contains NUL bytes); it cannot be read as text.",
                 )
             decoded = _decode(data, encoding)
             if decoded.lossy:
@@ -167,7 +174,7 @@ def read_file(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         return ToolResult(f"{note}(The file is empty.)")
     if not window:
         size = f", which has {total} lines" if total is not None else ""
-        raise ToolError(f"offset {offset} is past the end of the file{size}.")
+        raise ToolError("tool.arguments", f"offset {offset} is past the end of the file{size}.")
     numbered, last = _format_numbered(window, offset)
     cut_by_size = last < offset + len(window) - 1
     body = "\n".join(numbered)
@@ -184,9 +191,11 @@ def read_file(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
 def list_dir(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     path = _target(ctx, args["directory_path"])
     if not path.exists():
-        raise ToolError(_not_found("Folder", path))
+        raise ToolError("tool.not_found", _not_found("Folder", path))
     if not path.is_dir():
-        raise ToolError(f"{path} is a file, not a folder. Use read_file to read it.")
+        raise ToolError(
+            "tool.arguments", f"{path} is a file, not a folder. Use read_file to read it."
+        )
     entries: list[tuple[bool, str, int | None]] = []
     try:
         with os.scandir(path) as scan:

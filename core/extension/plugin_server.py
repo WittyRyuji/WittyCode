@@ -50,12 +50,12 @@ async def handle(message, tools=None, remote=None):
             }
         elif method == "tools/list":
             if not tools.store.config(tools.provider)["enabled"]:
-                raise PluginError("连接器已停用。")
+                raise PluginError("plugin.server.disabled")
             result = {"tools": TOOLS[tools.provider]}
         elif method == "tools/call":
             params = message.get("params", {})
             if not isinstance(params, dict):
-                raise PluginError("工具参数必须是对象。")
+                raise PluginError("plugin.server.arguments")
             text = await tools.call(params.get("name"), params.get("arguments", {}))
             result = {"content": [{"type": "text", "text": text}], "isError": False}
         else:

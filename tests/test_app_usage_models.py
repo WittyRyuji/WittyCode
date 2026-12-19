@@ -14,9 +14,9 @@ import asyncio
 
 import pytest
 
-from desktop.ui.cache import Cache
+from desktop.ui.page.cache import Cache
 from core.session.state import SessionState
-from core.session.token_count import Tokens
+from core.session.meter.token_count import Tokens
 from tests.app_support import ready_core
 from tests.devin_support import make_engine as make_devin
 from tests.fake_responses import say, usage
@@ -108,7 +108,7 @@ def test_usage_is_attributed_to_the_running_model_not_the_next_model_chosen(tmp_
             plan.script([("hold", "one"), *say("done", used=usage(100, 10, cached=20))])
             await core.call("session.send", {"id": cid, "text": "first"})
             await until(lambda: len(plan.requests) == 1)
-            from desktop.ui.platform import AppError
+            from desktop.ui.service.errors import AppError
 
             with pytest.raises(AppError, match="本轮还在运行"):
                 await core.call(
@@ -185,7 +185,7 @@ def test_an_engine_change_preserves_model_shares_and_caches_them_with_the_total(
         )
         harness2.engine.settings = again.settings
         try:
-            await until(lambda: harness2.engine._models is not None)
+            await until(lambda: harness2.engine.models._models is not None)
             reopened = (
                 await again.call(
                     "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": key}

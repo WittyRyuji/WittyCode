@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import PureWindowsPath
 from typing import Any
 
+from core.error.base import ui_text, WittyError
+
 from core.prompt.attachment import (
     IMAGE,
     PDF,
@@ -26,12 +28,16 @@ from core.prompt.attachment import (
     image_attachment,
     overage,
     sniff_image,
-    too_many,
 )
 from core.prompt.context_envelope import strip as strip_context
 
 
-class InvalidInput(ValueError):
+HANDOFF_START = "WittyCode restored the earlier messages of this same conversation"
+HANDOFF_JSON = "Earlier conversation (JSON):\n"
+HANDOFF_END = "\n\nCurrent request:\n"
+
+
+class InvalidInput(WittyError, ValueError):
     pass
 
 
@@ -53,13 +59,13 @@ class SubmittedInput:
         wanted = set(ids)
         selected = tuple(a for a in drafts if a.id in wanted)
         if {a.id for a in selected} != wanted:
-            raise InvalidInput("所选附件已改变，请重新确认后发送。")
+            raise InvalidInput("input.attachments.changed", sent="no")
         return cls(raw, selected)
 
     def confirm_size(self, carried: Sequence[Attachment], *, confirmed: bool) -> Overage | None:
         held = overage((*carried, *self.attachments))
         if held.beyond_ceiling:
-            raise InvalidInput(too_many(held))
+            raise InvalidInput("input.attachments.limit", params=held.limit_params(), sent="no")
         return held if held.over and not confirmed else None
 
     def remaining(self, drafts: Sequence[Attachment]) -> list[Attachment]:
@@ -96,7 +102,7 @@ def attachment_block(name: str, media_type: str, body: str) -> str:
 
 
 def _picture(url: str, number: int) -> Attachment:
-    name = f"图片 {number}"
+    name = ui_text("attachment.numbered_image", number=number)
     if url.startswith("data:") and ";base64," in url:
         head, _, payload = url.partition(";base64,")
         try:
@@ -129,7 +135,7 @@ def user_message_parts(
                 attachments.append(
                     Attachment(
                         kind=PDF if media_type == "application/pdf" else TEXT,
-                        name=head.group(1) or "文档",
+                        name=head.group(1) or ui_text("attachment.document"),
                         media_type=media_type,
                     )
                 )
@@ -142,17 +148,33 @@ def user_message_parts(
             pictures += 1
             path = _text(part.get("path"))
             attachments.append(
-                Attachment(kind=IMAGE, name=_name(path) or f"图片 {pictures}", path=path)
+                Attachment(
+                    kind=IMAGE,
+                    name=_name(path) or ui_text("attachment.numbered_image", number=pictures),
+                    path=path,
+                )
             )
     typed, handoff = split_handoff("\n".join(texts))
     return typed, attachments, handoff
+
+
+def user_parts(item: Mapping[str, Any]) -> tuple[str, list[Any], tuple[int, bool] | None]:
+    """(what the user typed, attachments as chips, handoff mark) of a saved user message."""
+    content: list[dict[str, Any]] = []
+    for part in item.get("content") or ():
+        if not isinstance(part, Mapping):
+            continue
+        if part.get("type") == "input_text":
+            content.append({"type": "text", "text": str(part.get("text") or "")})
+        elif part.get("type") == "input_image":
+            content.append({"type": "image", "url": str(part.get("image_url") or "")})
+    return user_message_parts({"content": content})
 
 
 def split_handoff(text: str) -> tuple[str, tuple[int, bool] | None]:
     """A first message that carried another engine's conversation (``core/handoff``): the typed part and
     ``(carried, truncated)``; other text comes back as it is, except that the context WittyCode added after the typed text
     (``core/context_envelope``) is always taken out."""
-    from core.prompt.handoff import HANDOFF_END, HANDOFF_JSON, HANDOFF_START
 
     text = strip_context(text)
     if text.startswith("WittyCode model-switch compaction request."):

@@ -16,10 +16,10 @@ from core.prompt.attachment import image_attachment, pdf_attachment, text_attach
 from core.prompt.elicitation import DENY, OPEN
 from core.provider.acp import session as devin_controller
 from core.provider.acp import turn as devin_turn
-from core.provider.acp.session import DevinController
+from core.provider.acp.session import AcpSession
 from core.prompt.handoff import build_handoff
 from core.session.state import LiveSettings, SessionState
-from core.session.turn import (
+from core.session.turn.record import (
     ActivityBlock,
     ErrorBlock,
     NoticeBlock,
@@ -30,20 +30,20 @@ from core.session.turn import (
     TurnStatus,
     UserBlock,
 )
-from core.session.transcript import Transcript
-from core.session.token_count import Tokens
-from desktop.ui.session_presentation import status_label
+from core.session.view.transcript import Transcript
+from core.session.meter.token_count import Tokens
+from desktop.ui.session.presentation import status_label
 from tests.devin_support import finish_turn, make_engine, run, until
 from tests.support import tiny_png
 
 
-async def opened(harness, project, **options) -> DevinController:
+async def opened(harness, project, **options) -> AcpSession:
     controller = await harness.engine.open_new(project, **options)
     assert controller.state is SessionState.READY, controller.last_error
     return controller
 
 
-async def pending_prompt(controller: DevinController):
+async def pending_prompt(controller: AcpSession):
     await until(lambda: controller.transcript.pending_prompts())
     (prompt,) = controller.transcript.pending_prompts()
     return prompt
@@ -64,6 +64,36 @@ def text_of(turn) -> str:
 
 
 # ---------------------------------------------------------------------------------------------- a turn
+
+
+def test_shared_session_uses_the_injected_runtime_identity_for_an_actual_turn(tmp_path):
+    from dataclasses import replace
+    from core.provider.sources import Source
+
+    async def scenario():
+        harness = make_engine(tmp_path)
+        profile = replace(
+            harness.engine.session_profile,
+            source=Source(
+                "native-test",
+                "native-test",
+                "native-test:",
+                "nt:",
+                "source.native-test",
+                "Native test agent",
+            ),
+        )
+        harness.engine.session_profile = profile
+        harness.engine.models.profile = profile
+        controller = await opened(harness, tmp_path, model="swe-2-high")
+        assert isinstance(controller, AcpSession)
+        assert controller.profile is profile
+        assert controller.engine == "native-test" and controller.profile.name == "Native test agent"
+        turn = await finish_turn(controller, "[full] exercise the shared session")
+        assert turn.status is TurnStatus.DONE and text_of(turn) == "I will look around. All done."
+        assert len(harness.requests("session/prompt")) == 1
+
+    run(scenario())
 
 
 def test_a_full_turn_becomes_text_thinking_and_tools(tmp_path):
@@ -172,8 +202,8 @@ def test_nonterminal_acp_receipts_never_complete_the_turn_or_repeat_its_preface(
             )
         )
 
-        async def finish_with_receipt(client, sid, prompt):
-            await submit(client, sid, prompt)
+        async def finish_with_receipt(client, sid, prompt, **options):
+            await submit(client, sid, prompt, **options)
             return next(receipts)
 
         monkeypatch.setattr(controller.delivery, "submit", finish_with_receipt)
@@ -224,7 +254,8 @@ def test_a_failed_prompt_is_a_failed_turn_and_the_session_goes_on(tmp_path):
         turn = await finish_turn(controller, "[fail] now")
         assert turn.status is TurnStatus.FAILED and controller.state is SessionState.READY
         errors = [b for b in turn.blocks if isinstance(b, ErrorBlock)]
-        assert [e.message for e in errors] == ["Devin 报错：Insufficient credits"]
+        assert [e.message for e in errors] == ["Devin [502] 原生后端返回 RPC 错误"]
+        assert controller.history_ready and len(harness.requests("session/prompt")) == 1
         turn = await finish_turn(controller, "again")
         assert turn.status is TurnStatus.DONE and text_of(turn) == "echo: again"
 
@@ -452,7 +483,7 @@ def test_devin_may_ask_questions_and_the_answers_go_back_to_it(tmp_path):
         controller.send_prompt("[ask] pick one")
         prompt = await pending_prompt(controller)
         first, second = prompt.questions
-        from desktop.ui.viewmodel import prompt_json
+        from desktop.ui.page.viewmodel import prompt_json
 
         assert prompt_json(prompt)["who"] == "Devin", (
             "the engine that asked, not the app displaying the card"
@@ -484,7 +515,7 @@ def test_devin_may_ask_questions_and_the_answers_go_back_to_it(tmp_path):
 
 def test_a_devin_form_does_not_repeat_its_description_and_keeps_the_actual_asker(tmp_path):
     async def scenario():
-        from desktop.ui.viewmodel import prompt_json
+        from desktop.ui.page.viewmodel import prompt_json
 
         harness = make_engine(tmp_path)
         controller = await opened(harness, tmp_path, autonomy="code")
@@ -608,7 +639,7 @@ def test_an_approval_for_a_session_nobody_shows_is_cancelled(tmp_path):
                 client, "fs/read_text_file", {"sessionId": controller.session_id}, 2
             )
         except Exception as error:
-            assert getattr(error, "code", None) == -32601
+            assert error.rpc_code == -32601 and error.code == 502 and error.backend == "devin"
         else:
             raise AssertionError("an unknown request must be refused")
 
@@ -616,6 +647,84 @@ def test_an_approval_for_a_session_nobody_shows_is_cancelled(tmp_path):
 
 
 # ---------------------------------------------------------------------------------------------- steering and stopping
+
+
+def test_reserved_steer_keeps_the_turn_alive_before_its_task_starts(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        controller = await opened(harness, tmp_path)
+        release = asyncio.Event()
+        spawn = controller.spawn
+
+        def delayed(request):
+            async def deliver():
+                await release.wait()
+                await request
+
+            return spawn(deliver())
+
+        assert controller.send_prompt("first reserved prompt")
+        controller.spawn = delayed
+        try:
+            assert (await controller.steer("reserved follow-up")).ok
+        finally:
+            controller.spawn = spawn
+        turn = controller.transcript.turns[-1]
+        await until(lambda: controller.prompt_turn.pending == 1)
+        assert controller.state is SessionState.RUNNING
+        assert len(harness.requests("session/prompt")) == 1
+        release.set()
+        await until(lambda: controller.state is SessionState.READY)
+        assert controller.transcript.turns == [turn] and turn.status is TurnStatus.DONE
+        assert "reserved follow-up" in text_of(turn)
+        assert len(harness.requests("session/prompt")) == 2
+        assert controller.prompt_turn.pending == 0
+
+    run(scenario())
+
+
+def test_late_unsent_steer_returns_its_input_without_settling_the_new_turn(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        controller = await opened(harness, tmp_path)
+        release = asyncio.Event()
+        spawn = controller.spawn
+        delayed_task = None
+
+        def delayed(request):
+            nonlocal delayed_task
+
+            async def deliver():
+                await release.wait()
+                await request
+
+            delayed_task = spawn(deliver())
+            return delayed_task
+
+        assert controller.send_prompt("first reserved prompt")
+        controller.spawn = delayed
+        try:
+            assert (await controller.steer("unsent old follow-up")).ok
+        finally:
+            controller.spawn = spawn
+        await until(lambda: controller.prompt_turn.pending == 1)
+        previous, turn = controller.prompt_turn, controller._turn
+        controller.transcript.abort_turn("Stopped before the follow-up was sent.")
+        controller._end_turn(turn, consumed=True)
+        assert controller.send_prompt("[slow] new turn")
+        await until(lambda: tools_of(controller.transcript.turns[-1]))
+        current = controller.prompt_turn
+        release.set()
+        await delayed_task
+        assert current is controller.prompt_turn and current is not previous
+        assert current.pending == 1 and not current.closed and previous.pending == 0
+        assert controller.state is SessionState.RUNNING
+        assert len(harness.requests("session/prompt")) == 2
+        assert controller.take_unadopted() == [("unsent old follow-up", ())]
+        assert controller.take_unadopted() == []
+        await controller.interrupt()
+
+    run(scenario())
 
 
 def test_a_message_said_to_a_running_turn_is_merged_into_it(tmp_path):
@@ -639,6 +748,77 @@ def test_a_message_said_to_a_running_turn_is_merged_into_it(tmp_path):
         series = controller.usage_series()
         assert sorted(tokens.input_tokens for tokens in series.values()) == [300, 900]
         assert controller.take_unadopted() == []
+
+    run(scenario())
+
+
+def test_foreign_capability_path_drives_the_shared_native_steering_roundtrip(tmp_path):
+    import json
+    from dataclasses import replace
+    from core.provider.sources import Source
+
+    async def scenario():
+        harness = make_engine(
+            tmp_path,
+            FAKE_DEVIN_CAPABILITIES=json.dumps(
+                {
+                    "loadSession": True,
+                    "native": {"streaming": {"canSteer": True}},
+                }
+            ),
+        )
+        profile = replace(
+            harness.engine.session_profile,
+            source=Source(
+                "native-test",
+                "native-test",
+                "native-test:",
+                "nt:",
+                "source.native-test",
+                "Native test agent",
+            ),
+            extensions=replace(
+                harness.engine.session_profile.extensions,
+                steer_capability=("native", "streaming", "canSteer"),
+            ),
+        )
+        harness.engine.session_profile = harness.engine.models.profile = profile
+        controller = await opened(harness, tmp_path)
+        assert controller.can_steer and controller.engine == "native-test"
+        assert controller.send_prompt("[slow][lag] wait")
+        await until(lambda: tools_of(controller.transcript.turns[-1]))
+        turn, handle = controller.transcript.turns[-1], controller.execution
+        assert (await controller.steer("go ahead")).ok
+        assert controller.execution is handle
+        await until(lambda: len(controller.usage_series()) == 2)
+        await handle.wait()
+        assert controller.transcript.turns == [turn] and turn.status is TurnStatus.DONE
+        assert text_of(turn).endswith("got: go ahead")
+        requests = harness.requests("session/prompt")
+        assert len(requests) == 2 and {request["sessionId"] for request in requests} == {
+            controller.session_id
+        }
+        assert controller.take_unadopted() == []
+
+    run(scenario())
+
+
+def test_missing_steering_declaration_keeps_the_message_available_for_the_next_turn(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path, FAKE_DEVIN_CAPABILITIES='{"loadSession":true}')
+        controller = await opened(harness, tmp_path)
+        assert not controller.can_steer
+        assert controller.send_prompt("[slow] wait")
+        await until(lambda: tools_of(controller.transcript.turns[-1]))
+        outcome = await controller.steer("next message")
+        assert not outcome.ok and not outcome.over
+        assert len(harness.requests("session/prompt")) == 1
+        await controller.interrupt()
+        ended = await controller.steer("next message")
+        assert ended.over
+        turn = await finish_turn(controller, "next message")
+        assert turn.status is TurnStatus.DONE and text_of(turn) == "echo: next message"
+        assert len(harness.requests("session/prompt")) == 2
 
     run(scenario())
 
@@ -673,10 +853,28 @@ def test_saying_something_to_a_session_that_is_not_running_is_not_a_steer(tmp_pa
         assert not outcome.ok and outcome.over
         controller.send_prompt("[slow] wait")
         await until(lambda: tools_of(controller.transcript.turns[-1]))
-        assert (await controller.steer("   ")).message == "没有内容"
+        assert (await controller.steer("   ")).reason == "steer.empty"
         controller.transcript.mark_stopping()
-        assert (await controller.steer("late")).message == "本轮正在停止"
+        assert (await controller.steer("late")).reason == "steer.stopping"
         controller.transcript.clear_stopping()
+        await controller.interrupt()
+
+    run(scenario())
+
+
+def test_uncertain_steer_is_not_returned_or_resent_and_original_prompt_keeps_running(tmp_path):
+    async def scenario():
+        harness = make_engine(tmp_path)
+        controller = await opened(harness, tmp_path)
+        controller.send_prompt("[slow] wait")
+        turn = controller.transcript.turns[-1]
+        await until(lambda: tools_of(turn))
+        assert (await controller.steer("[fail] uncertain")).ok
+        await until(
+            lambda: any("无法确认引导" in b.text for b in turn.blocks if isinstance(b, NoticeBlock))
+        )
+        assert controller.state is SessionState.RUNNING and not controller.take_unadopted()
+        assert len(harness.requests("session/prompt")) == 2
         await controller.interrupt()
 
     run(scenario())
@@ -690,11 +888,11 @@ def test_a_steer_the_process_refuses_goes_back_to_the_user(tmp_path):
         await until(lambda: tools_of(controller.transcript.turns[-1]))
         kinds: list[str] = []
         controller.add_listener(lambda c, kind: kinds.append(kind))
-        outcome = await controller.steer("[fail] nope")
+        outcome = await controller.steer("[reject] nope")
         assert outcome.ok
         await until(lambda: controller.take_unadopted.__self__._unadopted)  # the refusal arrives
         assert "steer" in kinds
-        assert controller.take_unadopted() == [("[fail] nope", ())]
+        assert controller.take_unadopted() == [("[reject] nope", ())]
         turn = controller.transcript.turns[-1]
         assert not [b for b in turn.blocks if isinstance(b, UserBlock) and b.steer]
         assert controller.state is SessionState.RUNNING
@@ -792,7 +990,7 @@ def test_a_dead_process_leaves_a_session_that_reconnects(tmp_path):
             errors
             and errors[-1].recoverable
             and "重新连接" in errors[-1].message
-            and "exit code 3" in errors[-1].message
+            and "退出码 3" in errors[-1].message
         )
         assert not controller.send_prompt("nothing")
         turns_before = len(controller.transcript.turns)
@@ -833,7 +1031,7 @@ def test_the_session_comes_back_with_the_settings_it_had(tmp_path):
 def test_reconnecting_cannot_fall_back_to_an_unconfirmed_model_or_replay_the_prompt(
     tmp_path, monkeypatch
 ):
-    from core.provider.ordered_rpc import OrderedRpcClient
+    from core.provider.acp.ordered import OrderedRpcClient
 
     async def scenario():
         harness = make_engine(tmp_path)
@@ -983,7 +1181,10 @@ def test_a_session_that_cannot_be_loaded_is_dead_with_the_reason(tmp_path):
     async def scenario():
         harness = make_engine(tmp_path)
         controller = await harness.engine.open_saved(tmp_path, "no-such-session", title="gone")
-        assert controller.state is SessionState.DEAD and "no-such-session" in controller.last_error
+        assert (
+            controller.state is SessionState.DEAD and "no-such-session" not in controller.last_error
+        )
+        assert controller.last_error == "Devin [502] 原生后端返回 RPC 错误"
         assert controller.title == "gone"
         errors = [
             b for t in controller.transcript.turns for b in t.blocks if isinstance(b, ErrorBlock)
@@ -1056,15 +1257,17 @@ def test_attachments_go_as_blocks_and_pictures_are_checked_against_the_model(tmp
         assert text_of(turn) == "echo: look (+2 more)"
         # a model without pictures refuses them before anything is sent; a PDF without words cannot go at all
         await controller.update_settings(model="glm-5-2")
-        assert "不支持图片" in controller.attachment_problem([picture])
+        assert controller.attachment_problem([picture]).reason == "input.attachments.images"
         scan = pdf_attachment("scan.pdf", b"%PDF-1.4", parsed_text="")
-        assert "没有提取到文字" in controller.attachment_problem([scan])
+        assert controller.attachment_problem([scan]).reason == "input.attachments.pdf"
         assert controller.attachment_problem([note]) is None
 
     run(scenario())
 
 
-def test_a_saved_picture_and_file_are_shown_as_attachments_when_the_session_is_reopened(tmp_path):
+def test_a_saved_picture_and_file_are_shown_as_attachments_when_the_session_is_reopened(
+    desktop_language, tmp_path
+):
     async def scenario():
         first = make_engine(tmp_path)
         controller = await opened(first, tmp_path)

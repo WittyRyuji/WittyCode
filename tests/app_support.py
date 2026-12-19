@@ -23,7 +23,7 @@ from desktop.assembly import assemble_desktop
 from core.prompt.context_envelope import wrap
 from desktop.setting import official_skill
 from core.prompt.attachment import Attachment, Thumbnail
-from desktop.ui.files import FileProblem
+from desktop.ui.media.files import FileProblem
 from desktop.setting.profile import AppSettings
 from workspace.project import Workspace, normalize_folder
 from tests.chatgpt_support import make_engine
@@ -101,7 +101,7 @@ class FakePlatform:
         data = Path(path).read_bytes()
         found = re.search(rb"pages=(\d+)", data)
         if not data.startswith(b"%PDF") or found is None:
-            raise FileProblem("这个文件不是有效的 PDF，或者已经损坏。")
+            raise FileProblem("media.pdf.invalid")
         return [(595.0, 842.0 if n % 2 == 0 else 595.0) for n in range(int(found.group(1)))]
 
     def pdf_page(self, path: str, page: int, width: int) -> str:
@@ -111,7 +111,7 @@ class FakePlatform:
     async def video_open(self, path: str, width: int, publish) -> dict[str, Any]:
         self.video_requests.append((Path(path).name, width))
         if Path(path).name.startswith("broken"):
-            raise FileProblem("这个视频无法解码：用默认程序打开。")
+            raise FileProblem("media.video.decode")
         self.video_publish = publish
         return {
             "duration": 21000,
@@ -236,6 +236,7 @@ def make_core(
     cache: Any = None,
     devin_engine: Any = None,
     factory_engine: Any = None,
+    antigravity_engine: Any = None,
     chatgpt_engine: Any = None,
     plan: bool = True,
     signed_in: bool = True,
@@ -271,10 +272,15 @@ def make_core(
     if factory_engine is not None:
         settings.factory_enabled = True
         factory_engine.settings = settings
+    if antigravity_engine is not None:
+        settings.antigravity_enabled = True
+        settings.antigravity_path = antigravity_engine.settings.antigravity_path
+        antigravity_engine.settings = settings
     core = assemble_desktop(
         settings,
         platform,
         factory=factory_engine,
+        antigravity=antigravity_engine,
         devin=devin_engine,
         chatgpt=engine,
         providers=providers,
@@ -308,7 +314,7 @@ def save_conversation(
     sidebar row id."""
     import time
 
-    from core.session.record import SavedSession, SavedTurn
+    from core.session.record.saved import SavedSession, SavedTurn
 
     stamp = time.time() - minutes_ago * 60
     items = [

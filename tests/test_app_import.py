@@ -17,13 +17,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.ui.platform import AppError
-from core.session.store import SessionStore
+from desktop.ui.service.errors import AppError
+from core.session.record.store import SessionStore
 from core.importer.workflow import ImportWorkflow
-from core.session.import_target import ImportedHistory
+from core.session.record.import_target import ImportedHistory
 from core.memory.import_target import ImportedNotes
-from core.importer import Message, SessionInfo
-from core.session.import_target import saved_id
+from core.importer import ImportFailed, Message, SessionInfo
+from core.session.record.import_target import saved_id
 from core.memory.launch import MemoryLaunch
 from core.memory.store import MemoryStore
 from tests.app_support import make_core
@@ -69,6 +69,22 @@ def core_with(tmp_path: Path, source: FakeSource):
     )
     core.import_panel.workflow = made
     return core, events, made
+
+
+def test_import_translates_source_and_item_failures_only_in_the_panel(tmp_path):
+    async def scenario():
+        failure = ImportFailed("import.devin.locked", detail={"body": "private database content"})
+        core, _, _ = core_with(tmp_path, FakeSource("devin", problem=failure))
+        try:
+            row = (await core.call("import.scan"))["sources"][0]
+            assert row["ErrorCode"] == 423 and row["ErrorDetail"] == ""
+            assert "[423] Devin 的会话数据库正被占用" in row["error"]
+            skipped = (await core.call("import.commit", {"memories": ["gone"]}))["skipped"][0]
+            assert skipped["ErrorCode"] == 404 and "找不到这条了" in skipped["reason"]
+        finally:
+            await core.shutdown()
+
+    run(scenario())
 
 
 def test_the_wizard_is_created_with_the_shared_memory(tmp_path):
@@ -160,6 +176,48 @@ def test_a_confirmed_conversation_is_added_to_its_project_and_the_sidebar_reload
             "the memory state comes back with it"
         )
         await core.shutdown()
+
+    run(scenario())
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_import_continues_on_the_same_row_with_one_native_plan_request(tmp_path, legacy):
+    from desktop.ui.panel.import_panel import import_defaults
+    from tests.app_support import MODEL, ready_core
+    from tests.fake_responses import say
+    from tests.test_app_commands import say_and_wait
+
+    async def scenario():
+        core, plan, events, _, engine = await ready_core(tmp_path)
+        try:
+            project = tmp_path / "proj"
+            info = conversation("claude:history", project)
+            defaults = import_defaults(core.catalog, core.settings)
+            assert defaults["model"] == MODEL.removeprefix("chatgpt:")
+            if legacy:
+                defaults["model"] = MODEL
+            target = ImportedHistory(engine.sessions, lambda: defaults)
+            receipt = target.add(
+                info,
+                [Message("user", "Original question"), Message("assistant", "Original answer")],
+            )
+            row = "cg:" + receipt.id
+            await core.call("project.refresh", {"id": str(project)})
+            await until(lambda: events.of("sidebar") and row in events.last("sidebar")["sessions"])
+            saved = events.last("sidebar")["sessions"][row]
+            assert saved["engine"] == "wittyharness" and saved["settings"]["model"] == MODEL
+            cid = (await core.call("session.openSaved", {"id": row, "projectId": str(project)}))[
+                "id"
+            ]
+            plan.script(say("Continuing"))
+            await say_and_wait(core, events, cid, "Next question", "Continuing")
+            assert core.sessions[cid].row == row
+            (request,) = plan.requests
+            assert request["model"] == MODEL.removeprefix("chatgpt:")
+            assert "Original answer" in str(request["input"])
+            assert target.contains(info.key) and len(engine.sessions.load(receipt.id).turns) == 2
+        finally:
+            await core.shutdown()
 
     run(scenario())
 

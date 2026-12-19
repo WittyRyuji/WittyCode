@@ -11,19 +11,20 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from core.fusion.policy import FusionError, Policy
-from core.fusion.registry import FusionRegistry
-from core.fusion.team_edits import TeamEdits
+from core.fusion.errors import WittyFusionError
+from core.fusion.team.policy import Policy
+from core.fusion.team.registry import FusionRegistry
+from core.fusion.team.team_edits import TeamEdits
 
 MAIN, WORKER = "chatgpt:main", "chatgpt:worker"
 
 
-@pytest.mark.parametrize("operation", ["transfer", "resume", "authorize", "budget"])
+@pytest.mark.parametrize("operation", ["transfer", "resume", "authorize"])
 @pytest.mark.parametrize("failure", [None, "stale", "write"])
 def test_only_current_durable_team_changes_publish(tmp_path, operation, failure):
-    registry = FusionRegistry(tmp_path, Policy(MAIN, (MAIN, WORKER), WORKER, 0))
+    registry = FusionRegistry(tmp_path, Policy(MAIN, (MAIN, WORKER), WORKER))
     expert = registry.assign("src/reports", WORKER, "worker")
-    expert.status, registry.unmetered = "interrupted", True
+    expert.status = "interrupted"
     original = registry.to_json()
     current = True
     save = Mock(side_effect=OSError("checkpoint refused") if failure == "write" else None)
@@ -40,7 +41,6 @@ def test_only_current_durable_team_changes_publish(tmp_path, operation, failure)
         current=lambda: current,
         available=lambda _: True,
         load_archive=archive,
-        known_tokens=lambda: 500,
         checkpoint=save,
         changed=changed,
         added=added,
@@ -53,20 +53,15 @@ def test_only_current_durable_team_changes_publish(tmp_path, operation, failure)
         if operation == "resume":
             return await edits.resume_expert(expert.id)
         current = failure != "stale"
-        if operation == "authorize":
-            return edits.authorize_worker("devin:worker")
-        for tokens, unknown in ((499, True), (501, False), (501, "yes")):
-            with pytest.raises(FusionError):
-                edits.update_budget(5, tokens, accept_unknown=unknown)
-            assert registry.to_json() == original
-        return edits.update_budget(5, 501, accept_unknown=True)
+        return edits.authorize_worker("devin:worker")
 
     if failure == "write":
         with pytest.raises(OSError, match="checkpoint refused"):
             asyncio.run(invoke())
     elif failure == "stale" and operation != "resume":
-        with pytest.raises(FusionError):
+        with pytest.raises(WittyFusionError) as refusal:
             asyncio.run(invoke())
+        assert refusal.value.reason == "fusion.team.changed"
     else:
         result = asyncio.run(invoke())
         if failure == "stale":
@@ -79,8 +74,6 @@ def test_only_current_durable_team_changes_publish(tmp_path, operation, failure)
             assert result and expert.status == "idle"
         elif operation == "authorize":
             assert result and "devin:worker" in registry.policy.workers
-        else:
-            assert registry.policy.max_tokens == 501 and not registry.unmetered
     assert archive.await_count == int(operation in ("resume", "transfer"))
     assert save.call_count == int(failure != "stale")
     assert changed.call_count == int(failure is None)

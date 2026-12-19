@@ -24,14 +24,19 @@ def exercise():
     class Isolate:
         def find_spec(self, fullname, path, target=None):
             if fullname.partition(".")[0] in {"tests", "desktop"} or fullname.startswith(
-                ("core.fusion", "core.provider.openai", "core.provider.acp", "core.harness.runtime")
+                (
+                    "core.fusion",
+                    "core.provider.chatgpt",
+                    "core.provider.acp",
+                    "core.harness.runtime",
+                )
             ):
                 raise AssertionError(fullname)
 
     sys.meta_path.insert(0, Isolate())
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from core.session.indexed_store import IndexedSessionStore
-    from core.session.record import SavedSession, SavedTurn
+    from core.session.record.indexed import IndexedSessionStore
+    from core.session.record.saved import SavedSession, SavedTurn
 
     project = str(Path.cwd())
     store = IndexedSessionStore(Path("data"))

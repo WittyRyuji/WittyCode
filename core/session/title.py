@@ -15,6 +15,8 @@ import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+from core.error.base import Caption, WittyError
+
 FIRST_MAX_CHARS = 10
 FIRST_TIMEOUT = 30.0
 FIRST_MAX_ATTEMPTS = 3
@@ -40,7 +42,11 @@ def prompt(question: str, *, first: bool = False) -> str:
 
 
 def is_default(title: str) -> bool:
-    return title in ("", "新会话", "（无标题）")
+    return (isinstance(title, Caption) and title.key == "sidebar.new") or title in (
+        "",
+        "新会话",
+        "（无标题）",
+    )
 
 
 def clean(answer: str | None, *, first: bool = False) -> str | None:
@@ -55,12 +61,12 @@ def clean(answer: str | None, *, first: bool = False) -> str | None:
     return title
 
 
-class TitleRefused(ValueError):
+class TitleRefused(WittyError, ValueError):
     """No title was committed and the first main prompt must not be sent."""
 
 
-class AttemptFailed(ValueError):
-    """A retryable provider error with a user-facing reason."""
+class AttemptFailed(WittyError, ValueError):
+    """A failed title attempt, not a receipt for the main prompt."""
 
 
 @dataclass(frozen=True)
@@ -126,30 +132,40 @@ class FirstTitle:
     ) -> str:
         """Name the logical draft on the selected binding; never start its main turn."""
         if self.running:
-            raise TitleRefused("正在生成会话名称，首条消息还没有发出。")
+            raise TitleRefused("input.title.running", sent="no")
         self.running = True
         try:
             started()
             for attempt in range(1, FIRST_MAX_ATTEMPTS + 1):
                 if not current():
                     break
-                reason = ""
+                failure = None
                 try:
                     async with asyncio.timeout(FIRST_TIMEOUT):
                         answer = await ask(raw if raw.strip() else "（仅发送附件）")
-                except (TimeoutError, AttemptFailed) as error:
+                except AttemptFailed as error:
+                    failure = error
                     answer = None
-                    reason = f" {error}" if str(error) else ""
+                except TimeoutError:
+                    answer = None
                 if not current():
                     break
                 if title := clean(answer, first=True):
                     self.draft = title
                     return title
                 if attempt == FIRST_MAX_ATTEMPTS:
+                    if failure is not None:
+                        raise TitleRefused(
+                            "input.title.provider",
+                            params={"attempts": attempt, "failure": failure},
+                            detail=failure.detail,
+                            backend=failure.backend,
+                            sent="no",
+                        ) from failure
                     raise TitleRefused(
-                        f"自动命名尝试 {attempt} 次后仍未成功，首条消息没有发出。{reason}"
+                        "input.title.failed", params={"attempts": attempt}, sent="no"
                     )
                 await asyncio.sleep(0.2)
-            raise TitleRefused("会话已变化，首条消息没有发出。")
+            raise TitleRefused("input.title.changed", sent="no")
         finally:
             self.running = False

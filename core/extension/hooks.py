@@ -23,6 +23,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.error.base import Caption, ui_text
+from core.provider.sources import runtime_engine
+
 log = logging.getLogger(__name__)
 
 
@@ -31,7 +34,7 @@ class PromptEvent:
     """A message about to be sent."""
 
     engine: str
-    """``droid`` | ``codex`` | ``devin``."""
+    """Runtime engine, independent of model or account."""
     project: Path | str
     text: str
     """What the user typed."""
@@ -43,6 +46,9 @@ class PromptEvent:
     internal: bool = False
     """Sent to an internal session (a Fusion expert's delegation), not to one the user is talking with: hooks meant only
     for the user's own messages leave these to their own protocol."""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "engine", runtime_engine(self.engine))
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,8 +69,8 @@ class BuiltinPromptHook:
     """A client hook that is both runnable and visible in the settings catalog."""
 
     id: str
-    name: str
-    description: str
+    name_key: str
+    description_key: str
     handler: PromptHook
 
     def __call__(self, event: PromptEvent) -> PromptContext | None:
@@ -80,7 +86,7 @@ class Hooks:
 
     def builtin_prompt_hooks(self) -> list[dict[str, str]]:
         return [
-            {"id": hook.id, "name": hook.name, "description": hook.description}
+            {"id": hook.id, "nameKey": hook.name_key, "descriptionKey": hook.description_key}
             for hook in self._prompt
             if isinstance(hook, BuiltinPromptHook)
         ]
@@ -88,7 +94,7 @@ class Hooks:
     def prompt(self, event: PromptEvent) -> PromptContext:
         """What every hook adds to this message, joined."""
         texts: list[str] = []
-        notices: list[str] = []
+        notice = ""
         ids: set[str] = set()
         for hook in self._prompt:
             try:
@@ -96,10 +102,16 @@ class Hooks:
             except Exception:
                 log.exception("prompt hook failed")
                 continue
-            if result is None or not result.text.strip():
+            if result is None or (result.text and not result.text.strip()):
                 continue
-            texts.append(result.text)
+            if result.text:
+                texts.append(result.text)
+                ids |= result.ids
             if result.notice:
-                notices.append(result.notice)
-            ids |= result.ids
-        return PromptContext("\n".join(texts), " · ".join(notices), frozenset(ids))
+                if not notice:
+                    notice = result.notice
+                elif isinstance(notice, Caption) or isinstance(result.notice, Caption):
+                    notice = ui_text("hook.combine", left=notice, right=result.notice)
+                else:
+                    notice += " · " + result.notice
+        return PromptContext("\n".join(texts), notice, frozenset(ids))

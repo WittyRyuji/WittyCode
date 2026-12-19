@@ -17,7 +17,8 @@ import sys
 
 import pytest
 
-from core.extension.mcp import _windows_command
+from core.extension.mcp import McpError, _windows_command
+from desktop.ui.service.errors import error_payload
 from tests.test_connections import rig, mcp_script, trust, write_json
 
 
@@ -29,9 +30,11 @@ def test_missing_program_reports_an_actionable_failure_without_raw_process_outpu
     )
     trust(store, source, project)
     entry = store.active("mcp", project)[0]
-    result = asyncio.run(store.test(entry["id"], project))
-    assert not result["ok"] and result["tools"] == []
-    assert "找不到启动程序" in result["text"] and "完整路径" in result["text"]
+    with pytest.raises(McpError) as caught:
+        asyncio.run(store.test(entry["id"], project))
+    payload = error_payload(caught.value)
+    assert caught.value.sent == "no" and payload["ErrorCode"] == 404
+    assert "找不到启动程序" in payload["ErrorMsg"] and "完整路径" in payload["ErrorMsg"]
 
 
 def test_a_server_exiting_during_handshake_is_not_reported_as_success(rig):
@@ -46,9 +49,11 @@ def test_a_server_exiting_during_handshake_is_not_reported_as_success(rig):
         {"mcpServers": {"exiting": {"command": sys.executable, "args": [str(peer)]}}},
     )
     trust(store, source, project)
-    result = asyncio.run(store.test(store.active("mcp", project)[0]["id"], project))
-    assert not result["ok"] and "提前退出" in result["text"]
-    assert "private server diagnostic" not in result["text"]
+    with pytest.raises(McpError) as caught:
+        asyncio.run(store.test(store.active("mcp", project)[0]["id"], project))
+    payload = error_payload(caught.value)
+    assert payload["ErrorCode"] == 503 and "提前退出" in payload["ErrorMsg"]
+    assert "private server diagnostic" not in str(payload)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows executable lookup")
@@ -148,7 +153,7 @@ def test_a_real_offline_npx_stdio_server_can_be_imported_and_tested(rig, monkeyp
     )
     trust(store, source, project)
     result = asyncio.run(store.test(store.active("mcp", project)[0]["id"], project))
-    assert result == {"ok": True, "text": "连接成功 · 1 个工具", "tools": ["echo"]}
+    assert result == ["echo"]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows MCP process-tree cleanup")

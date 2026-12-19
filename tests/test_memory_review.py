@@ -17,7 +17,8 @@ import threading
 import pytest
 
 from core.memory import store as store_module
-from desktop.ui.memory_view import MESSAGES, MemoryBridge, explain
+from desktop.ui.panel.memory_view import MemoryBridge
+from desktop.ui.service.errors import error_payload
 from core.memory.launch import MemoryLaunch
 from core.memory.learn import MIN_LABELS, Learner
 from core.memory.proposals import ProposalStore, digest_of, make
@@ -538,7 +539,7 @@ def test_an_edit_can_give_a_note_to_its_project_or_make_it_global(tmp_path):
             learner=learner,
             now=NOW,
         )
-    assert caught.value.code == "bad_scope", (
+    assert caught.value.reason == "memory.bad_scope", (
         "a note from a conversation without a project has no project to go to"
     )
 
@@ -557,7 +558,7 @@ def test_a_refused_edit_changes_nothing_in_the_review(tmp_path):
             learner=learner,
             now=NOW + DAY,
         )
-    assert caught.value.code == "secret"
+    assert caught.value.reason == "memory.secret"
     assert (
         review.get(a.id).state == review.get(b.id).state == PENDING
         and learner.labels == 0
@@ -1128,7 +1129,7 @@ def test_a_review_batch_for_the_page(tmp_path):
     for size in (0, REVIEW_SIZE + 1, "3", True, 2.0):
         with pytest.raises(MemoryRejected) as caught:
             bridge.review_batch({"size": size})
-        assert caught.value.code == "bad_request", size
+        assert caught.value.reason == "memory.bad_request", size
 
 
 def test_a_review_applied_from_the_page(tmp_path):
@@ -1201,6 +1202,7 @@ def test_a_review_from_the_page_that_is_not_in_shape_is_refused_whole(tmp_path, 
     a = write(bridge.store, bridge.review, "提交信息用中文", "这个项目的提交信息用中文写。")
     with pytest.raises(MemoryRejected) as caught:
         bridge.review_apply({"keep": [a.id], **params} if "keep" not in params else params)
-    assert caught.value.code == code
+    assert caught.value.reason == f"memory.{code}"
     assert bridge.review.get(a.id).state == PENDING and bridge.learner.labels == 0
-    assert explain(caught.value) == MESSAGES[code] and "记忆没有改动" in MESSAGES["bad_request"]
+    if code == "bad_request":
+        assert "记忆没有改动" in error_payload(caught.value)["ErrorMsg"]

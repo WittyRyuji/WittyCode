@@ -11,10 +11,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.provider.inference import CallDone, Finished, ReasoningDone, TextDone  # noqa: E402
-from core.provider.openai.responses import build_request  # noqa: E402
-from core.prompt.items import user_message
-from core.provider.api.backend import ApiBackend  # noqa: E402
-from core.provider.api.store import ProviderStore
+from core.provider.common.responses import build_request  # noqa: E402
+from core.prompt.input import user_message
+from core.provider.api.transport import ApiTransport as ApiBackend  # noqa: E402
+from core.provider.api.account import ApiAccount as ProviderStore
 
 WANT = next((a for a in sys.argv[1:] if not a.startswith("--")), "")
 WITH_TOOL = "--tool" in sys.argv

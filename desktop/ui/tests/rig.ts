@@ -6,7 +6,8 @@ import { writeSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
-import { desktopWindow, previewWindow } from "../main";
+import { writeHostError } from "../host/errorLog";
+import { desktopWindow, previewWindow } from "../host/main";
 
 const MAX_FRAME = 280 * 1024 * 1024;
 const inputMethods = new Set([
@@ -80,9 +81,12 @@ async function testWindow(): Promise<void> {
     stdin, stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null,
     kill: () => { stdin.end(); return true; },
   });
+  let hostLog: Promise<void> | undefined;
   const opened = mode === "preview" ? previewWindow(resolve(page)) : desktopWindow(
-    resolve(page), mode === "missing-preload" ? resolve(profile, "missing-preload.js") : resolve(__dirname, "../preload.js"),
-    peer, resolve(profile, "window.json"),
+    resolve(page), mode === "missing-preload" ? resolve(profile, "missing-preload.js") : resolve(__dirname, "../host/preload.js"),
+    peer, resolve(profile, "window.json"), () => {
+      hostLog = writeHostError(process.env.WITTYCODE_TEST_PYTHON!, resolve(profile, "../settings.json"), "app.host.disconnected");
+    },
   );
   const { win, loaded } = opened;
   // A preview has no service pipe: release the rig's synthetic peer when its window closes.
@@ -116,10 +120,21 @@ async function testWindow(): Promise<void> {
     }
     if (win.isDestroyed()) throw new Error("Window closed");
     if (method === "evaluate") return win.webContents.executeJavaScript(String(params.source));
+    if (method === "reducedMotion") {
+      return debug.sendCommand("Emulation.setEmulatedMedia", {
+        features: [{ name: "prefers-reduced-motion", value: params.enabled ? "reduce" : "no-preference" }],
+      });
+    }
     if (method === "reload") return win.loadURL(win.webContents.getURL());
     if (method === "close") return win.close();
     if (method === "resize") return win.setContentSize(Number(params.width), Number(params.height));
     if (method === "isAudioMuted") return win.webContents.isAudioMuted();
+    if (method === "disconnectService") {
+      stdin.end();
+      await copyCalls;
+      await hostLog;
+      return null;
+    }
     if (method === "consoleErrors") return consoleErrors;
     if (method === "nativeHandle") return `0x${win.getNativeWindowHandle().readBigUInt64LE().toString(16)}`;
     if (method === "windowState") return {
@@ -141,6 +156,11 @@ async function testWindow(): Promise<void> {
     }
     if (method === "capture") {
       const bounds = params.bounds as Electron.Rectangle | undefined;
+      // CDP waits for fresh layout after a language switch, but does not composite webview guests.
+      if (bounds && !await win.webContents.executeJavaScript("Boolean(document.querySelector('webview'))")) {
+        const shot = await debug.sendCommand("Page.captureScreenshot", { format: "png", clip: { ...bounds, scale: 1 } });
+        return shot.data;
+      }
       return (await win.webContents.capturePage(bounds)).toPNG().toString("base64");
     }
     if (!inputMethods.has(method)) throw new Error("Unknown test window operation");

@@ -1,3 +1,4 @@
+import { t } from "./locale.ts";
 import type { CarryItem, HandoffChoice } from "../../protocol";
 
 // Type imports only: check/unit.mjs runs this file in plain Node, which cannot resolve extensionless imports.
@@ -7,12 +8,13 @@ const MIB = 1024 * 1024;
 const HARD_DEFAULT = { files: 50, bytes: 200 * MIB };
 
 /** What an attachment is called in the list, and how it will travel when ticked. */
-export const CARRY_KIND: Record<CarryItem["kind"], string> = { text: "文本", image: "图片", pdf: "PDF" };
-export const CARRY_HOW: Record<Exclude<CarryItem["as"], "">, string> = {
-  text: "文字随对话一起交给它",
-  image: "图片随下一条消息发出",
-  pdf: "PDF 文件随下一条消息发出",
+export const carryKind = (kind: CarryItem["kind"]) => kind === "pdf" ? "PDF" : t(kind === "text" ? "carry.text" : "carry.image");
+const HOW_KEYS: Record<Exclude<CarryItem["as"], "">, string> = {
+  text: "carry.as_text",
+  image: "carry.as_image",
+  pdf: "carry.as_pdf",
 };
+export const carryHow = (as: keyof typeof HOW_KEYS) => t(HOW_KEYS[as]);
 
 /** The size as Python words it (core/attachments.format_size), so the page and Python say the same sentence. */
 const size = (n: number): string => (n < 1024 ? `${n} B` : n < MIB ? `${(n / 1024).toFixed(1)} KB` : `${(n / MIB).toFixed(1)} MB`);
@@ -39,15 +41,15 @@ export function carryOverage(choice: HandoffChoice, picked: readonly string[]): 
   if (count > hard.files || total > hard.bytes) {
     return {
       over: "",
-      blocked: `附件太多了：一条消息最多 ${hard.files} 个、${Math.floor(hard.bytes / MIB)} MB，现在有 ${count} 个、${size(total)}：再多多半是误操作，请分几条消息发。`,
+      blocked: t("carry.maximum", { limit: hard.files, mb: Math.floor(hard.bytes / MIB), count, size: size(total) }),
     };
   }
   const parts: string[] = [];
-  if (count > choice.limits.files) parts.push(`多 ${count - choice.limits.files} 个文件`);
-  if (total > choice.limits.bytes) parts.push(`多 ${size(total - choice.limits.bytes)}`);
+  if (count > choice.limits.files) parts.push(t("carry.extra_files", { count: count - choice.limits.files }));
+  if (total > choice.limits.bytes) parts.push(t("carry.extra_size", { size: size(total - choice.limits.bytes) }));
   if (parts.length === 0) return { over: "", blocked: "" };
   return {
-    over: `比一条消息通常带的量${parts.join("、")}（这条消息有 ${count} 个附件、${size(total)}；通常最多 ${choice.limits.files} 个、${Math.floor(choice.limits.bytes / MIB)} MB）`,
+    over: t("carry.over", { excess: parts.join(t("common.list_separator")), count, size: size(total), limit: choice.limits.files, mb: Math.floor(choice.limits.bytes / MIB) }),
     blocked: "",
   };
 }

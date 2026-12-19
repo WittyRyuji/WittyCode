@@ -377,7 +377,7 @@ def _catalog_window(payload: Any, model: str, effort: str) -> int:
     RESERVE is this eval's confirmed ceiling, not a constant to hand future models or sign-ins: the
     model must be in the real catalog, its declared window must exist and not exceed ``RESERVE``, and a
     frozen effort must be among the declared levels. Anything less is unknown, and unknown is refused."""
-    from core.provider.openai.models import models_from_result
+    from core.provider.chatgpt.models import models_from_result
 
     entry = next((item for item in models_from_result(payload) if item.id == model), None)
     if entry is None:
@@ -418,11 +418,11 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
       rewriting the account;
     - ``model`` and ``reasoning`` are frozen into the transport guard: a request carrying anything
       else never reaches the wire."""
-    from core.provider.openai.accounts import AccountStore, TokenProvider
-    from core.session.model_engine import ModelSessionEngine
-    from core.provider.openai.errors import AuthError
-    from core.provider.openai.http import HttpClient
-    from core.session.store import SessionStore
+    from core.provider.chatgpt.account import AccountStore, TokenProvider
+    from core.session.harness_engine import ModelSessionEngine
+    from core.provider.chatgpt.errors import GPTPlanError
+    from core.provider.common.http import HttpClient
+    from core.session.record.store import SessionStore
     from desktop.setting.profile import AppSettings
 
     class _ReadOnlyStore(AccountStore):
@@ -448,7 +448,7 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
         def clear_tokens(self, client_id: str, **kwargs: Any) -> None:
             raise MeterBlocked("plan_meter: the account store is read-only")
 
-    from core.provider.openai.oauth import Endpoints
+    from core.provider.chatgpt.auth import Endpoints
 
     root = Path(root)
     http = _MeteredHttp(HttpClient(), BudgetLedger(budget), model=model, effort=reasoning)
@@ -456,11 +456,7 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
     tokens = TokenProvider(accounts, http, Endpoints.default())
 
     async def _no_renewal(client_id: str, rejected: str | None = None) -> str:
-        raise AuthError(
-            "plan_meter: refreshing the sign-in would rewrite the account; failing closed instead",
-            terminal=True,
-            code="refresh_disabled",
-        )
+        raise GPTPlanError("gpt.auth.refresh_disabled")
 
     async def _no_sign_out(client_id: str | None = None) -> bool:
         return False

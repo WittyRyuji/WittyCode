@@ -12,12 +12,12 @@ by a crash, stopped at the step limit, with an answer cut short."""
 from __future__ import annotations
 
 from core.tool.builtin_tools import builtin_registry
-from core.session.replay import build_turns
+from core.session.record.replay import build_turns
 from core.harness.command_call import INTERRUPTED
-from core.session.checkpoint_repair import LOST
-from core.session.record import SavedSession, SavedTurn
-from core.session.turn import ToolStatus, TurnStatus
-from core.session.transcript import Transcript
+from core.session.checkpoint.repair import LOST
+from core.session.record.saved import SavedSession, SavedTurn
+from core.session.turn.record import ToolStatus, TurnStatus
+from core.session.view.transcript import Transcript
 
 USER = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "go"}]}
 ANSWER = {
@@ -47,6 +47,28 @@ def page(items: list[dict], turns: list[SavedTurn], tools: dict | None = None) -
 
 def kinds(turn) -> list[str]:
     return [block.kind for block in turn.blocks]
+
+
+def test_recovery_keeps_native_thought_revisions_in_the_append_only_log():
+    import json
+    from core.prompt.history import NativeMessages, replayable
+    from core.session.checkpoint.repair import recover
+
+    messages = NativeMessages()
+    messages.update("thinking", "native-message", "interrupted native thought")
+    saved = SavedSession(
+        id="native-interrupted",
+        project="synthetic",
+        items=[USER, *messages.flush()],
+        turns=[SavedTurn(0, 10.0, 20.0, "interrupted")],
+    )
+    before = json.dumps(saved.items)
+    assert not recover(saved)
+    assert json.dumps(saved.items) == before
+    assert replayable(saved.items) == [USER]
+    (turn,) = build_turns(Transcript(), builtin_registry(), saved)
+    assert turn.status is TurnStatus.INTERRUPTED
+    assert "interrupted native thought" in str(turn.blocks)
 
 
 def test_a_result_that_never_reached_the_disk_is_shown_as_cancelled_whatever_else_the_file_says():

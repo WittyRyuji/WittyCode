@@ -14,8 +14,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from core.session.engines import EngineUnavailable, SessionEngines, SessionLaunch
-from core.session.registry import ResumeError
+from core.session.binding.engines import EngineUnavailable, SessionEngines, SessionLaunch
+from core.session.binding.registry import ResumeError
 from core.session.state import SessionState
 
 
@@ -44,11 +44,32 @@ def test_launch_uses_only_the_selected_engine_and_its_options():
     asyncio.run(scenario())
 
 
+def test_legacy_and_current_keys_share_one_listener_and_one_shutdown():
+    async def scenario():
+        engine = Mock(close_all=AsyncMock(), open_new=AsyncMock())
+        engines = SessionEngines({"wittyharness": engine, "chatgpt": engine})
+        assert engines.require("chatgpt") is engines.require("wittyharness") is engine
+        launch = SessionLaunch("chatgpt", "api:chatgpt:model", "", "ask", None)
+        assert launch.engine == "wittyharness" and launch.model == "api:chatgpt:model"
+        listener = Mock()
+        engines.listen(listener)
+        engine.add_listener.assert_called_once()
+        event = engine.add_listener.call_args.args[0]
+        handle = await engines.open_new(launch, "project", object())
+        event(handle, "ready")
+        listener.assert_called_once_with(handle, "ready")
+        await engines.close()
+        engine.remove_listener.assert_called_once_with(event)
+        engine.close_all.assert_awaited_once()
+
+    asyncio.run(scenario())
+
+
 def test_explicit_import_will_not_take_an_existing_native_handle():
     handle = SimpleNamespace(session_id="saved", close=AsyncMock())
     engine = SimpleNamespace(controllers=[handle], open_saved=AsyncMock())
     engines = SessionEngines({"native": engine})
-    with pytest.raises(ResumeError, match="正在使用"):
+    with pytest.raises(ResumeError, match="session.import.in_use"):
         asyncio.run(engines.open_for_import("native", "project", "saved", title="one", modified=1))
     engine.open_saved.assert_not_called()
     handle.close.assert_not_called()

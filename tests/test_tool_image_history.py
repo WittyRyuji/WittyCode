@@ -13,12 +13,12 @@ import base64
 import json
 
 from core.provider.inference import call_output
-from core.provider.openai.responses import for_responses
+from core.provider.common.responses import for_responses
 from core.prompt.input import user_message
 from core.harness import compact
 from core.prompt.history import EXPIRED_TOOL_IMAGES, NO_TOOL_IMAGES
-from core.session.record import SavedSession, SavedTurn
-from core.session.store import SessionStore
+from core.session.record.saved import SavedSession, SavedTurn
+from core.session.record.store import SessionStore
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine
 from tests.fake_responses import FakeResponses, call, calls, say
 from tests.test_harness_loop import Script

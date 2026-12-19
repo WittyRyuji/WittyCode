@@ -11,4 +11,4 @@ from __future__ import annotations
 
 import pytest
 
-from core.fusion import verification_case as ledger
+from core.fusion.plan import verification_case as ledger

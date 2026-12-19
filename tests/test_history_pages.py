@@ -13,15 +13,15 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from core.session.conversation_history import ConversationHistory
-from core.session.registry import SessionRegistry
-from desktop.ui.expert_history import ExpertHistory
-from desktop.ui.history_panel import HistoryPanel
-from desktop.ui.cache import Cache
-from desktop.ui.browse_session import BrowseSession
-from desktop.ui.display_cache import DisplayCache
-from desktop.ui.history_pages import HistoryPages
-from desktop.ui.platform import AppError
+from core.session.record.history import ConversationHistory
+from core.session.binding.registry import SessionRegistry
+from desktop.ui.history.expert_history import ExpertHistory
+from desktop.ui.history.panel import HistoryPanel
+from desktop.ui.page.cache import Cache
+from desktop.ui.session.browse import BrowseSession
+from desktop.ui.page.display_cache import DisplayCache
+from desktop.ui.history.pages import HistoryPages
+from desktop.ui.service.errors import AppError
 
 
 def pages_for(root):

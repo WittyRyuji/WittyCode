@@ -12,8 +12,8 @@
 several rounds, ``context`` a switch between backends with different windows and ``compact`` the
 automatic compaction of a long Plan conversation (``--backend astra``). Each run checks
 the ledger before any sign-in or model request and is refused while a post has no receipt. Devin
-runs its own loop: its measured use is recorded once the run is over, and a Devin run without a
-usage report leaves an unreceipted post. The evidence keeps no model text, key or account id.
+prompts are reserved before sending, including on guarded seats. Replayed history costs nothing.
+The evidence keeps no model text, key or account id.
 """
 
 from __future__ import annotations
@@ -23,9 +23,10 @@ import asyncio
 import json
 import os
 import sys
+from contextlib import AsyncExitStack
 from pathlib import Path
 
-from evals.live.ledger import LEDGER, LIMIT, RESERVE, CampaignBudget, MeterBlocked, report
+from evals.live.ledger import LEDGER, LIMIT, RESERVE, CampaignBudget, MeterBlocked, pending_posts
 
 ALLOWANCE = 3_000_000
 """What one run may charge (reservations included); the ledger's own cap is checked as well."""
@@ -35,26 +36,8 @@ class BudgetStop(Exception):
     pass
 
 
-def devin_sessions(engine, host) -> list:
-    """Every Devin session of the run: the Devin engine's own, and Fusion seats running on Devin."""
-    from core.provider.acp.session import DevinController
-
-    seen, found = set(), []
-    for session in [host, *getattr(engine, "controllers", ())]:
-        if session is None or id(session) in seen:
-            continue
-        seen.add(id(session))
-        model = str(getattr(session, "model", "") or "")
-        if isinstance(session, DevinController) or model.startswith("devin"):
-            found.append(session)
-    return found
-
-
-def devin_used(engine, host) -> int:
-    return sum(
-        int(getattr(getattr(s, "usage", None), "total", 0) or 0)
-        for s in devin_sessions(engine, host)
-    )
+def devin_used(receipts) -> int:
+    return sum(row["input"] + row["output"] for row in receipts)
 
 
 async def run(kind: str, name: str, profile: Path, work: Path) -> dict:
@@ -64,10 +47,12 @@ async def run(kind: str, name: str, profile: Path, work: Path) -> dict:
     if work.resolve().is_relative_to(profile.resolve()):
         return {**row, "error": "Work directory must be separate from the sign-in profile"}
     try:
+        pending = pending_posts(LEDGER)
+        if any(pending.values()):
+            return {**row, "status": "blocked", **pending}
         campaign = CampaignBudget(LEDGER, ALLOWANCE)
     except MeterBlocked:
-        seen = report(LEDGER)
-        return {**row, "status": "blocked", "unreceipted_posts": seen["unreceipted_posts"]}
+        return {**row, "status": "blocked", "ledger_error": "Campaign unavailable or blocked"}
     before = campaign.totals()
     row["budget_before"] = before["charged"]
     if before["charged"] + ALLOWANCE + RESERVE > LIMIT:
@@ -79,32 +64,24 @@ async def run(kind: str, name: str, profile: Path, work: Path) -> dict:
         need = {"plan"}
     else:
         need = set(single.NEEDS.get(name, {name})) if kind != "goal" else {name}
-    engine = devin = wire = None
-    box: dict = {}
+    wire = None
+    receipts: list[dict] = []
+    resources = AsyncExitStack()
+    resources.callback(campaign.close)
     try:
         engine, devin, wire, pages, efforts, missing = await engines.build(
-            profile, work, campaign, need
+            profile, work, campaign, need, resources=resources, native_receipts=receipts
         )
         row["models"] = {k: pages[k].rsplit(":", 1)[-1] for k in sorted(pages)}
         row["efforts"] = {k: efforts.get(k, "") for k in sorted(pages)}
         if missing:
-            return {
-                **row,
-                "status": "skipped",
-                "error": "Backend unavailable: " + ",".join(missing),
-            }
+            row.update(status="skipped", error="Backend unavailable: " + ",".join(missing))
+            return row
 
         def watchdog():
-            if wire.used + devin_used(engine, box.get("host")) > ALLOWANCE:
+            if wire.used + devin_used(receipts) > ALLOWANCE:
                 raise BudgetStop()
 
-        original = engine.open_new
-
-        async def remember(*args, **kwargs):
-            box["host"] = await original(*args, **kwargs)
-            return box["host"]
-
-        engine.open_new = remember
         if kind == "fusion":
             result = await fusion.run_group(
                 engine, group, pages, efforts, work / "project", watchdog=watchdog
@@ -124,36 +101,13 @@ async def run(kind: str, name: str, profile: Path, work: Path) -> dict:
     except Exception as error:
         row["error"] = type(error).__name__  # Never export provider or sign-in error text.
     finally:
-        sessions_engine = devin if (kind == "single" and name == "devin") else engine
-        native = devin_used(sessions_engine, box.get("host")) if engine is not None else 0
-        ran = bool(
-            engine is not None
-            and any(
-                str(getattr(turn.status, "value", turn.status)) == "done"
-                for s in devin_sessions(sessions_engine, box.get("host"))
-                for turn in s.transcript.turns
-            )
-        )  # Only a Devin turn that ran to its end must have reported usage.
-        if engine is not None:
-            await engine.close_all()
-        if devin is not None:
-            await devin.close_all()
-        if ran:
-            try:
-                post = campaign.begin()
-            except MeterBlocked:
-                row["ledger_error"] = "Devin usage could not be recorded: the campaign is blocked"
-            else:
-                if native > 0:
-                    campaign.settle(post, used=native)  # Devin's own usage reports.
-                else:
-                    campaign.unreceipted(post, {"reason": "Devin ran without a usage report"})
-                    row["ledger_error"] = "Devin ran without a usage receipt"
-        campaign.close()
+        await resources.aclose()
+        native = devin_used(receipts)
+        row["devin_receipts"] = receipts
         row["tokens"] = {"http": wire.used if wire is not None else 0, "devin": native}
         row["tokens"]["total"] = row["tokens"]["http"] + native
-        row["requests"] = wire.count if wire is not None else 0
         after = campaign.totals()
+        row["requests"] = after["trial_posts"]
         row["budget_after"] = after["charged"]
         if after["unreceipted"] or campaign.refused:
             row["status"] = "not_verified"

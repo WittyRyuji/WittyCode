@@ -17,10 +17,11 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.ui.platform import AppError
-from desktop.ui.cache import Cache
+from core.provider.chatgpt.errors import GPTPlanError
+from desktop.ui.service.errors import AppError, error_payload
+from desktop.ui.page.cache import Cache
 from desktop.setting.catalog import Catalog
-from core.provider.openai.directory import MODELS_FRESH_SECONDS
+from core.provider.chatgpt.models import MODELS_FRESH_SECONDS
 from core.session.state import SessionState
 from tests.app_support import make_core, ready_core
 from tests.chatgpt_support import ACCESS_TOKEN, make_engine, record
@@ -95,9 +96,9 @@ def test_the_chatgpt_plan_models_are_in_the_catalog_under_their_own_prefix(tmp_p
                 400000,
             )
             target = core.catalog.target("chatgpt:gpt-6-luna")
-            assert (target.engine, target.model) == ("chatgpt", "gpt-6-luna")
+            assert (target.engine, target.model) == ("wittyharness", "gpt-6-luna")
             assert (
-                core.catalog.engine_of("chatgpt:gpt-6-luna") == "chatgpt"
+                core.catalog.engine_of("chatgpt:gpt-6-luna") == "wittyharness"
                 and core.catalog.source_of("chatgpt:gpt-6-luna") == "chatgpt"
             )
             await core.shutdown()
@@ -409,15 +410,13 @@ def test_a_sign_in_that_fails_is_a_sentence_for_the_user_not_a_crash(tmp_path):
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
 
             async def refused(**kwargs):
-                from core.provider.openai.errors import AuthError
-
-                raise AuthError("the user said no", code="access_denied")
+                raise GPTPlanError("gpt.auth.access_denied")
 
             engine.subscription.login = refused
             try:
                 await core.call("chatgpt.login", {})
-            except Exception as error:
-                assert "拒绝了授权" in str(error)
+            except GPTPlanError as error:
+                assert "拒绝了授权" in error_payload(error)["ErrorMsg"] and error.code == 403
             else:
                 raise AssertionError("a refused sign-in must reach the user")
             await core.shutdown()
@@ -435,7 +434,7 @@ def test_a_chatgpt_plan_session_opens_runs_and_reports_its_settings_and_total(tm
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             cid = await new_chatgpt(core, events, tmp_path)
             conv = core.sessions[cid]
-            assert conv.engine == "chatgpt" and meta(events, cid)["engine"] == "chatgpt"
+            assert conv.engine == "wittyharness" and meta(events, cid)["engine"] == "wittyharness"
             patch = meta(events, cid)
             assert (
                 patch["settings"]["model"] == "chatgpt:gpt-6.1-sol"
@@ -528,7 +527,7 @@ def test_saved_chatgpt_sessions_are_in_the_sidebar_and_open_from_there(tmp_path)
                 == fake.title_answer
             )
             row = events.last("sidebar")["sessions"]["cg:" + session_id]
-            assert row["title"] == fake.title_answer and row["engine"] == "chatgpt"
+            assert row["title"] == fake.title_answer and row["engine"] == "wittyharness"
             again = (
                 await core.call(
                     "session.openSaved",
@@ -541,7 +540,7 @@ def test_saved_chatgpt_sessions_are_in_the_sidebar_and_open_from_there(tmp_path)
             )["id"]
             await until(lambda: meta(events, again).get("mark") == "ready")
             assert (
-                meta(events, again)["engine"] == "chatgpt"
+                meta(events, again)["engine"] == "wittyharness"
                 and meta(events, again)["nativeId"] == session_id
             )
             page = next(p for p in reversed(events.of("turns")) if p["id"] == again)
@@ -610,7 +609,9 @@ def test_the_speed_of_the_last_turn_is_in_the_session_and_comes_back_from_the_ca
             assert meta(events, cid).get("speed") is None, "nothing measured yet"
             controller = core.sessions[cid].controller
             await core.call("session.send", {"id": cid, "text": "write"})
-            await until(lambda: controller.state is SessionState.READY and controller._turn is None)
+            await until(
+                lambda: controller.state is SessionState.READY and controller.current_turn is None
+            )
             await until(lambda: (meta(events, cid).get("speed") or {}).get("tokens") == 120)
             speed = meta(events, cid)["speed"]
             assert speed["tps"] > 0 and 0.8 <= speed["first"] < 5 and speed["seconds"] >= 0.8
@@ -661,7 +662,8 @@ def test_the_total_goes_on_across_a_restart_and_nothing_is_counted_twice(tmp_pat
             for text in ("a", "b"):
                 await core.call("session.send", {"id": cid, "text": text})
                 await until(
-                    lambda: controller.state is SessionState.READY and controller._turn is None
+                    lambda: controller.state is SessionState.READY
+                    and controller.current_turn is None
                 )
             await until(lambda: (meta(events, cid).get("usage") or {}).get("input") == 1200)
             total = meta(events, cid)["usage"]
@@ -704,8 +706,9 @@ def test_a_session_without_a_signed_in_account_says_so_instead_of_opening(tmp_pa
                     "session.new",
                     {"projectId": str(tmp_path / "proj"), "modelId": "chatgpt:gpt-6.1-sol"},
                 )
-            except Exception as error:
-                assert "重新登录" in str(error) or "登录" in str(error)
+            except GPTPlanError as error:
+                assert error.reason == "gpt.auth.signed_out"
+                assert "重新登录" in error_payload(error)["ErrorMsg"]
             else:
                 raise AssertionError("a conversation must not open without a sign-in")
             assert not core.order
@@ -749,7 +752,9 @@ def test_the_shared_memory_reaches_a_chatgpt_plan_conversation_when_the_engine_i
     async def scenario():
         from core.memory.launch import MemoryLaunch
 
-        memory = MemoryLaunch(tmp_path / "memory", enabled=lambda engine: engine in ("chatgpt",))
+        memory = MemoryLaunch(
+            tmp_path / "memory", enabled=lambda engine: engine in ("wittyharness",)
+        )
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             args = {"title": "Release steps", "text": "Tag, then push.", "tags": ["release"]}
             fake.script(
@@ -762,15 +767,17 @@ def test_the_shared_memory_reaches_a_chatgpt_plan_conversation_when_the_engine_i
             controller = core.sessions[cid].controller
             await until(
                 lambda: controller.state is SessionState.READY
-                and controller._turn is None
+                and controller.current_turn is None
                 and answer_of(events, cid) == "noted"
             )
             (note,) = memory.store.entries(project=None)
-            assert note.title == "Release steps" and note.source["engine"] == "chatgpt"
+            assert note.title == "Release steps" and note.source["engine"] == "wittyharness"
             # the page learns whose note it is: this conversation
             state = await core.call("memory.list", {})
             entry = next(e for e in state["entries"] if e["title"] == "Release steps")
-            assert entry["source"]["kind"] == "agent" and entry["source"]["engine"] == "chatgpt"
+            assert (
+                entry["source"]["kind"] == "agent" and entry["source"]["engine"] == "wittyharness"
+            )
             await core.shutdown()
 
     run(scenario())

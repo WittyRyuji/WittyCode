@@ -12,16 +12,29 @@ import asyncio
 from collections.abc import Callable
 from typing import Any
 
-from core.provider.api.store import ProviderStore
+from core.provider.api.account import ApiAccount
 from desktop.setting.catalog import API_PREFIX
 from desktop.setting.profile import AppSettings
-from desktop.ui.platform import AppError
+from desktop.ui.service.errors import AppError, error_notice
+from desktop.localization.messages import message
+
+
+def probe_view(result: dict) -> dict:
+    if not result["ok"]:
+        return {"ok": False, "ms": None, "models": None, **error_notice(result["error"])}
+    ids = result["models"]
+    text = (
+        message("provider.connected", ms=result["ms"])
+        if ids is None
+        else message("provider.models", ms=result["ms"], count=len(ids))
+    )
+    return {**result, "text": text}
 
 
 class ProviderPanel:
     def __init__(
         self,
-        store: ProviderStore | None,
+        store: ApiAccount | None,
         settings: AppSettings,
         *,
         offline: bool,
@@ -46,9 +59,9 @@ class ProviderPanel:
             "providers.envStatus": self.environment,
         }
 
-    def _require(self) -> ProviderStore:
+    def _require(self) -> ApiAccount:
         if self.store is None:
-            raise AppError("API Provider 功能不可用。")
+            raise AppError("app.api.unavailable")
         return self.store
 
     def rows(self) -> list[dict[str, Any]]:
@@ -94,7 +107,7 @@ class ProviderPanel:
             self._changed()
 
     async def test(self, params: dict) -> dict:
-        return await self._require().test(params["draft"])
+        return probe_view(await self._require().test(params["draft"]))
 
     async def list_models(self, params: dict) -> list[dict[str, Any]]:
         return await self._require().model_details(params["draft"])

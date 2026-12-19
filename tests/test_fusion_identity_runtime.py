@@ -8,13 +8,12 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
-import asyncio
 from contextlib import asynccontextmanager
 
 import pytest
 
-from core.fusion.gates import GATES
-from core.fusion.policy import Policy
+from core.fusion.team.gates import GATES
+from core.fusion.team.policy import Policy
 from desktop.setting.profile import AppSettings, default_settings_path
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses
@@ -70,7 +69,6 @@ async def _fusion(tmp_path, *, active=("brief",), max_seconds=30):
                 MAIN,
                 (WORKER,),
                 LIGHT,
-                0,
                 max_seconds=max_seconds,
                 preference=25,
                 reasoning={f"worker:{WORKER}": "medium"},
@@ -105,32 +103,3 @@ def _manual_steps(main, low=1, high=1):
     settings = main.manager.settings
     settings.fusion_steps_min, settings.fusion_steps_min_adaptive = low, False
     settings.fusion_steps_max, settings.fusion_steps_max_adaptive = high, False
-
-
-def test_current_profile_refreshes_text_but_preserves_legacy_limits(tmp_path):
-    from core.fusion.expert_catalog import ExpertCatalog
-
-    (_identity_folder() / "Coder.md").write_text(
-        "---\nname: Coder\ntools: read\n---\nLegacy prompt.", encoding="utf-8"
-    )
-
-    async def go():
-        async with _fusion(tmp_path) as (main, _):
-            catalog = ExpertCatalog(default_settings_path().parent / "fusion-experts")
-            assert (
-                await main.active_team.experts.current_profile("Coder")
-            ).instructions == "Legacy prompt."
-            for version in (1, 2):
-                text = f"Check inventory using protocol {version}."
-                catalog.update("Coder", name=f"Implementer {version}", markdown="---\n---\n" + text)
-                profile = await main.active_team.experts.current_profile("Coder")
-                assert (profile.name, profile.display_name, profile.tools) == (
-                    "Coder",
-                    f"Implementer {version}",
-                    {"read"},
-                )
-                assert (
-                    profile.instructions == text + "\nDo not delegate or write to long-term memory."
-                )
-
-    asyncio.run(go())

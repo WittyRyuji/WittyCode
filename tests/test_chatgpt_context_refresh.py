@@ -19,7 +19,7 @@ import pytest
 from core.session.conversation import PLAN
 from core.provider.inference import Shape
 from core.prompt.input import user_message
-from core.fusion.policy import Policy
+from core.fusion.team.policy import Policy
 from core.harness.compact import continuity_item, summary_item
 from core.prompt.instructions import context_update
 from tests.chatgpt_support import finish_turn, make_engine
@@ -71,7 +71,7 @@ def enable_fusion(ctl, model):
     ctl.manager.settings.fusion_gates = {
         key: True for key in ("route", "v3", "brief", "report", "inject", "acceptance")
     }
-    ctl.team.enable(Policy(main=f"chatgpt:{model}", workers=(worker,), light=worker, max_calls=4))
+    ctl.team.enable(Policy(main=f"chatgpt:{model}", workers=(worker,), light=worker))
     assert ctl.model == model and not ctl.saved.prompt
 
 
@@ -101,7 +101,7 @@ def test_refresh_follows_the_old_update_and_precedes_the_user(tmp_path, model):
             rebuilt, _ = await send(ctl, fake, "Continue in Fusion Auto.")
             assert rebuilt["model"] == model
             refreshed = ctl.saved.prompt["instructions"]
-            assert "plan_init(goal) proposes work-order tasks" in refreshed
+            assert "plan_init(goal, preview=true)" in refreshed
             assert "Auto mode is on." in refreshed and "Plan mode is on." not in refreshed
             if model == NEWER:
                 assert "instructions" not in rebuilt
@@ -151,7 +151,7 @@ def test_refresh_checks_the_compacted_view_not_the_log(tmp_path, history):
             log = deepcopy(ctl.saved.items)
             enable_fusion(ctl, OLDER)
             rebuilt, _ = await send(ctl, fake, "Continue in Fusion Auto.")
-            assert "plan_init(goal) proposes work-order tasks" in rebuilt["instructions"]
+            assert "plan_init(goal, preview=true)" in rebuilt["instructions"]
             assert rebuilt["input"] == [*expected, user_message("Continue in Fusion Auto.")]
             assert ctl.saved.items[: len(log)] == log
 

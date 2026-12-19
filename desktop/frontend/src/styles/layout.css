@@ -1,6 +1,8 @@
 /* ---------------------------------------------------------------- window frame (review page) */
 .review-root { height: 100%; display: flex; flex-direction: column; background: var(--bg); }
 .review-root.reviewing { background: var(--desk); }
+/* Anchor the live shell to the client area, independent of document scroll or review-page insets. */
+[data-host="electron"] #root { position: fixed; inset: 0; height: auto; overflow: clip; background: var(--bg-bar); }
 .winwrap { flex: 1; min-height: 0; display: flex; justify-content: center; }
 .reviewing .winwrap { padding: 12px 16px 16px; }
 .winframe { display: flex; flex-direction: column; width: 100%; min-height: 0; height: 100%; background: var(--bg); overflow: hidden; }

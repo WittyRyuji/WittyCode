@@ -18,16 +18,16 @@ import json
 from pathlib import Path
 from typing import Any
 
-from core.session import archive_manifest
-from core.session.archive_binding import ArchiveBinding
-from core.session.archive_binding import ARCHIVE_ORIGIN
+from core.session.archive import manifest as archive_manifest
+from core.session.archive.binding import ArchiveBinding
+from core.session.archive.binding import ARCHIVE_ORIGIN
 from core.prompt.input import user_message
 from core.harness import compact
 from core.harness import recall_tool
 from core.harness.command_call import Call
-from core.session.record import SavedTurn
-from core.session.archive_manifest import ArchiveError
-from core.session.turn import Turn, TurnStatus
+from core.session.record.saved import SavedTurn
+from core.session.archive.manifest import ArchiveError
+from core.session.turn.record import Turn, TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine
 from tests.fake_responses import FakeResponses, call, say, usage
 from tests.test_chatgpt_compaction import assistant, fill, is_summary_request, roomy, WORDS
@@ -43,8 +43,8 @@ def manifest_of(tmp_path: Path, sid: str) -> dict[str, Any]:
 
 
 def declared(controller: Any) -> list[str]:
-    assert controller._tools is not None
-    return [item["name"] for item in controller._tools.declarations()]
+    assert controller.tools is not None
+    return [item["name"] for item in controller.tools.declarations()]
 
 
 def failed_error(turn: Turn) -> str:
@@ -84,7 +84,7 @@ def test_a_new_conversation_archives_its_log_and_moves_its_output_store(tmp_path
                 .splitlines()
             )
             assert len(events) == len(controller.saved.items), "the whole durable log is mirrored"
-            assert controller._outputs.root == archive_root(tmp_path) / sid / "output", (
+            assert controller.outputs.root == archive_root(tmp_path) / sid / "output", (
                 "the session's output store lives in the archive"
             )
             await engine.close_all()
@@ -110,9 +110,9 @@ def test_a_reopened_session_rebinds_and_an_old_one_is_never_migrated(tmp_path):
                 reopened.archive_mirror.binding is not None
                 and reopened.archive_mirror.binding.archive.sid == sid
             )
-            assert reopened._outputs.root == archive_root(tmp_path) / sid / "output"
-            tools = await reopened._ensure_tools()
-            assert tools.context.outputs is reopened._outputs, (
+            assert reopened.outputs.root == archive_root(tmp_path) / sid / "output"
+            tools = await reopened.ensure_tools()
+            assert tools.context.outputs is reopened.outputs, (
                 "the bound tools write outputs into the archive"
             )
             await engine.close(reopened)
@@ -123,7 +123,7 @@ def test_a_reopened_session_rebinds_and_an_old_one_is_never_migrated(tmp_path):
             engine.sessions.save(saved)
             legacy = await engine.open_saved(folder, session_id)
             assert legacy.archive_mirror.binding is None and not legacy.archive_mirror.pending
-            await legacy._ensure_tools()
+            await legacy.ensure_tools()
             assert "recall_history" not in declared(legacy)
             await engine.close_all()
 
@@ -178,7 +178,7 @@ def test_a_failed_stage_blocks_the_summary_before_it_is_sent(tmp_path, monkeypat
             engine.plan_directory.windows["gpt-6.1-sol"] = await roomy(controller)
 
             def boom(self: ArchiveBinding, *args: Any, **kwargs: Any) -> Any:
-                raise ArchiveError("injected stage failure")
+                raise ArchiveError("archive.storage")
 
             monkeypatch.setattr(ArchiveBinding, "prepare", boom)
             controller.send_prompt("next question")
@@ -203,7 +203,7 @@ def test_a_failed_publish_aborts_and_keeps_the_old_state(tmp_path, monkeypatch):
             engine.plan_directory.windows["gpt-6.1-sol"] = await roomy(controller)
 
             def boom(self: ArchiveBinding, *args: Any, **kwargs: Any) -> Any:
-                raise ArchiveError("injected publish failure")
+                raise ArchiveError("archive.storage")
 
             monkeypatch.setattr(ArchiveBinding, "publish", boom)
             controller.send_prompt("next question")
@@ -236,7 +236,7 @@ def test_a_broken_archive_blocks_compaction_but_not_the_conversation(tmp_path, m
             engine.plan_directory.windows["gpt-6.1-sol"] = await roomy(controller)
 
             def boom(self: ArchiveBinding, *args: Any, **kwargs: Any) -> Any:
-                raise ArchiveError("injected sync failure")
+                raise ArchiveError("archive.storage")
 
             monkeypatch.setattr(ArchiveBinding, "sync", boom)
             controller.send_prompt("next question")
@@ -261,7 +261,7 @@ def test_recall_declaration_does_not_follow_archive_availability(tmp_path):
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(say("the answer"))
             engine, controller = await opened(tmp_path, fake)
-            tools = await controller._ensure_tools()
+            tools = await controller.ensure_tools()
             offered = tools.declarations()
             assert "recall_history" in declared(controller), "the pending archive declares the tool"
             bound = tools.context.history_recall
@@ -285,7 +285,7 @@ def test_the_acp_handoff_binds_the_real_native_session_and_moves_the_store(tmp_p
     """The ACP native id only exists after the handshake: the archive identity must map that real id
     (never our logical session id as a stand-in), and the handoff's retained text must land in the
     archive's own session-scoped store so references written mid-turn stay readable."""
-    from core.fusion.policy import Policy
+    from core.fusion.team.policy import Policy
     from tests.app_support import ready_core
     from tests.fakes import until
     from tests.fusion_acp_support import make_guarded_engine
@@ -298,7 +298,7 @@ def test_the_acp_handoff_binds_the_real_native_session_and_moves_the_store(tmp_p
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
             main = core.sessions[cid].controller
             main.team.enable(
-                Policy("devin:swe-2-high", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 0)
+                Policy("devin:swe-2-high", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna")
             )
             assert main.send_prompt("run through the bridge")
             await finish_turn(main, timeout=30)
@@ -312,7 +312,7 @@ def test_the_acp_handoff_binds_the_real_native_session_and_moves_the_store(tmp_p
             )
             native = main.saved.origin["fusionAcp"]["session"]
             assert native and native != main.session_id
-            assert main._outputs.root == binding.archive.dir / "output"
+            assert main.outputs.root == binding.archive.dir / "output"
             manifest = manifest_of(tmp_path, binding.archive.sid)
             identity = next(item for item in manifest["identities"] if item["backend"] == "fusion")
             assert identity["connection"] == "devin" and identity["native"] == native, (
@@ -509,7 +509,7 @@ def test_a_reopened_session_whose_archive_cannot_be_restored_refuses_to_compact(
             await engine.close(controller)
 
             def boom(*args: Any, **kwargs: Any) -> Any:
-                raise ArchiveError("injected restore failure")
+                raise ArchiveError("archive.storage")
 
             monkeypatch.setattr(ArchiveBinding, "restore", boom)
             reopened = await engine.open_saved(folder, session_id)
@@ -529,9 +529,9 @@ def test_a_reopened_session_whose_archive_cannot_be_restored_refuses_to_compact(
                 "a failed restore does not remove the declared tool"
             )
             recall = Call("i1", "c1", "recall_history", "", {"question": "zebra0"})
-            outcome = await reopened._tools.run(recall)
+            outcome = await reopened.tools.run(recall)
             assert outcome.is_error and recall_tool.UNAVAILABLE in outcome.output
-            assert reopened._outputs.root != archive_root(tmp_path) / sid / "output", (
+            assert reopened.outputs.root != archive_root(tmp_path) / sid / "output", (
                 "the archive's store was never adopted"
             )
             await engine.close_all()

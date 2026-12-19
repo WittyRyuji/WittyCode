@@ -21,12 +21,12 @@ import random
 import string
 from typing import Any
 
-from core.provider.openai.models import ChatGPTModel
+from core.provider.model import ModelInfo
 from core.provider.inference import Usage
 from core.prompt.input import user_message
 from core.harness import compact
 from core.harness.runtime import AgentLoop
-from core.session.record import SavedTurn
+from core.session.record.saved import SavedTurn
 from tests.chatgpt_support import finish_turn, make_engine, until
 from tests.fake_responses import call, say, usage
 from tests.test_chatgpt_controller import opened
@@ -280,16 +280,16 @@ def test_the_summary_is_asked_at_the_lowest_level_of_the_model_the_turn_runs_in(
         engine, ctl = await opened(tmp_path, None)
         try:
             engine.plan_directory._models = [
-                ChatGPTModel(SOL, "Sol", ("medium", "high"), "medium"),
-                ChatGPTModel(ASTRA, "Astra", ("low",), "low"),
+                ModelInfo(SOL, "Sol", ("medium", "high"), "medium"),
+                ModelInfo(ASTRA, "Astra", ("low",), "low"),
             ]
             ctl.requested_model = ASTRA  # (chosen meanwhile)
             ctl.slot.model = SOL  # (the turn that is running started with Sol)
-            assert ctl._summary_effort() == "medium", (
+            assert ctl.summary_effort() == "medium", (
                 "the lowest level of the model the turn runs in, not of the one chosen"
             )
             ctl.slot.model = ""
-            assert ctl._summary_effort() == "low", "with no turn running, the chosen model's own"
+            assert ctl.summary_effort() == "low", "with no turn running, the chosen model's own"
         finally:
             await engine.close_all()
 
@@ -308,7 +308,7 @@ def test_the_figure_the_server_gives_is_measured_against_the_model_the_turn_runs
             ctl.slot.model = SOL  # (the turn that is running started with Sol)
             counted = Usage.of(usage(40_000, 100))
             assert counted is not None
-            ctl._add_usage(counted)
+            ctl.add_usage(counted)
             assert (ctl.context.model, ctl.context.window, ctl.context.used) == (
                 SOL,
                 1_000_000,
@@ -330,7 +330,7 @@ def test_a_level_chosen_while_the_turn_is_being_built_is_the_next_turns(tmp_path
     async def go() -> None:
         engine, ctl = await opened(tmp_path, None)
         entered, release = asyncio.Event(), asyncio.Event()
-        gather = ctl._ensure_tools
+        gather = ctl.ensure_tools
 
         async def slow_tools():
             tools = await gather()
@@ -338,7 +338,7 @@ def test_a_level_chosen_while_the_turn_is_being_built_is_the_next_turns(tmp_path
             await release.wait()
             return tools
 
-        ctl._ensure_tools = slow_tools
+        ctl.ensure_tools = slow_tools
         engine.stream = model = Model(say("done"))
         try:
             ctl.send_prompt("go")

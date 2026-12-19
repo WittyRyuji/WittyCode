@@ -19,8 +19,8 @@ import pytest
 
 from core.prompt.input import user_message
 from core.harness import compact
-from core.session import output_store as outputs
-from core.session.output_store import OutputStore
+from core.session.record import output as outputs
+from core.session.record.output import OutputStore
 from core.tool.read_output import read_output
 from core.tool.registry import ToolContext, ToolError, ToolResult, ToolSpec
 from tests.chatgpt_support import finish_turn, make_engine, until
@@ -135,8 +135,66 @@ def test_quota_does_not_prune_evidence(tmp_path, monkeypatch):
         store.put("another long result")
     assert store.read(ref) == "retained evidence"
     monkeypatch.setattr(outputs, "MAX_OUTPUT_BYTES", 10)
-    with pytest.raises(OSError, match="retention limit"):
+    with pytest.raises(OSError, match="harness.output.size"):
         store.put("x" * 11)
+
+
+@pytest.mark.parametrize(
+    ("cause", "reason", "zh", "en"),
+    [
+        ("size", "size", "单次", "per output"),
+        ("count", "count", "1 份", "1 retained"),
+        ("total", "quota", "会话的输出", "session's output"),
+        ("corrupt", "verify", "校验", "verification"),
+        ("denied", "permission", "权限", "permission"),
+        ("full", "disk", "磁盘", "disk"),
+        ("other", "storage", "未能保存", "could not"),
+    ],
+)
+def test_retention_reports_the_specific_cause_without_replaying_or_exposing_output(
+    tmp_path, monkeypatch, cause, reason, zh, en
+):
+    import errno
+    from types import SimpleNamespace
+
+    from core.harness.command_call import Call, Outcome
+    from core.harness.errors import WittyHarnessError
+    from core.session.view.observe import TurnObserver
+    from desktop.localization.messages import message
+
+    store = OutputStore(tmp_path)
+    old = store.put("earlier evidence")
+    owner = object()
+    session = SimpleNamespace(current_turn=owner, execution=None, outputs=store)
+    observer = TurnObserver(session, None, owner)
+    outcome = Outcome("private output\n" * 1000)
+    if cause == "size":
+        monkeypatch.setattr(outputs, "MAX_OUTPUT_BYTES", 1024)
+    elif cause == "count":
+        monkeypatch.setattr(outputs, "MAX_OUTPUTS", 1)
+    elif cause == "total":
+        monkeypatch.setattr(outputs, "MAX_SESSION_BYTES", 1024)
+    elif cause == "corrupt":
+        ref = store.put(outcome.output)
+        (tmp_path / (ref + ".txt")).write_bytes(b"changed")
+    else:
+
+        def fail(*args):
+            code = {"denied": errno.EACCES, "full": errno.ENOSPC, "other": errno.EIO}[cause]
+            raise OSError(code, "private path")
+
+        monkeypatch.setattr(outputs.os, "replace", fail)
+
+    with pytest.raises(WittyHarnessError) as failure:
+        asyncio.run(observer.retain_output(Call("i", "c", "shell", "{}"), outcome))
+    error = failure.value.public_copy()
+    assert error.reason == "harness.output." + reason
+    if cause == "other":
+        assert error.detail == {"errno": errno.EIO}
+    for language, phrase in (("zh-CN", zh), ("en-US", en)):
+        payload = error.to_payload(lambda key, **args: message(key, language=language, **args))
+        assert phrase in payload["ErrorMsg"] and "private" not in str(payload)
+    assert not outcome.reference and store.read(old) == "earlier evidence"
 
 
 def test_symlinks_cannot_read_other_sessions(tmp_path):
@@ -170,19 +228,19 @@ def test_long_result_survives_model_preview_and_reopening(tmp_path):
             ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
             from core.harness.command_call import Verdict
 
-            tools = await ctl._ensure_tools()
+            tools = await ctl.ensure_tools()
             tools.check = lambda call: Verdict("allow")
             ctl.send_prompt("Inspect demo output")
             await finish_turn(ctl)
             item = next(i for i in ctl.saved.items if i.get("type") == "function_call_output")
             ref = item["wc_output_ref"]
-            assert ctl._outputs.read(ref) == full and len(item["output"]) < len(full)
+            assert ctl.outputs.read(ref) == full and len(item["output"]) < len(full)
             assert "read_output" in item["output"]
             assert "wc_output_ref" not in str(fake.requests)
             sid = ctl.session_id
             await ctl.close()
             reopened = await engine.open_saved(tmp_path / "project", sid)
-            assert reopened._outputs.read(ref) == full
+            assert reopened.outputs.read(ref) == full
             assert any(
                 "MIDDLE EVIDENCE" in (tool.result or "")
                 for turn in reopened.transcript.turns
@@ -362,7 +420,7 @@ def test_retention_failure_does_not_repeat_a_completed_write(tmp_path, monkeypat
                 ui_input=dict,
             )
             ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
-            tools = await ctl._ensure_tools()
+            tools = await ctl.ensure_tools()
             tools.check = lambda call: Verdict("allow")
             original_put = OutputStore.put
 
@@ -425,7 +483,7 @@ def test_cancel_during_retention_keeps_the_completed_reference(tmp_path, monkeyp
                 result = next(
                     item for item in ctl.saved.items if item.get("type") == "function_call_output"
                 )
-                assert "EVIDENCE" in ctl._outputs.read(result["wc_output_ref"])
+                assert "EVIDENCE" in ctl.outputs.read(result["wc_output_ref"])
                 assert "read_output" in result["output"]
             finally:
                 release.set()
@@ -437,8 +495,8 @@ def test_cancel_during_retention_keeps_the_completed_reference(tmp_path, monkeyp
 @pytest.mark.parametrize("legacy_preview", [False, True])
 def test_output_preview_is_stable_across_repeated_save_and_load(tmp_path, legacy_preview):
     from core.harness.command_call import clip_output
-    from core.session.store import SessionStore
-    from core.session.record import SavedSession
+    from core.session.record.store import SessionStore
+    from core.session.record.saved import SavedSession
 
     store = SessionStore(tmp_path)
     session = SavedSession(id="a" * 32, project="demo")
@@ -469,8 +527,8 @@ def test_output_preview_is_stable_across_repeated_save_and_load(tmp_path, legacy
 
 
 def test_deleting_a_session_removes_only_its_retained_outputs(tmp_path):
-    from core.session.store import SessionStore
-    from core.session.record import SavedSession
+    from core.session.record.store import SessionStore
+    from core.session.record.saved import SavedSession
 
     store = SessionStore(tmp_path)
     session = SavedSession(id="a" * 32, project=str(tmp_path))
@@ -487,7 +545,7 @@ def test_deleting_a_session_removes_only_its_retained_outputs(tmp_path):
 def test_an_oversized_previous_summary_sends_no_request():
     async def go():
         script = Script(say("not sent"))
-        with pytest.raises(compact.CompactionFailed, match="previous summary"):
+        with pytest.raises(compact.CompactionFailed, match="harness.summary.previous"):
             await compact.summarise(
                 script, "demo", None, "x" * 30000, ["evidence"], 4000, window=4096
             )

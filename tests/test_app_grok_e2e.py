@@ -16,12 +16,22 @@ from pathlib import Path
 
 import pytest
 
-from core.provider import grok
-from core.provider.api.backend import ApiBackend
+from core.provider.grok import account as grok
+from core.provider.grok.transport import GrokTransport
+from core.provider.api.transport import ApiTransport
 from tests.electron_support import open_rig, run
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import call, say
-from tests.test_grok_subscription import ACCESS, MODEL, REFRESH, VERIFY, FakeGrok, make_store
+from tests.test_grok_subscription import (
+    ACCESS,
+    MODEL,
+    REFRESH,
+    VERIFY,
+    FakeGrok,
+    make_store,
+    reply,
+    token_reply,
+)
 from tests.ui_support import wait_for
 
 pytestmark = [
@@ -39,19 +49,26 @@ def test_grok_device_login_model_selection_harness_tools_and_logout(tmp_path, mo
             call("read_file", {"file_path": "sample.txt"}),
             say("Grok saw the local file."),
         ]
-        subscription = grok.GrokSubscription(
-            tmp_path / "grok.bin", open_browser=pages.append, http=http
-        )
+        subscription = grok.GrokAccount(tmp_path / "grok.bin", open_browser=pages.append, http=http)
         providers = make_store(tmp_path)
         engine = make_engine(
             tmp_path,
             None,
             signed_in=False,
-            api=ApiBackend(providers, http, grok_subscription=subscription),
+            api=ApiTransport(providers, http),
+            grok=GrokTransport(subscription),
         )
         rig = await open_rig(tmp_path, chatgpt_engine=engine, providers=providers, plan=False)
         (rig.project / "sample.txt").write_text("Local sample for Grok.", encoding="utf-8")
         card = ".grok-card"
+
+        async def capture_card(name):
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.js(
+                    "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
+                )
+                await rig.shot(card, Path(evidence) / name)
+
         try:
             await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
@@ -61,8 +78,7 @@ def test_grok_device_login_model_selection_harness_tools_and_logout(tmp_path, mo
             await rig.wait_text(f"{card} code.selectable", "DEMO-2048")
             await rig.click_text(f"{card} .btn", "打开登录页")
             await wait_for(lambda: pages == [VERIFY, VERIFY], 5, "the browser to be reopened")
-            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
-                await rig.shot(card, Path(evidence) / "grok-subscription-device-code.png")
+            await capture_card("grok-subscription-device-code.png")
             await rig.click_text(f"{card} .btn", "取消")
             await rig.wait_text(card, "未登录")
             assert not subscription.path.exists()
@@ -95,7 +111,7 @@ def test_grok_device_login_model_selection_harness_tools_and_logout(tmp_path, mo
             await rig.wait_text(".chip-reasoning", "XHigh")
             await rig.send("Read sample.txt")
             await rig.wait_text(".text-block", "Grok saw the local file.")
-            assert rig.core.catalog.engine_of(MODEL) == "chatgpt"
+            assert rig.core.catalog.engine_of(MODEL) == "wittyharness"
             assert len(http.inference) == 3  # title, prompt with tools, and tool output
             for method, url, headers, body in http.inference:
                 assert (method, url, headers["Authorization"], body["model"]) == (
@@ -144,6 +160,12 @@ def test_grok_device_login_model_selection_harness_tools_and_logout(tmp_path, mo
             await rig.wait_text(card, "未登录")
             assert not subscription.path.exists()
             await rig.wait_for(f"{card} .mvis", 0)
+            http.poll.append(token_reply())
+            http.rows = reply(403, error_description=ACCESS)
+            await rig.click_text(f"{card} .btn", "登录 Grok 订阅")
+            await rig.wait_text(f'{card} [role="alert"]', "[403] Grok 订阅访问被拒绝")
+            assert not subscription.path.exists() and ACCESS not in await rig.text(card)
+            await capture_card("grok-subscription-denied.png")
         finally:
             await rig.finish()
 

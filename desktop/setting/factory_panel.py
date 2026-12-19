@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
-from desktop.ui.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 class FactoryPanel:
@@ -38,7 +38,7 @@ class FactoryPanel:
             or not isinstance(path, str)
             or not isinstance(enabled, bool)
         ):
-            raise AppError("Factory 路径或启用状态不合法。")
+            raise AppError("app.factory.settings")
         self._settings.factory_path, self._settings.factory_enabled = path.strip(), enabled
         self._save()
         if self._engine is not None:

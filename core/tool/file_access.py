@@ -53,16 +53,16 @@ def resolve_path(ctx: ToolContext, raw: str) -> tuple[Path, bool]:
     """The absolute, symlink-free path for ``raw`` and whether it lies inside the project."""
     text = unquoted(raw)
     if not text:
-        raise ToolError("The path is empty.")
+        raise ToolError("tool.arguments", "The path is empty.")
     if is_remote_path(text):
-        raise ToolError(REMOTE_REFUSED.format(path=text))
+        raise ToolError("tool.denied", REMOTE_REFUSED.format(path=text))
     path = Path(text)
     if not path.is_absolute():
         path = ctx.project / path
     try:
         resolved = path.resolve()
     except (OSError, ValueError, RuntimeError) as error:
-        raise ToolError(f"Invalid path {raw!r}: {error}") from None
+        raise ToolError("tool.arguments", f"Invalid path {raw!r}: {error}") from None
     return resolved, is_within(resolved, _resolve_quietly(ctx.project))
 
 
@@ -78,7 +78,8 @@ def _target(ctx: ToolContext, raw: str) -> Path:
     resolved, _ = resolve_path(ctx, raw)
     if ctx.protected and is_protected(ctx, resolved):
         raise ToolError(
-            f"Access denied: {resolved} is a protected location (application settings or credentials). Tools cannot read or change it."
+            "tool.denied",
+            f"Access denied: {resolved} is a protected location (application settings or credentials). Tools cannot read or change it.",
         )
     return resolved
 
@@ -86,9 +87,9 @@ def _target(ctx: ToolContext, raw: str) -> Path:
 def _folder(ctx: ToolContext, raw: str | None) -> Path:
     path = ctx.project.resolve() if raw is None else _target(ctx, raw)
     if not path.exists():
-        raise ToolError(_not_found("Folder", path))
+        raise ToolError("tool.not_found", _not_found("Folder", path))
     if not path.is_dir():
-        raise ToolError(f"{path} is a file, not a folder.")
+        raise ToolError("tool.arguments", f"{path} is a file, not a folder.")
     return path
 
 
@@ -111,7 +112,7 @@ def _not_found(what: str, path: Path) -> str:
 
 
 def _io_error(action: str, path: Path, error: OSError) -> ToolError:
-    return ToolError(f"Cannot {action} {path}: {error.strerror or error}")
+    return ToolError("tool.io", f"Cannot {action} {path}: {error.strerror or error}")
 
 
 def _human_size(size: int) -> str:

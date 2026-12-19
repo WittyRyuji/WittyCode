@@ -32,27 +32,25 @@ def validate_http_config(config):
         "env_vars",
     }
     if set(config) - supported:
-        raise PluginError(
-            "HTTP MCP 包含尚未支持的选项：" + "、".join(sorted(set(config) - supported))
-        )
+        raise PluginError("plugin.mcp.options")
     url = config.get("url")
     if not isinstance(url, str) or len(url) > 4000:
-        raise PluginError("HTTP MCP 需要 HTTPS 服务地址。")
+        raise PluginError("plugin.mcp.url")
     parsed = validate_url(url, loopback_http=True)
     if any(
         k.lower() in {"token", "access_token", "key", "api_key", "secret"}
         for k, _ in urllib.parse.parse_qsl(parsed.query)
     ):
-        raise PluginError("不要把凭据写进 URL，请使用环境变量。")
+        raise PluginError("plugin.mcp.credentials")
     if config.get("type") not in (None, "http", "streamable-http"):
-        raise PluginError("这里支持 Streamable HTTP，不支持旧 SSE 传输配置。")
+        raise PluginError("plugin.mcp.transport")
     bearer = config.get("bearer_token_env_var", "")
     if not isinstance(bearer, str) or bearer and not VARIABLE.fullmatch(bearer):
-        raise PluginError("Bearer 凭据只填写环境变量名称。")
+        raise PluginError("plugin.mcp.bearer")
     for key in ("http_headers", "env_http_headers"):
         headers = config.get(key, {})
         if not isinstance(headers, dict):
-            raise PluginError("HTTP 头配置必须是对象。")
+            raise PluginError("plugin.mcp.headers")
         for name, value in headers.items():
             if (
                 not isinstance(name, str)
@@ -60,7 +58,7 @@ def validate_http_config(config):
                 or not isinstance(value, str)
                 or any(c in value for c in ("\r", "\n", "\x00"))
             ):
-                raise PluginError("HTTP 头配置不合法。")
+                raise PluginError("plugin.mcp.header")
             if name.lower() in (
                 "host",
                 "content-length",
@@ -69,15 +67,13 @@ def validate_http_config(config):
                 "mcp-session-id",
                 "mcp-protocol-version",
             ):
-                raise PluginError("这个 HTTP 头不能由 MCP 配置覆盖。")
+                raise PluginError("plugin.mcp.reserved")
             if key == "env_http_headers" and not VARIABLE.fullmatch(value):
-                raise PluginError("env_http_headers 的值必须是环境变量名称。")
+                raise PluginError("plugin.mcp.header_variable")
             if key == "http_headers" and re.search(
                 r"authorization|token|secret|api.?key|cookie", name, re.I
             ):
-                raise PluginError(
-                    "授权 HTTP 头必须通过 env_http_headers 或 bearer_token_env_var 设置。"
-                )
+                raise PluginError("plugin.mcp.authorization")
 
 
 class HttpMcp:
@@ -87,21 +83,22 @@ class HttpMcp:
         self.session = ""
         self.version = ""
 
-    def headers(self):
+    def headers(self, *, environment=None):
+        environment = os.environ if environment is None else environment
         headers = {
             "Accept": "application/json, text/event-stream",
             **self.config.get("http_headers", {}),
         }
         for name, variable in self.config.get("env_http_headers", {}).items():
-            value = os.environ.get(variable)
+            value = environment.get(variable)
             if not value or any(c in value for c in ("\r", "\n", "\x00")):
-                raise PluginError("MCP 授权环境变量未设置或内容不合法。")
+                raise PluginError("plugin.mcp.variable")
             headers[name] = value
         variable = self.config.get("bearer_token_env_var")
         if variable:
-            token = os.environ.get(variable)
+            token = environment.get(variable)
             if not token or any(c in token for c in ("\r", "\n", "\x00")):
-                raise PluginError("MCP Bearer 环境变量未设置或内容不合法。")
+                raise PluginError("plugin.mcp.bearer_variable")
             headers["Authorization"] = "Bearer " + token
         if self.session:
             headers["Mcp-Session-Id"] = self.session
@@ -120,11 +117,16 @@ class HttpMcp:
             rpc_id=message.get("id"),
         )
         if not 200 <= response.status < 300:
-            raise PluginError(f"HTTP MCP 失败（HTTP {response.status}），请检查服务地址与授权。")
+            raise PluginError(
+                "plugin.mcp.request",
+                params={"status": response.status},
+                detail={"status": response.status},
+                sent="yes",
+            )
         if response.headers.get("mcp-session-id"):
             session = response.headers["mcp-session-id"]
             if len(session) > 1024 or any(ord(c) < 33 or ord(c) > 126 for c in session):
-                raise PluginError("MCP 服务返回了无效的会话标识。")
+                raise PluginError("plugin.mcp.session")
             self.session = session
         if "id" not in message:
             return None
@@ -154,7 +156,7 @@ class HttpMcp:
                 self.version = version
             return answer
         except (ValueError, UnicodeError) as error:
-            raise PluginError("HTTP MCP 没有返回匹配的 JSON-RPC 响应。") from error
+            raise PluginError("plugin.mcp.response") from error
 
     async def close(self):
         if self.session:

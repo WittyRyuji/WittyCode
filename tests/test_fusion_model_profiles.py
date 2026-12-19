@@ -23,8 +23,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.fusion import aa_catalog, cognition_benchmark, profiles
-from core.provider.api.store import ProviderStore
+from core.fusion.reference import aa_catalog, cognition_benchmark, profiles
+from core.provider.api.account import ApiAccount
 from desktop.setting.profile import AppSettings, default_settings_path
 from tests.app_support import MODEL, OTHER_MODEL, make_core
 from tests.fakes import until
@@ -85,6 +85,25 @@ def seed_hash(root: Path, model: str, effort: str, row: dict) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(row), encoding="utf-8")
     return path
+
+
+def test_plan_roster_reads_only_the_aa_catalog_once_and_keeps_each_level(tmp_path, monkeypatch):
+    roster = SimpleNamespace(main=MODEL, workers=(OTHER_MODEL, SOL, "unrated"), lights=(SOL, MODEL))
+    seed(tmp_path, {SOL: MEASURED, "unrated": {"score": None, "cost": 10}})
+    read, paths = profiles._read_json, []
+
+    def observed(path):
+        paths.append(path)
+        return read(path)
+
+    monkeypatch.setattr(profiles, "_read_json", observed)
+    result = profiles.candidates(tmp_path, roster)
+    assert paths == [catalog_path(tmp_path)]
+    assert [(row["level"], row["model_id"], row["aa_index"]) for row in result] == [
+        (level, model, MEASURED["score"] if model == SOL else None)
+        for level, pool in (("L1", (MODEL,)), ("L2", roster.workers), ("L3", roster.lights))
+        for model in pool
+    ]
 
 
 def test_stored_catalog_contains_only_two_metrics_per_exact_model_id(tmp_path):
@@ -204,7 +223,7 @@ def test_processes_merge_into_the_latest_catalog(tmp_path):
     worker = """
 from pathlib import Path
 import sys, time
-from core.fusion import profiles
+from core.fusion.reference import profiles
 root, model, other = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 
 def fetch(_):
@@ -355,9 +374,9 @@ def test_frontiercode_download_is_bounded_and_not_redirected(monkeypatch):
 
 def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_path, monkeypatch):
     from core.session.conversation import HarnessSession
-    from core.fusion.policy import Policy
-    from core.fusion.registry import FusionRegistry
-    from core.fusion.expert import ExpertDirectory
+    from core.fusion.team.policy import Policy
+    from core.fusion.team.registry import FusionRegistry
+    from core.fusion.team.expert import ExpertDirectory
 
     async def go():
         root = default_settings_path().parent
@@ -381,7 +400,7 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
         )  # An offline refresh must not erase the verified result.
         advisory = catalog_path(root).with_name(profiles.FRONTIERCODE_FILE)
         stored = advisory.read_bytes()
-        policy = Policy(MODEL, (MODEL, SWE), MODEL, 0, reasoning={f"worker:{SWE}": "max"})
+        policy = Policy(MODEL, (MODEL, SWE), MODEL, reasoning={f"worker:{SWE}": "max"})
         manager = SimpleNamespace(
             model_info=lambda model: SimpleNamespace(efforts=("medium", "max")), profile_root=root
         )
@@ -392,15 +411,15 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
         fusion.experts = ExpertDirectory(
             lambda: manager, registry=lambda: fusion.registry, notice=print
         )
-        from core.fusion.router import team_snapshot
+        from core.fusion.routing.router import team_snapshot
 
         plan = await team_snapshot(fusion, manager.profile_root)
-        assert "plan_init(goal, constraints)" in plan and "Cognition FrontierCode 2.0" in plan
+        assert "Cognition FrontierCode 2.0" in plan
         assert f"L2: {SWE} @ max — 41.3%, $4.44" in plan and "26.1%" not in plan
         assert "not used for automatic ranking" in plan and cognition_benchmark.URL in plan
         for effort, expected in (("medium", "26.1%, $0.77"), (None, None), ("high", None)):
             fusion.registry.policy = Policy(
-                MODEL, (SWE,), MODEL, 0, reasoning={f"worker:{SWE}": effort} if effort else {}
+                MODEL, (SWE,), MODEL, reasoning={f"worker:{SWE}": effort} if effort else {}
             )
             plan = await team_snapshot(fusion, manager.profile_root)
             if expected:
@@ -593,7 +612,7 @@ def test_adding_models_gets_one_fresh_batch_without_blocking_the_provider_save(
 ):
     async def go():
         root = default_settings_path().parent
-        store = ProviderStore(root / "models.json", sidecar=root / "providers.json")
+        store = ApiAccount(root / "models.json", sidecar=root / "providers.json")
         draft = {
             "id": "demo",
             "name": "Demo",

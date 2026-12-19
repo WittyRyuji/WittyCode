@@ -26,12 +26,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from core.error.base import WittyError
+from core.provider.sources import IMPORT_LABELS
 from core.importer import zstd
 from core.sensitive_text import find_secret
 from core.memory.note_policy import MAX_TITLE
 
-APPS = ("claude", "codex", "devin", "factory")
-LABELS = {"claude": "Claude Code", "codex": "Codex", "devin": "Devin", "factory": "Factory Droid"}
+APPS = tuple(IMPORT_LABELS)
+LABELS = IMPORT_LABELS
 KINDS = ("preference", "convention", "pitfall", "fact")
 TOOL_PREFIX = "[工具]"
 TOOL_SUBJECT = 120
@@ -115,16 +117,12 @@ class Report:
     """Lines or records that could not be read (not JSON, an unknown shape)."""
     skipped: int = 0
     """Files or conversations left out: unreadable, too large, not notes, a sub-agent's, empty."""
-    problems: list[str] = field(default_factory=list)
-    """Sentences for the user about what could not be read at all (a locked database)."""
+    problems: list[ImportFailed] = field(default_factory=list)
+    """Structured failures for unreadable sources, such as a locked database."""
 
 
-class ImportFailed(Exception):
-    """A conversation that cannot be read at all. ``message`` is a sentence for the user."""
-
-    def __init__(self, message: str) -> None:
-        super().__init__(message)
-        self.message = message
+class ImportFailed(WittyError):
+    """A single source or import candidate failed without invalidating the others."""
 
 
 class Source(Protocol):

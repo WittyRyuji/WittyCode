@@ -13,9 +13,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from core.session.messages import DeliveryUncertain
-from desktop.ui.command_bridge import CommandBridge
-from desktop.ui.platform import AppError
+from core.session.input.messages import DeliveryUncertain
+from desktop.ui.service.command_bridge import CommandBridge
+from desktop.ui.service.errors import AppError
 
 
 def test_every_service_command_has_one_named_renderer_entry(tmp_path):
@@ -24,7 +24,7 @@ def test_every_service_command_has_one_named_renderer_entry(tmp_path):
     async def check():
         core, *_ = make_core(tmp_path, projects=False, plan=False)
         try:
-            contract = Path(__file__).resolve().parents[1] / "desktop/ui/commands.ts"
+            contract = Path(__file__).resolve().parents[1] / "desktop/ui/host/commands.ts"
             named = set(re.findall(r'^  "([\w.]+)":', contract.read_text(encoding="utf-8"), re.M))
             window = {
                 "window.minimize",
@@ -41,7 +41,11 @@ def test_every_service_command_has_one_named_renderer_entry(tmp_path):
 
 def test_the_bridge_does_not_normalize_names_replace_owners_or_replay_uncertain_calls():
     async def check():
-        send = AsyncMock(side_effect=DeliveryUncertain("未确认"))
+        send = AsyncMock(
+            side_effect=DeliveryUncertain(
+                "input.delivery.unknown", backend="devin", detail={"status": 502, "body": "private"}
+            )
+        )
         result = {"cursor": 5}
         read = AsyncMock(return_value=result)
         page = {"id": "fixture", "generation": 1, "before": "turn-5"}
@@ -56,9 +60,11 @@ def test_the_bridge_does_not_normalize_names_replace_owners_or_replay_uncertain_
         assert await bridge.call("session.olderTurns", page) is result
         read.assert_awaited_once_with(page)
         send.assert_not_awaited()
-        with pytest.raises(AppError, match="未确认"):
+        with pytest.raises(AppError, match="投递状态不明") as caught:
             await bridge.call("session.send", {"text": "hello"})
         send.assert_awaited_once_with({"text": "hello"})
+        assert caught.value.sent == "unknown" and caught.value.backend == "devin"
+        assert caught.value.detail == {"status": 502} and caught.value.code == 502
 
     asyncio.run(check())
 
@@ -79,7 +85,6 @@ def test_invalid_tab_controls_preserve_a_read_only_history_handle(tmp_path, monk
             monkeypatch.setattr(core.tabs, "activate", activate)
             for name, data in (
                 ("session.choose", {"field": "model", "value": "example", "attachments": 1}),
-                ("fusion.updateBudget", {"maxTokens": "wrong", "maxCalls": 1}),
                 ("fusion.authorizeModel", {"model": None}),
                 ("fusion.changeMain", {}),
                 ("fusion.transferExpert", {"agentId": "x", "model": "m", "role": "bad"}),
@@ -100,3 +105,48 @@ def test_invalid_tab_controls_preserve_a_read_only_history_handle(tmp_path, monk
             await core.shutdown()
 
     asyncio.run(check())
+
+
+def test_command_failures_translate_at_the_boundary_without_replaying_private_text():
+    from functools import partial
+    from core.error.base import WittyError
+    from desktop.localization.messages import message
+    from desktop.ui.service.errors import error_payload
+
+    nested = WittyError("api.setup.variable", params={"name": "EXAMPLE_VARIABLE"})
+    failure = AppError(
+        "input.title.provider", params={"attempts": 3, "failure": nested}, sent="no", backend="api"
+    )
+    assert "首条消息没有发出" in error_payload(failure)["ErrorMsg"]
+    english = failure.to_payload(partial(message, language="en-US"))
+    assert (
+        "EXAMPLE_VARIABLE" in english["ErrorMsg"]
+        and "first message was not sent" in english["ErrorMsg"]
+    )
+    unexpected = error_payload(OSError(5, "private supplier reply"))
+    assert unexpected == {
+        "ErrorCode": 500,
+        "ErrorMsg": message("error.app.command.failed"),
+        "ErrorDetail": '{"errno": 5}',
+    }
+
+
+def test_steer_without_a_receipt_is_neither_rejected_nor_queued():
+    from core.prompt.input import SubmittedInput
+    from core.session.input.messages import MessageQueue
+    from core.session.state import SessionState
+
+    queue = MessageQueue("sample")
+    send = AsyncMock(side_effect=OSError("private"))
+    with pytest.raises(DeliveryUncertain) as caught:
+        asyncio.run(
+            queue.submit(
+                SubmittedInput("steer", ()),
+                state=lambda: SessionState.RUNNING,
+                prefer_steer=True,
+                steer=send,
+                current=lambda: True,
+            )
+        )
+    assert not queue and send.await_count == 1
+    assert caught.value.reason == "input.steer.unknown" and caught.value.sent == "unknown"

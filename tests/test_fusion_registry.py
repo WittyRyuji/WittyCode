@@ -14,29 +14,24 @@ import json
 
 import pytest
 
-from core.fusion.policy import FusionError, Policy
-from core.fusion.registry import FusionRegistry
+from core.fusion.errors import WittyFusionError, WittyFusionRestoreError
+from core.fusion.team.policy import Policy
+from core.fusion.team.registry import FusionRegistry
 
 
 def test_policy_pins_the_main_and_authorises_only_configured_models():
-    policy = Policy(
-        main="chatgpt:main", workers=("api:demo:worker",), light="chatgpt:small", max_calls=3
-    )
+    policy = Policy(main="chatgpt:main", workers=("api:demo:worker",), light="chatgpt:small")
     assert policy.main == "chatgpt:main"
     assert policy.allowed("api:demo:worker", "worker")
     assert policy.allowed("chatgpt:small", "light")
     assert not policy.allowed("chatgpt:other", "worker")
-    with pytest.raises(FusionError):
+    with pytest.raises(WittyFusionError) as refusal:
         Policy(
             main="unsupported:external",
             workers=("api:demo:worker",),
             light="chatgpt:small",
-            max_calls=3,
         )
-    with pytest.raises(FusionError):
-        Policy(
-            main="chatgpt:main", workers=("api:demo:worker",), light="chatgpt:small", max_calls=-1
-        )
+    assert refusal.value.reason == "fusion.policy.main"
 
 
 def test_restored_policy_uses_explicit_light_pool_not_stale_scalar():
@@ -55,8 +50,9 @@ def test_restored_policy_uses_explicit_light_pool_not_stale_scalar():
     assert policy.seat_model("L3") == "devin:kept" and not policy.allowed(raw["light"], "light")
     assert policy.to_json()["light"] == "devin:kept"
     assert Policy.from_json(policy.to_json()) == policy
-    with pytest.raises(FusionError):
+    with pytest.raises(WittyFusionError) as refusal:
         Policy.from_json({**raw, "lights": []})
+    assert refusal.value.reason == "fusion.policy.light"
 
 
 def test_same_module_reuses_its_original_expert_even_if_another_model_is_requested(tmp_path):
@@ -64,13 +60,14 @@ def test_same_module_reuses_its_original_expert_even_if_another_model_is_request
         main="chatgpt:main",
         workers=("api:demo:worker", "chatgpt:other"),
         light="chatgpt:small",
-        max_calls=3,
     )
     registry = FusionRegistry(project=tmp_path, policy=policy)
     first = registry.assign("src/module", "api:demo:worker", "worker")
     assert registry.assign("src/module/file.py", "api:demo:worker", "worker").id == first.id
-    with pytest.raises(FusionError, match="already assigned"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.assign("src/module/file.py", "chatgpt:other", "worker")
+    assert refusal.value.reason == "fusion.scope.assigned"
+    assert refusal.value.params == {"role": "worker", "model": first.model}
     assert registry.assign("src/other", "chatgpt:other", "worker").id != first.id
 
 
@@ -79,23 +76,22 @@ def test_widening_an_owned_scope_keeps_the_new_siblings_with_the_same_expert(tmp
         main="chatgpt:main",
         workers=("chatgpt:worker", "chatgpt:other"),
         light="chatgpt:small",
-        max_calls=3,
     )
     registry = FusionRegistry(project=tmp_path, policy=policy)
     expert = registry.assign("src/module/first.py", "chatgpt:worker", "worker")
     assert registry.assign("src/module", "chatgpt:worker", "worker").id == expert.id
-    with pytest.raises(FusionError, match="already assigned"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.assign("src/module/other.py", "chatgpt:other", "worker")
+    assert refusal.value.reason == "fusion.scope.assigned"
+    assert refusal.value.params == {"role": "worker", "model": expert.model}
 
 
 def test_scope_validation_refuses_escape_links_and_ambiguous_inputs(tmp_path):
-    policy = Policy(
-        main="chatgpt:main", workers=("chatgpt:worker",), light="chatgpt:small", max_calls=3
-    )
+    policy = Policy(main="chatgpt:main", workers=("chatgpt:worker",), light="chatgpt:small")
     registry = FusionRegistry(project=tmp_path / "project", policy=policy)
     registry.project.mkdir()
     for scope in ("", "../outside", "C:/elsewhere", "//server/share", "src/*", "src/../other"):
-        with pytest.raises(FusionError):
+        with pytest.raises(WittyFusionError):
             registry.assign(scope, "chatgpt:worker", "worker")
 
 
@@ -104,27 +100,25 @@ def test_changed_scope_link_does_not_silently_reassign_a_module(tmp_path, monkey
         main="chatgpt:main",
         workers=("chatgpt:worker", "chatgpt:other"),
         light="chatgpt:small",
-        max_calls=3,
     )
     registry = FusionRegistry(project=tmp_path, policy=policy)
     target = {"value": "src/original"}
     monkeypatch.setattr(
-        "core.fusion.registry.canonical_scope", lambda project, value: target["value"]
+        "core.fusion.team.registry.canonical_scope", lambda project, value: target["value"]
     )
     expert = registry.assign("src/link", "chatgpt:worker", "worker")
     target["value"] = "src/different"
-    with pytest.raises(FusionError, match="changed"):
+    with pytest.raises(WittyFusionError) as refusal:
         registry.assign("src/link", "chatgpt:other", "worker")
+    assert refusal.value.reason == "fusion.scope.changed"
     assert list(registry.agents) == [expert.id]
 
 
 def test_malformed_fusion_archive_never_opens_as_an_ordinary_session(tmp_path):
-    from core.session.record import SavedSession
-    from core.session.store import SessionStore
+    from core.session.record.saved import SavedSession
+    from core.session.record.store import SessionStore
 
-    policy = Policy(
-        main="chatgpt:main", workers=("chatgpt:worker",), light="chatgpt:small", max_calls=3
-    )
+    policy = Policy(main="chatgpt:main", workers=("chatgpt:worker",), light="chatgpt:small")
     store = SessionStore(tmp_path)
     ident = "a" * 32
     store.save(
@@ -143,9 +137,7 @@ def test_malformed_fusion_archive_never_opens_as_an_ordinary_session(tmp_path):
 
 
 def test_registry_round_trips_owner_and_budget_without_cross_session_reuse(tmp_path):
-    policy = Policy(
-        main="chatgpt:main", workers=("chatgpt:worker",), light="chatgpt:small", max_calls=2
-    )
+    policy = Policy(main="chatgpt:main", workers=("chatgpt:worker",), light="chatgpt:small")
     first = FusionRegistry(project=tmp_path, policy=policy)
     expert = first.assign("src/module", "chatgpt:worker", "worker")
     first.begin(expert.id)
@@ -157,22 +149,8 @@ def test_registry_round_trips_owner_and_budget_without_cross_session_reuse(tmp_p
     assert unrelated.assign("src/module", "chatgpt:worker", "worker").id != expert.id
 
 
-def test_no_retry_of_unfinished_work_after_restore_and_budget_is_enforced(tmp_path):
-    policy = Policy(
-        main="chatgpt:main", workers=("chatgpt:worker",), light="chatgpt:small", max_calls=1
-    )
-    registry = FusionRegistry(project=tmp_path, policy=policy)
-    expert = registry.assign("src", "chatgpt:worker", "worker")
-    registry.begin(expert.id)
-    restored = FusionRegistry.from_json(tmp_path, registry.to_json())
-    assert restored.agents[expert.id].status == "interrupted"
-    assert restored.unmetered and restored.had_unknown
-    with pytest.raises(FusionError, match="budget"):
-        restored.begin(expert.id)
-
-
 def test_registry_round_trips_identity_and_new_attempts_and_loads_legacy(tmp_path):
-    policy = Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:small", 0)
+    policy = Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:small")
     registry = FusionRegistry(tmp_path, policy)
     legacy = registry.assign_workstream("Inventory", ("inventory.txt",), "chatgpt:worker", "worker")
     coder = registry.assign_workstream(
@@ -203,5 +181,6 @@ def test_registry_round_trips_identity_and_new_attempts_and_loads_legacy(tmp_pat
         == coder.id
     )
     saved["agents"][1]["identity"] = "Unknown"
-    with pytest.raises(FusionError, match="identity"):
+    with pytest.raises(WittyFusionRestoreError) as caught:
         FusionRegistry.from_json(tmp_path, saved)
+    assert caught.value.reason == "fusion.restore.expert_record"

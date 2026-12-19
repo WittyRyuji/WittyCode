@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from core.provider.api.backend import ApiBackend
+from core.provider.api.transport import ApiTransport
 from tests.electron_support import open_rig, run
 from tests.llm_support import FakeApi
 from tests.test_llm_backend import ask, model_id_of, request_for
@@ -80,7 +80,7 @@ def test_editor_saves_mapping_and_each_selected_effort_reaches_local_http(tmp_pa
                     == mapping
                 )
                 await rig.capture(tmp_path / "provider-reasoning-args.png")
-                backend = ApiBackend(store)
+                backend = ApiTransport(store)
                 for effort in ("off", "low"):
                     api.script(answer("generic-chat-completion-api"))
                     await ask(backend, request_for(model_id_of(store), effort))

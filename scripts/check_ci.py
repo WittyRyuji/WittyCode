@@ -41,6 +41,15 @@ def commands(
         ("desktop/ui", ["npm", "ci"]),
         ("desktop/ui", ["node", "node_modules/electron/install.js"]),
         ("desktop/ui", ["npm", "run", "build"]),
+        (
+            ".",
+            [
+                "node",
+                "--test",
+                "desktop/ui/build/tests/buildinfo.test.js",
+                "desktop/ui/build/tests/errorLog.test.js",
+            ],
+        ),
     ]
     if part == "windows":
         # Keep the local whole-window list aligned with the modules deliberately excluded by CI.
@@ -61,6 +70,7 @@ def commands(
             ("desktop/frontend", ["npm", "run", "check"]),
             ("desktop/frontend", ["npm", "run", "build:app"]),
         ]
+        rows.append((".", [python, "scripts/check_localization.py"]))
         rows += host
         rows += [
             ("desktop/frontend", ["node", "check/" + name])
@@ -71,6 +81,10 @@ def commands(
         rows += [
             (".", [python, "-m", "ruff", "check", "."]),
             (".", [python, "-m", "ruff", "format", "--check", "."]),
+        ]
+        rows += [
+            (".", [python, "dev-tool/architecture/checks.py"]),
+            (".", [python, "dev-tool/architecture/catalog.py"]),
         ]
         rows.append(
             (

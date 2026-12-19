@@ -26,8 +26,8 @@ from core.harness import compact
 from core.prompt.input import user_message
 from core.prompt.instructions import build_instructions
 from core.provider.inference import call_output
-from core.session.record import SavedTurn
-from core.session.token_count import Tokens
+from core.session.record.saved import SavedTurn
+from core.session.meter.token_count import Tokens
 from evals.live.single import finish, latest_turn
 
 MODEL = "gpt-6-astra"
@@ -128,7 +128,7 @@ async def run(engine, project: Path) -> dict:
     if info is None or EFFORT not in tuple(info.efforts or ()) or not window:
         return {**row, "status": "skipped", "error": "Astra Low or its window is unavailable"}
     session = await engine.open_new(project, model=MODEL, reasoning=EFFORT)
-    tools = await session._ensure_tools()
+    tools = await session.ensure_tools()
     instructions = build_instructions(
         session.project, model=MODEL, level=session.autonomy, servers=tools.servers()
     )

@@ -13,7 +13,7 @@ import asyncio
 import pytest
 
 from core.fusion.drive.store import Drive
-from core.session.turn import NoticeBlock
+from core.session.turn.record import NoticeBlock
 from tests.fake_responses import call, say
 from tests.fakes import until
 from tests.test_fusion_identity_runtime import _brief, _fusion, _output, _turn

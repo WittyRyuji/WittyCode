@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from core.tool.builtin_tools import builtin_registry
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
 from core.provider.inference import (
     Finished,
     ItemDone,
@@ -70,7 +70,9 @@ def test_loop_acknowledged_silent_stream_is_not_resent():
     async def stream(request):
         requests.append(request)
         yield Started()
-        raise ChatGPTError("timed out", code="network", transient=True)
+        raise WittyHarnessError(
+            "harness.request.network", provider_code="network", sent="no", transient=True
+        )
 
     loop = AgentLoop(
         stream,
@@ -81,7 +83,7 @@ def test_loop_acknowledged_silent_stream_is_not_resent():
         instructions="",
         retry_delays=(0, 0),
     )
-    with pytest.raises(ChatGPTError):
+    with pytest.raises(WittyHarnessError):
         asyncio.run(loop.run([user_message("go")]))
     assert len(requests) == 1
 
@@ -92,10 +94,12 @@ def test_stream_failure_keeps_visible_partial_text_and_paired_completed_calls():
         yield ItemDone(
             {"type": "function_call", "call_id": "demo-call", "name": "echo", "arguments": "{}"}
         )
-        raise ChatGPTError("reset", code="network")
+        raise WittyHarnessError(
+            "harness.request.network", provider_code="network", sent="no", transient=None
+        )
 
     history = [user_message("go")]
-    with pytest.raises(ChatGPTError):
+    with pytest.raises(WittyHarnessError):
         asyncio.run(
             AgentLoop(
                 stream, FakeTools(), Observer(), model="m", reasoning=None, instructions=""

@@ -12,39 +12,41 @@ the engines' models and the API providers'."""
 from __future__ import annotations
 
 from desktop.setting.catalog import Catalog, Target, build_catalog
-from core.provider.api.entries import ApiModelSpec, _NO_KEY
+from core.provider.api.models import ApiModelSpec, _NO_KEY
 
 
 def test_an_api_models_id_is_translated_by_its_prefix_when_the_list_does_not_know_it():
     catalog = Catalog()  # the list loads a moment after the start
     assert catalog.target("api:p123:custom:My-Model-0") == Target(
-        "chatgpt", "api:p123:custom:My-Model-0"
+        "wittyharness", "api:p123:custom:My-Model-0"
     ), "the application's own loop runs it, under the page's id"
-    assert catalog.target("api:other:custom:X-1") == Target("chatgpt", "api:other:custom:X-1")
+    assert catalog.target("api:other:custom:X-1") == Target("wittyharness", "api:other:custom:X-1")
     assert catalog.source_of("api:p123:custom:My-Model-0") == "api:p123"
-    assert catalog.engine_of("api:p123:custom:My-Model-0") == "chatgpt"
+    assert catalog.engine_of("api:p123:custom:My-Model-0") == "wittyharness"
     assert catalog.page_id("chatgpt", "api:p123:custom:My-Model-0") == "api:p123:custom:My-Model-0"
 
 
 def test_a_provider_id_with_a_colon_splits_at_the_custom_marker():
-    assert Catalog().target("api:we:ird:custom:Y-0") == Target("chatgpt", "api:we:ird:custom:Y-0")
+    assert Catalog().target("api:we:ird:custom:Y-0") == Target(
+        "wittyharness", "api:we:ird:custom:Y-0"
+    )
     assert Catalog().source_of("api:we:ird:custom:Y-0") == "api:we:ird"
 
 
 def test_an_api_id_without_the_marker_splits_at_the_first_colon_and_a_malformed_one_runs_nowhere():
     assert Catalog().source_of("api:p1:thing") == "api:p1"
     for malformed in ("api:", "api:p1", "api::x", "api:p1:"):
-        assert Catalog().target(malformed) == Target("chatgpt", ""), malformed
+        assert Catalog().target(malformed) == Target("wittyharness", ""), malformed
         assert Catalog().source_of(malformed) == "", malformed
 
 
 def test_chatgpt_plan_models_have_their_own_prefix_source_and_engine():
-    from core.provider.openai.models import ChatGPTModel
+    from core.provider.model import ModelInfo
 
     catalog = build_catalog(
         chatgpt_models=[
-            ChatGPTModel("gpt-6.1-sol", "GPT-6.1-Sol", ("low", "high"), "low", 400000),
-            ChatGPTModel("text-only", "Text only", supports_images=False),
+            ModelInfo("gpt-6.1-sol", "GPT-6.1-Sol", ("low", "high"), "low", 400000),
+            ModelInfo("text-only", "Text only", supports_images=False),
         ],
     )
     sol = catalog.find("chatgpt:gpt-6.1-sol")
@@ -58,8 +60,22 @@ def test_chatgpt_plan_models_have_their_own_prefix_source_and_engine():
         "window": 400000,
     }
     assert catalog.find("chatgpt:text-only")["noImages"] is True
-    assert catalog.target("chatgpt:gpt-6.1-sol") == Target("chatgpt", "gpt-6.1-sol")
+    assert catalog.target("chatgpt:gpt-6.1-sol") == Target("wittyharness", "gpt-6.1-sol")
     assert catalog.page_id("chatgpt", "gpt-6.1-sol") == "chatgpt:gpt-6.1-sol"
+
+
+def test_legacy_model_cache_roundtrips_only_the_engine_not_the_billing_source():
+    old = {"id": "api:chatgpt:sample", "source": "api:chatgpt", "engine": "chatgpt"}
+    catalog = Catalog.from_items([old])
+    assert catalog.find(old["id"])["engine"] == "wittyharness"
+    assert catalog.source_of(old["id"]) == "api:chatgpt"
+    assert catalog.cache_items() == [{**old, "fusionBackend": "api"}]
+    assert catalog.source_of("chatgpt:sample") == "chatgpt"
+    assert catalog.source_of("wittyharness:sample") == ""
+    for engine in ("chatgpt", "wittyharness"):
+        assert catalog.page_id(engine, "sample") == "chatgpt:sample"
+        assert catalog.page_id(engine, "devin:sample") == "devin:sample"
+        assert catalog.page_id(engine, "api:chatgpt:sample") == "api:chatgpt:sample"
 
 
 def test_devin_models_keep_their_prefix_even_before_the_list_is_there():
@@ -74,7 +90,7 @@ def test_devin_models_keep_their_prefix_even_before_the_list_is_there():
 def test_an_id_of_an_engine_this_version_does_not_have_runs_nowhere():
     catalog = Catalog()
     for old in ("claude-haiku-5-5", "codex:gpt-5.3-codex", "", "x"):
-        assert catalog.target(old) == Target("chatgpt", ""), old
+        assert catalog.target(old) == Target("wittyharness", ""), old
         assert catalog.source_of(old) == "", old
     cached = Catalog.from_items(
         [
@@ -121,7 +137,7 @@ def test_an_api_providers_model_is_run_by_the_own_loop_and_its_figures_are_the_u
         "id": "api:p1:custom:Deep-0",
         "label": "Deep",
         "source": "api:p1",
-        "engine": "chatgpt",
+        "engine": "wittyharness",
         "fusionBackend": "api",
         "efforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
         "defaultEffort": "high",
@@ -129,7 +145,7 @@ def test_an_api_providers_model_is_run_by_the_own_loop_and_its_figures_are_the_u
     }
     plain = catalog.find("api:p1:custom:Plain-0")
     assert plain["efforts"] == [] and plain["window"] == 0 and plain["noImages"] is True
-    assert catalog.target("api:p1:custom:Deep-0") == Target("chatgpt", "api:p1:custom:Deep-0")
+    assert catalog.target("api:p1:custom:Deep-0") == Target("wittyharness", "api:p1:custom:Deep-0")
     assert catalog.page_id("chatgpt", "api:p1:custom:Deep-0") == "api:p1:custom:Deep-0"
 
 
@@ -138,5 +154,5 @@ def test_a_cached_list_keeps_who_runs_what():
     old = [{k: v for k, v in row.items() if k != "fusionBackend"} for row in catalog.models]
     again = Catalog.from_items(old)
     assert again.models == catalog.models
-    assert again.target("api:p1:custom:Deep-0") == Target("chatgpt", "api:p1:custom:Deep-0")
+    assert again.target("api:p1:custom:Deep-0") == Target("wittyharness", "api:p1:custom:Deep-0")
     assert again.page_id("chatgpt", "api:p1:custom:Deep-0") == "api:p1:custom:Deep-0"

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from core.fusion.identity import (
+from core.fusion.catalog.identity import (
     DECOMPOSITION,
     Identity,
     display_name,
@@ -34,12 +34,13 @@ from core.fusion.identity import (
             False,
             "without the Coder's process history",
         ),
-        ("Observer", "light", {"read"}, False, "loops, out-of-scope writes and stalls"),
+        ("Observer", "light", {"read"}, False, "repeated identical calls and stalled progress"),
+        ("Researcher", "worker", {"read", "exec"}, False, "reproducible experiments"),
     ],
 )
 def test_builtin_identity_fields(name, role, tools, reuse, instruction):
     identities = load(None)
-    assert identities.names == ("Coder", "Runner", "QualitySampler", "Observer")
+    assert identities.names == ("Coder", "Runner", "QualitySampler", "Observer", "Researcher")
     assert identities.main == DECOMPOSITION
     assert identities.problems == ()
     assert identities.get("main") is None
@@ -60,54 +61,6 @@ def test_builtin_identity_fields(name, role, tools, reuse, instruction):
 
 def test_display_name():
     assert display_name("Coder", "Login flow") == "Coder-Login flow"
-
-
-def test_overrides_inherit_but_can_only_tighten_permissions(tmp_path):
-    coder_body = (
-        "Inspect the brief.\n\n    Preserve Markdown indentation.\n\n---\nCheck the result."
-    )
-    (tmp_path / "not-the-identity-name.md").write_bytes(
-        (
-            "---\nname: cOdEr\ndescription: Apply changes: focused work only.\nrole: light\nreasoning: high\n"
-            "tools: read, exec\ncompact_at: 75\nreuse: false\nunknown: ignored\n---\n" + coder_body
-        )
-        .replace("\n", "\r\n")
-        .encode("utf-8-sig")
-    )
-    (tmp_path / "runner.md").write_text(
-        "---\nname: RUNNER\ntools: read, edit, exec\nreuse: true\n---\nRun checks.",
-        encoding="utf-8",
-    )
-    (tmp_path / "observer.md").write_text(
-        "---\nname: Observer\ntools: exec, edit\n---\nObserve.", encoding="utf-8"
-    )
-    (tmp_path / "main.md").write_text(
-        "---\nname: MaIn\nrole: ignored\n---\nNew routing skill.", encoding="utf-8"
-    )
-    (tmp_path / "ignore.txt").write_text("Not a Markdown identity", encoding="utf-8")
-
-    identities = load(tmp_path)
-    assert identities.problems == ()
-    assert identities.names == load(None).names
-    assert identities.get("Coder") == Identity(
-        "Coder",
-        "Apply changes: focused work only.",
-        "light",
-        "high",
-        frozenset({"read", "exec"}),
-        75,
-        False,
-        coder_body,
-    )
-    runner = identities.get("Runner")
-    assert runner.tools == {"read", "exec"}
-    assert runner.reuse is False
-    assert runner.description == load(None).get("Runner").description
-    assert runner.instructions == "Run checks."
-    assert identities.get("Observer").tools == frozenset()
-    assert identities.get("QualitySampler") == load(None).get("QualitySampler")
-    assert identities.get("main") is None
-    assert identities.main == "New routing skill."
 
 
 @pytest.mark.parametrize("value, expected", [("", None), ("1", 1), ("100", 100)])
@@ -139,7 +92,8 @@ def test_valid_compact_points_and_empty_tools(tmp_path, value, expected):
         ("---\nname: Mystery\n---\nBody", "Unknown identity"),
     ],
 )
-def test_bad_override_is_reported_and_builtin_is_kept(tmp_path, content, problem):
+def test_bad_override_is_reported_and_builtin_is_kept(tmp_path, content, problem, desktop_language):
+    desktop_language.ui_language = "en-US"
     (tmp_path / "custom.md").write_text(content, encoding="utf-8")
     identities = load(tmp_path)
     assert identities.get("Coder") == load(None).get("Coder")
@@ -147,7 +101,10 @@ def test_bad_override_is_reported_and_builtin_is_kept(tmp_path, content, problem
     assert "custom.md" in identities.problems[0] and problem in identities.problems[0]
 
 
-def test_unreadable_broken_and_oversized_files_do_not_block_good_overrides(tmp_path, monkeypatch):
+def test_unreadable_broken_and_oversized_files_do_not_block_good_overrides(
+    tmp_path, monkeypatch, desktop_language
+):
+    desktop_language.ui_language = "en-US"
     folder = tmp_path / "agents"
     folder.mkdir()
     prefix = b"---\nname: Coder\n---\n"
@@ -172,7 +129,10 @@ def test_unreadable_broken_and_oversized_files_do_not_block_good_overrides(tmp_p
     assert "unreadable.md" in identities.problems[2] and "Cannot read" in identities.problems[2]
 
 
-def test_missing_folder_is_the_usual_case_and_an_unreadable_one_is_a_problem(tmp_path):
+def test_missing_folder_is_the_usual_case_and_an_unreadable_one_is_a_problem(
+    tmp_path, desktop_language
+):
+    desktop_language.ui_language = "en-US"
     identities = load(tmp_path / "missing")
     assert identities.names == load(None).names
     assert identities.main == DECOMPOSITION
@@ -203,20 +163,6 @@ def test_controlled_identity_keeps_custom_name_and_tightened_permissions():
         False,
         "Inspect first.\nDo not delegate or write to long-term memory.",
     )
-
-
-@pytest.mark.parametrize(
-    "markdown, problem",
-    [
-        ("---\nname: Another\n---\nBody", "must match"),
-        ("---\ntools: read, edit\n---\nBody", "tools cannot exceed"),
-        ("---\nrole: worker\n---\nBody", "role cannot exceed"),
-        ("---\nreuse: true\n---\nBody", "reuse cannot exceed"),
-    ],
-)
-def test_controlled_identity_rejects_elevation_instead_of_widening(markdown, problem):
-    with pytest.raises(ValueError, match=problem):
-        parse_controlled(markdown, name="Read-only helper", ceiling=load(None).get("Runner"))
 
 
 def test_controlled_identity_accepts_legacy_document_without_catalog_duplicated_name():

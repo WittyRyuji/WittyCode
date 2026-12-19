@@ -17,11 +17,11 @@ import time
 
 import pytest
 
-from desktop.ui.platform import AppError
-from desktop.ui.cache import Cache
+from desktop.ui.service.errors import AppError
+from desktop.ui.page.cache import Cache
 from core.prompt.context_envelope import strip as strip_context
-from core.fusion.policy import Policy
-from core.fusion.registry import FusionRegistry
+from core.fusion.team.policy import Policy
+from core.fusion.team.registry import FusionRegistry
 from core.session.state import SessionLimitError, SessionState
 from tests.app_support import MODEL, OTHER_MODEL, make_core, ready_core, save_conversation
 from tests.devin_support import make_engine as make_devin
@@ -134,6 +134,9 @@ def test_init_returns_the_projects_defaults_and_does_not_wait_for_the_slow_parts
         core, _, events, _, _ = await ready_core(tmp_path, projects=True)
         init = await core.call("app.init")
         assert init["version"] == 1 and init["tabs"] == []
+        from core.provider.sources import snapshot
+
+        assert init["backendRegistry"] == snapshot()
         (project,) = init["projects"]
         assert project["path"] == str((tmp_path / "proj").resolve()) and project["name"] == "proj"
         assert init["defaults"] == {
@@ -165,7 +168,7 @@ def test_a_new_session_appears_as_a_tab_then_becomes_ready(tmp_path):
         patch = sessions_of(events)[cid]
         assert (
             patch["projectId"] == str(project)
-            and patch["engine"] == "chatgpt"
+            and patch["engine"] == "wittyharness"
             and patch["nativeId"] == core.sessions[cid].controller.session_id
         )
         assert patch["settings"] == {
@@ -304,7 +307,7 @@ def test_sidebar_refreshes_legacy_fusion_rows_and_hydrates_the_refreshed_cache(t
                 save_conversation(engine, project, native, native)
                 saved = engine.sessions.load(native)
                 saved.fusion = FusionRegistry(
-                    project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, max_calls=0)
+                    project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL)
                 ).to_json()
                 if native == "paused":
                     saved.fusion["enabled"] = False
@@ -370,7 +373,7 @@ def test_the_sidebar_lists_saved_sessions_and_shows_an_open_one_once(tmp_path):
         assert (
             row["title"] == "Newer"
             and row["modified"] == "5 分钟前"
-            and row["engine"] == "chatgpt"
+            and row["engine"] == "wittyharness"
             and row["settings"]["model"] == MODEL
         )
         cid = (
@@ -1013,7 +1016,7 @@ def test_session_choices_do_not_change_the_saved_defaults(tmp_path):
         await until(
             lambda: sessions_of(events).get(cid, {}).get("settings", {}).get("model") == OTHER_MODEL
         )
-        assert core.sessions[cid].engine == "chatgpt", (
+        assert core.sessions[cid].engine == "wittyharness", (
             "a model of the same engine: the same session"
         )
         # Without a session the choice only changes the defaults for new ones.
@@ -1033,6 +1036,10 @@ def test_application_settings_are_validated_and_announced(tmp_path):
         core, _, events, _, _ = await ready_core(tmp_path)
         view = await core.call("settings.set", {"key": "theme", "value": "dark"})
         assert view["theme"] == "dark" and events.last("settings")["settings"]["theme"] == "dark"
+        changed = await core.call("settings.set", {"key": "uiLanguage", "value": "en-US"})
+        assert changed == {**view, "uiLanguage": "en-US"}
+        assert events.last("settings")["settings"] == changed
+        assert core.settings.ui_language == "en-US"
         assert (await core.call("settings.set", {"key": "maxOpen", "value": 6}))["maxOpen"] == 6
         for key, value in (
             ("theme", "pink"),
@@ -1238,12 +1245,12 @@ def test_a_page_reinit_resends_every_open_conversation(tmp_path):
 
 
 def test_an_unreadable_providers_file_is_reported_and_the_app_still_starts(tmp_path):
-    from core.provider.api.store import ProviderStore
+    from core.provider.api.account import ApiAccount
 
     async def scenario():
         broken = tmp_path / "models.json"
         broken.write_text("{ not json", encoding="utf-8")
-        store = ProviderStore(
+        store = ApiAccount(
             models_file=broken,
             sidecar=tmp_path / "providers.json",
             environ={},
@@ -1321,7 +1328,7 @@ def test_changing_engine_continues_the_same_conversation_with_the_text_handed_ov
         assert turns["all"] is False and turns["turns"][-1]["blocks"][0]["kind"] == "switch"
         switch = turns["turns"][-1]["blocks"][0]
         assert (
-            switch["from"] == {"model": "GPT-6.1-Sol", "engine": "ChatGPT Plan"}
+            switch["from"] == {"model": "GPT-6.1-Sol", "engine": "WittyHarness"}
             and switch["to"]["engine"] == "Devin"
             and switch["carried"] == 2
         )
@@ -1401,9 +1408,9 @@ def test_changing_engine_lists_every_attachment_and_changes_nothing_until_told_w
         ]
         assert not any("reason" in i for i in listed_items.values())
         assert asked["choose"]["limits"] == {"files": 10, "bytes": 20 * 1024 * 1024}
-        assert core.sessions[cid].controller is controller and controller.engine == "chatgpt", (
-            "asking changes nothing"
-        )
+        assert (
+            core.sessions[cid].controller is controller and controller.engine == "wittyharness"
+        ), "asking changes nothing"
 
         for bad in ("yes", 1, "true", [1], {"a": "b"}, True):
             with pytest.raises(AppError, match="不合法"):
@@ -1522,6 +1529,8 @@ def test_what_the_new_model_cannot_take_is_listed_with_the_reason_and_cannot_be_
         listed_items = {item["name"]: item for item in asked["choose"]["attachments"]}
         assert "reason" not in listed_items["notes.txt"]
         assert "不支持图片输入" in listed_items["shot.png"]["reason"]
+        error = listed_items["shot.png"]["error"]
+        assert error["ErrorMsg"] == listed_items["shot.png"]["reason"] and error["ErrorCode"] == 400
         with pytest.raises(AppError, match="shot.png.*带不过去.*不支持图片输入"):
             await ask_to_switch(
                 core,
@@ -1615,11 +1624,12 @@ def test_a_switch_that_fails_leaves_the_conversation_as_it_was(tmp_path):
         with pytest.raises(AppError):
             await ask_to_switch(core, cid)
         assert (
-            core.sessions[cid].controller is controller and core.sessions[cid].engine == "chatgpt"
+            core.sessions[cid].controller is controller
+            and core.sessions[cid].engine == "wittyharness"
         )
         assert len(controller.transcript.turns) == turns, "no divider was left behind"
         await until(
-            lambda: sessions_of(events)[cid]["engine"] == "chatgpt"
+            lambda: sessions_of(events)[cid]["engine"] == "wittyharness"
             and sessions_of(events)[cid]["settings"]["model"] == MODEL
         )  # (the page is told with the next flush)
         await talk(core, plan, cid, "still here?", "yes")

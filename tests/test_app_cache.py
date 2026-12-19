@@ -18,9 +18,9 @@ import threading
 
 import pytest
 
-from desktop.ui.cache import Cache
-from core.fusion.policy import Policy
-from core.fusion.registry import FusionRegistry
+from desktop.ui.page.cache import Cache
+from core.fusion.team.policy import Policy
+from core.fusion.team.registry import FusionRegistry
 from core.session.state import SessionState
 from tests.app_support import (
     MODEL,
@@ -86,13 +86,13 @@ def test_the_window_is_shown_what_was_last_known_before_anything_is_connected(tm
         init = await again.call("app.init")
         assert (
             set(init["sessions"]) == {f"cg:{native}"}
-            and init["sessions"][f"cg:{native}"]["engine"] == "chatgpt"
+            and init["sessions"][f"cg:{native}"]["engine"] == "wittyharness"
         )
         assert init["projects"][0]["sessionIds"] == [f"cg:{native}"]
         assert MODEL in {m["id"] for m in init["models"]}, (
             "the model list of last time, before the account is asked"
         )
-        assert again.catalog.target(MODEL).engine == "chatgpt"
+        assert again.catalog.target(MODEL).engine == "wittyharness"
         await again.shutdown()
 
     run(scenario())
@@ -135,7 +135,7 @@ def test_read_only_archive_mode_wins_over_stale_sidebar_and_cached_preview(
             indexed_fusion = mode != "ordinary"
             if indexed_fusion:
                 saved.fusion = FusionRegistry(
-                    project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, max_calls=0)
+                    project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL)
                 ).to_json()
                 engine.sessions.save(saved)
             await core.call("project.refresh")
@@ -203,7 +203,7 @@ def test_a_conversation_is_cached_when_its_turn_has_ended_and_when_it_closes(tmp
         )
         assert (
             saved["project"] == str(proj)
-            and saved["engine"] == "chatgpt"
+            and saved["engine"] == "wittyharness"
             and saved["meta"]["settings"]["model"] == MODEL
         )
         await core.shutdown()

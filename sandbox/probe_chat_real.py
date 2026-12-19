@@ -4,10 +4,10 @@ import asyncio, json, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core.provider.inference import CallDone, Finished, ReasoningDone, TextDone
-from core.provider.openai.responses import build_request
-from core.prompt.items import user_message
-from core.provider.api.backend import ApiBackend
-from core.provider.api.store import ProviderStore
+from core.provider.common.responses import build_request
+from core.prompt.input import user_message
+from core.provider.api.transport import ApiTransport as ApiBackend
+from core.provider.api.account import ApiAccount as ProviderStore
 
 tmp = Path(tempfile.mkdtemp(prefix="wc-chat-probe-"))
 (tmp / "factory.json").write_text(json.dumps({"customModels": [{"model": "gpt-6-astra", "displayName": "Astra via chat", "baseUrl": "https://api.openai.com/v1", "apiKey": "${OPENAI_API_KEY}", "provider": "generic-chat-completion-api", "maxContextLimit": 1024000, "maxOutputTokens": 128000, "reasoningEffort": None}]}), encoding="utf-8")

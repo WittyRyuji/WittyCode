@@ -5,11 +5,15 @@
 
 import type {
   AgentInfo,
+  AgentPrompt,
   ApiProvider,
   AttachmentView,
+  BackendRegistry,
   ChatGPTAccount,
   ContextState,
   DevinAccount,
+  DisplayMessage,
+  ErrorPayload,
   Engine,
   EnvState,
   FileView,
@@ -44,6 +48,7 @@ import type {
 } from "./types";
 export interface TestResult {
   ok: boolean;
+  error?: ErrorPayload;
   /** one line for the user: "连接成功 · 420 ms · 14 个模型" / "401：密钥无效" */
   text: string;
   /** null when the request did not get through */
@@ -57,7 +62,7 @@ export interface GrokAccount {
   /** The short code the user enters in the xAI browser page, never the OAuth device/access/refresh token. */
   code: string;
   canOpen: boolean;
-  error: string;
+  error: DisplayMessage;
 }
 
 /** Preferences.view(). `devinPath` is what the user set ("" = find it). */
@@ -74,9 +79,8 @@ export interface SettingsView {
   fusionLights?: string[];
   fusionLight?: string;
   fusionReasoning?: Record<string, string>;
+  fusionAffinities?: FusionAffinities;
   fusionPreference?: number;
-  fusionMaxCalls?: number;
-  fusionMaxTokens?: number;
   fusionMaxSeconds?: number;
   fusionMaxSecondsAdaptive?: boolean;
   /** per-delegation step band shared by all experts; each side is adaptive or the remembered number; missing on an older sender: 16/adaptive, 32/adaptive */
@@ -87,6 +91,8 @@ export interface SettingsView {
   devinPath: string;
   /** page model ids the user left out of the conversation's model menu */
   hiddenModels: string[];
+  uiLanguage: string;
+  logFolder: string;
   theme: ThemeChoice;
   fontScale: FontScale;
   /** what Enter does with a message typed while a turn runs; Ctrl+Enter does the other */
@@ -129,18 +135,19 @@ export interface SettingsView {
 }
 export type FollowUp = "queue" | "steer";
 export type Language = "auto" | "zh-CN" | "en";
-export type FusionSettingKey = "fusionMain" | "fusionWorkers" | "fusionLights" | "fusionLight" | "fusionReasoning" | "fusionPreference" | "fusionMaxSeconds" | "fusionSteps";
-export type SettingKey = "theme" | "fontScale" | "followUp" | "maxOpen" | "maxSteps" | "reconnectInterval" | "reconnectLimit" | "sidebarWidth" | "conversationWidth" | "inspectorWidth" | "devinPath" | "memoryEnabled" | "memoryRecall" | "memoryCapture" | "memoryCurate" | "memoryEngines" | "compactAuto" | "compactAt" | "maskAuto" | "maskKeep" | "maskAt" | "thinkChinese" | "answerLanguage" | "thinkingLanguage" | "numberedReply" | "soundEnabled" | SoundKey | FusionSettingKey;
+export type FusionAffinities = Record<string, { identity: string; exclusive: boolean }>;
+export type FusionSettingKey = "fusionMain" | "fusionWorkers" | "fusionLights" | "fusionLight" | "fusionReasoning" | "fusionAffinities" | "fusionPreference" | "fusionMaxSeconds" | "fusionSteps";
+export type SettingKey = "uiLanguage" | "theme" | "fontScale" | "followUp" | "maxOpen" | "maxSteps" | "reconnectInterval" | "reconnectLimit" | "sidebarWidth" | "conversationWidth" | "inspectorWidth" | "devinPath" | "memoryEnabled" | "memoryRecall" | "memoryCapture" | "memoryCurate" | "memoryEngines" | "compactAuto" | "compactAt" | "maskAuto" | "maskKeep" | "maskAt" | "thinkChinese" | "answerLanguage" | "thinkingLanguage" | "numberedReply" | "soundEnabled" | SoundKey | FusionSettingKey;
 export type SoundKind = "question" | "complete" | "error";
 export type SoundKey = "soundQuestion" | "soundComplete" | "soundError";
-export type SettingValue = string | number | boolean | string[] | Record<string, string> | Record<string, number | boolean>;
+export type SettingValue = string | number | boolean | string[] | Record<string, string> | Record<string, number | boolean> | FusionAffinities;
 
 /** StorageSettings.view(): the managed-data split, the global cap, and real occupancy where the
  *  application measures it. `used`/`total.used` is `null` for what is not measured — an unknown is
  *  never drawn as zero. `budget` is `maxBytes × share`, floored. */
 export interface StorageCategoryView {
   id: string;
-  label: string;
+  labelKey: string;
   /** percent of the cap */
   share: number;
   budget: number;
@@ -226,6 +233,8 @@ export interface ConversationMeta {
   modifiedAt: number;
   engine: Engine;
   nativeId: string;
+  canSteer?: boolean;
+  steerUnavailableReason?: string;
   pinned?: boolean;
   settings: SessionSettings;
   usage: Usage | null;
@@ -236,6 +245,7 @@ export interface ConversationMeta {
   queued: QueuedMessage[];
   preparing?: QueuedMessage | null;
   agents: AgentInfo[];
+  agentPrompts?: AgentPrompt[];
   fusion?: boolean;
   fusionPolicy?: FusionSessionPolicy | null;
   pendingPlan?: { id: string; text: string; warning?: string } | null;
@@ -249,6 +259,7 @@ export interface ConversationMeta {
  *  `sessions` is empty, `models` may be, and Devin is auth "checking". */
 export interface InitResult {
   version: number;
+  backendRegistry: BackendRegistry;
   /** the shared memory's state; null where the application has none */
   memory: MemoryState | null;
   projects: Project[];
@@ -280,6 +291,7 @@ export interface CarryItem {
   as: "text" | "image" | "pdf" | "";
   bytes: number;
   reason?: string;
+  error?: ErrorPayload;
 }
 
 /** What `session.choose` asks before it changes the engine of a conversation that holds attachments: every one of them,
@@ -331,9 +343,9 @@ export interface ConnectionEntry {
   id: string; kind: "skill" | "plugin" | "hook" | "mcp"; name: string; source: string; project: string;
   config: Record<string, unknown>; enabled: boolean; imported: boolean; changed?: boolean; parent?: string;
 }
-export interface BuiltinHookInfo { id: string; name: string; description: string }
+export interface BuiltinHookInfo { id: string; nameKey: string; descriptionKey: string }
 export interface ConnectionScan {
-  items: ConnectionEntry[]; errors: { source: string; text: string }[]; hookEvents: string[]; builtinHooks?: BuiltinHookInfo[];
+  items: ConnectionEntry[]; errors: { source: string; text: string; error?: ErrorPayload }[]; hookEvents: string[]; builtinHooks?: BuiltinHookInfo[];
 }
 export interface ConnectionPreview { preview: string; items: ConnectionEntry[]; commands: { name: string; kind: string; command: string; args: string[] }[] }
 
@@ -345,7 +357,9 @@ export interface MarketSkill { source: SkillSource; name: string; commit: string
 export interface SkillInstallPreview { preview: string; source: SkillSource; name: string; skillName?: string; userInvocable?: boolean; modelInvocable?: boolean; existing?: boolean; commit: string; url: string; description: string; license: string; licenseText: string; files: number }
 export interface RulesDocument { path: string; text: string; revision: string; exists: boolean }
 
-export interface FactoryState { cli: "found" | "missing"; cliPath: string; path: string; enabled: boolean }
+interface ExternalCliState { cli: "found" | "missing"; cliPath: string; path: string; enabled: boolean; externallyManaged?: true }
+export interface FactoryState extends ExternalCliState { auth?: "external" }
+export interface AntigravityState extends ExternalCliState { version: string; acp: boolean | null; auth: "unknown" | "signed-out" | "available"; loginCommand: string; error?: ErrorPayload }
 
 export interface InlineImageInfo { url: string; animation?: string }
 export type VideoCommand = { id: string; token: string } & (
@@ -370,7 +384,7 @@ export interface VideoState {
   playing: boolean;
   ended: boolean;
   url?: string;
-  error?: string;
+  error?: DisplayMessage;
 }
 export type VideoUpdate = { token: string } & (VideoState & { released?: false } | { released: true });
 
@@ -392,9 +406,9 @@ export interface ExpertSummary {
 export interface ExpertCatalogView {
   revision: number;
   experts: ExpertSummary[];
-  workTypes: { id: string; label: string }[];
+  workTypes: { id: string; labelKey: string }[];
 }
-export interface ExpertDetail { expert: ExpertSummary; markdown: string; description: string; body: string }
+export interface ExpertDetail { expert: ExpertSummary; markdown: string; description: string; body: string; tools: string[] }
 export interface ExpertDraft {
   stableId?: string;
   name: string;
@@ -422,6 +436,8 @@ export interface Calls {
   "connections.test": { params: { projectId?: string; id: string }; result: { ok: boolean; text: string; tools: string[] } };
   "factory.account": { params: { refresh?: boolean }; result: FactoryState };
   "factory.configure": { params: { path: string; enabled?: boolean } | { path?: string; enabled: boolean }; result: FactoryState };
+  "antigravity.account": { params: { refresh?: boolean }; result: AntigravityState };
+  "antigravity.configure": { params: { path: string; enabled?: boolean } | { path?: string; enabled: boolean }; result: AntigravityState };
   "app.init": { params: None; result: InitResult };
   /** no path: Python asks with the folder dialog; `added` false when the user cancelled */
   "project.add": { params: { path?: string }; result: { added: boolean; id?: string } };
@@ -433,7 +449,7 @@ export interface Calls {
   "project.reorder": { params: { id: string; targetId: string; after: boolean }; result: { ok: boolean } };
   /** `fromId`: the conversation whose project to use when there is no `projectId` */
   "session.new": { params: { projectId?: string; modelId?: string; fromId?: string; settings?: SessionSettings; fusion?: boolean }; result: { id: string | null } };
-  "session.openSaved": { params: { id: string; projectId: string; title?: string }; result: { id: string | null } };
+  "session.openSaved": { params: { id: string; projectId: string }; result: { id: string | null } };
   "session.olderTurns": { params: { id: string; agentId?: string; generation: number; before: string }; result: { loaded: boolean } };
   "session.reorder": { params: { projectId: string; id: string; targetId: string; after: boolean }; result: { ok: boolean } };
   "session.pin": { params: { projectId: string; id: string; pinned: boolean }; result: { ok: boolean } };
@@ -448,7 +464,7 @@ export interface Calls {
   /** `/compact`: `text` says what was done (or why nothing was) */
   "session.compact": { params: { id: string }; result: { ok: boolean; text: string } };
   /** `/goal`: starts the goal's first round; `text` says so */
-  "session.goal": { params: { id: string; text: string }; result: { ok: boolean; text: string } };
+  "session.goal": { params: { id: string; text: string }; result: { ok: boolean; text: string; error?: ErrorPayload } };
   "session.reconnect": { params: { id: string }; result: null };
   /** `ok` false with `over`: more attachments than a message usually holds, nothing was sent; ask, then send again with `confirmOver` */
   /** `how`, for a message sent while a turn runs: `queue` holds it until the turn is over, `steer` gives it to the running
@@ -475,7 +491,6 @@ export interface Calls {
   "experts.delete": { params: { stableId: string }; result: ExpertCatalogView };
   "fusion.transferExpert": { params: { id: string; agentId: string; model: string; role: "worker" | "light" }; result: { ok: boolean; agentId: string } };
   "fusion.resumeExpert": { params: { id: string; agentId: string }; result: { ok: boolean } };
-  "fusion.updateBudget": { params: { id: string; maxCalls: number; maxTokens: number; acceptUnknown: boolean }; result: { ok: boolean } };
   "fusion.authorizeModel": { params: { id: string; model: string }; result: { ok: boolean } };
   "fusion.changeMain": { params: { id: string; model: string }; result: { ok: boolean } };
   /** A file the conversation named, for the side panel; `path` as the model wrote it (relative to the project, an optional
@@ -603,7 +618,7 @@ export interface Events {
   /** Throttled JPEG frames and playback state (milliseconds); delivered directly to the video component. */
   "files.video": VideoUpdate;
   /** a status bar message */
-  notice: { text: string };
+  notice: { text: string; error?: ErrorPayload };
   /** the open conversations in tab order; `select`: show this one (a conversation the page just opened) */
   tabs: { tabs: string[]; select: string | null };
   /** every project with its rows (saved sessions and open conversations, newest first) and all saved rows.

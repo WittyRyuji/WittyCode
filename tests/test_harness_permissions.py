@@ -25,12 +25,12 @@ from core.harness.permissions import (
     action_view,
     decide,
     is_readonly_command,
-    permission_options,
     remember_key,
 )
 from core.tool.shell import SHELL
 from core.tool.registry import ToolContext, ToolSpec
-from core.prompt.interaction import ActionView
+from core.prompt.interaction import APPROVAL_OPTIONS, ActionView, PermissionPrompt
+from desktop.ui.service.errors import session_message
 
 READ_FILE, LIST_DIR, GLOB, GREP = (
     files.READ_FILE,
@@ -59,7 +59,7 @@ def outside(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def ctx(project: Path) -> ToolContext:
-    return ToolContext(project=project)
+    return ToolContext(project=project, present=session_message)
 
 
 def verdict(level, spec, args, ctx, remembered=frozenset()) -> str:
@@ -699,14 +699,17 @@ def test_action_view_for_reads_is_other(ctx, outside):
 
 
 def test_permission_options():
-    options = permission_options(SHELL, {"command": "x"}, ToolContext(Path(".")))
+    from desktop.ui.page.viewmodel import prompt_json
+
+    options = APPROVAL_OPTIONS
     assert [(option.value, option.tone) for option in options] == [
         ("proceed_once", "primary"),
         ("proceed_always", "normal"),
         ("cancel", "danger"),
     ]
     assert all(option.label for option in options)
-    assert "不再询问" in options[1].label
+    prompt = PermissionPrompt("approval", (), (), options)
+    assert "不再询问" in prompt_json(prompt)["options"][1]["label"]
 
 
 def test_registry_specs_work_with_the_permission_functions(ctx):

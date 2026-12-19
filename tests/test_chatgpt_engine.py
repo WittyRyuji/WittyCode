@@ -17,10 +17,10 @@ from typing import Any
 
 import pytest
 
-from core.provider.openai.errors import AuthError, ChatGPTError
-from core.provider.openai.models import FALLBACK_MODELS
+from core.provider.chatgpt.errors import GPTPlanError
+from core.provider.chatgpt.models import FALLBACK_MODELS
 from core.provider.inference import Finished, TextDone
-from core.provider.openai.responses import build_request
+from core.provider.common.responses import build_request
 from core.prompt.input import user_message
 from tests.chatgpt_support import ACCESS_TOKEN, CLIENT_ID, make_engine, sign_in
 from tests.fake_openai_auth import FakeBrowser, FakeOpenAIAuth
@@ -112,7 +112,7 @@ def test_a_second_sign_in_while_one_is_open_is_refused_and_the_open_one_is_shown
     async def go() -> None:
         engine = make_engine(tmp_path, None, signed_in=False, endpoints=auth.endpoints)
         seen: list[dict[str, Any]] = []
-        engine.subscription.subscribe(seen.append)
+        engine.subscription.add_listener(seen.append)
         engine.subscription.open_browser = lambda url: None  # (the user is still at the browser)
         first = asyncio.ensure_future(engine.subscription.login())
         await until(lambda: engine.subscription.snapshot().get("signingIn"))
@@ -120,11 +120,11 @@ def test_a_second_sign_in_while_one_is_open_is_refused_and_the_open_one_is_shown
         assert any(view.get("signingIn") for view in seen), (
             "the page is told that a sign-in is open"
         )
-        with pytest.raises(ChatGPTError) as caught:
+        with pytest.raises(GPTPlanError) as caught:
             await engine.subscription.login()
-        assert caught.value.code == "busy"
+        assert caught.value.reason == "gpt.auth.busy"
         await engine.subscription.cancel_login()
-        with pytest.raises(AuthError):
+        with pytest.raises(GPTPlanError):
             await first
         assert "signingIn" not in engine.subscription.snapshot()
 
@@ -134,9 +134,9 @@ def test_a_second_sign_in_while_one_is_open_is_refused_and_the_open_one_is_shown
 def test_only_a_saved_account_can_be_made_the_one_in_use(tmp_path):
     async def go() -> None:
         engine = make_engine(tmp_path, None)
-        with pytest.raises(ChatGPTError) as caught:
+        with pytest.raises(GPTPlanError) as caught:
             await engine.subscription.use_account("oaiapp_unknown")
-        assert caught.value.code == "unknown_account"
+        assert caught.value.reason == "gpt.auth.unknown_account"
         assert engine.accounts.active_id() == CLIENT_ID
         sign_in(tmp_path / "chatgpt", client_id="oaiapp_test0002", email="second@example.com")
         assert engine.accounts.active_id() == "oaiapp_test0002"
@@ -181,8 +181,8 @@ def test_the_model_list_of_another_account_is_not_served_to_this_one(tmp_path):
 
 def test_invalidating_directory_discards_old_windows_and_inflight_capabilities():
     from types import SimpleNamespace
-    from core.provider.openai.directory import PlanDirectory
-    from core.provider.openai.models import ChatGPTModel
+    from core.provider.chatgpt.models import ChatGPTModels
+    from core.provider.model import ModelInfo
 
     async def go():
         refreshing, release = asyncio.Event(), asyncio.Event()
@@ -192,9 +192,9 @@ def test_invalidating_directory_discards_old_windows_and_inflight_capabilities()
             if directory.windows:
                 refreshing.set()
                 await release.wait()
-            return [ChatGPTModel(account, "Example", context_window=8000)]
+            return [ModelInfo(account, "Example", context_window=8000)]
 
-        directory = PlanDirectory(
+        directory = ChatGPTModels(
             SimpleNamespace(active_id=lambda: active),
             load=load,
             enabled=lambda: True,
@@ -207,7 +207,7 @@ def test_invalidating_directory_discards_old_windows_and_inflight_capabilities()
         refresh = asyncio.create_task(directory.list_models(refresh=True))
         await asyncio.wait_for(refreshing.wait(), 3)
         active = "next"
-        directory.invalidate_models()
+        directory.invalidate()
         release.set()
         assert await refresh == [] and directory.windows == {}
         assert [m.id for m in await directory.list_models()] == ["next"]

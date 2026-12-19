@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from core.session.registry import ResumeError, SessionRegistry
+from core.session.binding.registry import ResumeError, SessionRegistry
 from core.session.state import SessionState
 
 
@@ -242,7 +242,7 @@ def test_close_cannot_cancel_its_own_request_and_releases_even_if_the_view_fails
 
 
 def test_preparation_cannot_be_stolen_and_cancel_before_start_releases_it():
-    from core.session.preparation import Preparation, PreparationBusy
+    from core.session.turn.preparation import Preparation, PreparationBusy
 
     async def scenario():
         preparation = Preparation()
@@ -346,6 +346,17 @@ def test_cancelling_an_unpublished_open_releases_its_slot():
         assert len(sessions) == 1
 
     asyncio.run(scenario())
+
+
+def test_legacy_restore_reservation_covers_only_the_same_wittyharness_row():
+    registry = SessionRegistry()
+    with registry.restore("chatgpt", "one") as first:
+        assert first and registry.restoring("wittyharness", "one")
+        with registry.restore("wittyharness", "one") as second:
+            assert not second
+        assert not registry.restoring("wittyharness", "two")
+        assert not registry.restoring("devin", "one")
+    assert not registry.restoring("chatgpt", "one")
 
 
 def test_restore_reservations_hide_only_the_same_backend_and_native_id_until_cleanup():

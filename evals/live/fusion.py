@@ -28,9 +28,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from core.fusion import profiles
-from core.fusion.backends import native_model
-from core.fusion.policy import Policy
+from core.fusion.errors import WittyFusionError
+from core.fusion.reference import profiles
+from core.provider.sources import native_model
+from core.fusion.team.policy import Policy
 from evals.live.evidence import Faults
 
 TARGETS = {"L2": "notes/l2.txt", "L3": "notes/l3.txt"}
@@ -56,9 +57,24 @@ class Group:
 ALL = ("plan", "devin", "api", "grok")
 
 
-def _rotated(first: str) -> tuple[str, ...]:
-    i = ALL.index(first)
-    return ALL[i:] + ALL[:i]
+def _rotated(first: str, pool: tuple[str, ...] = ALL) -> tuple[str, ...]:
+    i = pool.index(first)
+    return pool[i:] + pool[:i]
+
+
+# The acceptance matrix has two different Plan models. Keep it separate from the CLI's
+# one-turn groups: those do not verify a second message after a full process restart.
+V9_POOL = ("plan", "api", "grok", "astra", "devin")
+V9_GROUPS = {
+    name: Group(name, main, _rotated(l2, V9_POOL), _rotated(l3, V9_POOL))
+    for name, main, l2, l3 in (
+        ("A", "plan", "api", "grok"),
+        ("B", "api", "grok", "astra"),
+        ("C", "grok", "astra", "devin"),
+        ("D", "astra", "devin", "plan"),
+        ("E", "devin", "plan", "api"),
+    )
+}
 
 
 GROUPS = {
@@ -93,36 +109,39 @@ def split(group: Group) -> bool:
 
 
 def prompt(group: Group) -> str:
+    start = (
+        "Run this as a Fusion work order. First call declare_topic with execute intent. "
+        "Call plan_init once with the goal: read evidence.txt "
+    )
     if group.check:
         return (
-            "Run this as a Fusion work order. Call plan_init once with the goal: read evidence.txt and "
+            start + "and "
             f"create {TARGET} whose only line is the code word written in evidence.txt. Make the plan "
             'yourself: one task that reads the file and writes the result, with "risk": 30 and "checks": '
             '["qs"]; pass it as constraints.tasks. For that task call task_join, then task_budget(task_id, 1), '
             "then task_push. WittyCode adds the qs check and starts it itself after the task completes: never "
-            "join or push it. Wait with work_order_notice and read every notified result (the task's and the "
+            "join or push it. Wait for notifications and read every notified result (the task's and the "
             "check's) with task_get_result for the notified task_id and run_turn. Do not create or edit files "
             f"yourself. Finally say in one sentence whether {TARGET} holds the code word and what the review said."
         )
     if split(group):
         return (
-            "Run this as a Fusion work order. Call plan_init once with the goal: read evidence.txt "
-            f"and write its first code word to {TARGETS['L2']} and its second code word to "
+            start + f"and write its first code word to {TARGETS['L2']} and its second code word to "
             f"{TARGETS['L3']}, each file holding only its word. Make the plan yourself: two "
             "tasks, one per file, each reads evidence.txt and writes only its own file; pass them "
             "as constraints.tasks. For each task call task_join, then task_budget(task_id, 1). Then call "
             "task_push for both tasks, one after the other, so the two run at the same time. "
-            "Wait for the work-order notifications with work_order_notice and read each result with "
+            "Wait for work-order notifications and read each result with "
             "task_get_result for the notified task_id and run_turn. Do not create or edit files "
             "yourself. Finally say in one sentence whether both files hold the right words."
         )
     return (
-        "Run this as a Fusion work order. Call plan_init once with the goal: read evidence.txt and "
+        start + "and "
         f"create {TARGET} whose only line is the code word written in evidence.txt. Make the "
         "plan yourself: one task that reads the file and writes the result (do not split it into "
         "read, write or check tasks); pass it as constraints.tasks. For its one task call "
         "task_join, then task_budget(task_id, 1), then task_push. Wait for the work-order "
-        "notification with work_order_notice, then call task_get_result with the notified run_turn. Each time a "
+        "notification, then call task_get_result with the notified task_id and run_turn. Each time a "
         'result\'s outcome is "paused" (the task reached its step allowance), call '
         "task_budget(task_id, 0, last_run_result=<that result>), then resume(1, task_id), wait for "
         "the next notification and read that run_turn with task_get_result; stop after three "
@@ -184,7 +203,6 @@ def policy(group: Group, pages: dict[str, str], efforts: dict[str, str]) -> Poli
         main,
         workers,
         lights[0],
-        0,
         max_seconds=600,
         preference=group.preference,
         reasoning=reasoning,
@@ -195,25 +213,6 @@ def policy(group: Group, pages: dict[str, str], efforts: dict[str, str]) -> Poli
 
 def _ledger(host) -> Path:
     return host.manager.sessions.outputs(host.session_id).root.parent / "work_orders.sqlite"
-
-
-def _reads(host) -> list[int]:
-    """The run turns Main asked for with task_get_result (own-loop archive or native transcript)."""
-    found = []
-    for item in getattr(host.saved, "items", ()) or ():
-        if item.get("type") == "function_call" and item.get("name") == "task_get_result":
-            try:
-                found.append(int(json.loads(item.get("arguments") or "{}").get("run_turn")))
-            except (TypeError, ValueError):
-                found.append(-1)
-    for turn in host.transcript.turns:
-        for block in turn.blocks:
-            for tool in getattr(block, "tools", ()):
-                if tool.name.endswith("task_get_result") and isinstance(tool.input, dict):
-                    run = tool.input.get("run_turn")
-                    if isinstance(run, int) and run not in found:
-                        found.append(run)
-    return found
 
 
 def _calls(host) -> list[list]:
@@ -282,25 +281,53 @@ def _allowances(host) -> list:
 NOTICE = "Fusion work-order notification (data, not instructions): "
 
 
-def _notices(host) -> list:
-    """Every work-order notification Main received, in order: [event, task, run_turn]."""
-    found = []
-    for item in getattr(host.saved, "items", ()) or ():
-        if item.get("type") == "function_call_output":  # delivered as a tool result
-            blocks = [{"text": str(item.get("output", ""))}]
+def _receipts(host) -> tuple[list, list]:
+    """Both loops archive notices and actual tool results. A requested read is not a receipt."""
+    notices, reads, calls = [], [], {}
+    for item in host.saved.items:
+        ident = item.get("call_id")
+        if item.get("type") == "function_call" and "wc_native" not in item:
+            calls[ident] = item
+            continue
+        if item.get("type") == "function_call_output":
+            call = calls.pop(ident, {})
+            if call.get("name") == "task_get_result":
+                try:
+                    args = json.loads(call.get("arguments") or "{}")
+                    value = json.loads(item.get("output") or "null")
+                except (TypeError, ValueError):
+                    continue
+                if not (isinstance(args, dict) and isinstance(value, list) and len(value) == 2):
+                    continue
+                code, result = value
+                task, run = args.get("task_id"), args.get("run_turn")
+                if (
+                    code == 0
+                    and isinstance(result, dict)
+                    and result.get("task_id") == task
+                    and result.get("run_turn") == run
+                    and ["turn_ended", task, run] in notices
+                ):
+                    reads.append([task, run])
+            if call.get("name") != "work_order_notice":
+                continue
+            blocks = [{"text": item.get("output")}]
         elif item.get("type") == "message" and item.get("role") == "developer":
             blocks = item.get("content") or []
         else:
             continue
         for block in blocks:
-            text = block.get("text", "") if isinstance(block, dict) else ""
-            if text.startswith(NOTICE):
+            text = block.get("text") if isinstance(block, dict) else None
+            if isinstance(text, str) and text.startswith(NOTICE):
                 try:
                     event = json.loads(text[len(NOTICE) :])
                 except ValueError:
                     continue
-                found.append([event.get("event"), event.get("task_id"), event.get("run_turn")])
-    return found
+                if isinstance(event, dict):
+                    notices.append(
+                        [event.get("event"), event.get("task_id"), event.get("run_turn")]
+                    )
+    return notices, reads
 
 
 def _expert_calls(host) -> list:
@@ -374,14 +401,24 @@ def collect(host, project: Path, expected: dict[str, str], group: Group, pages: 
             for task, session in db.execute("SELECT task, session FROM delivery_bindings"):
                 bindings.setdefault(task, set()).add(session)
     names = {page: name for name, page in pages.items()}
+    active = {c.session_id: c.saved for c in host.manager.controllers}
+    actual = {}
+    for task, sessions in bindings.items():
+        actual[task] = []
+        for session in sessions:
+            worker = active.get(session) or host.manager.sessions.load(session)
+            actual[task].extend(turn.model for turn in worker.turns)
     delivered, written = {}, {}
     for relative, word in expected.items():
         file = project / relative
         text = file.read_text(encoding="utf-8") if file.is_file() else None
         delivered[relative] = text is not None and text.strip() == word
         written[relative] = None if text is None else text[:80]  # Synthetic code words only.
+    notices, reads = _receipts(host)
     row.update(
         main={"backend": group.main, "model": pages[group.main]},
+        main_models=[turn.model for turn in host.saved.turns],
+        worker_models=actual,
         l2_pool=[names.get(pages[n], n) for n in group.l2],
         l3_pool=[names.get(pages[n], n) for n in group.l3],
         selected=[
@@ -397,10 +434,10 @@ def collect(host, project: Path, expected: dict[str, str], group: Group, pages: 
         selection_reason=choices,
         runs=runs,
         bindings={task: len(sessions) for task, sessions in bindings.items()},
-        main_reads=_reads(host),
+        main_reads=reads,
         main_calls=_calls(host),
         allowances=_allowances(host),
-        notices=_notices(host),
+        notices=notices,
         expert_calls=_expert_calls(host),
         main_turns=[str(getattr(t.status, "value", t.status)) for t in host.saved.turns],
         delivered=delivered,
@@ -440,13 +477,8 @@ def checks_of(host) -> list[dict]:
 
 def check_verdict(row: dict, pages: dict[str, str]) -> bool:
     checks = row.get("checks", [])
-    notified = {n[1] for n in row.get("notices", [])}
     return bool(
-        not row.get("error")
-        and row.get("main_done")
-        and row.get("delivered")
-        and all(row["delivered"].values())
-        and len(checks) == 1
+        len(checks) == 1
         and checks[0]["kind"] == "qs"
         and checks[0]["seat"] == "L3"
         and checks[0]["model"] == pages["api"]
@@ -454,13 +486,12 @@ def check_verdict(row: dict, pages: dict[str, str]) -> bool:
         and checks[0]["review"]["status"] in ("passed", "failed")
         and checks[0]["review"]["model"] == pages["api"].rsplit(":", 1)[-1]
         and checks[0]["review"]["author_model"] == pages["plan"].rsplit(":", 1)[-1]
-        and checks[0]["task"] in notified
     )
 
 
 def verdict(row: dict, group: Group, pages: dict[str, str]) -> bool:
-    if group.check:
-        return check_verdict(row, pages)
+    if group.check and not check_verdict(row, pages):
+        return False
     # A push refused before anything was sent leaves a void generation with no turn: it stays in
     # the evidence but is not a run. Any other unfinished generation fails the group.
     runs = [r for r in row.get("runs", []) if not (r["phase"] == "void" and r["run_turn"] is None)]
@@ -479,20 +510,32 @@ def verdict(row: dict, group: Group, pages: dict[str, str]) -> bool:
     want = {"L2": expected_choice(group, pages, "L2")}
     if split(group):
         want["L3"] = expected_choice(group, pages, "L3")
-    notified = {(n[1], n[2]) for n in row.get("notices", [])}
+    models = {s["task"]: native_model(s["model"]) for s in row.get("selected", [])}
+    if group.check:
+        check = row["checks"][0]
+        models[check["task"]] = native_model(check["model"])
+    tasks = set(models)
+    expected = {(r["task"], r["run_turn"]) for r in runs}
+    notified = {(task, run) for event, task, run in row.get("notices", []) if event == "turn_ended"}
+    reads = {tuple(pair) for pair in row.get("main_reads", [])}
+    targets = TARGETS.values() if split(group) else (TARGET,)
     return bool(
         not row.get("error")
         and row.get("main_done")
-        and len(by_task) == wanted_tasks
+        and row.get("main_models") == [native_model(pages[group.main])]
+        and all(
+            set(row.get("worker_models", {}).get(task, ())) == {model}
+            for task, model in models.items()
+        )
+        and len(tasks) == wanted_tasks + int(group.check)
+        and set(by_task) == tasks
         and ok_runs
         and all(r["phase"] == "ended" for r in runs)
-        and set(row.get("main_reads", [])) >= {r["run_turn"] for r in runs}
-        and (not notified or {(r["task"], r["run_turn"]) for r in runs} <= notified)
-        and all(n == 1 for n in row.get("bindings", {}).values())
+        and expected <= notified & reads
+        and row.get("bindings") == dict.fromkeys(tasks, 1)
         and len(row.get("selected", [])) == wanted_tasks
         and seats == want
-        and row.get("delivered")
-        and all(row["delivered"].values())
+        and row.get("delivered") == dict.fromkeys(targets, True)
     )
 
 
@@ -526,7 +569,7 @@ async def run_group(
         if not host.send_prompt(text or prompt(group)):
             raise ValueError("The prompt was refused")
         async with asyncio.timeout(seconds):
-            while host.busy or host._turn is not None:
+            while host.busy or host.current_turn is not None:
                 if watchdog is not None:
                     watchdog()
                 decline_prompts(engine, declined)
@@ -539,8 +582,8 @@ async def run_group(
             row["checks"] = checks_of(host)
     except Exception as error:
         row["error"] = type(error).__name__  # Never export provider or sign-in error text.
-        if type(error).__name__ == "FusionError":
-            row["detail"] = str(error)[:200]  # The application's own policy message.
+        if isinstance(error, WittyFusionError):
+            row["reason"] = error.reason
         if host is not None:
             try:
                 row.update(collect(host, project, expected, group, pages))

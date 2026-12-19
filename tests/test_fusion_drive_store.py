@@ -80,7 +80,7 @@ def test_traces_are_kept_for_replay_but_not_candidates_or_shared_reads(tmp_path)
     assert not other.candidates(
         shared=True, retention=Retention(), fingerprint=lambda _: "matching"
     )
-    with pytest.raises(DriveError, match="another conversation"):
+    with pytest.raises(DriveError, match="fusion.drive.other"):
         other.read_for_session(first.pointers[0], shared=True)
 
 
@@ -118,10 +118,10 @@ def test_pointer_is_project_local_and_detects_damage(tmp_path):
     record = drive.put("run", "build", "Built", body="Line 1\r\nLine 2\n")
     (pointer,) = record.pointers
     assert Drive(tmp_path, project, "two").read(pointer) == "Line 1\r\nLine 2\n"
-    with pytest.raises(DriveError, match="Unknown"):
+    with pytest.raises(DriveError, match="fusion.drive.(page|record)_missing"):
         Drive(tmp_path, tmp_path / "another", "one").read(pointer)
     for bad in ("../page", "d-" + "0" * 64):
-        with pytest.raises(DriveError, match="Unknown"):
+        with pytest.raises(DriveError, match="fusion.drive.(page|record)_missing"):
             drive.read(bad)
     path = _db_path(tmp_path, project).parent / "sessions" / "one" / (pointer + ".txt")
     path.write_text("bad", encoding="utf-8")
@@ -256,7 +256,7 @@ def test_rates_from_current_session_without_updating_record(tmp_path):
     for score, reason in ((1, ""), (-1, " \t"), (True, "Reason"), (2, "Reason"), (0.5, "Reason")):
         with pytest.raises(ValueError):
             two.rate(record.id, score, reason)
-    with pytest.raises(DriveError, match="Unknown"):
+    with pytest.raises(DriveError, match="fusion.drive.(page|record)_missing"):
         two.rate("missing", 0)
     assert two.rate(record.id, 0) == 0.0
     assert two.rate(record.id, 1, "Useful") == pytest.approx(0.1)
@@ -288,7 +288,7 @@ def test_delete_session_keeps_maps_and_other_sessions(tmp_path):
     assert two.get(task.id) is None
     assert two.get(map_entry.id) == map_entry
     assert two.read(peer.pointers[0]) == "test result"
-    with pytest.raises(DriveError, match="Unknown"):
+    with pytest.raises(DriveError, match="fusion.drive.(page|record)_missing"):
         two.read(task.pointers[0])
     with pytest.raises(DriveError, match="cleaned"):
         two.read(map_entry.pointers[0])
@@ -387,7 +387,7 @@ def test_initialization_stops_retrying_if_writer_keeps_the_lock(tmp_path, monkey
     monkeypatch.setattr(store, "_TIMEOUT", 0.1)
     with closing(sqlite3.connect(_db_path(tmp_path, project))) as db:
         db.execute("BEGIN IMMEDIATE")
-        with pytest.raises(DriveError, match="Could not initialize") as exc:
+        with pytest.raises(DriveError, match="fusion.drive.index") as exc:
             Drive(tmp_path, project, "peer")
         assert exc.value.__cause__.sqlite_errorcode == sqlite3.SQLITE_BUSY
     assert Drive(tmp_path, project, "peer").meta("key") is None
@@ -522,7 +522,7 @@ def test_auto_delete_skips_open_and_map_and_preserves_shared_pages(tmp_path):
     assert drive.expired(Retention(warm=0)) == []
     assert drive.auto_delete(settings) == 2
     assert drive.get(removed.id) is None and drive.get(duplicates.id) is None
-    with pytest.raises(DriveError, match="Unknown"):
+    with pytest.raises(DriveError, match="fusion.drive.(page|record)_missing"):
         drive.read(removed.pointers[0])
     folder = tmp_path / "session-tasks" / "sessions" / "tasks"
     assert not (folder / (removed.pointers[0] + ".txt")).exists()

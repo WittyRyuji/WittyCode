@@ -22,14 +22,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Iterator
 
+from core.error.base import WittyError
 from core.file_lock import try_lock, unlock
-from desktop.localization.messages import message
 
 _MARKER = "data-layout.json"
 _CURRENT = 2
 
 
-class MigrationError(RuntimeError):
+class MigrationError(WittyError, RuntimeError):
     """The original layout is still authoritative after a failed switch."""
 
 
@@ -70,7 +70,7 @@ def active_paths(root: Path) -> DataPaths:
         if not isinstance(settings, dict) or settings.get("version") != _CURRENT:
             raise ValueError("unsupported version")
     except (OSError, ValueError) as error:
-        raise MigrationError(message("data.invalid_layout", language="en")) from error
+        raise MigrationError("data.invalid_layout") from error
     return layout(root, modern=True)
 
 
@@ -83,7 +83,7 @@ def _regular(path: Path) -> os.stat_result:
         or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
         or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode))
     ):
-        raise MigrationError("Profile migration encountered a link or a special file")
+        raise MigrationError("data.special")
     return info
 
 
@@ -101,7 +101,7 @@ def _manifest(root: Path) -> dict[str, str]:
     if not root.exists() and not root.is_symlink():
         return {}
     if not stat.S_ISDIR(_regular(root).st_mode):
-        raise MigrationError("Expected a dedicated profile directory")
+        raise MigrationError("data.folder")
     records: dict[str, str] = {}
     pending = [root]
     while pending:
@@ -139,7 +139,7 @@ def _lock(root: Path) -> Iterator[BinaryIO]:
     """Serialize only launches of this migration under the supplied root."""
 
     if root.resolve() != root.absolute():
-        raise MigrationError("Profile root must not resolve through a link")
+        raise MigrationError("data.link")
     root.mkdir(parents=True, exist_ok=True)
     path = root / "data-layout.lock"
     if path.exists() or path.is_symlink():
@@ -148,7 +148,7 @@ def _lock(root: Path) -> Iterator[BinaryIO]:
         try:
             try_lock(handle)
         except OSError as error:
-            raise MigrationError("Another installer is preparing the profile layout") from error
+            raise MigrationError("data.busy") from error
         try:
             yield handle
         finally:
@@ -167,14 +167,14 @@ def migrate(root: Path, *, step: Callable[[str], None] | None = None) -> DataPat
         originals = tuple(_manifest(path) for path in before.managed())
         overrides = root / "configs" / "agents"
         if overrides.exists() and overrides.resolve() != overrides.absolute():
-            raise MigrationError("Expert override directory resolves through a link")
+            raise MigrationError("data.override_link")
         legacy = {
             name: digest
             for name, digest in _manifest(overrides).items()
             if "/" not in name and name.casefold().endswith(".md") and digest != "directory"
         }
         if any(originals[0][name] != legacy[name] for name in originals[0].keys() & legacy.keys()):
-            raise MigrationError("Legacy expert overrides conflict with the expert catalog")
+            raise MigrationError("data.conflict")
         manifest = (originals[0] | legacy, *originals[1:])
         with tempfile.TemporaryDirectory(prefix=".layout-", dir=root) as staging:
             work = Path(staging)
@@ -188,17 +188,17 @@ def migrate(root: Path, *, step: Callable[[str], None] | None = None) -> DataPat
                     entry.rename(candidates[0] / entry.name)
             phase("copied")
             if tuple(_manifest(p) for p in candidates) != manifest:
-                raise MigrationError("A copied profile directory failed verification")
+                raise MigrationError("data.verify")
             phase("verified")
             if tuple(_manifest(p) for p in before.managed()) != originals:
-                raise MigrationError("Original profile data changed during migration")
+                raise MigrationError("data.changed")
             for candidate, target, facts in zip(candidates, after.managed(), manifest):
                 if target.parent.resolve() != target.parent.absolute():
-                    raise MigrationError("New profile path resolves through a link")
+                    raise MigrationError("data.new_link")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if target.exists() or target.is_symlink():
                     if _manifest(target) != facts:
-                        raise MigrationError(message("data.copy_conflict", language="en"))
+                        raise MigrationError("data.copy_conflict")
                 else:
                     candidate.rename(target)
             phase("before_switch")
@@ -207,7 +207,7 @@ def migrate(root: Path, *, step: Callable[[str], None] | None = None) -> DataPat
                 or tuple(_manifest(p) for p in before.managed()) != originals
                 or any(_hash(overrides / name) != digest for name, digest in legacy.items())
             ):
-                raise MigrationError(message("data.changed_before_commit", language="en"))
+                raise MigrationError("data.changed_before_commit")
             marker = work / _MARKER
             counts = [sum(value != "directory" for value in facts.values()) for facts in manifest]
             package = json.dumps({"version": _CURRENT, "files": counts}).encode()

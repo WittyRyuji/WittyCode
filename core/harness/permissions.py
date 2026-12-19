@@ -56,8 +56,8 @@ from core.tool.shell import (
     protected_argument,
 )
 from core.tool.registry import ToolContext, ToolError, ToolSpec
-from core.prompt.interaction import APPROVAL_OPTIONS, OPTION_LABELS, ActionView, OptionView
-from core.session.turn import PromptStatus
+from core.prompt.interaction import APPROVAL_OPTIONS, ActionView
+from core.session.turn.record import PromptStatus
 
 LEVELS = ("ask", "code", "full")
 
@@ -478,9 +478,9 @@ def _readable(path: Path | None, ctx: ToolContext) -> bool:
 
 def _base(level: str, spec: ToolSpec, args: Mapping[str, Any], ctx: ToolContext) -> Decision:
     if level == "full":
-        return Decision("allow", "完全访问：所有操作直接放行")
+        return Decision("allow", ctx.present("approval.full"))
     if spec.name in _NO_EFFECT:
-        return Decision("allow", "只记录待办清单，不碰文件也不运行命令")
+        return Decision("allow", ctx.present("approval.todo"))
     if spec.kind == "exec":
         if level == "code":
             cwd, _ = _locate(ctx, _text(args, "cwd"))
@@ -490,30 +490,31 @@ def _base(level: str, spec: ToolSpec, args: Mapping[str, Any], ctx: ToolContext)
                 if setting is not None:
                     return Decision(
                         "ask",
-                        f"这个仓库的 Git 配置或钩子（{setting}）可能让 Git 运行仓库自己的程序，需要确认",
+                        ctx.present("approval.git", setting=setting),
                     )
-                return Decision("allow", "只读命令，直接放行")
-        return Decision("ask", "运行命令需要确认")
+                return Decision("allow", ctx.present("approval.readonly"))
+        return Decision("ask", ctx.present("approval.exec"))
     touched = _touched(spec, args, ctx)
     inside = all(flag for _, flag in touched)
     if spec.kind == "read":
         if inside:
-            return Decision("allow", "读取项目目录内的文件")
+            return Decision("allow", ctx.present("approval.project"))
         if all(flag or _readable(path, ctx) for path, flag in touched):
-            return Decision("allow", "读取技能所在的文件夹")
-        return Decision("ask", "读取项目目录之外的位置需要确认")
+            return Decision("allow", ctx.present("approval.skill"))
+        return Decision("ask", ctx.present("approval.outside"))
     if spec.kind == "edit":
         if inside and level == "code":
             if _git_internals(spec, args, ctx) is not None:
                 return Decision(
                     "ask",
-                    "修改 Git 仓库内部（.git）的文件需要确认：那里的配置和钩子决定 Git 会运行什么",
+                    ctx.present("approval.internal"),
                 )
-            return Decision("allow", "写代码：项目目录内的修改直接放行")
+            return Decision("allow", ctx.present("approval.write"))
         return Decision(
-            "ask", "修改项目目录之外的文件需要确认" if not inside else "修改文件需要确认"
+            "ask",
+            ctx.present("approval.outside_edit") if not inside else ctx.present("approval.edit"),
         )
-    return Decision("ask", "需要确认")
+    return Decision("ask", ctx.present("approval.confirm"))
 
 
 def decide(
@@ -531,10 +532,17 @@ def decide(
             "even resolving this one would make Windows connect to that machine and authenticate as this account. Use a "
             "local path.",
         )
+    return decide_level(level, spec, args, ctx, remembered=remembered)
+
+
+def decide_level(
+    level: str, spec: ToolSpec, args: Any, ctx: ToolContext, *, remembered: set[str]
+) -> Decision:
+    args = _args(args)
     verdict = _base(level if level in LEVELS else "ask", spec, args, ctx)
     if verdict.verdict == "ask" and remembered and remember_key(spec, args, ctx) in remembered:
         if spec.kind != "exec" or _rememberable_command(_command(args)):
-            return Decision("allow", "本会话内已允许同类操作")
+            return Decision("allow", ctx.present("approval.remembered"))
     return verdict
 
 
@@ -558,7 +566,12 @@ def action_view(tool_use_id: str, spec: ToolSpec, args: Any, ctx: ToolContext) -
     args = _args(args)
     base = {"tool_use_id": tool_use_id, "tool_name": spec.ui_name}
     if spec.kind == "exec":
-        return ActionView(kind="execute", title="运行命令", command=_command(args), **base)
+        return ActionView(
+            kind="execute",
+            title=ctx.present("approval.action.execute"),
+            command=_command(args),
+            **base,
+        )
     path = _shown_path(spec, args, ctx)
     if spec.name == "edit_file":
         diff = file_write.preview_diff(ctx, spec, args)
@@ -568,7 +581,11 @@ def action_view(tool_use_id: str, spec: ToolSpec, args: Any, ctx: ToolContext) -
                 path or "", old if isinstance(old, str) else "", new if isinstance(new, str) else ""
             )
         return ActionView(
-            kind="edit", title=f"编辑文件 {_name(path or '')}", path=path, diffs=(diff,), **base
+            kind="edit",
+            title=ctx.present("approval.action.edit", name=_name(path or "")),
+            path=path,
+            diffs=(diff,),
+            **base,
         )
     if spec.name == "create_file":
         diff = file_write.preview_diff(ctx, spec, args)
@@ -576,37 +593,31 @@ def action_view(tool_use_id: str, spec: ToolSpec, args: Any, ctx: ToolContext) -
             content = args.get("content")
             diff = diff_for_new_file(path or "", content if isinstance(content, str) else "")
         return ActionView(
-            kind="create", title=f"创建文件 {_name(path or '')}", path=path, diffs=(diff,), **base
+            kind="create",
+            title=ctx.present("approval.action.create", name=_name(path or "")),
+            path=path,
+            diffs=(diff,),
+            **base,
         )
     if spec.name == "read_file":
-        title = f"读取文件 {_name(path or '')}"
+        title = ctx.present("approval.action.read", name=_name(path or ""))
     elif spec.name == "list_dir":
-        title = f"列出文件夹 {_name(path or '')}"
+        title = ctx.present("approval.action.list", name=_name(path or ""))
     elif spec.name == "glob":
         patterns = args.get("patterns")
         shown = (
             ", ".join(str(item) for item in patterns) if isinstance(patterns, (list, tuple)) else ""
         )
-        title = f"查找文件 {shown}".strip()
+        title = (
+            ctx.present("approval.action.glob", patterns=shown)
+            if shown
+            else ctx.present("approval.action.find")
+        )
     elif spec.name == "grep":
-        title = f"搜索 “{_text(args, 'pattern') or ''}”"
+        title = ctx.present("approval.action.grep", pattern=_text(args, "pattern") or "")
     else:
-        title = f"使用工具 {spec.ui_name}"
+        title = ctx.present("approval.action.use", name=spec.ui_name)
     return ActionView(kind="other", title=title, path=path, **base)
-
-
-def permission_options(spec: ToolSpec, args: Any, ctx: ToolContext) -> tuple[OptionView, ...]:
-    """The three buttons of an approval card. ``proceed_always`` means: do not ask again this session for this key."""
-    return (
-        OptionView("proceed_once", OPTION_LABELS["proceed_once"], "Allow once", "primary"),
-        OptionView(
-            "proceed_always",
-            "允许，本会话内同类操作不再询问",
-            "Allow, and do not ask again this session",
-            "normal",
-        ),
-        OptionView("cancel", OPTION_LABELS["cancel"], "Deny", "danger"),
-    )
 
 
 class PendingAnswers:
@@ -662,7 +673,7 @@ class PendingAnswers:
 class ToolApprovals(PendingAnswers):
     """The user's decision on one tool call; a question's answer never authorizes another call."""
 
-    async def permission(self, call, tools) -> str:
+    async def permission(self, call, tools, *, action: ActionView | None = None) -> str:
         owner = self._current()
         if (
             owner is None
@@ -672,7 +683,7 @@ class ToolApprovals(PendingAnswers):
         ):
             return "cancel"
         prompt = self._log.add_permission_prompt(
-            [call.call_id], [tools.action(call)], APPROVAL_OPTIONS
+            [call.call_id], [action if action is not None else tools.action(call)], APPROVAL_OPTIONS
         )
         return await self._wait(owner, prompt) or "cancel"
 

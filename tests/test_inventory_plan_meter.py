@@ -389,7 +389,7 @@ def _fake_account(folder: Path, *, expired: bool = False) -> Path:
 
 
 def test_make_engine_wiring(tmp_path: Path) -> None:
-    from core.session.model_engine import ModelSessionEngine
+    from core.session.harness_engine import ModelSessionEngine
 
     account = _fake_account(tmp_path)
     root, budget = tmp_path / "side-a", tmp_path / "budget.db"
@@ -424,7 +424,7 @@ def test_make_engine_wiring(tmp_path: Path) -> None:
 
 
 def test_expired_token_fails_closed(tmp_path: Path) -> None:
-    from core.provider.openai.errors import AuthError
+    from core.provider.chatgpt.errors import GPTPlanError
 
     account = _fake_account(tmp_path, expired=True)
     engine = make_engine(
@@ -434,6 +434,6 @@ def test_expired_token_fails_closed(tmp_path: Path) -> None:
     async def tokens() -> str:
         return await engine.tokens.access_token()
 
-    with pytest.raises(AuthError):  # a refresh would rewrite the account: refused instead
+    with pytest.raises(GPTPlanError):  # a refresh would rewrite the account: refused instead
         run(tokens())
     assert BudgetLedger(tmp_path / "budget.db").rows() == []

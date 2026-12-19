@@ -19,7 +19,7 @@ test("renderer fixture exposes only named preload commands, with no generic host
   assert.equal(Object.hasOwn(window.wittycode.commands, "unknown.operation"), false);
   assert.equal(typeof window.wittycode.commands["app.init"], "function");
   window.__fake.failNext("app.init", "synthetic refusal");
-  await assert.rejects(window.wittycode.commands["app.init"]({}), /synthetic refusal/);
+  assert.deepEqual(JSON.parse(JSON.stringify(await window.wittycode.commands["app.init"]({}))), { ok: false, error: "synthetic refusal" });
   assert.equal(window.__fake.calls[0].method, "app.init");
 });
 

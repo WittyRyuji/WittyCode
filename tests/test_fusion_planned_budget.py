@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.fusion import step_budget
+from core.fusion.budget import step as step_budget
 
 
 # --------------------------------------------------------------------------- curve04 plan upper limits

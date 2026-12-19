@@ -15,8 +15,9 @@ import json
 
 import pytest
 
-from desktop.ui.platform import AppError
-from core.fusion.policy import FusionError, Policy
+from desktop.ui.service.errors import AppError
+from core.fusion.errors import WittyFusionError
+from core.fusion.team.policy import Policy
 from desktop.setting.profile import load_settings, settings_from_dict, settings_to_dict
 from tests.app_support import MODEL, OTHER_MODEL, ready_core
 from tests.fake_responses import call
@@ -46,7 +47,7 @@ def test_global_and_saved_worker_pools_preserve_order_and_reject_oversized_updat
         OTHER_MODEL,
     ]
     assert settings_from_dict({"fusion_workers": []}).fusion_workers == []
-    policy = Policy(MODEL, (MODEL, OTHER_MODEL), OTHER_MODEL, 0)
+    policy = Policy(MODEL, (MODEL, OTHER_MODEL), OTHER_MODEL)
     assert Policy.from_json(policy.to_json()).workers == (MODEL, OTHER_MODEL)
 
     async def go():
@@ -70,7 +71,7 @@ def test_global_and_saved_worker_pools_preserve_order_and_reject_oversized_updat
 def test_settings_and_policy_copy_and_round_trip_per_model_efforts():
     levels = {MODEL: "high", OTHER_MODEL: "low", "api:demo:small": "off", "devin:demo": "dynamic"}
     restored = settings_from_dict({"fusion_reasoning": levels})
-    policy = Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, 0, reasoning=levels)
+    policy = Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, reasoning=levels)
     levels[MODEL] = "low"
     assert restored.fusion_reasoning[MODEL] == policy.reasoning[MODEL] == "high"
     assert settings_from_dict(settings_to_dict(restored)).fusion_reasoning == policy.reasoning
@@ -86,8 +87,9 @@ def test_settings_and_policy_copy_and_round_trip_per_model_efforts():
 @pytest.mark.parametrize("value", INVALID_MAPS)
 def test_invalid_saved_efforts_do_not_reach_a_policy(value):
     assert settings_from_dict({"fusion_reasoning": value}).fusion_reasoning == {}
-    with pytest.raises(FusionError):
-        Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, 0, reasoning=value)
+    with pytest.raises(WittyFusionError) as refusal:
+        Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, reasoning=value)
+    assert refusal.value.reason == "fusion.policy.invalid"
 
 
 def test_setting_validates_supported_levels_before_saving_and_can_clear(tmp_path, monkeypatch):

@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DRAGON_SHAPES, DRAGON_SIZE, dragonFrames, dragonPalette } from "../src/lib/dragonSprites.ts";
+import { DRAGON_SHAPES, DRAGON_SIZE, dragonFrames, dragonIdentity, dragonPalette } from "../src/lib/dragonSprites.ts";
+
+test("L1 Main-model checks use the main dragon identity and palette", () => {
+  assert.equal(dragonIdentity("main"), "main");
+  assert.equal(dragonPalette(dragonIdentity("main"), "check"), "main");
+  assert.deepEqual(dragonFrames(dragonIdentity("main"), "working"), dragonFrames("main", "working"));
+  assert.equal(dragonIdentity("worker"), "worker");
+  assert.equal(dragonIdentity("light"), "light");
+  assert.equal(dragonIdentity(null), "worker");
+});
 
 const ticks = { pending: 6, working: 6, waiting: 6, done: 8, stopped: 1, failed: 1 };
 

@@ -50,12 +50,12 @@ class SkillMarketplace:
 
     def _target(self, source, name):
         if source not in SOURCES or not isinstance(name, str) or not NAME.fullmatch(name):
-            raise PluginError("技能来源或名称不合法。")
+            raise PluginError("plugin.skill.name")
         return local_path(self.root / source / name)
 
     async def catalog(self, source, *, refresh=False):
         if source not in SOURCES:
-            raise PluginError("技能商店只提供 OpenAI 和 Anthropic 官方公开仓库。")
+            raise PluginError("plugin.skill.source")
         cached = self.catalogs.get(source)
         cache_file = self.root.parent / "skill-catalog" / (source + ".json")
         if cached is None:
@@ -86,7 +86,7 @@ class SkillMarketplace:
                 )
                 revision, tree_sha = commit["sha"], commit["commit"]["tree"]["sha"]
                 if not SHA.fullmatch(revision) or not SHA.fullmatch(tree_sha):
-                    raise PluginError("官方仓库返回的版本标识不合法。")
+                    raise PluginError("plugin.skill.version")
                 tree = checked_json(
                     await self.http.request(
                         "GET",
@@ -94,7 +94,7 @@ class SkillMarketplace:
                     )
                 )
                 if tree.get("truncated") or not isinstance(tree.get("tree"), list):
-                    raise PluginError("官方仓库目录不完整，请稍后重试。")
+                    raise PluginError("plugin.skill.catalog")
                 names = []
                 for entry in tree["tree"]:
                     path = str(entry.get("path", ""))
@@ -124,10 +124,8 @@ class SkillMarketplace:
                 temporary.replace(cache_file)
             except (PluginError, KeyError, TypeError, OSError, ValueError) as error:
                 if cached is None:
-                    raise PluginError(
-                        "无法读取官方技能目录，请检查网络或 GitHub 访问限制。"
-                    ) from error
-                warning = "正在显示上次成功读取的技能目录。"
+                    raise PluginError("plugin.skill.read") from error
+                warning = "shop.stale"
         repo, folder = SOURCES[source]
         cached["items"] = [
             {
@@ -158,33 +156,33 @@ class SkillMarketplace:
 
     async def preview(self, source, name):
         if self.closed:
-            raise PluginError("应用正在关闭，已取消技能下载。")
+            raise PluginError("plugin.skill.closing")
         target = self._target(source, name)
         if target.exists():
             active = await asyncio.to_thread(self.connections.active, "skill", "")
             if os.path.normcase(str(target / "SKILL.md")) in {
                 os.path.normcase(entry["source"]) for entry in active
             }:
-                raise PluginError("这个技能已经安装并启用。")
+                raise PluginError("plugin.skill.installed")
             return await asyncio.to_thread(self._prepare_existing, source, name)
         catalog = await self.catalog(source)
         item = next((i for i in catalog["items"] if i["name"] == name), None)
         if item is None:
-            raise PluginError("官方目录中没有这个技能。")
+            raise PluginError("plugin.skill.missing")
         repo = SOURCES[source][0]
         response = await self.http.request(
             "GET", f"https://codeload.github.com/{repo}/zip/{item['commit']}", limit=80_000_000
         )
         if self.closed:
-            raise PluginError("应用正在关闭，已取消技能下载。")
+            raise PluginError("plugin.skill.closing")
         if response.status != 200:
-            raise PluginError("技能下载失败，请检查网络或仓库访问限制。")
+            raise PluginError("plugin.skill.download")
         return await asyncio.to_thread(self._prepare, source, name, item, response.body)
 
     def _prepare(self, source, name, item, body):
         target = self._target(source, name)
         if target.exists():
-            raise PluginError("这个技能目录已经存在，未覆盖。")
+            raise PluginError("plugin.skill.exists")
         folder = SOURCES[source][1]
         token = secrets.token_hex(16)
         staging = local_path(self.root.parent / "skill-downloads" / token)
@@ -212,20 +210,20 @@ class SkillMarketplace:
                         or stat.S_ISLNK(member.external_attr >> 16)
                         or member.flag_bits & 1
                     ):
-                        raise PluginError("技能归档含越界路径、链接或加密项，未安装。")
+                        raise PluginError("plugin.skill.unsafe")
                     if member.is_dir():
                         continue
                     count += 1
                     total += member.file_size
                     if count > 1000 or total > 12_000_000:
-                        raise PluginError("技能超过安装上限（1000 个文件／12 MB）。")
+                        raise PluginError("plugin.skill.size")
                     output = staging / (
                         Path(*relative.relative_to(prefix).parts)
                         if is_skill
                         else Path("repository-" + relative.name)
                     )
                     if output.exists():
-                        raise PluginError("技能归档包含重复文件，未安装。")
+                        raise PluginError("plugin.skill.duplicate")
                     output.parent.mkdir(parents=True, exist_ok=True)
                     output.write_bytes(archive.read(member))
             return self._describe(source, name, item, token, staging, target, count=count)
@@ -233,7 +231,7 @@ class SkillMarketplace:
             shutil.rmtree(staging)
             if isinstance(error, PluginError):
                 raise
-            raise PluginError("下载的技能内容无效，未安装。") from error
+            raise PluginError("plugin.skill.invalid") from error
 
     def _prepare_existing(self, source, name):
         target = self._target(source, name)
@@ -251,20 +249,20 @@ class SkillMarketplace:
         except (OSError, UnicodeError, ValueError) as error:
             if isinstance(error, PluginError):
                 raise
-            raise PluginError("已有技能不可读取或不安全，未启用。") from error
+            raise PluginError("plugin.skill.unreadable") from error
 
     def _describe(self, source, name, item, token, folder, target, *, count=None, existing=False):
         fingerprint = source_hash(folder)
         skill_file = folder / "SKILL.md"
         if not skill_file.is_file():
-            raise PluginError("技能目录中没有 SKILL.md。")
+            raise PluginError("plugin.skill.manifest")
         text = skill_file.read_text(encoding="utf-8-sig")
         meta, _ = split_front_matter(text)
         if not meta.get("name") or not meta.get("description"):
-            raise PluginError("这个技能缺少 name 或 description。")
+            raise PluginError("plugin.skill.metadata")
         skill = _skill_of(skill_file, Source("personal", folder))
         if skill is None or not (skill.user_invocable or skill.model_invocable):
-            raise PluginError("这个技能声明为停用或禁止调用，无法在 WittyCode 中启用。")
+            raise PluginError("plugin.skill.disabled")
         license_files = sorted(
             p.name
             for p in folder.iterdir()
@@ -282,7 +280,7 @@ class SkillMarketplace:
                 dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", "__pycache__")]
                 count += len(names)
         if source_hash(folder) != fingerprint:
-            raise PluginError("预览时技能内容发生变化，请重试。")
+            raise PluginError("plugin.skill.changed")
         self._register(
             token,
             {
@@ -304,9 +302,7 @@ class SkillMarketplace:
             "commit": item["commit"],
             "url": item["url"],
             "description": str(meta["description"])[:2000],
-            "license": str(
-                meta.get("license") or "请查看随附许可和官方来源；不同技能的许可可能不同。"
-            ),
+            "license": str(meta.get("license") or ""),
             "licenseText": license_text,
             "files": count,
         }
@@ -323,7 +319,7 @@ class SkillMarketplace:
         stale = []
         with self._lock:
             if self.closed:
-                raise PluginError("应用正在关闭，已取消技能下载。")
+                raise PluginError("plugin.skill.closing")
             while len(self.previews) >= 5:
                 oldest = next(iter(self.previews))
                 stale.append(self.previews.pop(oldest))
@@ -334,11 +330,11 @@ class SkillMarketplace:
 
     def install(self, preview, *, confirmed=False):
         if self.closed or not isinstance(preview, str) or confirmed is not True:
-            raise PluginError("请先预览并确认技能来源、许可和可执行内容。")
+            raise PluginError("plugin.skill.confirmation")
         with self._lock:
             record = self.previews.pop(preview, None)
         if record is None:
-            raise PluginError("安装预览已过期，请重新预览并确认。")
+            raise PluginError("plugin.skill.expired")
         try:
             staging, target = local_path(record["path"]), local_path(record["target"])
             existing = record.get("existing", False)
@@ -349,7 +345,7 @@ class SkillMarketplace:
                 and target.exists()
                 or source_hash(staging) != record["hash"]
             ):
-                raise PluginError("安装目标已存在或预览内容发生变化，未覆盖。")
+                raise PluginError("plugin.skill.conflict")
             if not existing:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 staging.rename(target)

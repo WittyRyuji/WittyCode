@@ -152,7 +152,7 @@ export const HELLO_NEW_DIFF = {
 };
 
 export const CONTEXT_DIFF = {
-  path: "desktop/core/context.py",
+  path: "sample/context.py",
   kind: "edit" as const,
   added: 9,
   removed: 2,
@@ -328,7 +328,7 @@ const liveRefactor: Session = session({
   mark: "running",
   modified: "刚刚",
   usage: baseUsage(3),
-  workingLabel: "正在运行：编辑 desktop/core/context.py",
+  workingLabel: "正在运行：编辑 sample/context.py",
   context: ctx("chatgpt:gpt-6.1-sol", 41_200),
   settings: settings("chatgpt:gpt-6-astra", "code", "high"),
   turns: [
@@ -337,13 +337,13 @@ const liveRefactor: Session = session({
         user("状态栏的「已用」第一轮后显示 357，应该是 22K 左右。找出原因并修好。"),
         group(
           { kind: "thinking", id: nid("th"), complete: true, seconds: 3.2, text: "357 这个数太小了，不像一次对话调用……会话标题是另一次小调用？先看 context.py 怎么取这个数。" },
-          tool("Grep", "read", "last_call_compaction_tokens  desktop/", {
-            meta: { pattern: "last_call_compaction_tokens", path: "desktop/" },
-            output: "desktop/core/context.py:50\ndesktop/core/session_manager.py:783",
+          tool("Grep", "read", "last_call_compaction_tokens  sample/", {
+            meta: { pattern: "last_call_compaction_tokens", path: "sample/" },
+            output: "sample/context.py:50\nsample/session_manager.py:783",
             seconds: 0.2,
           }),
-          tool("Read", "read", "desktop/core/context.py", {
-            meta: { file_path: "desktop/core/context.py" },
+          tool("Read", "read", "sample/context.py", {
+            meta: { file_path: "sample/context.py" },
             output: "(73 行)",
             seconds: 0.1,
           }),
@@ -360,9 +360,9 @@ const liveRefactor: Session = session({
             ],
             seconds: 0.1,
           }),
-          tool("Edit", "edit", "desktop/core/context.py", {
+          tool("Edit", "edit", "sample/context.py", {
             status: "running",
-            meta: { file_path: "desktop/core/context.py" },
+            meta: { file_path: "sample/context.py" },
           }),
         ),
         text("下限用固定部分（系统提示、工具、AGENTS.md、技能）的一半：实机对话调用都在它之上，旁路调用只有几百 token", true),
@@ -378,9 +378,9 @@ const awaitingEdit: PermissionPrompt = {
   status: "pending",
   actions: [
     {
-      title: "编辑文件 desktop/core/context.py",
+      title: "编辑文件 sample/context.py",
       toolName: "Edit",
-      path: "desktop/core/context.py",
+      path: "sample/context.py",
       impact: "medium",
       diffs: [CONTEXT_DIFF],
     },

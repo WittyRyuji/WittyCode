@@ -1,18 +1,20 @@
+import { t } from "../../lib/locale";
 import { createContext, memo, useContext, useMemo, useState, type ReactElement } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
+import { chatPlugins, plugins, streamingPlugins } from "../../lib/chatMarkdown";
+import { useStore } from "../../store";
 import { Check, Copy } from "lucide-react";
 import { highlight, LANGUAGE_LABEL } from "../../lib/highlight";
 import { inlineMediaTarget, localVideoLink } from "../../lib/inlineMedia";
 import { normalizeMathSource } from "../../lib/markdownMath";
-import { looksLikePath, localTarget } from "../../lib/pathref";
+import { looksLikePath, localTarget, webAddress } from "../../lib/pathref";
 import { InlinePicture, InlineVideo } from "./InlineMedia";
 import { MathFormula } from "./MathFormula";
 import { PathRef } from "./PathRef";
 import "../../styles/math.css";
 
 export const CodeBlock = memo(function CodeBlock({ code, language }: { code: string; language: string }) {
+  useStore((s) => s.uiLanguage);
   const [copied, setCopied] = useState(false);
   const html = useMemo(() => language ? highlight(code, language) : null, [code, language]);
   const copy = () => {
@@ -23,10 +25,10 @@ export const CodeBlock = memo(function CodeBlock({ code, language }: { code: str
   return (
     <div className="codeblock">
       <div className="codehead">
-        <span>{LANGUAGE_LABEL[language.toLowerCase()] ?? (language || "代码")}</span>
+        <span>{LANGUAGE_LABEL[language.toLowerCase()] ?? (language || t("transcript.code"))}</span>
         <button type="button" className="copy" onClick={copy} onMouseDown={(e) => e.preventDefault()}>
           {copied ? <Check size={13} /> : <Copy size={13} />}
-          {copied ? "已复制" : "复制"}
+          {t(copied ? "transcript.copied" : "common.copy")}
         </button>
       </div>
       <pre>
@@ -37,7 +39,11 @@ export const CodeBlock = memo(function CodeBlock({ code, language }: { code: str
 });
 
 const MediaSession = createContext<string | undefined>(undefined);
-const plugins = [remarkGfm, remarkMath];
+
+function markdownUrl(url: string): string {
+  if (/^(?:file:|[a-z]:[\\/])/i.test(url) && /\.html?$/i.test(localTarget(url) ?? "")) return url;
+  return webAddress(url) ?? defaultUrlTransform(url);
+}
 // Stable component types keep completed code and its selection/copy state while new text streams below it.
 const components: Components = {
   pre({ children }) {
@@ -48,6 +54,10 @@ const components: Components = {
     const language = /language-([\w+-]+)/.exec(props.className ?? "")?.[1] ?? "";
     return <CodeBlock code={code} language={language} />;
   },
+  span({ node: _node, className, children, ...props }) {
+    if (className === "chat-path" && typeof children === "string") return <PathRef text={children} label={children} />;
+    return <span {...props} className={className}>{children}</span>;
+  },
   table({ children }) {
     return <div className="table-wrap"><table>{children}</table></div>;
   },
@@ -55,6 +65,8 @@ const components: Components = {
     // inline code only: a block's code is drawn by `pre` above, which never renders this
     const text = Array.isArray(children) ? children.join("") : String(children ?? "");
     if (/\bmath-inline\b/.test(className ?? "")) return <MathFormula tex={text} />;
+    const address = !className && webAddress(text.trim());
+    if (address) return <code><a href={address} data-web-preview onClick={e => e.preventDefault()}>{text}</a></code>;
     if (!className && looksLikePath(text)) return <PathRef text={text.trim()} />;
     return <code className={className}>{children}</code>;
   },
@@ -65,10 +77,10 @@ const components: Components = {
       const label = typeof children === "string" && children.trim() ? children : media.path.split(/[\\/]/).pop()!;
       return <InlineVideo key={media.path} sessionId={sessionId} path={media.path} label={label} />;
     }
-    if (sessionId && localVideoLink(href)) return <span className="img-link" title="正文视频只支持项目内的相对路径">{children}</span>;
+    if (sessionId && localVideoLink(href)) return <span className="img-link" title={t("transcript.video_relative")}>{children}</span>;
     const local = localTarget(href);
     if (local) return <PathRef text={local} label={children} />;
-    return <a href={href} title={href} onClick={(e) => e.preventDefault()}>{children}</a>;
+    return <a href={href} title={href} data-web-preview={webAddress(href) ? true : undefined} onClick={(e) => e.preventDefault()}>{children}</a>;
   },
   img: function MarkdownImage({ src, alt }) {
     const sessionId = useContext(MediaSession);
@@ -78,19 +90,21 @@ const components: Components = {
       const Embed = media.kind === "image" ? InlinePicture : InlineVideo;
       return <Embed key={media.path} sessionId={sessionId} path={media.path} label={label} />;
     }
-    return <span className="img-link">[图片：{alt || "未命名"}]</span>;
+    return <span className="img-link">{t("transcript.image", { name: alt || t("transcript.unnamed") })}</span>;
   },
 };
 
 /** Assistant text. Raw HTML in the markdown is never rendered; only finished blocks opt in to local media. */
-export const Markdown = memo(function Markdown({ source, streaming, mediaSessionId }: {
-  source: string; streaming?: boolean; mediaSessionId?: string;
+export const Markdown = memo(function Markdown({ source, streaming, mediaSessionId, chat }: {
+  source: string; streaming?: boolean; mediaSessionId?: string; chat?: boolean;
 }) {
+  useStore((s) => s.uiLanguage);
   const prepared = useMemo(() => normalizeMathSource(source), [source]);
+  const remarkPlugins = !chat ? plugins : streaming ? streamingPlugins : chatPlugins;
   return (
     <MediaSession.Provider value={streaming ? undefined : mediaSessionId}>
       <div className={`text selectable${streaming ? " streaming" : ""}`}>
-        <ReactMarkdown remarkPlugins={plugins} components={components}>{prepared}</ReactMarkdown>
+        <ReactMarkdown remarkPlugins={remarkPlugins} components={components} urlTransform={markdownUrl}>{prepared}</ReactMarkdown>
       </div>
     </MediaSession.Provider>
   );

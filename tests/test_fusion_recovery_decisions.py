@@ -9,11 +9,10 @@
 from copy import deepcopy
 from types import SimpleNamespace
 
-import pytest
-
-from core.fusion.recovery_decisions import RecoveryDecisions
+from core.fusion.recovery.decisions import RecoveryDecisions
 from core.harness.command_call import ASK, DENY, Call
 from core.prompt.interaction import ActionView
+from desktop.ui.service.errors import session_message
 
 
 def decisions(plan, changed):
@@ -22,7 +21,6 @@ def decisions(plan, changed):
         closing=lambda: False,
         update=lambda owner, **fields: owner.update(fields),
         changed=lambda: changed.append(True),
-        limits=pytest.fail,
     )
 
 
@@ -32,7 +30,9 @@ def test_recovery_permission_requires_the_live_owner_current_scope_and_one_unspe
     controls = decisions(plan, changed)
     call = Call("item", "first", "example", {"path": "demo.txt"})
     rule = SimpleNamespace(verdict=ASK, reason="review")
-    tools = SimpleNamespace(context=SimpleNamespace(project=tmp_path), check=lambda _: rule)
+    tools = SimpleNamespace(
+        context=SimpleNamespace(project=tmp_path, present=session_message), check=lambda _: rule
+    )
     path = "demo.txt"
     tools.action = lambda c: ActionView("edit", c.call_id, c.name, "Edit example", path=path)
     controls.bind(tools, "plan", None, owner)
@@ -55,6 +55,44 @@ def test_recovery_permission_requires_the_live_owner_current_scope_and_one_unspe
     assert tools.recovery_guard(call) and tools.recovery_ask(call, rule) == "cancel"
 
 
+def test_recovery_grant_binds_tool_and_arguments_across_a_live_language_switch(tmp_path):
+    from desktop.localization.messages import using_language
+    from desktop.setting.profile import AppSettings
+    from desktop.ui.page.viewmodel import prompt_json
+
+    profile = AppSettings()
+    owner = {}
+    controls = decisions({"activated": True, "mainRecovery": owner, "cases": {}}, [])
+    call = Call("item", "first", "example", '{"path":"sample.txt"}', args={"path": "sample.txt"})
+    rule = SimpleNamespace(verdict=ASK, reason="review")
+    server = "sample"
+    tools = SimpleNamespace(
+        context=SimpleNamespace(project=tmp_path, present=session_message), check=lambda _: rule
+    )
+    tools.action = lambda c: ActionView(
+        "mcp",
+        c.call_id,
+        c.name,
+        session_message("approval.action.mcp", name="example", server=server),
+    )
+    with using_language(profile):
+        controls.bind(tools, "plan", None, owner)
+        assert tools.recovery_ask(call, rule) == "deferred"
+        (prompt,) = controls.questions()
+        assert "调用 MCP 工具" in prompt_json(prompt)["actions"][0]["title"]
+        profile.ui_language = "en-US"
+        rendered = prompt_json(prompt)
+        assert rendered["actions"][0]["title"] == "Main: Call MCP tool example (sample)"
+        assert 'Arguments: {"path": "sample.txt"}' in rendered["actions"][0]["reason"]
+        assert [o["label"] for o in rendered["options"]] == ["Allow once", "Deny"]
+        assert controls.answer_permission(prompt.id, "proceed_once")
+        server = "different"
+        assert tools.recovery_guard(call)
+        server = "sample"
+        assert tools.recovery_guard(call) == ""
+        assert tools.recovery_guard(call)
+
+
 def test_stale_or_reserved_prerequisites_cannot_signal_recovery():
     request = {
         "id": "question",
@@ -67,13 +105,13 @@ def test_stale_or_reserved_prerequisites_cannot_signal_recovery():
     plan, changed = {"activated": True, "cases": {"demo": case}}, []
     controls = decisions(plan, changed)
     assert not controls.questions() and not changed
-    assert not controls.answer_question("question", ["已完成必要操作"])
+    assert not controls.answer_question("question", ["recovery.done"])
     request["revision"] = 2
     case["reserved"] = 4
-    assert not controls.answer_question("question", ["已完成必要操作"])
+    assert not controls.answer_question("question", ["recovery.done"])
     del case["reserved"]
     assert len(controls.questions()) == 1 and not changed
-    assert controls.answer_question("question", ["无法提供，改用其他方案"])
+    assert controls.answer_question("question", ["recovery.other"])
     assert case["resumeSignal"] == {
         "id": "question",
         "approved": False,

@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from core.session.token_count import Tokens
+from core.usage import Tokens
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,6 +191,14 @@ def declare_tools(tools: Sequence[Mapping[str, Any]], shape: Shape) -> list[dict
             "tools": functions,
         }
     ]
+
+
+def forced_function(request: Mapping[str, Any]) -> str | None:
+    """Read a named function choice from the common Responses-shaped envelope."""
+    choice = request.get("tool_choice")
+    if isinstance(choice, Mapping) and choice.get("type") == "function":
+        return choice["name"]
+    return None
 
 
 def developer_message(text: str) -> dict[str, Any]:

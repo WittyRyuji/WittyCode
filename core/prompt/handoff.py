@@ -28,13 +28,9 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, Overage, too_many
-from core.prompt.input import InvalidInput
-from core.session.turn import TextBlockView, Turn, UserBlock
-
-HANDOFF_START = "WittyCode restored the earlier messages of this same conversation"
-HANDOFF_JSON = "Earlier conversation (JSON):\n"
-HANDOFF_END = "\n\nCurrent request:\n"
+from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, Overage
+from core.prompt.input import HANDOFF_END, HANDOFF_JSON, HANDOFF_START, InvalidInput
+from core.session.turn.record import TextBlockView, Turn, UserBlock
 
 MAX_MESSAGES = 200
 MAX_BYTES = 64 * 1024
@@ -118,7 +114,7 @@ class CarryOption:
     attachment: Attachment
     mode: str = ""
     """``AS_TEXT`` / ``AS_IMAGE`` / ``AS_PDF``; empty when it cannot go."""
-    reason: str = ""
+    error: InvalidInput | None = None
     """Why it cannot go (what the user is told); empty when it can."""
 
     @property
@@ -136,7 +132,10 @@ def attachment_text(item: Attachment) -> str:
 
 
 def carry_options(
-    turns: Sequence[Turn], *, images_problem: str = "", scans_problem: str = ""
+    turns: Sequence[Turn],
+    *,
+    images_problem: InvalidInput | None = None,
+    scans_problem: InvalidInput | None = None,
 ) -> list[CarryOption]:
     """Every attachment the conversation holds, in order, with how it could travel to the new engine.
 
@@ -154,27 +153,33 @@ def carry_options(
                 elif item.kind == IMAGE:
                     if not item.data:
                         options.append(
-                            CarryOption(item, reason="这张图片的内容没有保留（来自保存的会话）。")
+                            CarryOption(
+                                item, error=InvalidInput("input.carry.image_missing", sent="no")
+                            )
                         )
                     elif images_problem:
-                        options.append(CarryOption(item, reason=images_problem))
+                        options.append(CarryOption(item, error=images_problem))
                     else:
                         options.append(CarryOption(item, AS_IMAGE))
                 elif item.kind == PDF:
                     if not item.data:
                         options.append(
                             CarryOption(
-                                item, reason="这个 PDF 没有保留文件内容，里面也没有提取到文字。"
+                                item, error=InvalidInput("input.carry.pdf_missing", sent="no")
                             )
                         )
                     elif scans_problem:
-                        options.append(CarryOption(item, reason=scans_problem))
+                        options.append(CarryOption(item, error=scans_problem))
                     else:
                         options.append(CarryOption(item, AS_PDF))
                 elif item.text:
-                    options.append(CarryOption(item, reason="这个文件里只有空白，没有文字可带。"))
+                    options.append(
+                        CarryOption(item, error=InvalidInput("input.carry.blank", sent="no"))
+                    )
                 else:
-                    options.append(CarryOption(item, reason="这个附件的文字内容没有保留。"))
+                    options.append(
+                        CarryOption(item, error=InvalidInput("input.carry.text_missing", sent="no"))
+                    )
     return options
 
 
@@ -208,18 +213,27 @@ def resolve_carry(
     chosen = []
     for key in dict.fromkeys(ids):
         if key in ambiguous:
-            raise InvalidInput("选中的附件编号不唯一，无法确认要带哪个文件：请重新选择。")
+            raise InvalidInput("input.carry.ambiguous", sent="no")
         if key not in by_id:
-            raise InvalidInput("找不到选中的附件，对话可能已经变了：请重新选择。")
+            raise InvalidInput("input.carry.missing", sent="no")
         option = by_id[key]
         if not option.available:
-            raise InvalidInput(f"「{option.attachment.name}」带不过去：{option.reason}")
+            if option.error is None:
+                raise InvalidInput(
+                    "input.carry.no_mode", params={"name": option.attachment.name}, sent="no"
+                )
+            raise InvalidInput(
+                "input.carry.unavailable",
+                params={"name": option.attachment.name, "failure": option.error},
+                sent="no",
+            )
         chosen.append(option.attachment)
     held = carry_overage(chosen, other_count=drafts.count, other_bytes=drafts.total)
     if held.beyond_ceiling:
-        raise InvalidInput(too_many(held))
+        raise InvalidInput("input.attachments.limit", params=held.limit_params(), sent="no")
     if held.over and confirmed is not True:
-        raise InvalidInput(f"{held.describe()}：要这样带过去，请在清单里确认。")
+        kind, params = held.excess()
+        raise InvalidInput("input.carry.confirm_" + kind, params=params, sent="no")
     return chosen
 
 

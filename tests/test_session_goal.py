@@ -12,14 +12,15 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from core.session.delivery import DeliveryPermit
-from core.session.goal import Goal, GoalCheckpoint, GoalRefused, GoalRun
-from core.session.goal_execution import GoalExecution
-from core.session.live import LiveSession
-from core.session.registry import SessionRegistry
+from core.session.input.delivery import DeliveryPermit
+from core.session.goal.goal import Goal, GoalCheckpoint, GoalRefused, GoalRun
+from core.session.goal.execution import GoalExecution
+from core.session.binding.live import LiveSession
+from core.session.binding.registry import SessionRegistry
 from core.session.state import SessionState
-from core.session.messages import DeliveryRejected, DeliveryUncertain
-from core.session.turn import TurnStatus
+from desktop.ui.service.errors import session_message
+from core.session.input.messages import DeliveryRejected, DeliveryUncertain
+from core.session.turn.record import TurnStatus
 
 
 @pytest.mark.parametrize("failure", ["write", "refused", "lost", "receipt"])
@@ -38,18 +39,19 @@ def test_goal_dispatch_uses_a_write_ahead_receipt_and_refuses_ambiguous_resume(f
     def backend():
         assert store.raw == {**goal.to_json(), "deliveryUncertain": True}
         if failure == "refused":
-            raise DeliveryRejected("declined")
+            raise DeliveryRejected("input.delivery.not_ready", sent="no")
         if failure == "lost":
             raise ConnectionError("no receipt")
         return True
 
     send = Mock(side_effect=backend)
     uncertain = failure in ("receipt", "lost")
-    with pytest.raises(DeliveryUncertain if uncertain else DeliveryRejected):
+    with pytest.raises(DeliveryUncertain if uncertain else DeliveryRejected) as caught:
         run.dispatch(goal, store, send)
     assert run.active is None and send.call_count == (0 if failure == "write" else 1)
     if uncertain:
-        with pytest.raises(GoalRefused, match="核对记录"):
+        assert caught.value.sent == ("yes" if failure == "receipt" else "unknown")
+        with pytest.raises(GoalRefused, match="goal.receipt"):
             GoalRun().requested("resume", store)
     else:
         assert store.raw == previous
@@ -116,6 +118,7 @@ def test_goal_continuation_checks_the_committed_turn_and_the_current_delivery_pe
             unconfirmed=Mock(),
             titled=Mock(),
             released=Mock(),
+            present=session_message,
         )
         driver.advance(session)
         task = session.preparation.task

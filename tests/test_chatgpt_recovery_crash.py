@@ -25,11 +25,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from core.session import checkpoint_writer as controller_module
+from core.session.checkpoint import writer as controller_module
 from core.harness import toolset
 from core.harness.command_call import DECLINED
-from core.session.checkpoint_repair import LOST
-from core.session.turn import ToolStatus, TurnStatus
+from core.session.checkpoint.repair import LOST
+from core.session.turn.record import ToolStatus, TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, cut, say
 
@@ -126,7 +126,7 @@ def check_unknown_result(text: str) -> None:
 
 
 def test_a_call_that_waited_for_approval_when_the_app_died_gets_an_unknown_result_and_its_turn_shows_as_cut_off(
-    tmp_path, monkeypatch
+    desktop_language, tmp_path, monkeypatch
 ):
     monkeypatch.setattr(controller_module, "SAVE_DELAY_SECONDS", FAST_SAVE)
 
@@ -226,7 +226,7 @@ def test_a_command_that_had_already_changed_something_is_not_run_again_and_the_m
 
 
 def test_a_turn_cut_off_between_two_requests_shows_as_cut_off_and_its_valid_history_is_left_as_it_was(
-    tmp_path, monkeypatch
+    desktop_language, tmp_path, monkeypatch
 ):
     monkeypatch.setattr(controller_module, "SAVE_DELAY_SECONDS", FAST_SAVE)
 
@@ -511,6 +511,34 @@ def test_a_turn_that_ran_out_of_steps_is_saved_as_such_and_says_so_again_when_re
             assert turn.status is TurnStatus.DONE
             assert notices(turn) == live and "2 步" in live[0]
             await again.close_all()
+
+    run(go())
+
+
+def test_unrecognized_incomplete_reason_never_becomes_a_transcript_or_archive_caption(tmp_path):
+    from desktop.localization.messages import using_language
+    from desktop.setting.profile import AppSettings
+
+    async def go():
+        profile = AppSettings()
+        with FakeResponses(token=ACCESS_TOKEN) as fake, using_language(profile):
+            engine, controller = await opened(tmp_path, fake)
+            try:
+                for language, caption in (
+                    ("zh-CN", "回答没有说完。"),
+                    ("en-US", "The response was incomplete."),
+                ):
+                    profile.ui_language = language
+                    fake.script(cut("Visible answer", reason="private upstream text"))
+                    controller.send_prompt("continue")
+                    await finish_turn(controller)
+                    assert notices(controller.transcript.turns[-1]) == [caption]
+                    saved = engine.sessions.load(controller.session_id)
+                    assert (
+                        saved.turns[-1].status == "incomplete" and saved.turns[-1].note == caption
+                    )
+            finally:
+                await engine.close_all()
 
     run(go())
 

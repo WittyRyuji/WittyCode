@@ -15,12 +15,12 @@ import json
 
 import pytest
 
-from core.provider.api.anthropic_messages import anthropic_body
-from core.provider.api.backend import ApiBackend, route_of
-from core.provider.api.chat_completions import chat_body
-from core.provider.openai.api_route import responses_body
-from core.provider.api.wire import Route
-from core.provider.api.entries import EFFORTS, ProviderError
+from core.provider.common.anthropic_messages import build_body as anthropic_build_body
+from core.provider.api.transport import ApiTransport, route_of
+from core.provider.common.chat_completions import build_body as chat_build_body
+from core.provider.common.responses import build_body as responses_build_body
+from core.provider.common.route import Route
+from core.provider.api.models import EFFORTS, ProviderError
 from tests.fake_responses import say
 from tests.llm_support import FakeApi
 from tests.test_llm_backend import ask, model_id_of, request_for, settings_with, spec_of, store_for
@@ -62,7 +62,7 @@ def test_existing_wire_shapes_match_the_documented_problem_without_overrides(tmp
                     tmp_path, api.base_url, provider=kind, apiKey=None, reasoningEffort="high"
                 )
             )
-            backend = ApiBackend(store)
+            backend = ApiTransport(store)
             for effort in ("off", "low"):
                 await ask(backend, request_for(model_id_of(store), effort))
             off, low = [post[2] for post in api.posts]
@@ -112,7 +112,7 @@ def test_every_selected_effort_reaches_the_local_server_and_off_really_requests_
                     reasoningArgs=mapping,
                 )
             )
-            backend = ApiBackend(store)
+            backend = ApiTransport(store)
             for effort in (*EFFORTS, "off", "low"):
                 api.script(answer(kind))
                 await ask(backend, request_for(model_id_of(store), effort))
@@ -140,7 +140,11 @@ def test_every_selected_effort_reaches_the_local_server_and_off_really_requests_
 
 @pytest.mark.parametrize(
     "kind,builder",
-    [("chat", chat_body), ("responses", responses_body), ("anthropic", anthropic_body)],
+    [
+        ("chat", chat_build_body),
+        ("responses", responses_build_body),
+        ("anthropic", anthropic_build_body),
+    ],
 )
 def test_override_precedence_null_deletes_only_top_level_and_inputs_are_not_modified(kind, builder):
     mapping = {
@@ -184,7 +188,7 @@ def test_override_precedence_null_deletes_only_top_level_and_inputs_are_not_modi
 )
 def test_invalid_draft_mapping_is_rejected_before_any_file_is_written(tmp_path, bad):
     store = make_store(tmp_path)
-    with pytest.raises(ProviderError, match="思考档位参数"):
+    with pytest.raises(ProviderError, match=r"^api\.reasoning\."):
         store.save(draft(reasoningArgs=bad))
     assert not store.models_file.exists() and not store.sidecar.exists()
 
@@ -232,20 +236,20 @@ def test_invalid_update_preserves_existing_files_and_invalid_manual_mapping_fail
     store = make_store(tmp_path)
     saved = store.save(draft())
     before = [path.read_bytes() for path in (store.models_file, store.sidecar)]
-    with pytest.raises(ProviderError, match="思考档位参数"):
+    with pytest.raises(ProviderError, match=r"^api\.reasoning\."):
         store.save({**saved, "reasoningArgs": '{"off": []}'})
     assert [path.read_bytes() for path in (store.models_file, store.sidecar)] == before
     raw = json.loads(store.models_file.read_text(encoding="utf-8"))
     raw["customModels"][0]["reasoningArgs"] = {"typo": {}}
     store.models_file.write_text(json.dumps(raw), encoding="utf-8")
-    with pytest.raises(ProviderError, match="思考档位参数"):
+    with pytest.raises(ProviderError, match=r"^api\.reasoning\."):
         store.api_models()
 
 
 def test_chatgpt_plan_and_bedrock_do_not_gain_provider_specific_overrides():
     from dataclasses import replace
-    from core.provider.api.aws import BedrockSettings
-    from core.provider.openai.responses import build_request
+    from core.provider.common.aws_sigv4 import BedrockSettings
+    from core.provider.common.responses import build_request
     from core.prompt.input import user_message
 
     request = build_request(

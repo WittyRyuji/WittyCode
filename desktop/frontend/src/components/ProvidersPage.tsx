@@ -2,17 +2,20 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ExternalLink, KeyRound, Loader2, Plus } from "lucide-react";
 import { useStore } from "../store";
 import { bridge } from "../bridge-instance";
-import { KIND_INFO, PRESETS } from "../lib/vocab";
+import { apiFormats, providerPresets } from "../lib/vocab";
 import { envNamesOf, envVarText } from "../lib/models";
 import { messageOf } from "../lib/errors";
+import { Message } from "./Message";
+import { t } from "../lib/locale";
 import { CHATGPT_USAGE_URL, chatgptState } from "../lib/chatgpt";
 import type { ApiProvider, DevinAccount, EnvState } from "../../types";
 import { Switch } from "./formkit";
 import { FactorySettings } from "./FactorySettings";
+import { AntigravitySettings } from "./AntigravitySettings";
 import { GrokCard } from "./GrokCard";
 import { ModelVisibility } from "./ModelVisibility";
 
-function Card({ title, state, tone, children, actions }: { title: string; state: string; tone: "ok" | "warn" | "off" | "busy"; children?: ReactNode; actions?: ReactNode }) {
+function Card({ title, state, tone, children, actions }: { title: string; state: ReactNode; tone: "ok" | "warn" | "off" | "busy"; children?: ReactNode; actions?: ReactNode }) {
   return (
     <section className="pcard">
       <header className="pcard-head">
@@ -30,12 +33,12 @@ function Card({ title, state, tone, children, actions }: { title: string; state:
   );
 }
 
-function devinState(d: DevinAccount): { text: string; tone: "ok" | "warn" | "off" | "busy" } {
-  if (d.auth === "checking") return { text: "正在检测…", tone: "busy" };
-  if (d.cli === "missing") return { text: "没有找到 devin 命令行", tone: "warn" };
-  if (d.auth === "signing-in") return { text: "正在等待 Devin CLI 完成登录…", tone: "busy" };
-  if (d.auth === "signed-in") return { text: ["已登录", d.email, d.plan].filter(Boolean).join(" · "), tone: "ok" };
-  return { text: d.error ? `读不到登录状态：${d.error}` : "未登录", tone: d.error ? "warn" : "off" };
+function devinState(d: DevinAccount): { text: ReactNode; tone: "ok" | "warn" | "off" | "busy" } {
+  if (d.auth === "checking") return { text: t("account.checking"), tone: "busy" };
+  if (d.cli === "missing") return { text: t("account.devin_missing"), tone: "warn" };
+  if (d.auth === "signing-in") return { text: t("account.devin_wait"), tone: "busy" };
+  if (d.auth === "signed-in") return { text: [t("account.signed_in"), d.email, d.plan].filter(Boolean).join(" · "), tone: "ok" };
+  return { text: d.error ? <Message value={d.error} /> : t("account.signed_out"), tone: d.error ? "warn" : "off" };
 }
 
 function DevinCard() {
@@ -43,51 +46,51 @@ function DevinCard() {
   const st = devinState(d);
   return (
     <Card
-      title="Devin 账号"
+      title={t("account.devin")}
       state={st.text}
       tone={st.tone}
       actions={
         // Still asking Devin whether it is signed in: nothing to offer yet.
         d.auth === "checking" ? null : d.cli === "missing" ? (
           <button type="button" className="btn small" onClick={() => void recheckDevin()}>
-            重新检测
+            {t("common.recheck")}
           </button>
         ) : d.auth === "signed-out" ? (
           <>
-            <button type="button" className="btn small" onClick={() => void recheckDevin()}>重新检测</button>
-            <button type="button" className="btn primary small" onClick={devinLogin}>登录 Devin CLI</button>
+            <button type="button" className="btn small" onClick={() => void recheckDevin()}>{t("common.recheck")}</button>
+            <button type="button" className="btn primary small" onClick={devinLogin}>{t("account.devin_login")}</button>
           </>
         ) : d.auth === "signing-in" ? (
           <button type="button" className="btn small" onClick={devinCancel}>
-            取消
+            {t("common.cancel")}
           </button>
         ) : (
           <button type="button" className="btn small" onClick={devinLogout}>
-            退出登录
+            {t("account.logout")}
           </button>
         )
       }
     >
       {d.cli === "missing" && (
         <p className="pcard-note">
-          Devin 的模型由 Devin 命令行运行（<code>devin acp</code>）。安装 Devin 桌面版或 Devin CLI 后回来登录。也可以在「外部程序」页里指定它的路径。
+          {t("account.devin_run")}<code>devin acp</code>{t("account.devin_install")}
         </p>
       )}
       {d.cli === "found" && d.auth === "signed-out" && (
-        <p className="pcard-note">这里使用 Devin CLI 的账号状态。桌面版已登录不代表 CLI 也已登录；可先重新检测，或打开 Devin 登录窗口，选择浏览器登录或企业登录。登录信息由 Devin 自己保存，WittyCode 不读取或复制令牌。</p>
+        <p className="pcard-note">{t("account.devin_auth")}</p>
       )}
       {d.auth === "signing-in" && (
         <p className="pcard-note busy">
-          <Loader2 size={14} className="spin" /> 请在 Devin 登录窗口选择登录方式并按提示操作。完成后这里会自动更新。
+          <Loader2 size={14} className="spin" /> {t("account.devin_pick")}
         </p>
       )}
       {d.auth === "signed-in" && (
         <div className="pcard-row">
           <div>
-            <div className="field-label">在模型菜单里显示 Devin 模型</div>
-            <div className="field-hint">关掉后只是隐藏，不会退出登录。</div>
+            <div className="field-label">{t("account.devin_menu")}</div>
+            <div className="field-hint">{t("account.hide_hint")}</div>
           </div>
-          <Switch on={d.enabled} onChange={devinEnable} label="显示 Devin 模型" />
+          <Switch on={d.enabled} onChange={devinEnable} label={t("account.devin_show")} />
         </div>
       )}
       <ModelVisibility source="devin" />
@@ -98,7 +101,7 @@ function DevinCard() {
           {d.cliPath && <span className="selectable">{d.cliPath}</span>}
         </div>
       )}
-      <p className="pcard-note faint">Devin 有自己的会话存储（Devin 桌面版和命令行里的会话这里也能打开）。在同一个对话里换到别的引擎时，WittyCode 把之前的文字对话交给它（只带文字，不带工具调用和结果）。侧栏里 Devin 的会话会标「Devin」。</p>
+      <p className="pcard-note faint">{t("account.devin_sessions")}</p>
     </Card>
   );
 }
@@ -116,51 +119,50 @@ function ChatGPTCard() {
       actions={
         a.auth === "signing-in" ? (
           <button type="button" className="btn small" onClick={chatgptCancel}>
-            取消
+            {t("common.cancel")}
           </button>
         ) : signedIn && a.planEnabled ? (
           <button type="button" className="btn small" onClick={() => void chatgptLogout()}>
-            退出登录
+            {t("account.logout")}
           </button>
         ) : signedIn ? (
           <button type="button" className="btn primary small" onClick={() => void chatgptLogin({ forceConsent: true })}>
-            允许使用 ChatGPT 套餐
+            {t("account.plan_allow")}
           </button>
         ) : (
           <button type="button" className="btn chatgpt-btn small" onClick={() => void chatgptLogin()}>
-            Continue with ChatGPT
+            {t("chatgpt.brand_continue")}
           </button>
         )
       }
     >
       {!signedIn && a.auth !== "signing-in" && (
         <p className="pcard-note">
-          用 ChatGPT 套餐（Plus、Pro）里的额度，由 WittyCode 自己的代理循环运行，不需要 API Key，也不需要装别的程序。点 Continue with ChatGPT 会打开浏览器，按 OpenAI 的「Sign in with ChatGPT」授权；令牌只保存在 WittyCode 自己的文件夹里。
+          {t("account.plan_intro")}
         </p>
       )}
       {a.auth === "signing-in" && (
         <p className="pcard-note busy">
-          <Loader2 size={14} className="spin" /> 浏览器已经打开。登录并同意之后这里会自动更新。
+          <Loader2 size={14} className="spin" /> {t("account.browser_wait")}
         </p>
       )}
       {signedIn && !a.planEnabled && (
-        <p className="pcard-note">登录成功了，但授权时没有同意让 WittyCode 使用你的套餐，所以还不能用它的模型。点右上角重新授权，在浏览器里同意即可。</p>
+        <p className="pcard-note">{t("account.plan_consent")}</p>
       )}
       {signedIn && a.planEnabled && (
         <>
           <div className="pcard-row">
             <div>
-              <div className="field-label">在模型菜单里显示 ChatGPT Plan 的模型</div>
-              <div className="field-hint">关掉后只是隐藏，不会退出登录。</div>
+              <div className="field-label">{t("account.plan_menu")}</div>
+              <div className="field-hint">{t("account.hide_hint")}</div>
             </div>
-            <Switch on={a.enabled} onChange={chatgptEnable} label="显示 ChatGPT Plan 的模型" />
+            <Switch on={a.enabled} onChange={chatgptEnable} label={t("account.plan_show")} />
           </div>
           <p className="pcard-note">
-            用量算在你套餐已含的额度里（Plus 的 5 小时额度由所有用套餐的应用共用）。可以在 ChatGPT 里给 WittyCode 单独设上限：
+            {t("account.plan_usage")}
             <a className="inline-link" href={CHATGPT_USAGE_URL}>
-              Manage usage
+              {t("chatgpt.brand_manage")}
             </a>
-            。
           </p>
         </>
       )}
@@ -169,10 +171,10 @@ function ChatGPTCard() {
           {a.accounts.map((x) => (
             <div key={x.clientId} className="chatgpt-account">
               <span className="selectable">{x.label}</span>
-              <span className="faint">{x.active ? "正在使用" : x.signedIn ? "已登录" : "已退出"}</span>
+              <span className="faint">{x.active ? t("account.active") : x.signedIn ? t("account.signed_in") : t("account.logged_out")}</span>
               {!x.active && x.signedIn && (
                 <button type="button" className="btn small" onClick={() => void chatgptUse(x.clientId)}>
-                  使用这个
+                  {t("account.use")}
                 </button>
               )}
             </div>
@@ -181,61 +183,60 @@ function ChatGPTCard() {
       )}
       {signedIn && (
         <div className="pcard-row">
-          <div className="field-hint">想换一个 ChatGPT 账号：先添加，再在上面选用。</div>
+          <div className="field-hint">{t("account.switch_hint")}</div>
           <button type="button" className="btn small" onClick={() => void chatgptLogin({ add: true })}>
-            添加另一个账号
+            {t("account.add")}
           </button>
         </div>
       )}
       <ModelVisibility source="chatgpt" />
       <p className="pcard-note faint">
-        这个引擎不经过别的程序：WittyCode 直接请求 OpenAI，自己运行读写文件、搜索和命令（权限档：询问 / 写代码 / 完全访问，没有操作系统沙箱）。会话保存在 WittyCode 自己的文件夹里；在同一个对话里换到别的引擎时，只交接文字。侧栏里它的会话会标「ChatGPT Plan」。
+        {t("account.plan_sessions")}
       </p>
     </Card>
   );
 }
 
-const ENV_TEXT: Record<EnvState, string> = { set: "已设置", pending: "重启后生效", unset: "没有设置" };
-
 function ProviderRow({ p, env }: { p: ApiProvider; env?: EnvState }) {
   const { setProviderEdit, testProvider } = useStore.getState();
   const count = p.availableKeys?.length ?? 0;
+  const envText: Record<EnvState, string> = { set: t("provider.set"), pending: t("provider.pending_state"), unset: t("provider.unset") };
   const keyText =
     p.keyMode === "env"
-      ? `环境变量 ${envVarText(p.keyHint)}${env ? `（${ENV_TEXT[env]}）` : ""}`
+      ? t("provider.variable", { name: envVarText(p.keyHint), status: env ? t("provider.variable_state", { state: envText[env] }) : "" })
       : p.keyMode === "inline"
-        ? "旧密钥明文在 models.json 里，建议改用环境变量"
+        ? t("provider.plain_warning")
         : p.keyMode === "protected"
-          ? `已保存加密 API Key${count > 1 ? ` · ${count} 个` : ""}（推荐改用环境变量）`
+          ? t("provider.encrypted", { count: count > 1 ? t("provider.key_count", { count }) : "" })
           : p.kind === "bedrock-converse"
-            ? "AWS 凭据"
-            : "不需要密钥";
+            ? t("provider.aws")
+            : t("provider.no_key");
   const keyBad = p.keyMode === "inline" || (p.keyMode === "env" && env === "unset");
-  const busy = p.status?.text === "正在测试…";
+  const busy = p.status?.busy;
   return (
     <div className="prov">
       <div className="prov-main">
         <div className="prov-top">
           <span className="prov-name">{p.name}</span>
-          <span className="prov-kind">{KIND_INFO[p.kind].label}</span>
+          <span className="prov-kind">{apiFormats()[p.kind].label}</span>
         </div>
         <div className="prov-url selectable">{p.kind === "bedrock-converse" ? `AWS ${p.bedrock?.region ?? ""}` : p.baseUrl}</div>
         <div className="prov-meta">
-          <KeyRound size={12} /> <span className={keyBad ? "warn-text" : ""}>{keyText}</span> · {p.models.length} 个模型：{p.models.map((m) => m.displayName || m.id).join("、")}
+          <KeyRound size={12} /> <span className={keyBad ? "warn-text" : ""}>{keyText}</span> · {p.models.length} {t("provider.count_label")}{p.models.map((m) => m.displayName || m.id).join(t("common.list_separator"))}
         </div>
         {p.status && (
-          <div className={`prov-status ${busy ? "busy" : p.status.ok ? "ok" : "bad"}`}>
-            {busy ? <Loader2 size={12} className="spin" /> : <span className="pdot" />} {p.status.text}
+          <div className={`prov-status ${p.status.busy ? "busy" : p.status.ok ? "ok" : "bad"}`}>
+            {busy ? <Loader2 size={12} className="spin" /> : <span className="pdot" />} {p.status.busy ? t("provider.testing") : <Message value={p.status.text} />}
           </div>
         )}
         <ModelVisibility source={`api:${p.id}`} />
       </div>
       <div className="prov-actions">
         <button type="button" className="btn small" disabled={busy} onClick={() => testProvider(p.id)}>
-          测试
+          {t("common.test")}
         </button>
         <button type="button" className="btn small" onClick={() => setProviderEdit(p.id)}>
-          编辑
+          {t("common.edit")}
         </button>
       </div>
     </div>
@@ -263,29 +264,31 @@ export function ProvidersPage() {
       live = false;
     };
   }, [names, say]);
-  const quick = PRESETS.filter((p) => ["openai", "anthropic", "openrouter", "ollama"].includes(p.id));
+  const quick = providerPresets().filter((p) => ["openai", "anthropic", "openrouter", "ollama"].includes(p.id));
   return (
     <div className="providers">
       <ChatGPTCard />
       <DevinCard />
       <GrokCard />
       <FactorySettings />
+      <AntigravitySettings />
       <section className="pcard">
         <header className="pcard-head">
           <div>
             <h4>API Provider</h4>
-            <div className="pstate off">{providers.length ? `${providers.length} 个 Provider · ${providers.reduce((n, p) => n + p.models.length, 0)} 个模型` : "还没有"}</div>
+            <div className="pstate off">{providers.length ? t("provider.counts", { providers: providers.length, models: providers.reduce((n, p) => n + p.models.length, 0) }) : t("provider.no_providers")}</div>
           </div>
           <div className="pcard-actions">
             <button type="button" className="btn primary small" onClick={() => setProviderEdit("new")}>
-              <Plus size={13} /> 添加 Provider
+              <Plus size={13} /> {t("provider.add")}
             </button>
           </div>
         </header>
-        <p className="pcard-note">用你自己的 API Key，或本机、公司网关上的模型。<b>WittyCode 自己的代理循环直接请求你的接口</b>。配置保存在 WittyCode 自己的 <code>models.json</code> 里（<code>customModels</code> 格式）。<b>默认推荐环境变量</b>；也可以直接输入（不推荐），保存时用当前 Windows 用户加密。</p>
+        <p className="pcard-note">{t("provider.intro")}<b>{t("provider.loop")}</b>{t("provider.file")} <code>models.json</code>{t("provider.format")}<code>customModels</code>{t("provider.format_end")}<b>{t("provider.recommend")}</b>{t("provider.alternative")}</p>
+        <p className="pcard-note faint">{t("api.credentials")}</p>
         {providers.length === 0 ? (
           <div className="prov-empty">
-            <p>常用的可以直接开始：</p>
+            <p>{t("provider.quick")}</p>
             <div className="quick">
               {quick.map((p) => (
                 <button key={p.id} type="button" className="chip-suggest" onClick={() => setProviderEdit(`new:${p.id}`)}>
@@ -302,7 +305,7 @@ export function ProvidersPage() {
           </div>
         )}
         <div className="pcard-meta">
-          <ExternalLink size={12} /> 支持 Anthropic、OpenAI、OpenRouter、Fireworks、Groq、Gemini 兼容接口、Ollama、LM Studio、AWS Bedrock，以及任何 OpenAI 兼容的服务。
+          <ExternalLink size={12} /> {t("provider.support")}
         </div>
       </section>
     </div>

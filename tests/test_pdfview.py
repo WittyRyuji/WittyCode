@@ -20,8 +20,8 @@ from PIL import Image
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, NameObject
 
-from desktop.ui.files import FileProblem
-from desktop.ui.documents import MAX_PIXELS, MAX_WIDTH, MIN_WIDTH, PdfReader
+from desktop.ui.media.files import FileProblem
+from desktop.ui.media.documents import MAX_PIXELS, MAX_WIDTH, MIN_WIDTH, PdfReader
 
 
 def write_pdf(path: Path, pages: int) -> None:
@@ -116,7 +116,7 @@ def test_a_changed_file_is_read_again_and_an_open_one_can_still_be_replaced(tmp_
 
 
 def test_a_pdf_over_the_size_limit_is_refused_before_it_is_read(tmp_path, reader, monkeypatch):
-    from desktop.ui import files
+    from desktop.ui.media import files
 
     write_pdf(tmp_path / "a.pdf", 1)
     monkeypatch.setattr(files, "PREVIEW_PDF_BYTES", 100)

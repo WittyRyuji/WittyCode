@@ -14,9 +14,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.fusion import checkpoint_evidence, verification_case as ledger
-from core.fusion.expert import Expert
-from core.session.output_store import OutputStore
+from core.fusion.recovery import checkpoint_evidence, ledger
+from core.fusion.plan.verification_case import stage_proof
+from core.fusion.team.expert import Expert
+from core.session.record.output import OutputStore
 
 
 @pytest.fixture
@@ -35,7 +36,7 @@ def interrupted(tmp_path):
         session="physical",
         generation=2,
     )
-    proof = ledger.stage_proof("plan", "item", 1, "worker", "author", "done", "Checked", ["result"])
+    proof = stage_proof("plan", "item", 1, "worker", "author", "done", "Checked", ["result"])
     calls = {
         "report": {
             "status": "done",
@@ -140,6 +141,21 @@ def test_late_evidence_cannot_commit_into_a_changed_binding(interrupted, monkeyp
 
     asyncio.run(scenario())
     assert not f.commits and f.case["receipts"] == {} and f.case["next"] == "worker"
+
+
+@pytest.mark.parametrize("change", ["retired", "running", "later_attempt", "waiting", "pending"])
+def test_completed_report_does_not_replace_another_owner_or_pending_decision(interrupted, change):
+    f = interrupted
+    if change in ("running", "retired"):
+        f.agent.status = change
+    elif change == "later_attempt":
+        f.case["attempts"] = {"worker": 2}
+    elif change == "waiting":
+        f.case["externalWait"] = {"status": "waiting", "version": ledger.owner_version(f.case)}
+    else:
+        f.case["recoveryRequest"] = {"status": "pending"}
+    asyncio.run(f.inspect())
+    assert not f.commits and not f.case["receipts"]
 
 
 def test_observation_is_not_completion_even_beside_a_positive_report(interrupted):

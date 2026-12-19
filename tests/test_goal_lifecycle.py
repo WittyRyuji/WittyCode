@@ -13,9 +13,10 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from core.prompt.interaction import APPROVAL_OPTIONS
-from core.session import goal as goals
+from core.session.goal import goal as goals
 from core.session.state import SessionState
-from core.session.turn import (
+from desktop.ui.service.errors import session_message
+from core.session.turn.record import (
     ErrorBlock,
     PermissionPrompt,
     PromptStatus,
@@ -48,12 +49,11 @@ def turn(text="", tools=(), *, status=TurnStatus.DONE, blocks=(), prompts=()):
     return found
 
 
-def controller(*turns, team=None):
+def controller(*turns):
     return SimpleNamespace(
         transcript=SimpleNamespace(turns=list(turns)),
         state=SessionState.READY,
         reply_committed=lambda _turn: True,
-        active_team=team,
     )
 
 
@@ -63,7 +63,7 @@ def started(text="make the tests pass"):
     return run
 
 
-def test_two_working_rounds_go_on_and_a_verified_done_is_accepted_once():
+def test_two_working_rounds_go_on_and_a_verified_done_is_accepted_once(desktop_language):
     run = started()
     first = controller(turn("Fixed one.", [tool("a", result="1 failed")]))
     step = run.after_turn(first, require_receipt=True)
@@ -78,7 +78,7 @@ def test_two_working_rounds_go_on_and_a_verified_done_is_accepted_once():
     )
 
 
-def test_a_done_mark_after_a_failed_check_is_not_accepted_but_checked_again():
+def test_a_done_mark_after_a_failed_check_is_not_accepted_but_checked_again(desktop_language):
     run = started()
     claimed = controller(turn("Done.\nGOAL: DONE", [tool("a", error=True, result="2 failed")]))
     step = run.after_turn(claimed, require_receipt=True)
@@ -86,7 +86,9 @@ def test_a_done_mark_after_a_failed_check_is_not_accepted_but_checked_again():
     assert run.active.status == goals.CONTINUE
 
 
-def test_one_recoverable_failure_is_followed_by_another_round_a_second_waits_for_the_user():
+def test_one_recoverable_failure_is_followed_by_another_round_a_second_waits_for_the_user(
+    desktop_language,
+):
     run = started()
     broken = ErrorBlock("e1", "connection reset", recoverable=True)
     first = controller(turn(status=TurnStatus.FAILED, blocks=[broken]))
@@ -109,7 +111,7 @@ def test_an_unrecoverable_failure_or_a_dead_session_never_goes_on():
     assert not run.after_turn(dead, require_receipt=True).prompt
 
 
-def test_a_manual_stop_ends_the_goal_and_keeps_it_for_an_explicit_resume():
+def test_a_manual_stop_ends_the_goal_and_keeps_it_for_an_explicit_resume(desktop_language):
     run = started()
     stopped = controller(turn("Half way", status=TurnStatus.INTERRUPTED))
     step = run.after_turn(stopped, require_receipt=True)
@@ -140,18 +142,6 @@ def test_a_declined_or_unanswered_permission_waits_for_the_user():
     ).prompt
 
 
-def test_an_exhausted_budget_stops_the_goal_and_is_never_raised_here():
-    def exhausted():
-        raise RuntimeError("The Fusion token budget is exhausted")
-
-    team = SimpleNamespace(budget=SimpleNamespace(check=exhausted))
-    run = started()
-    step = run.after_turn(
-        controller(turn("Progress.", [tool("a")]), team=team), require_receipt=True
-    )
-    assert not step.prompt and "预算" in step.notice and run.active.reason == "budget"
-
-
 def test_rounds_that_repeat_the_same_verifiable_results_stop_for_lack_of_progress():
     run = started()
     for index in range(goals.STALE):
@@ -180,7 +170,7 @@ def test_old_checkpoints_load_and_a_new_one_keeps_the_state():
 def test_a_goal_sent_first_waits_for_its_new_session_and_refuses_a_closed_one():
     import asyncio
 
-    from core.session.goal_execution import GoalExecution
+    from core.session.goal.execution import GoalExecution
 
     async def go():
         source = SimpleNamespace(state=SessionState.OPENING)
@@ -196,6 +186,7 @@ def test_a_goal_sent_first_waits_for_its_new_session_and_refuses_a_closed_one():
             unconfirmed=None,
             titled=None,
             released=None,
+            present=session_message,
         )
 
         async def connect():

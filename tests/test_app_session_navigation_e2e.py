@@ -59,10 +59,17 @@ def test_typing_and_switching_sessions_keep_the_outline_and_each_reading_positio
             await rig.click(".tab", 0)
             await rig.wait_for(".turn-marker", 3)
             await wait_for(lambda: rig.js(AT_END), 5, "the restored latest position")
+            # The penultimate smooth-scroll frame can already be within the marker's tolerance.
+            await rig.js("""(() => {
+                const scroller = document.querySelector('.scroller');
+                scroller.addEventListener('scrollend', () => scroller.dataset.settledAt = String(scroller.scrollTop));
+            })()""")
             await rig.click(".turn-marker", 1)
             await wait_for(
                 lambda: rig.js("""(() => {
-                const viewport = document.querySelector('.scroller').getBoundingClientRect();
+                const scroller = document.querySelector('.scroller');
+                if (Number(scroller.dataset.settledAt) !== scroller.scrollTop) return false;
+                const viewport = scroller.getBoundingClientRect();
                 const turn = document.querySelectorAll('.transcript > .turn')[1].getBoundingClientRect();
                 const marker = document.querySelectorAll('.turn-marker')[1];
                 return Math.abs(turn.top - viewport.top - 28) < 2 && marker.getAttribute('aria-current') === 'step'

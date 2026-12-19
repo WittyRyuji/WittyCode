@@ -28,6 +28,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from core.error.base import ui_text
 from core.prompt.attachment import is_system_reminder
 from core.prompt.context_envelope import strip as strip_context
 from core.importer.base import (
@@ -51,7 +52,7 @@ from core.importer.base import (
 )
 from core.importer.convert import Builder, subject_of
 from core.importer.convert import split_markdown, tidy
-from core.session.turn import is_hidden_message
+from core.session.turn.record import is_hidden_message
 
 FULL_SCAN = 8 * 1024 * 1024
 HEAD = 1024 * 1024
@@ -219,7 +220,7 @@ class FactorySource:
             native_id=native,
             title=first_words(reading.title)
             or (first_words(first.text) if first is not None else "")
-            or "Droid 会话",
+            or ui_text("import.fallback_title", source="Droid"),
             project=reading.cwd,
             started=reading.first or mtime(path),
             updated=max(reading.last, mtime(path)) if reading.last else mtime(path),
@@ -233,11 +234,11 @@ class FactorySource:
         self.report = Report()
         path = Path(info.path)
         if not path.is_file():
-            raise ImportFailed("找不到这个 Droid 会话的文件了（可能已被删除）。")
+            raise ImportFailed("import.factory.missing")
         reading = _Reading(self.report)
         try:
             for record in records(lines(path), self.report):
                 reading.feed(record)
         except OSError as error:
-            raise ImportFailed(f"读不了这个 Droid 会话的文件：{error.strerror or error}") from None
+            raise ImportFailed("import.factory.read", detail={"errno": error.errno}) from None
         return reading.builder.messages

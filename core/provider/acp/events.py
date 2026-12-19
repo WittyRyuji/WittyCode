@@ -15,16 +15,28 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 from core.prompt.output import command_result
-from core.session.context import ContextState
+from core.session.meter.context import ContextState
 from core.provider.acp import items
-from core.provider.acp.policy import level_of
-from core.session.turn import PromptStatus, ToolStatus, Turn, TurnStatus
-from core.provider.acp.wire_values import OUTPUT_KEEP_CHARS, _text
+from core.session.turn.record import PromptStatus, ToolStatus, Turn, TurnStatus
+from core.provider.acp.values import OUTPUT_KEEP_CHARS, _text
 
-log = logging.getLogger("desktop.devin")
+log = logging.getLogger(__name__)
 
 
-class DevinEvents:
+def tool_patch(update: Mapping[str, Any], extensions: items.AcpExtensions):
+    """Decode a single ACP output patch for interactive sessions and guarded seats alike."""
+    output = items.output_text(update)
+    code = items.wire_value(update, extensions.terminal_exit_code)
+    exit_code = code if type(code) is int else None
+    return (
+        output,
+        items.call_diffs(update.get("content")),
+        exit_code,
+        items.call_status(update.get("status")),
+    )
+
+
+class AcpEvents:
     """Translate ACP events into turn-scoped facts."""
 
     def refresh_context(self) -> None:
@@ -38,7 +50,7 @@ class DevinEvents:
     def _publish_context(self, state: ContextState) -> None:
         if state != self.context:
             self.context = state
-            self._notify("context")
+            self.notify("context")
 
     def _on_notification(self, method: str, params: Mapping[str, Any]) -> None:
         replay = self._replay
@@ -50,12 +62,18 @@ class DevinEvents:
                 update = params.get("update")
                 if isinstance(update, Mapping):
                     self._on_update(update)
-            elif method == "_cognition.ai/thinking_complete":
+            elif (
+                self.profile.extensions.thinking_complete_method
+                and method == self.profile.extensions.thinking_complete_method
+            ):
                 self._on_thinking_complete(params)
-            elif method == "_cognition.ai/turn_stats":
+            elif (
+                self.profile.extensions.decode_stats is not None
+                and method == self.profile.extensions.stats_method
+            ):
                 self._on_stats(params)
         except Exception:
-            log.exception("handling %s for session %s failed", method, self.session_id)
+            log.error("handling a native update from %s failed", self.profile.source.id)
 
     def _live(self) -> Turn | None:
         turn = self._turn
@@ -75,7 +93,25 @@ class DevinEvents:
             and self._live()
         ):
             self.delivery.keep_possible_delivery()
-        if kind == "agent_message_chunk":
+        if kind in ("agent_message", "agent_thought"):
+            turn = self._live()
+            if turn is not None:
+                text = items.message_text(update)
+                self.transcript.snapshot_message(
+                    turn,
+                    update["messageId"],
+                    "text" if kind == "agent_message" else "thinking",
+                    text,
+                    streaming=bool(update.get("streaming")),
+                )
+                self.delivery.keep_possible_delivery()
+                if self.execution is not None and kind == "agent_message":
+                    self.execution.emit("text_done", (update["messageId"], text))
+                self.changed()
+        elif kind == "notice":
+            self.transcript.add_notice(items.notice_text(update))
+            self.changed()
+        elif kind == "agent_message_chunk":
             self._on_words("text", update)
         elif kind == "agent_thought_chunk":
             self._on_words("thinking", update)
@@ -86,33 +122,33 @@ class DevinEvents:
         elif kind == "plan":
             turn = self._live()
             if turn is not None and self.transcript.set_plan(turn, update.get("entries")):
-                self._changed()
+                self.changed()
         elif kind == "session_info_update":
             title = _text(update.get("title")).strip()
             if title and title != self.transcript.title:
                 self.transcript.title = title
-                self._changed()
+                self.changed()
         elif kind == "usage_update":
             self._on_usage(update)
         elif kind == "config_option_update":
-            before = (self.selection.model, self.reasoning, self.autonomy)
+            before = (self.selection.model, self.reasoning, self.autonomy, self.selection.mode)
             self._learn(update.get("configOptions"))
-            if (self.selection.model, self.reasoning, self.autonomy) != before:
+            if (self.selection.model, self.reasoning, self.autonomy, self.selection.mode) != before:
                 self.transcript.model = self.selection.model or self.transcript.model
-                self._changed()
-                self._notify("settings")
+                self.changed()
+                self.notify("settings")
         elif kind == "current_mode_update":
-            level = level_of(update.get("currentModeId"))
-            if level and level != self.autonomy:
-                self.selection.autonomy = level
-                self._changed()
-                self._notify("settings")
+            before = (self.autonomy, self.selection.mode)
+            self.selection.observe_mode(update.get("currentModeId"))
+            if (self.autonomy, self.selection.mode) != before:
+                self.changed()
+                self.notify("settings")
 
     def _switch(self, turn: Turn, to: str) -> None:
         """What the turn writes next is of another kind than the last: the last block is complete."""
         if self._block == to:
             return
-        key = f"devin-{self._block}-{self._blocks}"
+        key = f"{self.engine}-{self._block}-{self._blocks}"
         if self._block == "text":
             self.transcript.end_text(turn, key, 0)
         elif self._block == "thinking":
@@ -128,7 +164,7 @@ class DevinEvents:
         if turn is None or not text:
             return
         self._switch(turn, kind)
-        key = f"devin-{kind}-{self._blocks}"
+        key = f"{self.engine}-{kind}-{self._blocks}"
         if kind == "text":
             if self.execution is not None:
                 self.execution.emit("text_delta", (key, text))
@@ -137,21 +173,23 @@ class DevinEvents:
         else:
             self.transcript.append_thinking(turn, key, 0, text)
             self.transcript.set_working_state("thinking")
-        self._changed()
+        self.changed()
 
     def _on_thinking_complete(self, params: Mapping[str, Any]) -> None:
         turn = self._live()
         if turn is None or self._block != "thinking":
             return
-        milliseconds = params.get("durationMs")
+        milliseconds = items.wire_value(params, self.profile.extensions.thinking_milliseconds)
         duration = (
             milliseconds / 1000.0
             if isinstance(milliseconds, (int, float)) and not isinstance(milliseconds, bool)
             else None
         )
-        self.transcript.end_thinking(turn, f"devin-thinking-{self._blocks}", 0, duration=duration)
+        self.transcript.end_thinking(
+            turn, f"{self.engine}-thinking-{self._blocks}", 0, duration=duration
+        )
         self._block = ""
-        self._changed()
+        self.changed()
 
     def _prompting(self, turn: Turn, call_id: str) -> bool:
         return any(
@@ -164,7 +202,7 @@ class DevinEvents:
         if turn is None or not call_id:
             return
         self._switch(turn, "tool")
-        name, data = items.tool_spec(update)
+        name, data = items.tool_spec(update, extensions=self.profile.extensions)
         if self.execution is not None:
             self.execution.emit("tool_started", (call_id, name))
         tool = self.transcript.ensure_tool(turn, call_id, name)
@@ -180,7 +218,7 @@ class DevinEvents:
         elif not self._prompting(turn, call_id):
             self.transcript.tool_running(turn, tool)
         self.transcript.set_working_state("executing_tool")
-        self._changed()
+        self.changed()
 
     def _on_tool_update(self, update: Mapping[str, Any]) -> None:
         turn, call_id = self._live(), _text(update.get("toolCallId"))
@@ -188,7 +226,7 @@ class DevinEvents:
             return
         tool = turn.tools.get(call_id)
         if tool is None:  # (an update for a call that was never announced)
-            name, data = items.tool_spec(update)
+            name, data = items.tool_spec(update, extensions=self.profile.extensions)
             tool = self.transcript.ensure_tool(turn, call_id, name)
             self.transcript.set_tool_input(turn, tool, data, final=False)
         if tool.name == "TodoWrite" and isinstance(update.get("rawInput"), Mapping):
@@ -199,27 +237,16 @@ class DevinEvents:
                 final=True,
                 accept_plan=items.call_status(update.get("status")) is not ToolStatus.ERROR,
             )
-        shown = items.content_text(
-            [
-                c
-                for c in update.get("content") or ()
-                if not (isinstance(c, Mapping) and c.get("type") == "diff")
-            ]
-        )
-        if shown:
+        shown, diffs, code, status = tool_patch(update, self.profile.extensions)
+        if shown is not None:
             # (the output arrives as ever longer snapshots of the whole text: the latest one replaces the rest)
             self._outputs[call_id] = shown[-OUTPUT_KEEP_CHARS:]
             if not self._prompting(turn, call_id):
                 self.transcript.tool_running(turn, tool, self._outputs[call_id])
-        diffs = items.call_diffs(update.get("content"))
         if diffs:
             self.transcript.set_tool_diffs(turn, tool, diffs)
-        meta = update.get("_meta") if isinstance(update.get("_meta"), Mapping) else {}
-        exit_info = meta.get("terminal_exit")
-        code = exit_info.get("exit_code") if isinstance(exit_info, Mapping) else None
-        if isinstance(code, int) and not isinstance(code, bool):
+        if code is not None:
             self._exits[call_id] = code
-        status = items.call_status(update.get("status"))
         if status is not None:
             result = self._outputs.pop(call_id, "")
             if tool.name == items.EXECUTE and call_id in self._exits:
@@ -228,17 +255,16 @@ class DevinEvents:
             self.transcript.set_working_state("thinking")
         elif update.get("status") == "in_progress" and not self._prompting(turn, call_id):
             self.transcript.tool_running(turn, tool)
-        self._changed()
+        self.changed()
 
     def _on_usage(self, update: Mapping[str, Any]) -> None:
-        meta = update.get("_meta") if isinstance(update.get("_meta"), Mapping) else {}
-        if items.SUBAGENT_META in meta:
-            return  # (each model call is reported twice, the second time as the root agent's: the first is the one)
-        tokens, used, size = items.usage_call(update)
+        if items.wire_present(update, self.profile.extensions.subagent):
+            return
+        tokens, used, size = items.usage_call(update, extensions=self.profile.extensions)
         if tokens is not None and self._turn is not None:
             self._calls.append(tokens)
         if size:
-            self.manager._learn_window(self.model, size)
+            self.manager.models.learn_window(self.model, size)
         context = self.context
         self._publish_context(
             replace(
@@ -249,13 +275,15 @@ class DevinEvents:
                 compacted=False,
             )
         )
-        self._changed()
+        self.changed()
 
     def _on_stats(self, params: Mapping[str, Any]) -> None:
-        message_id = _text(params.get("turnClientMessageId"))
+        message_id = _text(items.wire_value(params, self.profile.extensions.stats_message))
         if not message_id:
             return
-        tokens = items.stats_tokens(params)
+        decoder = self.profile.extensions.decode_stats
+        usage = decoder(params) if decoder is not None else None
+        tokens = usage.tokens() if usage is not None else None
         if tokens is None and self._calls:
             tokens = self._calls[0]
             for more in self._calls[1:]:
@@ -267,4 +295,4 @@ class DevinEvents:
             self._turn_usage[message_id] = tokens
             if self._turn is not None and self._usage_model and message_id not in self._turn_models:
                 self._turn_models[message_id] = self._usage_model
-            self._changed()
+            self.changed()

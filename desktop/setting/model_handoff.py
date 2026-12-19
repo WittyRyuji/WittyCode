@@ -23,43 +23,49 @@ from core.prompt.handoff import (
     resolve_carry,
 )
 from core.prompt.input import InvalidInput
-from core.provider.openai.errors import ChatGPTError
-from core.session.conversation_history import HistoryUnavailable
+from core.error.base import WittyError
+from core.session.record.history import HistoryUnavailable
+from core.session.binding.switch_intent import SelectionError
 from core.session.state import SessionState
-from desktop.setting.catalog import API_PREFIX, OWN_ENGINE
-from desktop.ui.viewmodel import carry_choices
-from desktop.ui.errors import error_text
+from core.provider.sources import SOURCE_BY_ENGINE, runtime_engine
+from desktop.localization.messages import message
+from desktop.setting.catalog import OWN_ENGINE
+from desktop.ui.page.viewmodel import carry_choices
 from desktop.setting.fusion_preferences import retained_snapshot
-from desktop.ui.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
-def engine_label(engine, model):
-    if str((model or {}).get("source") or "").startswith(API_PREFIX):
-        return "API"
-    return {"devin": "Devin", "chatgpt": "ChatGPT Plan", "factory": "Factory"}.get(engine, engine)
+def engine_label(engine):
+    engine = runtime_engine(engine)
+    if engine == OWN_ENGINE:
+        return message("engine.wittyharness")
+    source = SOURCE_BY_ENGINE.get(engine)
+    return message(source.label_key if source else "source.unknown")
 
 
 def _notice(label, engine, fusion, handoff):
     note = (
-        f"已在本会话启用 Fusion，主模型为 {label}。" if fusion else f"已换到 {label}（{engine}）。"
+        message("binding.main", model=label)
+        if fusion
+        else message("binding.switched", model=label, engine=engine)
     )
     if handoff is None or handoff.empty:
         return note
     if handoff.carried:
-        note += f"之前 {handoff.carried} 条对话的文字会随下一条消息交给它。"
+        note += message("binding.carried", count=handoff.carried)
     along = [
-        f"{n} {kind}"
-        for n, kind in (
-            (handoff.files, "个文本附件的内容"),
-            (handoff.pictures, "张图片"),
-            (handoff.pdfs, "个 PDF 文件"),
+        message(key, count=count)
+        for count, key in (
+            (handoff.files, "binding.files"),
+            (handoff.pictures, "binding.pictures"),
+            (handoff.pdfs, "binding.pdfs"),
         )
-        if n
+        if count
     ]
     if along:
-        note += "、".join(along) + "一起带过去。"
+        note += message("binding.along", items=message("common.list_separator").join(along))
     if handoff.clipped:
-        note += f"其中 {handoff.clipped} 条太长，只带了开头。"
+        note += message("binding.clipped", count=handoff.clipped)
     return note
 
 
@@ -107,8 +113,12 @@ class ModelHandoff:
             unsupported = info.display_name
         options = carry_options(
             session.controller.transcript.turns,
-            images_problem=f"「{unsupported}」不支持图片输入。" if unsupported else "",
-            scans_problem=f"{engine_label(target.engine, catalog.find(model))} 只能读 PDF 里的文字，这个 PDF 里没有提取到文字。",
+            images_problem=InvalidInput(
+                "input.carry.image", params={"model": unsupported}, sent="no"
+            )
+            if unsupported
+            else None,
+            scans_problem=InvalidInput("input.carry.scan", sent="no"),
         )
         drafts = overage(session.composer.attachments)
         if options and ids is None:
@@ -116,7 +126,7 @@ class ModelHandoff:
         try:
             return resolve_carry(options, ids or (), drafts, confirmed=over_ok)
         except InvalidInput as error:
-            raise AppError(str(error)) from error
+            raise AppError.from_error(error) from error
 
     async def compact(self, session, page_model):
         source = session.controller
@@ -125,7 +135,7 @@ class ModelHandoff:
             return self._execution.sessions.for_handle(source) is session
 
         if not current():
-            raise AppError("会话已关闭或更换，未切换模型。")
+            raise AppError("session.switch.changed")
         if not session.in_history:
             return ""
         window = int((self._menu.catalog.find(page_model) or {}).get("window") or 0)
@@ -133,16 +143,13 @@ class ModelHandoff:
             try:
                 summary = await source.summarize_binding(window, current=current)
             except asyncio.CancelledError:
-                raise AppError("模型切换已停止，原模型和历史保留。") from None
+                raise AppError("app.switch.cancelled") from None
+            except WittyError:
+                raise
             except Exception as error:
-                detail = (
-                    str(error)
-                    if isinstance(error, (ChatGPTError, SwitchError))
-                    else error_text(error)
-                )
-                raise AppError(f"切换前压缩未完成，仍使用原模型：{detail}") from error
+                raise AppError("app.switch.summary") from error
             if not current():
-                raise AppError("会话已关闭或更换，未切换模型。")
+                raise AppError("session.switch.changed")
             return summary
 
     async def change(
@@ -157,11 +164,11 @@ class ModelHandoff:
     ):
         source = session.controller
         if session.switching:
-            raise AppError("模型正在切换，稍后再试。")
+            raise AppError("session.switch.busy")
         if source.busy:
-            raise AppError("本轮还在运行：结束后才能换引擎。")
+            raise AppError("app.switch.running")
         if source.state is not SessionState.READY:
-            raise AppError("会话还没有就绪，稍后再换引擎。")
+            raise AppError("app.switch.not_ready")
         chosen = self.carry(session, page_model, carry_ids, over_ok)
         if isinstance(chosen, dict):
             return chosen
@@ -169,7 +176,7 @@ class ModelHandoff:
         target = catalog.target(page_model)
         listed = catalog.find(page_model)
         if listed and listed.get("disabled"):
-            raise AppError("所选模型当前不可用，原模型保持不变。")
+            raise AppError("app.model.unavailable")
         model = listed or {"label": page_model}
         current = catalog.binding_settings(session)
         was = catalog.find(current.get("model", "")) or {"label": source.model}
@@ -188,13 +195,17 @@ class ModelHandoff:
                 or (listed and not latest)
                 or (latest and latest.get("disabled"))
             ):
-                raise AppError("交接期间所选模型已改变或不可用，原会话未切换。")
+                raise AppError("app.switch.stale")
             settings.update(
                 self._menu.open_settings(
                     page_model,
                     {
                         **catalog.binding_settings(session),
-                        **({"autonomy": ""} if target.engine != session.engine else {}),
+                        **(
+                            {"autonomy": ""}
+                            if not fusion and target.engine != session.engine
+                            else {}
+                        ),
                     },
                     fusion=fusion,
                 )
@@ -224,9 +235,9 @@ class ModelHandoff:
                 was.get("label", ""),
                 "Fusion"
                 if getattr(source, "active_team", None) is not None
-                else engine_label(source.engine, was),
+                else engine_label(source.engine),
                 model["label"],
-                "Fusion" if fusion else engine_label(target.engine, model),
+                "Fusion" if fusion else engine_label(target.engine),
             )
             launch = self._menu.launch(page_model, settings, fusion=fusion)
 
@@ -256,12 +267,12 @@ class ModelHandoff:
                 ),
                 window_of=lambda candidate: self.window_of(candidate, page_model),
             )
-        except (SwitchError, HistoryUnavailable) as error:
-            raise AppError(str(error)) from error
-        except AppError:
+        except (SwitchError, HistoryUnavailable, SelectionError) as error:
+            raise AppError.from_error(error) from error
+        except WittyError:
             raise
         except Exception as error:
-            raise AppError(f"没有切换成功：{error_text(error)}") from error
+            raise AppError("app.switch.failed") from error
         finally:
             session.switching = False
             if self._execution.sessions.owns(session):
@@ -270,6 +281,6 @@ class ModelHandoff:
             session,
             source,
             settings,
-            _notice(model["label"], engine_label(controller.engine, model), fusion, handoff),
+            _notice(model["label"], engine_label(controller.engine), fusion, handoff),
         )
         return {"ok": True, "switched": True}

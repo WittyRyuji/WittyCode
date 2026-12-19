@@ -1,6 +1,7 @@
+import { t } from "../../lib/locale";
 ﻿import type { FileDiff } from "../../../types";
 
-const KIND_LABEL = { new: "新文件", edit: "修改", delete: "删除" } as const;
+const KIND_LABEL = { new: "activity.new_file", edit: "activity.modified", delete: "activity.deleted" } as const;
 
 /** The directory shrinks (with an ellipsis) when the row is narrow; the file name never does. */
 function PathLabel({ path }: { path: string }) {
@@ -20,7 +21,7 @@ export function Diff({ diff }: { diff: FileDiff }) {
     <div className="diff">
       <div className="dhead">
         <PathLabel path={diff.path} />
-        <span className="dtag">{KIND_LABEL[diff.kind]}</span>
+        <span className="dtag">{t(KIND_LABEL[diff.kind])}</span>
         <span className="dstat num">
           <span className="plus">+{diff.added}</span> <span className="minus">−{diff.removed}</span>
         </span>

@@ -15,16 +15,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
-C = ROOT / "desktop" / "core"
-RESP = C / "chatgpt" / "responses.py"
-MODELS = C / "chatgpt" / "models.py"
-CTL = C / "chatgpt" / "controller.py"
-ENG = C / "chatgpt" / "engine.py"
-LOOP = C / "harness" / "loop.py"
-TOOLSET = C / "harness" / "toolset.py"
-STORE = C / "harness" / "store.py"
-SETTINGS = C / "settings.py"
-APP = C / "app_core.py"
+C = ROOT / "core"
+RESP = C / "provider/common/responses.py"
+MODELS = C / "provider/chatgpt/models.py"
+CTL = C / "session/conversation.py"
+ENG = C / "session/harness_engine.py"
+LOOP = C / "harness/runtime.py"
+TOOLSET = C / "harness/toolset.py"
+STORE = C / "session/record/store.py"
+SETTINGS = ROOT / "desktop/setting/preferences.py"
+APP = ROOT / "desktop/ui/service/service.py"
 TESTS = [
     "tests/test_chatgpt_responses.py",
     "tests/test_chatgpt_controller.py",
@@ -59,8 +59,8 @@ M = [
     ("history: an assistant message loses its role", RESP, '"role": item.get("role", "assistant")', '"role": "user"'),
     ("usage: what the cache served counts as input", RESP, "Tokens(max(self.input_tokens - self.cached_tokens - written, 0), self.output_tokens, self.cache_write_tokens, self.cached_tokens)", "Tokens(max(self.input_tokens - written, 0), self.output_tokens, self.cache_write_tokens, self.cached_tokens)"),
     ("usage: the context is only the input", RESP, "        return self.input_tokens + self.output_tokens", "        return self.input_tokens"),
-    ("stream: a stream that stops early is fine", RESP, '    if not finished:\n        raise ChatGPTError("The stream ended', '    if False:\n        raise ChatGPTError("The stream ended'),
-    ("stream: a failed response is ignored", RESP, '    if kind == "response.failed":', '    if kind == "response.failed_":'),
+    ("stream: a stream that stops early is fine", ROOT / Path("core/provider/common/responses.py"), '    raise WittyHarnessError(\n        "harness.stream.interrupted", sent="yes", provider_code="stream", transient=False\n    )', '    return'),
+    ("stream: a failed response is ignored", RESP, '    if kind in ("response.failed", "error"):\n        raise failure(event)', '    if kind == "error":\n        raise failure(event)'),
     ("stream: an incomplete answer is complete", RESP, '        reason = str(details.get("reason") or "incomplete") if isinstance(details, Mapping) else ("incomplete" if kind == "response.incomplete" else "")', '        reason = ""'),
     ("stream: the rejected parameter is not named", RESP, "    if isinstance(param, str) and param:", "    if False:"),
     ("stream: a reasoning summary is not read from the deltas", RESP, '            text = _summary_text(item) or "\\n\\n".join(reasoning_parts.pop(item_id, {}).values())', "            text = _summary_text(item)"),
@@ -115,19 +115,19 @@ M = [
     ("controller: a PDF without text goes", CTL, '            if item.kind == PDF and not (item.parsed_text or "").strip():', "            if False:"),
     ("controller: a steer is not queued", CTL, "        self._steers.append(Steer(text, (), block, item))", "        pass"),
     ("controller: an unadopted steer is lost", CTL, "            self._unadopted.append((block.text, tuple(block.attachments)))", "            pass"),
-    ("controller: the end of a login is not told", CTL, "            if isinstance(error, AuthError) and error.terminal:\n                self.manager._emit_account()", "            pass"),
+    ("controller: the end of a login is not told", ROOT / Path("core/session/turn/execution.py"), '            if isinstance(error, GPTPlanError) and error.terminal:\n                session.manager.subscription.publish()', '            pass'),
     # ------------------------------------------------------------------ the engine
-    ("engine: a second sign-in runs", ENG, '        if self._signin is not None:\n            raise ChatGPTError("A sign-in is already in progress."', '        if False:\n            raise ChatGPTError("A sign-in is already in progress."'),
+    ("engine: a second sign-in runs", ROOT / Path("core/provider/chatgpt/account.py"), '        if self._busy:\n            raise GPTPlanError("gpt.auth.busy")', '        if False:\n            raise GPTPlanError("gpt.auth.busy")'),
     ("engine: signing in again forgets the registration", ENG, "            client_id=current.client_id if current is not None else None,", "            client_id=None,"),
     ("engine: the models are kept for ever", ENG, "and self._clock() - self._models_at < MODELS_FRESH_SECONDS", "and True"),
     ("engine: the models of another account are used", ENG, "self._models is not None and self._models_for == active and", "self._models is not None and"),
     ("engine: an answer that is not 200 is parsed", ENG, "        if response.status != 200:", "        if False:"),
-    ("engine: signed out opens a conversation", ENG, '        if view["auth"] != "signed-in":\n            raise AuthError(', '        if False:\n            raise AuthError('),
-    ("engine: no plan opens a conversation", ENG, '        if not view["planEnabled"]:\n            raise PlanNotEnabled(', '        if False:\n            raise PlanNotEnabled('),
+    ("engine: signed out opens a conversation", ROOT / Path("core/provider/chatgpt/account.py"), '        if view["auth"] != "signed-in":\n            raise GPTPlanError("gpt.auth.signed_out")', '        if False:\n            raise GPTPlanError("gpt.auth.signed_out")'),
+    ("engine: no plan opens a conversation", ROOT / Path("core/provider/chatgpt/account.py"), '        if not view["planEnabled"]:\n            raise GPTPlanError("gpt.plan.disabled")', '        if False:\n            raise GPTPlanError("gpt.plan.disabled")'),
     ("engine: no originator", ENG, ', "originator": APP_NAME.lower()}', "}"),
     ("engine: the stream is not closed", ENG, "            await lines.aclose()", "            pass"),
     ("engine: signing out does not revoke", ENG, "confirmed = await self.tokens.sign_out(target)", "confirmed = True"),
-    ("engine: an unknown account is used", ENG, '        if self.accounts.get(client_id) is None:\n            raise ChatGPTError("That account is not saved."', '        if False:\n            raise ChatGPTError("That account is not saved."'),
+    ("engine: an unknown account is used", ROOT / Path("core/provider/chatgpt/account.py"), '            if self.accounts.get(client_id) is None:\n                raise GPTPlanError("gpt.auth.unknown_account")', '            if False:\n                raise GPTPlanError("gpt.auth.unknown_account")'),
     ("engine: a new sign-in is not the account in use", ENG, "        self.accounts.save(record)\n        self.accounts.set_active(record.client_id)", "        self.accounts.save(record)"),
     ("engine: the memory is not handed on", ENG, "        if self.memory is None:\n            return []", "        if True:\n            return []"),
     ("engine: a sign-in in progress is not shown", ENG, '        if self._signin is not None:\n            view["signingIn"] = True', "        pass"),

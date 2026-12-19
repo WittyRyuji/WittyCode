@@ -14,10 +14,10 @@ from core.file_lock import transaction_lock
 
 
 @contextmanager
-def lock_file(file: Path, *, busy_message: str = "插件配置正在使用中，请稍后重试。"):
+def lock_file(file: Path):
     with ExitStack() as stack:
         try:
-            stack.enter_context(transaction_lock(file, busy_message=busy_message))
+            stack.enter_context(transaction_lock(file, busy_message="plugin.busy"))
         except TimeoutError as error:
-            raise PluginError(busy_message) from error
+            raise PluginError("plugin.busy") from error
         yield

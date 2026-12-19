@@ -27,13 +27,12 @@ from typing import Any
 from core.tool.file_access import (
     IS_WINDOWS,
     _fold,
-    _is_link_dir,
     _not_found,
     _resolve_quietly,
     _target,
     protected_roots,
 )
-from core.tool.file_inventory import SKIP_DIRS, _git_inventory, _named_dirs
+from core.tool.file_inventory import SKIP_DIRS, _git_inventory, _named_dirs, walk_files
 from core.tool.file_patterns import _file_filter, expand_braces
 from core.tool.file_text import _cut_text, _decode, _is_binary, _split_lines
 from core.tool.registry import (
@@ -52,35 +51,6 @@ _REGEX_META = frozenset("\\^$.|?*+()[]{}")
 _IMPORT_ROOT = Path(__file__).resolve().parents[2]
 """The folder that holds the ``core`` package: where the search process imports it from."""
 _SEARCH_PROCESS = "import sys; from core.tool.file_search import _search_process; _search_process(sys.argv[1], sys.argv[2])"
-
-
-def _walk_files(
-    root: str, rel: str, allow: frozenset[str], aborted: Callable[[], bool], blocked: list[str]
-) -> Iterator[tuple[str, str]]:
-    if aborted():
-        return
-    try:
-        with os.scandir(root) as scan:
-            entries = sorted(scan, key=lambda item: item.name)
-    except OSError:
-        return
-    for entry in entries:
-        path = entry.path
-        if blocked:
-            folded = _fold(os.path.abspath(path))
-            if any(folded == item or folded.startswith(item + os.sep) for item in blocked):
-                continue
-        try:
-            if entry.is_dir(follow_symlinks=False):
-                lowered = entry.name.lower()
-                if _is_link_dir(entry) or (lowered in SKIP_DIRS and lowered not in allow):
-                    continue
-                yield from _walk_files(path, f"{rel}{entry.name}/", allow, aborted, blocked)
-            elif not _is_link_dir(entry) and entry.is_file(follow_symlinks=False):
-                # An implicit walk has no approval to read a link's target. Naming it explicitly is checked by policy.
-                yield path, rel + entry.name
-        except OSError:
-            continue
 
 
 def _read_searchable(path: str) -> list[str] | None:
@@ -102,13 +72,14 @@ def grep(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         re.compile(pattern, re.IGNORECASE if args.get("case_insensitive") else 0)
     except re.error as error:
         raise ToolError(
+            "tool.arguments",
             f"Invalid regular expression {pattern!r}: {error}. Python `re` syntax applies; "
-            "escape literal ( ) [ ] { } . * + ? | ^ $ with a backslash."
+            "escape literal ( ) [ ] { } . * + ? | ^ $ with a backslash.",
         ) from None
     project = _resolve_quietly(ctx.project)
     target = _target(ctx, args["path"]) if "path" in args else project
     if not target.exists():
-        raise ToolError(_not_found("Path", target))
+        raise ToolError("tool.not_found", _not_found("Path", target))
     request = {
         "pattern": pattern,
         "case_insensitive": bool(args.get("case_insensitive")),
@@ -164,7 +135,7 @@ def _search(request: Mapping[str, Any], aborted: Callable[[], bool]) -> tuple[li
             else None
         )
         if inventory is None:
-            files = _walk_files(str(target), "", allow, aborted, list(request["blocked"]))
+            files = walk_files(str(target), "", allow, aborted, list(request["blocked"]))
         else:
             files = (
                 (str(target / name), name)
@@ -180,7 +151,7 @@ def _search(request: Mapping[str, Any], aborted: Callable[[], bool]) -> tuple[li
     truncated = False
     for path, _rel in files:
         if aborted():
-            raise ToolError("Stopped by the user.")
+            raise ToolError("tool.cancelled", "Stopped by the user.")
         lines = _read_searchable(path)
         if lines is None:
             continue
@@ -222,7 +193,7 @@ def _search(request: Mapping[str, Any], aborted: Callable[[], bool]) -> tuple[li
 def _search_apart(request: Mapping[str, Any], abort: threading.Event) -> tuple[list[str], bool]:
     """Run ``_search`` in a separate Python process, killed at the time limit or when the turn is stopped."""
     if abort.is_set():
-        raise ToolError("Stopped by the user.")
+        raise ToolError("tool.cancelled", "Stopped by the user.")
     folder = Path(tempfile.mkdtemp(prefix="wittycode-grep-"))
     try:
         asked, answered = folder / "request.json", folder / "answer.json"
@@ -244,7 +215,7 @@ def _search_apart(request: Mapping[str, Any], abort: threading.Event) -> tuple[l
             )
         except OSError as error:
             raise ToolError(
-                f"The search could not be started: {error.strerror or error}."
+                "tool.unavailable", f"The search could not be started: {error.strerror or error}."
             ) from None
         try:
             _wait_for_search(process, abort, request["pattern"])
@@ -267,12 +238,13 @@ def _wait_for_search(
             process.wait(GREP_POLL_SECONDS)
             return
         if abort.is_set():
-            raise ToolError("Stopped by the user.")
+            raise ToolError("tool.cancelled", "Stopped by the user.")
         if time.monotonic() >= deadline:
             raise ToolError(
+                "tool.timeout",
                 f"The search took too long (more than {GREP_TIMEOUT_SECONDS:g} s) and was stopped. A large file set, slow "
                 "storage or regular-expression backtracking can all cause this. Narrow the path or glob_pattern first; "
-                "for nested/overlapping repetition use a simpler pattern or plain text."
+                "for nested/overlapping repetition use a simpler pattern or plain text.",
             )
 
 
@@ -282,9 +254,11 @@ def _search_answer(path: Path, code: int | None) -> tuple[list[str], bool]:
     except (OSError, ValueError):
         answer = None
     if isinstance(answer, dict) and isinstance(answer.get("failed"), str):
-        raise ToolError(f"grep failed: {answer['failed']}")
+        raise ToolError("tool.failed", f"grep failed: {answer['failed']}")
     if not isinstance(answer, dict) or not isinstance(answer.get("lines"), list):
-        raise ToolError(f"The search process ended without an answer (exit code {code}).")
+        raise ToolError(
+            "tool.failed", f"The search process ended without an answer (exit code {code})."
+        )
     return [str(line) for line in answer["lines"]], bool(answer.get("truncated"))
 
 

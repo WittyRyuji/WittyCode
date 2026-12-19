@@ -14,8 +14,8 @@ from dataclasses import replace
 
 import pytest
 
-from core.fusion import profiles
-from core.fusion.task_get_result import total_usage
+from core.fusion.reference import profiles
+from core.fusion.task.task_get_result import total_usage
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, http_error, say, usage
 from tests.fakes import until
@@ -145,36 +145,6 @@ def test_fallback_is_only_before_plan_freeze(tmp_path, monkeypatch):
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("review", [False, True])
-def test_review_withholds_a_refused_delivery_without_retry(tmp_path, review):
-    async def scenario():
-        async with _fusion(tmp_path, active=("order_review",) if review else ()) as (main, fake):
-            main.autonomy = "ask"
-            api, task, _ = await _order(main, fake, paths=("stock.txt",))
-            fake.script(
-                call("create_file", {"file_path": "stock.txt", "content": "4\n"}),
-                say("The file was written.", used=usage(10, 4)),
-            )
-            assert await api.task_push(task) == 0
-            result = await _result(api, task)
-            assert result["outcome"] == ("failed" if review else "completed")
-            assert not result["completed"]
-            # (a completed result does not report its refused steps; a failed one says what was refused)
-            assert (
-                result["refused"][0].startswith("Refused create_file")
-                if review
-                else "refused" not in result
-            )
-            assert not (main.project / "stock.txt").exists()
-            if review:  # The refused write left nothing delivered: the result, not the step, fails.
-                assert "refused step left no confirmed write" in result["reason"]
-                assert (await api.resume(1, task))[0] == 409
-            assert await api.task_push(task) == 0
-            assert len(fake.requests) == 3
-
-    asyncio.run(scenario())
-
-
 @pytest.mark.parametrize("variant", ["adaptive", "manual", "stale"])
 def test_adaptive_resumes_one_archived_boundary_without_resetting_usage(tmp_path, variant):
     manual = variant == "manual"
@@ -190,36 +160,36 @@ def test_adaptive_resumes_one_archived_boundary_without_resetting_usage(tmp_path
             api, task, initial = await _order(main, fake)
             assert initial == {"steps": 1, "seconds": 60, "tokens": 0}
             fake.script(
-                call("list_dir", {"directory_path": "."}, call_id="first-step", used=usage(10, 3))
+                call("list_dir", {"directory_path": "."}, call_id="first-step", used=usage(10, 3)),
+                say("Plain text is not a handoff", used=usage(14, 9)),
             )
             assert await api.task_push(task) == 0
             first = await _result(api, task)
-            assert first["outcome"] == "paused", first
+            assert first["outcome"] == "paused" and first["reason"] == "budget.steps", first
             assert first["usage"]["steps"] == 1 and first["usage"]["tokens"] == 13
+            assert first["handoff"]["confirmed"] is False and first["wrapup"]["tokens"] == 23
             worker = main.manager.owned.find(first["checkpoint"]["session"])
             await worker.close()
             assert main.manager.owned.find(worker.session_id) is None
             assert api.task_budget(task, 0, {**first, "run_turn": 1})[0] == 409
             code, repeat = api.task_budget(task, 0, first)
-            assert code == 0 and repeat["steps"] == (0 if manual else 2)
+            assert code == 0 and repeat["steps"] == (1 if manual else 2)
             if manual:
-                # Turning the strategy off cannot clear a fixed allowance already spent.
                 settings.fusion_gates["order_adaptive"] = False
-                assert (await api.resume(1, task))[0] == 409
-                assert len(fake.requests) == 2
-            elif variant == "stale":
+            if variant == "stale":
                 store = main.manager.sessions
                 archived = store.load(worker.session_id)
                 archived.turns[-1].at += 1
                 store.save(archived)
                 assert (await api.resume(1, task))[0] == 409
                 assert api.task_get_result(task, 0) == [0, first]
-                assert len(fake.requests) == 2
+                assert len(fake.requests) == 3
             else:
 
                 def continue_from_boundary(body):
                     text = json.dumps(body["input"])
                     assert "first-step" in text and "Do not repeat settled actions" in text
+                    assert "not confirmed by the expert" in text and "Verify current state" in text
                     return say("Four.", used=usage(17, 4))
 
                 fake.script(continue_from_boundary)
@@ -240,7 +210,7 @@ def test_adaptive_resumes_one_archived_boundary_without_resetting_usage(tmp_path
                         ).fetchone()[0]
                         == 1
                     )
-                assert len(fake.requests) == 3
+                assert len(fake.requests) == 4
             ordinary = await main.manager.open_new(main.project, model="gpt-6.1-sol")
             fake.script(call("list_dir", {"directory_path": "."}, call_id="ordinary"), say("Four."))
             assert ordinary.send_prompt("Count stock")
@@ -257,14 +227,34 @@ def test_deadline_cancels_only_the_owned_work_order(tmp_path):
             api, task, budget = await _order(main, fake)
             assert budget["seconds"] == 1
             first, *rest = say("must not complete")
-            fake.script([first, ("hold", "deadline"), *rest])
+            fake.script(
+                [first, ("hold", "deadline"), *rest],
+                call(
+                    "budget_handoff",
+                    {
+                        "completed": [],
+                        "remaining": ["Check count"],
+                        "next": "Count stock",
+                        "evidence": [],
+                        "need_steps": 1,
+                        "reason": "budget.seconds",
+                    },
+                ),
+            )
             try:
                 assert await api.task_push(task) == 0
                 await until(lambda: fake.requests and len(fake.requests) == 2)
                 result = await _result(api, task)
-                assert result["outcome"] == "cancelled" and "time allowance" in result["reason"]
-                assert result["usage"]["seconds"] >= 1 and "checkpoint" not in result
-                assert (await api.resume(1, task))[0] == 409 and len(fake.requests) == 2
+                assert result["outcome"] == "paused" and result["reason"] == "budget.seconds", (
+                    result
+                )
+                assert result["usage"]["seconds"] >= 1 and "checkpoint" in result
+                assert result["handoff"]["confirmed"] and result["remaining"] == ["Check count"]
+                assert api.task_budget(task, 0, result)[1]["seconds"] == 1
+                fake.script(say("Four."))
+                assert await api.resume(1, task) == 0
+                assert (await _result(api, task, run=1))["outcome"] == "completed"
+                assert len(fake.requests) == 4
             finally:
                 fake.release("deadline")
 
@@ -333,7 +323,10 @@ def test_an_expert_refused_before_its_provider_accepted_ends_as_a_formal_failure
             assert await api.task_push(task) == 0
             result = await _result(api, task)
             assert result["outcome"] == "failed" and result["remaining"]
-            assert "refused" in result["reason"], result["reason"]
+            from desktop.localization.messages import message
+
+            assert result["reason"] == message("error.harness.request.invalid")
+            assert "The request was refused" not in str(result)
             (expert,) = [e for e in main.active_team.registry.agents.values() if e.seat]
             assert expert.status == "failed" and expert.finished_at
             with api.store.transaction() as db:
@@ -381,28 +374,6 @@ def test_disjoint_writers_and_a_read_only_check_run_at_the_same_time(tmp_path):
                 ended.add(note["task_id"])
                 assert api.task_get_result(note["task_id"], 0)[1]["outcome"] == "completed"
             assert ended == set(tasks)
-
-    asyncio.run(scenario())
-
-
-def test_a_refused_step_is_the_steps_failure_and_the_result_is_judged_by_its_delivery(tmp_path):
-    """What a live DeepSeek expert did: a shell write refused as not read-only, then the file
-    written with create_file. The refusal is listed; the delivered file decides the outcome."""
-
-    async def scenario():
-        async with _fusion(tmp_path, active=("order_review",)) as (main, fake):
-            api, task, _ = await _order(main, fake, paths=("stock.txt",))
-            fake.script(
-                call("shell", {"command": "echo 4 > stock.txt"}, call_id="sh"),
-                call("create_file", {"file_path": "stock.txt", "content": "4\n"}),
-                say("Wrote stock.txt.", used=usage(10, 4)),
-            )
-            assert await api.task_push(task) == 0
-            result = await _result(api, task)
-            assert result["outcome"] == "completed", result
-            assert result["completed"] == ["create_file stock.txt"] and result["remaining"] == []
-            assert "refused" not in result, "a completed result does not report the refused step"
-            assert (main.project / "stock.txt").read_text(encoding="utf-8") == "4\n"
 
     asyncio.run(scenario())
 

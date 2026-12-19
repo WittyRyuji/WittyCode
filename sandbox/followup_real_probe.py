@@ -15,11 +15,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from desktop.app_core import AppCore  # noqa: E402
-from desktop.ui.cache import Cache  # noqa: E402
+from desktop.ui.page.cache import Cache  # noqa: E402
 from desktop.core.codex.engine import CodexEngine  # noqa: E402
 from desktop.core.session_manager import SessionManager, SessionState  # noqa: E402
 from desktop.setting.profile import AppSettings  # noqa: E402
-from core.session.turn import UserBlock  # noqa: E402
+from core.session.turn.record import UserBlock  # noqa: E402
 from tests.app_support import Events, FakePlatform  # noqa: E402
 
 START = time.time()

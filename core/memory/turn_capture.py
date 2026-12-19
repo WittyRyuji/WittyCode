@@ -14,9 +14,10 @@ from collections.abc import Awaitable, Callable, Mapping
 
 from weakref import WeakKeyDictionary
 
+from core.provider.sources import OWN_ENGINE, runtime_engine
 from core.memory.curator import Exchange
 from core.provider.api import is_api_model
-from core.session.turn import Turn, TurnStatus
+from core.session.turn.record import Turn, TurnStatus
 
 
 class TurnCapture:
@@ -73,7 +74,7 @@ class SessionCuration:
         exchange = cursor.observe(
             turns[-1],
             permitted=not (
-                session.engine == "chatgpt" and is_api_model(str(getattr(source, "model", "")))
+                session.engine == OWN_ENGINE and is_api_model(str(getattr(source, "model", "")))
             ),
             engine=session.engine,
             project=session.project,
@@ -89,11 +90,11 @@ class ExtractionChannels:
     """A provider without a quiet side channel must neither use a slot nor fall back to another account."""
 
     def __init__(self, channels: Mapping[str, Callable[[str, str], Awaitable[str | None]]]):
-        self._channels = dict(channels)
+        self._channels = {runtime_engine(name): ask for name, ask in channels.items()}
 
     def supports(self, engine: str) -> bool:
-        return engine in self._channels
+        return runtime_engine(engine) in self._channels
 
     async def ask(self, engine: str, project: str, prompt: str) -> str | None:
-        channel = self._channels.get(engine)
+        channel = self._channels.get(runtime_engine(engine))
         return await channel(project, prompt) if channel is not None else None

@@ -108,7 +108,7 @@ def test_a_cancel_while_the_temporary_file_waits_leaves_the_target_alone(
     project, ctx, registry, monkeypatch, caplog
 ):
     monkeypatch.setattr("core.tool.registry.THREAD_WAIT_SECONDS", 0.3)
-    caplog.set_level(logging.WARNING, logger="desktop.harness.tools")
+    caplog.set_level(logging.WARNING, logger="core.tool.registry")
     target = project / "f.txt"
     target.write_bytes(b"before\n")
     file_read.read_file(
@@ -158,14 +158,13 @@ def test_a_stop_between_two_replace_attempts_leaves_the_target_alone(
     def locked_once(source, destination):
         attempts.append(1)
         if len(attempts) == 1:
+            ctx.abort.set()
             raise PermissionError(
                 13, "The process cannot access the file because it is being used by another process"
             )
         return real(source, destination)
 
     monkeypatch.setattr(os, "replace", locked_once)
-    monkeypatch.setattr(file_write, "REPLACE_RETRY_SECONDS", 0.05)
-    threading.Timer(0.01, ctx.abort.set).start()
     result = asyncio.run(
         registry.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx)
     )
@@ -282,7 +281,7 @@ def test_a_cancel_that_arrives_during_the_commit_does_not_claim_that_nothing_was
     project, ctx, registry, monkeypatch, caplog
 ):
     monkeypatch.setattr("core.tool.registry.THREAD_WAIT_SECONDS", 0.3)
-    caplog.set_level(logging.WARNING, logger="desktop.harness.tools")
+    caplog.set_level(logging.WARNING, logger="core.tool.registry")
     target = project / "f.txt"
     target.write_bytes(b"before\n")
     file_read.read_file(

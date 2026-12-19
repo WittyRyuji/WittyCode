@@ -14,29 +14,20 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from core.fusion.backends import PREFIXES
-from core.fusion.continuity import RetainedTeam
-from core.fusion.policy import FusionError, Policy
-from core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT, fusion_light_pool
+from core.provider.sources import PREFIXES
+from core.fusion import (
+    FUSION_SEAT_MODEL_LIMIT,
+    Policy,
+    RetainedTeam,
+    affinity_json,
+    affinity_map,
+    fusion_light_pool,
+    reasoning_map,
+    reasoning_model,
+    session_policy,
+)
 from desktop.setting.profile import AppSettings, STEP_BUDGET_RANGE
-from desktop.ui.platform import AppError
-
-
-def session_policy(settings: AppSettings) -> Policy:
-    """Take a new session's seat snapshot; legacy global call/token defaults are not grants."""
-    lights = tuple(fusion_light_pool(settings))
-    return Policy(
-        main=settings.fusion_main,
-        workers=tuple(settings.fusion_workers),
-        lights=lights,
-        light=lights[0] if lights else "",
-        max_calls=0,
-        max_tokens=0,
-        max_seconds=settings.fusion_max_seconds,
-        preference=settings.fusion_preference,
-        reasoning=settings.fusion_reasoning,
-        max_seconds_adaptive=settings.fusion_max_seconds_adaptive,
-    )
+from desktop.ui.service.errors import AppError
 
 
 def retained_snapshot(session) -> dict | None:
@@ -46,14 +37,11 @@ def retained_snapshot(session) -> dict | None:
 
 
 def selected_team(session, settings: AppSettings) -> tuple[Policy, RetainedTeam | None]:
-    try:
-        raw = retained_snapshot(session)
-        if raw is None:
-            return session_policy(settings), None
-        team = RetainedTeam.decode(Path(session.project), raw)
-        return team.registry.policy, team
-    except FusionError as error:
-        raise AppError("Fusion 配置不可用；请检查设置或保留的专家配置，原会话未改变。") from error
+    raw = retained_snapshot(session)
+    if raw is None:
+        return session_policy(settings), None
+    team = RetainedTeam.decode(Path(session.project), raw)
+    return team.registry.policy, team
 
 
 def view(settings: AppSettings) -> dict:
@@ -64,9 +52,8 @@ def view(settings: AppSettings) -> dict:
         "fusionLights": lights,
         "fusionLight": lights[0] if lights else "",
         "fusionReasoning": dict(settings.fusion_reasoning),
+        "fusionAffinities": affinity_json(settings.fusion_affinities),
         "fusionPreference": settings.fusion_preference,
-        "fusionMaxCalls": settings.fusion_max_calls,
-        "fusionMaxTokens": settings.fusion_max_tokens,
         "fusionMaxSeconds": settings.fusion_max_seconds,
         "fusionMaxSecondsAdaptive": settings.fusion_max_seconds_adaptive,
         "fusionStepsMin": settings.fusion_steps_min,
@@ -121,27 +108,26 @@ async def apply(
         else:
             s.fusion_lights = chosen
             s.fusion_light = chosen[0] if chosen else ""
+    elif key == "fusionAffinities":
+        try:
+            s.fusion_affinities = affinity_map(value)
+        except ValueError as error:
+            raise AppError("session.setting.invalid") from error
     elif key == "fusionReasoning":
-        from core.fusion.reasoning import reasoning_map, reasoning_model
-
         try:
             levels = reasoning_map(value)
         except ValueError as error:
-            raise AppError("Fusion 思考等级设置不合法。") from error
+            raise AppError("app.fusion.reasoning") from error
         for key, effort in levels.items():
             model = reasoning_model(key)
             if s.fusion_reasoning.get(key, s.fusion_reasoning.get(model)) == effort:
                 continue  # Keep older selections even if their model is temporarily unavailable.
             chosen = find_model(model)
             if chosen is None or effort not in chosen.get("efforts", ()):
-                raise AppError("所选模型不支持这个思考等级。")
+                raise AppError("app.model.reasoning")
         s.fusion_reasoning = levels
     elif key == "fusionPreference" and type(value) is int and 0 <= value <= 100:
         s.fusion_preference = value
-    elif key == "fusionMaxCalls" and type(value) is int and 1 <= value <= 1000:
-        s.fusion_max_calls = value
-    elif key == "fusionMaxTokens" and type(value) is int and 1 <= value <= 2**53 - 1:
-        s.fusion_max_tokens = value
     elif key == "fusionMaxSeconds":
         pair = {"seconds": value, "adaptive": False} if type(value) is int else value
         if not (
@@ -151,7 +137,7 @@ async def apply(
             and type(pair["seconds"]) is int
             and 1 <= pair["seconds"] <= 86_400
         ):
-            raise AppError("这个设置的值不合法。")
+            raise AppError("session.setting.invalid")
         s.fusion_max_seconds, s.fusion_max_seconds_adaptive = pair["seconds"], pair["adaptive"]
     elif key == "fusionSteps":
         pair = value if isinstance(value, Mapping) else {}
@@ -169,8 +155,8 @@ async def apply(
             and (low_adaptive or high_adaptive or low <= high)
         )
         if not valid:
-            raise AppError("这个设置的值不合法。")
+            raise AppError("session.setting.invalid")
         s.fusion_steps_min, s.fusion_steps_min_adaptive = low, low_adaptive
         s.fusion_steps_max, s.fusion_steps_max_adaptive = high, high_adaptive
     else:
-        raise AppError("这个设置的值不合法。")
+        raise AppError("session.setting.invalid")

@@ -20,19 +20,20 @@ from typing import Any
 import pytest
 
 from core.tool.builtin_tools import builtin_registry
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
+from core.provider.common.http import response_failure
 from core.prompt.input import user_message
 from core.harness import compact
-from core.session import goal as goals
+from core.session.goal import goal as goals
 from core.harness.command_call import ALLOW, ASK, DENY, Call
 from core.extension.mcp import McpResult, McpTool
 from core.prompt.instructions import PLAN_RULES, build_instructions
-from core.session.record import SavedSession, SavedTurn
-from core.session.store import SessionStore
+from core.session.record.saved import SavedSession, SavedTurn
+from core.session.record.store import SessionStore
 from core.tool.registry import ToolContext
 from core.harness.toolset import PLAN_REFUSAL, HarnessTools
 from core.session.state import SessionState
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, until
 from tests.fake_responses import FakeResponses, call, cut, http_error, say, usage
 from tests.test_chatgpt_compaction import SOL, assistant, fill, notices
@@ -83,7 +84,7 @@ def test_the_messages_of_a_goal_put_the_goal_to_the_model_and_ask_for_the_marks_
         assert goals.mark_of(line)[0] in ("done", "blocked")
 
 
-def test_a_round_that_ends_the_goal_or_carries_it_on():
+def test_a_round_that_ends_the_goal_or_carries_it_on(desktop_language):
     goal = goals.Goal("fix it")
     carried = goals.step(goal, goals.Round("Fixed two things, more to go.", True))
     assert (
@@ -110,7 +111,7 @@ def test_a_round_that_ends_the_goal_or_carries_it_on():
     assert "见上一条回复" in goals.step(goals.Goal("x"), goals.Round("GOAL: BLOCKED", True)).notice
 
 
-def test_two_rounds_in_a_row_without_a_tool_call_end_the_goal_one_does_not():
+def test_two_rounds_in_a_row_without_a_tool_call_end_the_goal_one_does_not(desktop_language):
     goal = goals.Goal("x")
     assert goals.step(goal, goals.Round("I think...", False)).prompt, "one talking round is allowed"
     assert goals.step(goal, goals.Round("Working", True)).prompt and goal.idle == 0, (
@@ -121,7 +122,7 @@ def test_two_rounds_in_a_row_without_a_tool_call_end_the_goal_one_does_not():
     assert ended.prompt == "" and f"{goals.IDLE} 轮" in ended.notice
 
 
-def test_the_goal_ends_after_its_round_limit(monkeypatch):
+def test_the_goal_ends_after_its_round_limit(desktop_language, monkeypatch):
     monkeypatch.setattr(goals, "ROUNDS", 3)
     goal = goals.Goal("x")
     assert (
@@ -358,7 +359,7 @@ def test_a_summary_that_cannot_be_written_raises_when_the_user_asked_for_it():
                 fallback=False,
             )
         )
-    with pytest.raises(ChatGPTError):
+    with pytest.raises(WittyHarnessError):
         run_coroutine(
             compact.compact(
                 big_view(),
@@ -384,7 +385,7 @@ def test_a_summary_that_cannot_be_written_raises_when_the_user_asked_for_it():
 
 
 async def _failing(request: dict[str, Any]):
-    raise ChatGPTError("the server said no")
+    raise response_failure("the server said no")
     yield  # pragma: no cover
 
 

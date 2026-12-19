@@ -26,10 +26,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from core.provider.inference import CallDone, Finished, ReasoningDone, TextDone
-from core.provider.openai.responses import build_request
-from core.prompt.items import user_message
-from core.provider.api.backend import ApiBackend  # noqa: E402
-from core.provider.api.store import ProviderStore
+from core.provider.common.responses import build_request
+from core.prompt.input import user_message
+from core.provider.api.transport import ApiTransport as ApiBackend  # noqa: E402
+from core.provider.api.account import ApiAccount as ProviderStore
 
 TOOL = {"name": "get_weather", "description": "Get the weather of a city.", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}
 

@@ -17,11 +17,11 @@ import sys
 import pytest
 
 from desktop.assembly import assemble_desktop
-from core.provider.factory import EXEC_ARGS, FactoryClient
-from core.provider.factory_engine import FactoryEngine
+from core.provider.acp.ordered import OrderedRpcClient
+from core.provider.factory.engine import ACP_ARGS, FactoryEngine
 from core.session.state import SessionState
 from desktop.setting.profile import AppSettings, settings_from_dict
-from core.session.turn import TextBlockView, TurnStatus
+from core.session.turn.record import TextBlockView, TurnStatus
 from tests.app_support import Events, FakePlatform
 from tests.fakes import until
 from tests.test_desktop_app import png_upload
@@ -35,7 +35,7 @@ def peer_requests(folder):
     ]
 
 
-def engine_for(tmp_path):
+def engine_for(tmp_path, *, peer="fake_factory.py"):
     settings = AppSettings(
         factory_enabled=True,
         factory_path=sys.executable,
@@ -46,11 +46,13 @@ def engine_for(tmp_path):
     project.mkdir(exist_ok=True)
     Workspace(settings).register(project)
 
-    def client(project, **handlers):
-        return FactoryClient(
-            [sys.executable, str(Path(__file__).with_name("fake_factory.py"))],
+    def client(project, *, acp_args, **handlers):
+        environment = dict(handlers.pop("env", None) or os.environ)
+        environment["FAKE_FACTORY_HOME"] = str(tmp_path / "peer")
+        return OrderedRpcClient(
+            [sys.executable, str(Path(__file__).with_name(peer)), *acp_args],
             cwd=project,
-            env={**os.environ, "FAKE_FACTORY_HOME": str(tmp_path / "peer")},
+            env=environment,
             name="Factory test peer",
             **handlers,
         )
@@ -59,15 +61,9 @@ def engine_for(tmp_path):
     return engine, settings, project
 
 
-def test_factory_is_optional_and_native_flags_are_not_acp():
+def test_factory_is_optional_and_native_flags_are_acp():
     assert settings_from_dict({}).factory_enabled is False
-    assert EXEC_ARGS == (
-        "exec",
-        "--input-format",
-        "stream-jsonrpc",
-        "--output-format",
-        "stream-jsonrpc",
-    )
+    assert ACP_ARGS == ("exec", "--output-format", "acp")
     settings = settings_from_dict(
         {"factory_enabled": True, "factory_path": "droid.exe", "factory_autonomy": "medium"}
     )
@@ -93,7 +89,7 @@ def test_explicit_binary_never_falls_through(tmp_path, exists, monkeypatch):
 
 
 def test_windows_binary_discovery_order_without_changing_path(tmp_path, monkeypatch):
-    from core.provider import factory
+    from core.provider.factory import locate as factory
 
     monkeypatch.setattr(factory.sys, "platform", "win32")
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
@@ -136,30 +132,33 @@ def test_windows_binary_discovery_order_without_changing_path(tmp_path, monkeypa
 
 
 def test_directory_ignores_late_model_reply_after_path_change(tmp_path):
-    from core.provider.factory import FactoryDirectory
+    from contextlib import asynccontextmanager
+    from core.provider.factory.models import FactoryModels
 
     async def scenario():
-        directory = FactoryDirectory()
         started, release = asyncio.Event(), asyncio.Event()
         closed = []
 
         class Peer:
-            async def start(self):
-                started.set()
-
             async def request(self, method, params, *, timeout):
-                assert method == "droid.list_models" and params == {"includeDisabled": False}
+                assert method == "_factory/models/list" and params == {}
+                started.set()
                 await release.wait()
                 return {"models": [{"id": "previous"}]}
 
-            async def close(self):
+        @asynccontextmanager
+        async def connect():
+            try:
+                yield Peer()
+            finally:
                 closed.append(True)
 
-        pending = asyncio.create_task(directory.refresh(tmp_path, lambda _: Peer()))
+        directory = FactoryModels(connect)
+        pending = asyncio.create_task(directory.list_models())
         await started.wait()
         directory.invalidate()
         release.set()
-        assert await pending == [] and directory.model_info("previous") == {}
+        assert await pending == [] and directory.model_info("previous") is None
         assert closed == [True]
 
     asyncio.run(scenario())
@@ -200,6 +199,8 @@ def test_redetect_refreshes_the_catalog_only_when_enabled(tmp_path, monkeypatch,
             assert await core.call("factory.account", {"refresh": True}) == {
                 "cli": "found",
                 "cliPath": str(binary.resolve()),
+                "auth": "external",
+                "externallyManaged": True,
                 "enabled": enabled,
                 "path": str(binary),
             }
@@ -211,17 +212,50 @@ def test_redetect_refreshes_the_catalog_only_when_enabled(tmp_path, monkeypatch,
     asyncio.run(scenario())
 
 
+def test_cold_sidebar_lists_all_factory_rows_without_starting_the_cli(tmp_path):
+    async def scenario():
+        writer, _, project = engine_for(tmp_path)
+        for i in range(51):
+            writer.index.save(
+                str(i),
+                {
+                    "project": str(project),
+                    "title": f"Task {i}",
+                    "created": 100 + i,
+                    "modified": 200 + i,
+                    "model": "demo-model",
+                },
+            )
+        await writer.close_all()
+        engine, settings, _ = engine_for(tmp_path)
+        before = engine.index.path.read_bytes()
+        core = assemble_desktop(settings, FakePlatform(), factory=engine, persist=False)
+        try:
+            await core.listings.refresh(str(project))
+            rows = core.sidebar.saved_for(project)
+            assert [row.id for row in rows] == [f"fy:{i}" for i in reversed(range(51))]
+            assert rows[-1].title == "Task 0" and rows[-1].model == "factory:demo-model"
+            assert rows[-1].created.timestamp() == 100 and rows[-1].modified.timestamp() == 200
+            assert [r.id for r in await engine.list_sessions(project, 2)] == ["50", "49"]
+            assert not engine.running and not (tmp_path / "peer").exists()
+            assert engine.index.path.read_bytes() == before
+        finally:
+            await core.shutdown()
+
+    asyncio.run(scenario())
+
+
 def test_native_wire_streams_and_restores_after_an_application_restart(tmp_path):
     async def scenario():
         engine, settings, project = engine_for(tmp_path)
-        assert (await engine.list_models())[0]["id"] == "demo-model"
+        assert (await engine.list_models())[0].id == "demo-model"
         controller = await engine.open_new(project, model="demo-model", autonomy="off")
         try:
             assert controller.state is SessionState.READY
             assert controller.send_prompt("hello")
             await until(lambda: controller.state is SessionState.READY)
-            assert controller.usage_series()["self"].total == 130
-            assert controller.usage_model_series()["model:demo-model"][1].total == 130
+            assert controller.usage_series() == {} and controller.usage_model_series() == {}
+            assert controller.context.used == 130 and controller.context.window == 64000
             assert controller.title == "Factory demo task"
             native = controller.session_id
         finally:
@@ -231,7 +265,7 @@ def test_native_wire_streams_and_restores_after_an_application_restart(tmp_path)
             restored = await again.open_saved(project, native)
             assert restored.state is SessionState.READY
             assert restored.title == "Factory demo task"
-            assert restored.usage_series()["self"].total == 130
+            assert restored.usage_series() == {} and restored.context.used == 130
             texts = [
                 b.text
                 for t in restored.transcript.turns
@@ -241,8 +275,8 @@ def test_native_wire_streams_and_restores_after_an_application_restart(tmp_path)
             assert texts == ["Factory local answer."]
             assert restored.send_prompt("next")
             await until(lambda: restored.state is SessionState.READY)
-            assert restored.usage_series()["self"].total == 260
-            assert restored.usage_model_series()["model:demo-model"][1].total == 260
+            assert restored.usage_series() == {} and restored.usage_model_series() == {}
+            assert restored.context.used == 260
         finally:
             await again.close_all()
 
@@ -257,7 +291,7 @@ def test_permissions_questions_and_stopping_keep_user_control(tmp_path):
             assert controller.send_prompt("[permission] check")
             await until(lambda: bool(controller.transcript.pending_prompts()))
             prompt = controller.transcript.pending_prompts()[0]
-            assert [o.value for o in prompt.options] == ["proceed_once", "cancel"]
+            assert [o.value for o in prompt.options] == ["proceed_once", "proceed_always", "cancel"]
             assert not controller.answer_permission(prompt.id, "unoffered")
             assert controller.answer_permission(prompt.id, "cancel")
             await until(lambda: controller.state is SessionState.READY)
@@ -301,7 +335,9 @@ def test_factory_first_failure_remains_retryable_but_never_indexes_the_draft(
                 def cannot_build(*_):
                     raise ValueError("Demo assembly failure")
 
-                monkeypatch.setattr(controller, "_message", cannot_build)
+                from core.provider.acp import items
+
+                monkeypatch.setattr(items, "prompt_blocks", cannot_build)
             await core.call("session.send", {"id": cid, "text": "[reject] try again"})
             await until(lambda: events.of("restore"))
             assert events.last("restore")["text"] == "[reject] try again"
@@ -311,8 +347,7 @@ def test_factory_first_failure_remains_retryable_but_never_indexes_the_draft(
             )
             assert not controller.history_ready and not await engine.list_sessions(project)
             count = sum(
-                row["method"] == "droid.add_user_message"
-                for row in peer_requests(tmp_path / "peer")
+                row["method"] == "session/prompt" for row in peer_requests(tmp_path / "peer")
             )
             assert count == (failure == "rpc")
             await core.call("session.close", {"id": cid})
@@ -385,12 +420,11 @@ def test_the_application_catalog_can_start_a_factory_session_without_an_own_loop
             assert controller.engine == "factory" and controller.autonomy == "off"
             await core.call("session.send", {"id": cid, "text": "hello"})
             await until(lambda: controller.state is SessionState.READY)
-            assert core.views.metadata(core.sessions[cid])["usageModels"] == {
-                "factory:demo-model": 130
-            }
+            assert core.views.metadata(core.sessions[cid])["usageModels"] == {}
+            assert controller.context.used == 130
             calls = peer_requests(tmp_path / "peer")
-            assert any(c["method"] == "droid.initialize_session" for c in calls)
-            assert not any(c["method"].startswith("session/") for c in calls)
+            assert any(c["method"] == "session/new" for c in calls)
+            assert not any((c["method"] or "").startswith("droid.") for c in calls)
         finally:
             await core.shutdown()
 

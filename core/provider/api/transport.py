@@ -1,0 +1,274 @@
+# --------------------------------------------------------------------------
+# Info      :   The API providers' models for the engine: which models there are, and a request to…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""The API providers' models for the engine: which models there are, and a request to one of them, sent and read.
+
+``ApiTransport`` is what ``ModelSessionEngine`` hands a request whose model is an ``api:...`` one (the engine is the loop's whole
+view of "a model": ``stream``, ``model_info``, ``model_window``). The providers themselves (base URL, kind, key, headers, the
+window and the answer's room the user gave) are the entries of ``ApiAccount``, which is also what the settings page edits, so
+a model added there is usable at once and nothing has to be started or restarted.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import AsyncIterator, Mapping
+from contextlib import aclosing
+from typing import Any, Protocol
+from urllib.parse import urlsplit
+
+from core.harness.errors import WittyHarnessError
+from core.provider.api.errors import classify, setup_failure
+from core.provider.common.http import HttpClient, StreamGroup, stream_events, stream_idle_timeout
+from core.provider.model import ModelInfo
+from core.provider.inference import Event
+from core.provider.common import aws_sigv4 as aws
+from core.provider.api import is_api_model
+from core.provider.common.route import ANTHROPIC, CHAT, RESPONSES, Route
+from core.provider.api.models import (
+    BEDROCK,
+    ApiModels,
+    ApiModelSpec,
+    BedrockPlan,
+    ProviderError,
+    model_of,
+)
+
+log = logging.getLogger(__name__)
+
+KIND_OF = {"anthropic": ANTHROPIC, "openai": RESPONSES, "generic-chat-completion-api": CHAT}
+
+
+class Providers(Protocol):
+    directory: ApiModels
+    streams: StreamGroup
+
+    def api_key(self, spec: ApiModelSpec) -> str | None: ...
+    def api_headers(self, spec: ApiModelSpec) -> dict[str, str]: ...
+    def bedrock_plan(self, spec: ApiModelSpec) -> BedrockPlan: ...
+
+
+def route_of(spec: ApiModelSpec, key: str | None, headers: Mapping[str, str]) -> Route:
+    """Where a request to the model goes and how it is signed."""
+    kind = KIND_OF[spec.kind]
+    sent: dict[str, str] = {"Accept": "text/event-stream"}
+    if kind == ANTHROPIC:
+        from core.provider.common.anthropic_messages import VERSION
+
+        sent["anthropic-version"] = VERSION
+        if key:
+            sent["Authorization" if spec.bearer else "x-api-key"] = (
+                f"Bearer {key}" if spec.bearer else key
+            )
+    elif key:
+        sent["Authorization"] = f"Bearer {key}"
+    for (
+        name,
+        value,
+    ) in headers.items():  # (the user's headers replace ours of the same name, whatever the case)
+        for existing in [k for k in sent if k.lower() == name.lower()]:
+            del sent[existing]
+        sent[name] = value
+    return Route(
+        kind,
+        spec.base_url,
+        spec.native,
+        sent,
+        spec.extra_args,
+        spec.max_output,
+        spec.thinking,
+        spec.reasoning_args if spec.bedrock is None else {},
+        supports_images=spec.images,
+    )
+
+
+class ApiTransport:
+    def __init__(
+        self,
+        providers: Providers,
+        http: HttpClient | None = None,
+    ) -> None:
+        self.providers = providers
+        self.http = http or HttpClient()
+        self.directory = providers.directory
+
+    def specs(self) -> list[ApiModelSpec]:
+        return self.directory.specs()
+
+    def models(self) -> list[ModelInfo]:
+        return [model_of(spec) for spec in self.specs()]
+
+    def spec(self, model_id: str) -> ApiModelSpec | None:
+        return self.directory.spec(model_id) if is_api_model(model_id) else None
+
+    async def route(self, spec: ApiModelSpec) -> Route:
+        """The route with the key read now (it may need a command or Windows DPAPI)."""
+        route, _ = await self._route_and_protected_key(spec)
+        return route
+
+    async def _route_and_protected_key(self, spec: ApiModelSpec) -> tuple[Route, str | None]:
+        def build() -> tuple[Route, str | None]:
+            key = self.providers.api_key(spec)
+            return route_of(
+                spec, key, self.providers.api_headers(spec)
+            ), key if spec.key.mode == "protected" else None
+
+        try:
+            return await asyncio.to_thread(build)
+        except ProviderError as error:
+            raise setup_failure(error) from None
+
+    async def stream(self, request: dict[str, Any]) -> AsyncIterator[Event]:
+        """Ask the model of the request: its body for the provider's wire format, and the events of the answer."""
+        group = self.providers.streams
+        model_id = str(request.get("model") or "")
+        spec = self.spec(model_id)
+        if spec is None:
+            raise WittyHarnessError("api.setup.removed", backend="api", sent="no")
+        if spec.window is None:
+            raise WittyHarnessError("api.setup.window", backend="api", sent="no")
+        if spec.bedrock is not None:
+            async with aclosing(self._bedrock(spec, request, group)) as events:
+                async for event in events:
+                    yield event
+            return
+        route, key = await self._route_and_protected_key(spec)
+        if route.kind == CHAT:
+            from core.provider.common import chat_completions as protocol
+        elif route.kind == ANTHROPIC:
+            from core.provider.common import anthropic_messages as protocol
+        else:
+            from core.provider.common import responses as protocol
+
+        body = protocol.build_body(request, route)
+        try:
+            async with aclosing(
+                stream_events(self.http, protocol, route, body, request, key, group=group)
+            ) as events:
+                async for event in events:
+                    yield event
+        except WittyHarnessError as error:
+            failure = classify(error, spec)
+            if failure is error:
+                raise
+            raise failure from None
+
+    async def _bedrock(
+        self, spec: ApiModelSpec, request: dict[str, Any], group: StreamGroup
+    ) -> AsyncIterator[Event]:
+        """A request to a model on Amazon Bedrock: the region, endpoint and credentials looked up now, the body for the API the entry's
+        ``provider`` names, signed (or sent with the Bedrock API key), and the answer's event stream read."""
+        from core.provider.common import bedrock_converse as bedrock
+
+        try:
+            plan = await asyncio.to_thread(self.providers.bedrock_plan, spec)
+            user_headers = await asyncio.to_thread(self.providers.api_headers, spec)
+        except ProviderError as error:
+            raise setup_failure(error) from None
+        kind = spec.kind
+        mantle = kind == "openai"
+        base = (
+            plan.base_url.rstrip("/")
+            if plan.base_url
+            else (
+                f"https://bedrock-mantle.{plan.region}.api.aws/v1"
+                if mantle
+                else bedrock.endpoint(plan.region)
+            )
+        )
+        wire = {"anthropic": ANTHROPIC, "openai": RESPONSES}.get(kind, "converse")
+        route = Route(
+            wire,
+            base,
+            spec.native,
+            {},
+            spec.extra_args,
+            spec.max_output,
+            spec.thinking,
+            supports_images=spec.images,
+        )
+        headers: dict[str, str] = {"Content-Type": "application/json", **user_headers}
+        if kind == BEDROCK:
+            url, body = (
+                bedrock.model_url(base, spec.native, "converse-stream"),
+                bedrock.build_body(request, route, plan.metadata),
+            )
+        elif kind == "anthropic":
+            url, body = (
+                bedrock.model_url(base, spec.native, "invoke-with-response-stream"),
+                bedrock.invoke_body(request, route),
+            )
+            if plan.metadata:
+                headers["X-Amzn-Bedrock-Request-Metadata"] = json.dumps(
+                    plan.metadata, ensure_ascii=False, separators=(",", ":")
+                )
+        else:
+            from core.provider.common.responses import build_body as responses_build_body
+
+            url, body = base + "/responses", responses_build_body(request, route)
+            headers["Accept"] = "text/event-stream"
+        data = await asyncio.to_thread(
+            lambda: json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        )
+        if plan.access.bearer:
+            sent = {**headers, "Authorization": f"Bearer {plan.access.bearer}"}
+        elif plan.access.credentials is not None:
+            service = (
+                "bedrock-mantle"
+                if mantle and "bedrock-mantle" in urlsplit(url).netloc
+                else "bedrock"
+            )
+            sent = aws.sign(
+                "POST", url, headers, data, plan.access.credentials, plan.region, service
+            )
+        else:
+            raise WittyHarnessError("api.setup.credentials", backend="api", sent="no")
+        origin = urlsplit(base).netloc.lower()
+        if kind == "openai":
+            lines = self.http.stream_lines(
+                "POST",
+                url,
+                headers=sent,
+                body=data,
+                timeout=stream_idle_timeout(request),
+                group=group,
+            )
+            from core.provider.common.responses import read_stream as responses_read_stream
+
+            events = responses_read_stream(lines, origin)
+            closer = lines
+        else:
+            chunks = self.http.stream_chunks(
+                "POST",
+                url,
+                headers=sent,
+                body=data,
+                timeout=stream_idle_timeout(request),
+                group=group,
+            )
+            if kind == BEDROCK:
+                events = bedrock.read_stream(chunks, origin)
+            else:
+                from core.provider.common.anthropic_messages import (
+                    read_stream as anthropic_read_stream,
+                )
+
+                events = anthropic_read_stream(bedrock.invoke_lines(chunks), origin)
+            closer = chunks
+        try:
+            async for event in events:
+                yield event
+        except WittyHarnessError as error:
+            failure = classify(error, spec)
+            if failure is error:
+                raise
+            raise failure from None
+        finally:
+            await closer.aclose()

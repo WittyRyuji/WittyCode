@@ -1,4 +1,4 @@
-import type { AttachmentView, Engine, MemoryState, ProviderDraft, Session, SessionSettings, SkillItem, Turn } from "../types";
+import type { AttachmentView, DisplayMessage, Engine, ErrorPayload, MemoryState, ProviderDraft, Session, SessionSettings, SkillItem, Turn } from "../types";
 import type { FollowUp, FusionSettingKey, HandoffChoice, InlineImageInfo, QuestionAnswer, SettingValue, SoundKey, SoundKind, VideoCommand, VideoOpen, VideoUpdate } from "../protocol";
 import type { LiveData } from "./reducer";
 
@@ -28,8 +28,6 @@ export interface Landing {
   settings?: SessionSettings;
   /** An explicit choice for this new conversation only. */
   fusion?: boolean;
-  /** The first message starts a goal (as `/goal` would) instead of an ordinary message. */
-  goal?: boolean;
 }
 
 /** Every desktop command has a design counterpart. Neither mode installs the other as a fallback. */
@@ -65,7 +63,6 @@ export interface PageCommands<AttachmentFile> {
   closeAgent: () => void;
   transferFusionExpert: (sessionId: string, agentId: string, model: string, role: "worker" | "light") => void;
   resumeFusionExpert: (sessionId: string, agentId: string) => void;
-  updateFusionBudget: (sessionId: string, maxCalls: number, maxTokens: number, acceptUnknown: boolean) => void;
   authorizeFusionModel: (sessionId: string, model: string) => void;
   changeFusionMain: (sessionId: string, model: string) => void;
   /** open a file the conversation named (`ref` as the model wrote it): in the side panel, or outside the window with the
@@ -109,6 +106,7 @@ export interface PageCommands<AttachmentFile> {
   approvePlan: (sessionId: string, planId: string) => Promise<void>;
   /** answers: one per question (the chosen options of a multi-select one), or null when the user skips the questions */
   answerQuestion: (sessionId: string, promptId: string, answers: QuestionAnswer[] | null) => void;
+  setUiLanguage: (language: string) => void;
   setTheme: (t: LiveData["themeChoice"]) => void;
   setFontScale: (f: LiveData["fontScale"]) => void;
   setFollowUp: (f: FollowUp) => void;
@@ -170,7 +168,8 @@ export interface Store<AttachmentFile> extends LiveData, PageCommands<Attachment
   /** live app: app.init has answered (until then only the title bar is drawn); the mock is ready at once */
   ready: boolean;
   /** live app: why it could not connect to Python */
-  bootError: string | null;
+  bootError: DisplayMessage | null;
+  errorDetails: ErrorPayload | null;
   /** The desktop pipe closed; keep visible state without sending more commands. */
   backendDisconnected: string | null;
   settingsPage: string | null; // which page of the settings dialog is open; null: closed
@@ -184,7 +183,7 @@ export interface Store<AttachmentFile> extends LiveData, PageCommands<Attachment
   openItems: Record<string, boolean>;
   dialog: DialogSpec | null;
   lightbox: AttachmentView | null;
-  notice: { id: number; text: string } | null;
+  notice: { id: number; text: DisplayMessage } | null;
   reviewOpen: boolean;
   dragging: boolean;
   landing: Landing;
@@ -199,9 +198,8 @@ export interface Store<AttachmentFile> extends LiveData, PageCommands<Attachment
   setLandingFusion: (enabled: boolean) => void;
   /** send the first message box: the conversation is opened for it, then the message goes */
   startSession: () => Promise<void>;
-  /** A blank conversation whose first message is a goal: the new session starts it like `/goal` would. */
+  /** Open the new conversation and run `/goal` there. */
   startLandingGoal: (text: string) => Promise<void>;
-  setLandingGoal: (goal: boolean) => void;
   /** the first message box needs a conversation to put files in: open it now, with what is typed so far */
   adoptLanding: () => Promise<string | null>;
   /** ask for a new name (a line of text), then `setSessionTitle` */
@@ -220,7 +218,7 @@ export interface Store<AttachmentFile> extends LiveData, PageCommands<Attachment
   setReviewOpen: (open: boolean) => void;
   setDragging: (v: boolean) => void;
   openDialog: (d: DialogSpec | null) => void;
-  say: (text: string) => void;
+  say: (text: DisplayMessage) => void;
   patchSession: (id: string, fn: (s: Session) => Session) => void;
   patchTurn: (sessionId: string, turnId: string, fn: (t: Turn) => Turn) => void;
 }

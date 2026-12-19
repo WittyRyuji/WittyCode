@@ -22,8 +22,8 @@ from core.prompt.instructions import BASE
 from core.tool.registry import ToolContext
 from core.harness.toolset import HarnessTools, ui_call
 from core.prompt.interaction import QuestionView
-from core.session.turn import PromptStatus, ToolStatus, TurnStatus
-from desktop.ui.session_presentation import status_label
+from core.session.turn.record import PromptStatus, ToolStatus, TurnStatus
+from desktop.ui.session.presentation import status_label
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, say
 
@@ -120,7 +120,7 @@ def test_the_page_reads_the_questions_like_a_droid_askuser_row():
         "[option] Postgres",
         "[option] Files",
     ]
-    from core.tool.description import describe_input
+    from desktop.ui.page.toolinfo import describe_input
 
     assert describe_input("AskUser", data) == "Which database?（共 2 题）"
 

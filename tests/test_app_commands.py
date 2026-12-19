@@ -19,8 +19,8 @@ import pytest
 
 from core.extension import skills
 from core.harness import compact
-from core.session import goal as goals
-from core.session.turn import TurnStatus
+from core.session.goal import goal as goals
+from core.session.turn.record import TurnStatus
 from tests.app_support import ready_core, without_numbered_reply
 from tests.fake_responses import say
 from tests.fakes import until
@@ -400,8 +400,11 @@ def test_a_goal_that_cannot_start_or_is_cancelled_says_so(tmp_path):
             queued = await core.call("session.goal", {"id": cid, "text": "do it"})
             assert queued["ok"] is False and "排队" in queued["text"] and api.posts == []
             core.sessions[cid].queue.clear()
-            assert (await core.call("session.goal", {"id": cid, "text": "  "}))["text"].startswith(
-                "用法"
+            invalid = await core.call("session.goal", {"id": cid, "text": "  "})
+            assert invalid["error"]["ErrorMsg"].startswith("用法")
+            assert (
+                invalid["text"]
+                == f"[{invalid['error']['ErrorCode']}] {invalid['error']['ErrorMsg']}"
             )
             assert await core.call("session.goal", {"id": cid, "text": "off"}) == {
                 "ok": True,

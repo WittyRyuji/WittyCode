@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from desktop.ui.service.errors import error_payload
+
 from core.extension.local_sources import ConnectionError
 from core.session.state import SessionState
 from tests.fakes import until
@@ -27,33 +29,16 @@ def test_a_factory_turn_that_changes_model_does_not_invent_one_models_share(tmp_
         try:
             controller.send_prompt("[hold] wait")
             turn = controller.transcript.active_turn
-            await until(lambda: controller.prompt_submitted(turn))
-            assert controller.execution is not None and not controller.execution.done()
-            controller._notification(
-                "droid.session_notification",
-                {
-                    "sessionId": controller.session_id,
-                    "notification": {
-                        "type": "settings_updated",
-                        "settings": {"modelId": "fallback-model"},
-                    },
-                },
-            )
-            used = {"inputTokens": 100, "outputTokens": 10, "cacheReadTokens": 0}
-            controller._notification(
-                "droid.session_notification",
-                {
-                    "sessionId": controller.session_id,
-                    "notification": {
-                        "type": "agent_turn_completed",
-                        "reason": "completed",
-                        "tokenUsage": used,
-                        "cumulativeTokenUsage": used,
-                    },
-                },
-            )
+            await until(lambda: controller.history_ready)
+            handle = controller.execution
+            assert handle is not None and not handle.done()
+            assert await controller.update_settings(model="fallback-model")
+            assert controller.model == "fallback-model" and controller._usage_model == ""
+            assert (await controller.steer("finish the mixed-model turn")).ok
+            assert await handle.wait() == (0, "done")
+            assert controller.transcript.turns == [turn]
             assert controller.state is SessionState.READY and controller.model == "fallback-model"
-            assert controller.usage_series()["self"].total == 110
+            assert controller.usage_series() == {}
             assert controller.usage_model_series() == {}, (
                 "without per-call attribution the mixed turn must stay unknown"
             )
@@ -78,8 +63,9 @@ def test_an_invalid_skill_edit_is_rejected_without_corrupting_the_registry(rig):
     trust(store, skill, project)
     entry = store.active("skill", project)[0]
     before = store.file.read_bytes()
-    with pytest.raises(ConnectionError, match="SKILL.md"):
+    with pytest.raises(ConnectionError) as caught:
         store.update(entry["id"], enabled=True, config={}, project=str(project))
+    assert "SKILL.md" in error_payload(caught.value)["ErrorMsg"]
     assert store.file.read_bytes() == before and store.skill_sources(project)
 
 

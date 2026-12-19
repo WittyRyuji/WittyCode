@@ -13,11 +13,11 @@ import threading
 
 import pytest
 
-from core.provider.openai.accounts import AccountStore, TokenProvider
-from core.provider.openai.errors import AuthError, ChatGPTError
-from core.provider.openai.http import HttpClient
-from core.provider.openai.oauth import Endpoints
-from core.provider.openai.subscription import PlanSubscription
+from core.provider.chatgpt.account import AccountStore, TokenProvider
+from core.provider.chatgpt.errors import GPTPlanError
+from core.provider.common.http import HttpClient
+from core.provider.chatgpt.auth import Endpoints
+from core.provider.chatgpt.account import ChatGPTAccount
 
 
 def test_cancel_during_host_preparation_preserves_the_selected_account(tmp_path, monkeypatch):
@@ -26,7 +26,7 @@ def test_cancel_during_host_preparation_preserves_the_selected_account(tmp_path,
         http, endpoints = HttpClient(), Endpoints.for_issuer("http://127.0.0.1:9")
         loop, entered, resume = asyncio.get_running_loop(), asyncio.Event(), threading.Event()
         opened, changed, views = [], [], []
-        plan = PlanSubscription(
+        plan = ChatGPTAccount(
             store,
             TokenProvider(store, http, endpoints),
             http,
@@ -43,22 +43,22 @@ def test_cancel_during_host_preparation_preserves_the_selected_account(tmp_path,
             return "synthetic-host"
 
         monkeypatch.setattr(store, "host_id", hold_host)
-        plan.subscribe(views.append)
+        plan.add_listener(views.append)
         assert not store.root.exists() and plan.snapshot()["auth"] == "signed-out"
         login = asyncio.create_task(plan.login())
         try:
             await asyncio.wait_for(entered.wait(), 5)
             assert views[-1]["signingIn"] and plan.snapshot()["accounts"] == []
-            for change in (plan.login, plan.logout):
-                with pytest.raises(ChatGPTError) as error:
+            for change in (plan.login, plan.sign_out):
+                with pytest.raises(GPTPlanError) as error:
                     await change()
-                assert error.value.code == "busy"
+                assert error.value.reason == "gpt.auth.busy"
             await plan.cancel_login()
         finally:
             resume.set()
-        with pytest.raises(AuthError) as error:
+        with pytest.raises(GPTPlanError) as error:
             await login
-        assert error.value.code == "cancelled"
+        assert error.value.reason == "gpt.auth.cancelled"
         assert "signingIn" not in views[-1] and views[-1] == plan.snapshot()
         assert not opened and not changed and not store.root.exists()
 

@@ -19,7 +19,8 @@ STORE = ROOT / "core/memory" / "store.py"
 SAFE = ROOT / "core/memory" / "safety.py"
 SERVER = ROOT / "core/memory" / "server.py"
 LAUNCH = ROOT / "core/memory" / "launch.py"
-BRIDGE = ROOT / "desktop/ui/memory_view.py"
+BRIDGE = ROOT / "desktop/ui/panel/memory_view.py"
+ERRORS = ROOT / "desktop/ui/service/errors.py"
 ELICIT = C / "codex" / "elicit.py"
 CCTL = C / "codex" / "controller.py"
 CENG = C / "codex" / "engine.py"
@@ -62,7 +63,7 @@ M = [
     ("store: an index out of step is trusted", STORE, "if version is None or version[0] != INDEX_VERSION or files != rows:", "if version is None or version[0] != INDEX_VERSION:"),
     ("store: any number of tags", STORE, "    return tuple(out[:MAX_TAGS])", "    return tuple(out)"),
     ("store: any kind", STORE, "        if kind not in KINDS:", "        if False:"),
-    ("store: a project note without a project", STORE, '        if scope == "project" and not project:\n            raise MemoryRejected("bad_scope", "A project memory needs a project.")\n        secret', '        if False:\n            raise MemoryRejected("bad_scope", "A project memory needs a project.")\n        secret'),
+    ("store: a project note without a project", STORE, '        if scope == "project" and not project:\n            raise MemoryRejected("memory.bad_scope", "A project memory needs a project.")\n        secret', '        if False:\n            raise MemoryRejected("memory.bad_scope", "A project memory needs a project.")\n        secret'),
     ("store: a note outside the asker's project can be read", STORE, "        if not self._visible(entry, project):", "        if False:"),
     # ------------------------------------------------------------------ secrets
     ("safety: sk- keys pass", SAFE, '    ("an API key (sk-…)", re.compile(r"\\bsk-[A-Za-z0-9_\\-]{16,}")),\n', ""),
@@ -106,7 +107,7 @@ M = [
     ("app: the page is not told about the memory at start", APP, "            memory = await asyncio.to_thread(self.memory.state)\n", "            memory = None\n"),
     ("app: a write is not announced", APP, "            if self._memory_state is not None and version != self._memory_state:", "            if False:"),
     ("app: unknown engines are accepted for the memory", APP, "s.memory_engines = [name for name in MEMORY_ENGINES if name in value]", "s.memory_engines = list(value)"),
-    ("app: a refused note is reported in the model's words", APP, "            raise AppError(explain(rejected)) from None", "            raise AppError(rejected.message) from None"),
+    ("app: a refused note is reported in the model's words", ERRORS, '    return error.to_payload(message)', '    payload = error.to_payload(message)\n    if error.domain == "memory":\n        payload["ErrorMsg"] = error.message\n    return payload'),
     ("droid: no brief on a new session", SM, 'self.preface = self.manager.memory.brief_for("droid", self.project) if self.manager.memory is not None else ""', 'self.preface = ""'),
     ("droid: the brief is not sent", SM, "        sent += wrap_context(self.preface, context.text)", "        sent += wrap_context(\"\", context.text)"),
     ("droid: the brief goes with every message", SM, '        if self._preface_turn is not None and self._preface_turn.status is TurnStatus.DONE:', "        if False:"),

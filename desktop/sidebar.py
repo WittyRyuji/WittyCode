@@ -17,12 +17,14 @@ from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, Protocol, TypedDict
 
-from core.session.identity import ROW_PREFIXES, resolve
+from desktop.localization.messages import message
+from core.provider.sources import runtime_engine, stored_engine
+from core.session.binding.identity import ROW_PREFIXES, resolve
 from desktop.setting.session_rows import display_keys
-from desktop.ui.sidebar_order import move_relative, pin_mirror
-from desktop.ui.timefmt import format_relative
+from desktop.ui.sidebar.order import move_relative, pin_mirror
+from desktop.ui.page.timefmt import format_relative
 from desktop.setting.profile import AppSettings, MAX_REMEMBERED_SESSIONS
-from desktop.ui.platform import AppError
+from desktop.ui.service.errors import AppError
 from workspace.project import folder_key, normalize_folder, same_folder
 
 SIDEBAR_SECONDS = 0.4
@@ -94,7 +96,7 @@ def row_to_cache(row: SavedRow) -> dict[str, Any]:
     return {
         "id": row.id,
         "native": row.native,
-        "engine": row.engine,
+        "engine": stored_engine(row.engine),
         "title": row.title,
         "modified": row.modified.timestamp(),
         "count": row.count,
@@ -109,7 +111,7 @@ def row_from_cache(raw: Any) -> SavedRow | None:
         return SavedRow(
             str(raw["id"]),
             str(raw["native"]),
-            str(raw["engine"]),
+            runtime_engine(str(raw["engine"])),
             str(raw["title"]),
             datetime.fromtimestamp(float(raw["modified"]), timezone.utc),
             int(raw.get("count") or 0),
@@ -257,24 +259,24 @@ class Sidebar:
 
         match = self.workspace.find(folder)
         if match is None:
-            raise AppError("找不到这个项目。")
+            raise AppError("project.missing")
         return match
 
     async def pin(self, params: dict[str, Any]) -> dict[str, Any]:
         folder = self._registered_project(params.get("projectId"))
         ident, pinned = params.get("id"), params.get("pinned")
         if not isinstance(ident, str) or not isinstance(pinned, bool):
-            raise AppError("置顶参数不合法。")
+            raise AppError("app.pin.invalid")
         rows = self.rows_for(folder)
         row = next((item for item in rows if item["id"] == ident), None)
         if row is None or not row["key"].startswith(tuple(ROW_PREFIXES.values())):
-            raise AppError("只能置顶本项目列表中已保存的会话。")
+            raise AppError("app.pin.unsaved")
         if row["pinned"] == pinned:
             return {"ok": True}
         key, pins = row["key"], self.settings.pinned_sessions
         if pinned:
             if len(pins) >= MAX_REMEMBERED_SESSIONS:
-                raise AppError("置顶会话已达到上限。")
+                raise AppError("app.pin.limit")
             pins.insert(0, key)  # the newest pin leads the zone
             self._mirror_pins(folder, add=key)
         else:
@@ -293,12 +295,12 @@ class Sidebar:
         folder = self._registered_project(params.get("projectId"))
         ident, target, after = params.get("id"), params.get("targetId"), params.get("after", False)
         if not isinstance(ident, str) or not isinstance(target, str) or not isinstance(after, bool):
-            raise AppError("会话顺序不合法。")
+            raise AppError("app.order.invalid")
         rows = self.rows_for(folder)
         by_id = {row["id"]: row for row in rows}
         source = by_id.get(ident)
         if source is None:
-            raise AppError("只能拖动仍在列表中的会话。")
+            raise AppError("app.order.missing")
         if ident == target:
             return {"ok": True}
         if source["pinned"]:
@@ -312,7 +314,7 @@ class Sidebar:
                 None,
             )
             if found is None or not found[1]["pinned"]:
-                raise AppError("只能在同一置顶分区内拖动会话。")
+                raise AppError("app.order.pinned")
             move_relative(self.settings.pinned_sessions, source["key"], found[1]["key"], after)
             self._mirror_pins(folder)
             if not same_folder(found[0], folder):
@@ -320,7 +322,7 @@ class Sidebar:
         else:
             target_row = by_id.get(target)
             if target_row is None or target_row["pinned"]:
-                raise AppError("只能在同一个项目内拖动仍在列表中的会话。")
+                raise AppError("app.order.project")
             keys = [row["key"] for row in rows if not row["pinned"]]
             move_relative(keys, source["key"], target_row["key"], after)
             self._remember_session_order(keys)
@@ -335,7 +337,7 @@ class Sidebar:
             "title": self.settings.session_titles.get(saved.id)
             or self.settings.session_auto_titles.get(saved.id)
             or saved.title
-            or "（无标题）",
+            or message("common.untitled"),
             "modified": format_relative(saved.modified),
             "modifiedAt": int(saved.modified.timestamp() * 1000),
             "engine": saved.engine,

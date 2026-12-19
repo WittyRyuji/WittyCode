@@ -19,10 +19,15 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from core.session import storage_policy
-from core.fusion.gates import GATES
-from core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT
-from core.fusion.reasoning import reasoning_map
+from core.provider.sources import (
+    MEMORY_ENGINES,
+    OWN_ENGINE,
+    SOURCE_BY_ID,
+    runtime_engine,
+    stored_engine,
+)
+from core.session.storage import policy as storage_policy
+from core.fusion import FUSION_SEAT_MODEL_LIMIT, GATES, SeatAffinity, affinity_map, reasoning_map
 from core.limits import (
     DEFAULT_MAX_STEPS,
     DEFAULT_RECONNECT_INTERVAL,
@@ -31,7 +36,8 @@ from core.limits import (
     RECONNECT_INTERVAL_RANGE,
     RECONNECT_LIMIT_RANGE,
 )
-from desktop.ui.sidebar_order import merge_pins
+from desktop.localization.messages import language_of
+from desktop.ui.sidebar.order import merge_pins
 from workspace.project import decode_projects
 
 log = logging.getLogger("desktop.settings")
@@ -43,9 +49,9 @@ SETTINGS_FILE = "settings.json"
 SETTINGS_VERSION = 2
 """2: the ChatGPT Plan engine joined the shared memory (``MEMORY_ENGINES``); a file written before that, with every engine
 then known switched on, gets it switched on too (``settings_from_dict``)."""
-DEVIN_PERMISSIONS = ("ask", "plan", "code", "smart", "full")
+DEVIN_PERMISSIONS = SOURCE_BY_ID["devin"].permissions
 """The permission scale of Devin sessions: its modes (Ask / Plan / Code / Smart / Bypass), see ``core/devin/policy``."""
-CHATGPT_PERMISSIONS = ("ask", "code", "full")
+CHATGPT_PERMISSIONS = SOURCE_BY_ID["chatgpt"].permissions
 """The permission scale of ChatGPT Plan sessions (the application's own harness): see ``core/harness/permissions``."""
 MODES = ("auto", "spec")
 THEMES = ("system", "light", "dark")
@@ -57,6 +63,11 @@ to the running turn now. Ctrl+Enter does the other one."""
 SIDEBAR_WIDTH_RANGE = (220, 440)
 CONVERSATION_WIDTH_RANGE = (240, 600)
 INSPECTOR_WIDTH_RANGE = (340, 4000)
+
+
+def selected_memory_engines(values: list) -> list[str]:
+    selected = {runtime_engine(item) for item in values if isinstance(item, str)}
+    return [name for name in MEMORY_ENGINES if name in selected]
 
 
 def valid_inspector_width(value: object) -> bool:
@@ -83,7 +94,6 @@ DEFAULT_MASK_KEEP = 1
 MASK_AT_RANGE = (5, 90)
 DEFAULT_MASK_AT = 50
 """Percent of the window the old tool results must reach before they are masked at once (``harness/mask``)."""
-MEMORY_ENGINES = ("devin", "chatgpt", "factory")
 
 
 @dataclass
@@ -91,6 +101,9 @@ class AppSettings:
     factory_path: str = ""
     factory_enabled: bool = False
     factory_autonomy: str = "off"
+    antigravity_path: str = ""
+    antigravity_enabled: bool = False
+    antigravity_autonomy: str = "code"
     devin_path: str = ""
     """Explicit Devin CLI path; empty means auto-detect."""
     devin_enabled: bool = True
@@ -109,6 +122,7 @@ class AppSettings:
     (``core/memory/curator``); costs one small request per turn; needs ``memory_enabled``."""
     memory_engines: list[str] = field(default_factory=lambda: list(MEMORY_ENGINES))
     """Which engines get the shared memory (a subset of ``MEMORY_ENGINES``)."""
+    ui_language: str = "zh-CN"
     theme: str = "system"
     font_scale: str = "md"
     follow_up: str = "queue"
@@ -153,11 +167,8 @@ class AppSettings:
     """Legacy scalar mirror of the first L3 model; kept written so an older build does not lose the setting."""
     fusion_reasoning: dict[str, str] = field(default_factory=dict)
     """Role:page-model-id -> effort for new Fusion sessions; legacy per-model keys remain readable."""
+    fusion_affinities: dict[str, SeatAffinity] = field(default_factory=dict)
     fusion_preference: int = 50
-    fusion_max_calls: int = (
-        8  # Legacy defaults are kept for settings compatibility, not applied to new sessions.
-    )
-    fusion_max_tokens: int = 500_000
     fusion_max_seconds: int = 900  # Remembered manual limit, not an adaptive ceiling.
     fusion_max_seconds_adaptive: bool = True
     fusion_steps_min: int = STEP_BUDGET_DEFAULT[0]
@@ -342,15 +353,15 @@ def settings_from_dict(raw: object) -> AppSettings:
         memory_curate = defaults.memory_curate
     memory_engines = raw.get("memory_engines")
     if isinstance(memory_engines, list):
-        chosen = [name for name in MEMORY_ENGINES if name in memory_engines]
+        chosen = selected_memory_engines(memory_engines)
         version = raw.get("version")
         if (
             (not isinstance(version, int) or version < 2)
-            and "chatgpt" not in chosen
+            and OWN_ENGINE not in chosen
             and "devin" in chosen
         ):
             chosen.append(
-                "chatgpt"
+                OWN_ENGINE
             )  # (a file from before the own loop joined the memory, with every engine then known on)
         memory_engines = chosen
     else:
@@ -389,6 +400,10 @@ def settings_from_dict(raw: object) -> AppSettings:
         fusion_reasoning = reasoning_map(raw.get("fusion_reasoning", {}))
     except ValueError:
         fusion_reasoning = {}
+    try:
+        fusion_affinities = affinity_map(raw.get("fusion_affinities", {}))
+    except ValueError:
+        fusion_affinities = {}
     raw_gates = raw.get("fusion_gates")
     fusion_gates = (
         {name: raw_gates[name] for name in GATES if isinstance(raw_gates.get(name), bool)}
@@ -586,6 +601,11 @@ def settings_from_dict(raw: object) -> AppSettings:
         if isinstance(raw.get("factory_enabled"), bool)
         else defaults.factory_enabled,
         factory_autonomy=text("factory_autonomy", ("off", "low", "medium", "high")),
+        antigravity_path=text("antigravity_path"),
+        antigravity_enabled=raw.get("antigravity_enabled")
+        if isinstance(raw.get("antigravity_enabled"), bool)
+        else defaults.antigravity_enabled,
+        antigravity_autonomy=text("antigravity_autonomy", ("ask", "code", "full")),
         devin_path=text("devin_path"),
         devin_enabled=devin_enabled,
         hidden_models=hidden,
@@ -594,6 +614,7 @@ def settings_from_dict(raw: object) -> AppSettings:
         memory_capture=memory_capture,
         memory_curate=memory_curate,
         memory_engines=memory_engines,
+        ui_language=language_of(text("ui_language")),
         theme=text("theme", THEMES),
         font_scale=text("font_scale", FONT_SCALES),
         follow_up=text("follow_up", FOLLOW_UPS),
@@ -621,21 +642,12 @@ def settings_from_dict(raw: object) -> AppSettings:
         fusion_lights=fusion_lights,
         fusion_light=fusion_lights[0] if fusion_lights else "",
         fusion_reasoning=fusion_reasoning,
+        fusion_affinities=fusion_affinities,
         fusion_preference=raw.get("fusion_preference")
         if isinstance(raw.get("fusion_preference"), int)
         and not isinstance(raw.get("fusion_preference"), bool)
         and 0 <= raw["fusion_preference"] <= 100
         else defaults.fusion_preference,
-        fusion_max_calls=raw.get("fusion_max_calls")
-        if isinstance(raw.get("fusion_max_calls"), int)
-        and not isinstance(raw.get("fusion_max_calls"), bool)
-        and 1 <= raw["fusion_max_calls"] <= 1000
-        else defaults.fusion_max_calls,
-        fusion_max_tokens=raw.get("fusion_max_tokens")
-        if isinstance(raw.get("fusion_max_tokens"), int)
-        and not isinstance(raw.get("fusion_max_tokens"), bool)
-        and 1 <= raw["fusion_max_tokens"] <= 2**53 - 1
-        else defaults.fusion_max_tokens,
         fusion_max_seconds=seconds if has_seconds else defaults.fusion_max_seconds,
         fusion_max_seconds_adaptive=seconds_adaptive,
         fusion_steps_min=steps_min,
@@ -695,6 +707,7 @@ def settings_from_dict(raw: object) -> AppSettings:
 
 def settings_to_dict(settings: AppSettings) -> dict[str, Any]:
     data = {"version": SETTINGS_VERSION, **asdict(settings)}
+    data["memory_engines"] = [stored_engine(engine) for engine in settings.memory_engines]
     lights = list(
         dict.fromkeys(
             item for item in data.get("fusion_lights", []) if isinstance(item, str) and item.strip()

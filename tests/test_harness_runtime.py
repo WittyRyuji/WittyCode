@@ -30,7 +30,7 @@ def test_harness_does_not_import_specific_providers() -> None:
     core = Path(__file__).resolve().parents[1] / "core"
     prefixes = (
         "desktop",
-        "core.provider.openai",
+        "core.provider.chatgpt",
         "core.provider.api",
         "core.provider.acp",
         "core.provider.factory",

@@ -10,9 +10,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from core.session.conversation_history import ConversationHistory
-from core.session.messages import DeliveryRejected, DeliveryUncertain
-from core.session.switch_intent import SelectionError, SwitchIntent
+from core.session.record.history import ConversationHistory
+from core.session.input.messages import DeliveryRejected, DeliveryUncertain
+from core.session.binding.switch_intent import SelectionError, SwitchIntent
 
 
 def choice(model):
@@ -45,7 +45,7 @@ def test_interrupted_move_restores_destination_without_executing_or_cleaning_on_
     assert store.load("pending-switch:" + old) == old_data
     if recovery == "not-linked":
         assert after.target is None
-        with pytest.raises(SelectionError, match="重新选择"):
+        with pytest.raises(SelectionError, match="session.selection.read"):
             after.dispatch(new, lambda: pytest.fail("staging is not publication"))
         assert store.load("pending-switch:" + new)["target"] == target
         return
@@ -69,11 +69,11 @@ def test_unknown_delivery_consumes_once_but_explicit_rejection_preserves_choice(
     assert not intent.current_choice(current)
     assert not intent.dispatch(row, lambda: False)
     assert intent.target == target == store.load("pending-switch:" + row)["target"]
-    with pytest.raises(DeliveryRejected, match="checkpoint denied"):
-        intent.dispatch(row, Mock(side_effect=DeliveryRejected("checkpoint denied")))
+    with pytest.raises(DeliveryRejected, match="input.delivery.changed"):
+        intent.dispatch(row, Mock(side_effect=DeliveryRejected("input.delivery.changed")))
     assert intent.target == target == store.load("pending-switch:" + row)["target"]
     send = Mock(side_effect=OSError("receipt lost"))
-    with pytest.raises(DeliveryUncertain, match="投递状态不明"):
+    with pytest.raises(DeliveryUncertain, match="input.delivery.unknown"):
         intent.dispatch(row, send)
     send.assert_called_once_with()
     restored = SwitchIntent(str(tmp_path), store)
@@ -135,7 +135,7 @@ def test_malformed_choice_blocks_dispatch_until_explicit_reselection(tmp_path):
     )
     intent = SwitchIntent(str(tmp_path), store)
     intent.restore(row)
-    with pytest.raises(SelectionError, match="重新选择"):
+    with pytest.raises(SelectionError, match="session.selection.read"):
         intent.dispatch(row, lambda: pytest.fail("cannot use the old model instead"))
     assert store.load("pending-switch:" + row)["target"] == {"model": "partial"}
     intent.select(row, None)

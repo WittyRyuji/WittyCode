@@ -56,12 +56,17 @@ def test_check_list_checks_and_builds_apart_and_checks_both_real_pages():
     built = {p.name for p in (ROOT / "desktop/frontend/build").iterdir()}
     assert not any(name.startswith("check") or ".test." in name for name in built)
     assert not (ROOT / "desktop/frontend/scripts").exists()
-    assert frontend[3:6] == [
+    assert frontend[3] == (".", ["python", "scripts/check_localization.py"])
+    unit = (ROOT / "desktop/frontend/check/unit.mjs").read_text(encoding="utf-8")
+    assert 'from "./check-localization.mjs"' in unit
+    assert 'import "./chat-paths.test.mjs"' in unit
+    assert frontend[4:7] == [
         ("desktop/ui", ["npm", "ci"]),
         ("desktop/ui", ["node", "node_modules/electron/install.js"]),
         ("desktop/ui", ["npm", "run", "build"]),
     ]
-    assert [args[-1] for _, args in frontend[6:]] == [
+    assert [args[-1] for _, args in frontend[7:]] == [
+        "desktop/ui/build/tests/errorLog.test.js",
         "check/check-page-readiness.mjs",
         "check/check.mjs",
         "check/check-live.mjs",
@@ -71,13 +76,17 @@ def test_check_list_checks_and_builds_apart_and_checks_both_real_pages():
         (".", ["python", "-m", "ruff", "check", "."]),
         (".", ["python", "-m", "ruff", "format", "--check", "."]),
     ]
-    assert "--ignore-glob=tests/test_app*e2e*.py" in python[2][1]
-    assert {arg for arg in python[2][1] if arg.startswith("--ignore=")} == {
+    assert python[2:4] == [
+        (".", ["python", "dev-tool/architecture/checks.py"]),
+        (".", ["python", "dev-tool/architecture/catalog.py"]),
+    ]
+    assert "--ignore-glob=tests/test_app*e2e*.py" in python[-1][1]
+    assert {arg for arg in python[-1][1] if arg.startswith("--ignore=")} == {
         "--ignore=tests/test_shell.py",
         "--ignore=tests/test_winframe.py",
         "--ignore=tests/test_videoview.py",
     }
-    assert not any("basetemp" in arg for arg in python[2][1])
+    assert not any("basetemp" in arg for arg in python[-1][1])
     assert commands("all", "python") == frontend + python
 
 
@@ -87,20 +96,25 @@ def test_local_windows_entry_builds_and_runs_every_module_excluded_by_ci():
         ("desktop/frontend", ["npm", "ci"]),
         ("desktop/frontend", ["npm", "run", "build:app"]),
     ]
-    assert rows[2:5] == commands("frontend", "python")[3:6]
+    host = [step for step in commands("frontend", "python") if step[0] == "desktop/ui"]
+    assert rows[2:5] == host
     selected = set(rows[-1][1][3:-3])
     explicit = {
         arg.split("=", 1)[1]
-        for arg in commands("python", "python")[2][1]
+        for arg in commands("python", "python")[-1][1]
         if arg.startswith("--ignore=")
     }
     expected = {
         p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").glob("test_app*e2e*.py")
     } | explicit
     assert selected == expected
-    assert (
-        "tests/test_app_plan_e2e.py" in selected and "tests/test_app_connections_e2e.py" in selected
-    )
+    assert {
+        "tests/test_app_plan_e2e.py",
+        "tests/test_app_connections_e2e.py",
+        "tests/test_app_fusion_restart_e2e.py",
+        "tests/test_app_inline_media_e2e.py",
+        "tests/test_app_e2e.py",
+    } <= selected
 
 
 def test_clean_copy_leaves_out_ignored_build_and_dependency_directories(tmp_path):

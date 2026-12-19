@@ -47,10 +47,10 @@ def entry(kind, name, source, config, project="", parent="", *, fingerprint=True
 
 def _safe_member(root: Path, relative: str) -> Path:
     if not isinstance(relative, str) or Path(relative).is_absolute():
-        raise ConnectionError("插件清单只能使用插件目录内的相对路径。")
+        raise ConnectionError("connection.manifest.relative")
     path = sources.local_path(root / relative)
     if not path.is_relative_to(root):
-        raise ConnectionError("插件清单路径越出了插件目录。")
+        raise ConnectionError("connection.manifest.path")
     return path
 
 
@@ -60,7 +60,7 @@ def config_entries(path, project="", parent="", root=None, *, fingerprint=True):
     entries = []
     servers = raw.get("mcp_servers") or raw.get("mcpServers") or {}
     if not isinstance(servers, Mapping):
-        raise ConnectionError("MCP 配置必须是以服务器名称为键的对象。")
+        raise ConnectionError("connection.manifest.mcp")
     for name, config in servers.items():
         if not isinstance(config, Mapping):
             continue
@@ -78,7 +78,7 @@ def config_entries(path, project="", parent="", root=None, *, fingerprint=True):
                     continue
                 handlers = group.get("hooks", [])
                 if not isinstance(handlers, list):
-                    raise ConnectionError("Hook 分组必须包含 hooks 数组。")
+                    raise ConnectionError("connection.manifest.hooks")
                 for index, handler in enumerate(handlers):
                     if not isinstance(handler, Mapping):
                         continue
@@ -113,7 +113,7 @@ def _expand(data, root):
 def read_manifest(path, project="", *, fingerprint=True):
     path = sources.local_path(path)
     if not path.exists():
-        raise ConnectionError("找不到这个本地配置文件或插件目录。")
+        raise ConnectionError("connection.manifest.missing")
     if (
         path.is_file()
         and path.name == "plugin.json"
@@ -144,7 +144,7 @@ def read_manifest(path, project="", *, fingerprint=True):
     if manifest is None:
         if (path / "SKILL.md").is_file():
             return read_manifest(path / "SKILL.md", project, fingerprint=fingerprint)
-        raise ConnectionError("插件目录需要 .codex-plugin/plugin.json；技能目录需要 SKILL.md。")
+        raise ConnectionError("connection.manifest.directory")
     raw = sources.read_config(sources.local_path(manifest))
     plugin = entry(
         "plugin",
@@ -158,7 +158,7 @@ def read_manifest(path, project="", *, fingerprint=True):
     roots = raw.get("skills", "./skills")
     roots = [roots] if isinstance(roots, str) else roots
     if not isinstance(roots, list):
-        raise ConnectionError("插件 skills 必须是相对目录或目录数组。")
+        raise ConnectionError("connection.manifest.skills")
     for value in roots:
         folder = _safe_member(path, value)
         for child in sorted(folder.iterdir()) if folder.is_dir() else []:
@@ -215,16 +215,16 @@ def _inline_entries(source, key, data, project, parent, root, *, fingerprint=Tru
     else:
         hooks = data.get("hooks", data)
         if not isinstance(hooks, Mapping):
-            raise ConnectionError("插件 hooks 必须是事件配置对象。")
+            raise ConnectionError("connection.manifest.events")
         for event, groups in hooks.items():
             if not isinstance(groups, list):
                 continue
             for i, group in enumerate(groups):
                 if not isinstance(group, Mapping) or not isinstance(group.get("hooks", []), list):
-                    raise ConnectionError("插件 Hook 分组必须包含 hooks 数组。")
+                    raise ConnectionError("connection.manifest.group")
                 for j, handler in enumerate(group.get("hooks", [])):
                     if not isinstance(handler, Mapping):
-                        raise ConnectionError("插件 Hook 处理器必须是对象。")
+                        raise ConnectionError("connection.manifest.handler")
                     config = _expand(
                         {
                             **handler,

@@ -17,13 +17,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.ui.platform import AppError
-from core.session.archive_binding import archive_sid_of
-from core.provider.openai.errors import ChatGPTError
-from core.fusion.policy import Policy
-from core.session.archive_io import INDEX_NAME
-from core.session.archive import SessionArchive
-from core.session.archive_io import ArchiveIOError
+from desktop.ui.service.errors import AppError
+from core.session.archive.binding import archive_sid_of
+from core.harness.errors import WittyHarnessError
+from core.fusion.errors import WittyFusionError
+from core.fusion.team.policy import Policy
+from core.session.archive.io import INDEX_NAME
+from core.session.archive.store import SessionArchive
+from core.session.archive.io import ArchiveIOError
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
@@ -83,8 +84,10 @@ def test_delayed_model_authorization_does_not_write_a_closed_team(tmp_path, monk
                 await core.call("session.close", {"id": cid})
             finally:
                 release.set()
-            with pytest.raises(AppError):
+            with pytest.raises(WittyFusionError) as refusal:
                 await editing
+            assert refusal.value.reason == "fusion.team.changed"
+            assert refusal.value.sent == "no"
             assert runtime.registry.to_json() == before and not plan.requests
         finally:
             await core.shutdown()
@@ -113,7 +116,7 @@ def test_archive_sid_lookup_only_recovers_native_devin_identities(tmp_path):
             assert await archive_sid_of(root, unknown) is None
         other = SimpleNamespace(engine="chatgpt", session_id="native-1")
         assert await archive_sid_of(root, other) is None
-        bound = SimpleNamespace(engine="devin", session_id="native-1", _archive_sid="kept")
+        bound = SimpleNamespace(engine="devin", session_id="native-1", archive_sid="kept")
         assert await archive_sid_of(root, bound) == "kept"
 
         (root / INDEX_NAME).write_bytes(b"not a SQLite database")
@@ -125,7 +128,7 @@ def test_archive_sid_lookup_only_recovers_native_devin_identities(tmp_path):
 
 def test_entering_fusion_from_native_engine_keeps_attachment_confirmation(tmp_path):
     from core.prompt.attachment import text_attachment
-    from core.session.turn import TurnStatus
+    from core.session.turn.record import TurnStatus
     from tests.devin_support import make_engine
 
     async def go():
@@ -186,7 +189,7 @@ def test_mode_switch_is_blocked_until_idle_with_no_pending_work(tmp_path, active
             conv = core.sessions[cid]
             main = conv.controller
             if active:
-                main.team.enable(Policy(SOL, (LUNA,), LUNA, 0))
+                main.team.enable(Policy(SOL, (LUNA,), LUNA))
             if blocked == "running":
                 fake.script(("hold", "busy"))
                 await core.call("session.send", {"id": cid, "text": "Wait"})
@@ -266,9 +269,12 @@ def test_mode_save_failure_restores_model_mode_and_retained_configuration(
             # Keep the native model fixed so no source summary can fail before the mode checkpoint.
             with monkeypatch.context() as patch:
                 patch.setattr(store, "save", fail_save)
-                with pytest.raises(ChatGPTError) as error:
+                with pytest.raises(WittyHarnessError) as error:
                     await choose(core, cid, SOL if active else "fusion")
-            assert error.value.code == "checkpoint" and error.value.__cause__ is disk_error
+            assert (
+                error.value.reason == "harness.checkpoint.write_failed"
+                and error.value.__cause__ is disk_error
+            )
             assert writes == [(native, before[0], True, not active)]
             assert before == (main.model, main.reasoning, main.saved.fusion, main.saved.origin)
             assert (main.active_team, main.paused_team) == runtimes and (
@@ -333,12 +339,16 @@ def test_fusion_is_not_a_default_model_and_invalid_configuration_does_not_change
                 await core.call("session.choose", {"field": "model", "value": "fusion"})
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
             main = core.sessions[cid].controller
-            with pytest.raises(AppError):
+            with pytest.raises(WittyFusionError) as refusal:
                 await choose(core, cid, "fusion")
+            assert refusal.value.reason == "fusion.policy.invalid"
+            assert refusal.value.sent == "no"
             configure(core)
             core.settings.fusion_reasoning[SOL] = "max"
-            with pytest.raises(AppError):
+            with pytest.raises(WittyFusionError) as refusal:
                 await choose(core, cid, "fusion")
+            assert refusal.value.reason == "fusion.policy.effort"
+            assert refusal.value.sent == "no"
             assert main.active_team is None and main.model == "gpt-6.1-sol" and not fake.requests
             assert core.menu.defaults() == defaults
         finally:

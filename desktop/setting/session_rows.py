@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.session.identity import relink
+from core.session.binding.identity import relink
 from desktop.setting.profile import AppSettings
 
 

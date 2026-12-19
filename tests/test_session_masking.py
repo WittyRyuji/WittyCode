@@ -19,7 +19,7 @@ import time
 from typing import Any
 
 from core.harness import compact, mask
-from core.session import masking
+from core.session.turn import masking
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, until
 from tests.fake_responses import FakeResponses, call, say
 from tests.test_chatgpt_compaction import SOL, is_summary_request
@@ -76,7 +76,7 @@ def test_after_a_turn_the_old_results_are_sent_as_records_and_the_log_keeps_them
                 i for i in controller.saved.items if i.get("call_id") == "c1" and "output" in i
             )
             assert LINE in logged["output"], "the log keeps every word"
-            assert LINE.strip() in controller._outputs.read(record["id"]), "found again by its id"
+            assert LINE.strip() in controller.outputs.read(record["id"]), "found again by its id"
             # (the pass after this fourth turn masks the second turn's result as well)
             await until(lambda: controller.saved.masked == turns[-2].start, message="its pass")
             sid, boundary = controller.session_id, controller.saved.masked

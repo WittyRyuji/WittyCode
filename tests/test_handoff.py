@@ -15,6 +15,7 @@ import json
 
 import pytest
 
+from desktop.ui.session.composer import describe_overage
 from core.prompt.attachment import (
     SOFT_ATTACHMENTS,
     SOFT_TOTAL_BYTES,
@@ -24,7 +25,7 @@ from core.prompt.attachment import (
     pdf_attachment,
     text_attachment,
 )
-from core.prompt.input import split_handoff
+from core.prompt.input import InvalidInput, split_handoff
 from core.prompt.handoff import (
     AS_IMAGE,
     AS_PDF,
@@ -38,8 +39,8 @@ from core.prompt.handoff import (
     carry_overage,
     clip_message,
 )
-from core.session.transcript import Transcript
-from core.session.turn import TurnStatus
+from core.session.view.transcript import Transcript
+from core.session.turn.record import TurnStatus
 
 ENTRIES_MARK = "Earlier conversation (JSON):\n"
 REQUEST_MARK = "\n\nCurrent request:\n"
@@ -64,7 +65,6 @@ def test_transfer_requires_an_unambiguous_attachment_and_uses_the_combined_limit
     from dataclasses import replace
     from core.prompt.attachment import HARD_TOTAL_BYTES
     from core.prompt.handoff import CarryOption, resolve_carry
-    from core.prompt.input import InvalidInput
 
     image = replace(image_attachment("selected.png", PNG, "image/png"), id="image")
     pick = CarryOption(image, AS_IMAGE)
@@ -73,11 +73,13 @@ def test_transfer_requires_an_unambiguous_attachment_and_uses_the_combined_limit
         return resolve_carry(options, [image.id, image.id], Overage(1, size), confirmed=confirmed)
 
     assert select([pick, pick]) == [image]
-    with pytest.raises(InvalidInput, match="不唯一"):
+    with pytest.raises(InvalidInput, match="input.carry.ambiguous"):
         select([pick, CarryOption(replace(image, name="another.png"), AS_IMAGE)])
-    with pytest.raises(InvalidInput, match="重新选择"):
+    with pytest.raises(InvalidInput, match="input.carry.no_mode"):
+        select([CarryOption(image)])
+    with pytest.raises(InvalidInput, match="input.carry.missing"):
         select([])
-    with pytest.raises(InvalidInput, match="确认"):
+    with pytest.raises(InvalidInput, match="input.carry.confirm"):
         select([pick], SOFT_TOTAL_BYTES)
     assert select([pick], SOFT_TOTAL_BYTES, True) == [image]
     with pytest.raises(InvalidInput):
@@ -241,18 +243,19 @@ def test_what_cannot_go_is_still_listed_with_the_reason():
     )
     options = carry_options(
         transcript.turns,
-        images_problem="「X」不支持图片输入。",
-        scans_problem="Codex 只能读 PDF 里的文字。",
+        images_problem=InvalidInput("input.carry.image", params={"model": "X"}),
+        scans_problem=InvalidInput("input.carry.scan"),
     )
-    got = {o.attachment.name: o for o in options}
-    assert not got["shot.png"].available and got["shot.png"].reason == "「X」不支持图片输入。"
-    assert not got["scan.pdf"].available and got["scan.pdf"].reason == "Codex 只能读 PDF 里的文字。"
-    assert "没有保留" in got["from-history.png"].reason and not got["from-history.png"].available
-    assert (
-        "没有保留" in got["from-history.pdf"].reason
-        and "没有保留" in got["from-history.txt"].reason
-    )
-    assert "只有空白" in got["blank.txt"].reason and not got["blank.txt"].available
+    assert all(not o.available for o in options)
+    got = {o.attachment.name: o.error for o in options}
+    assert got["shot.png"].reason == "input.carry.image" and got["shot.png"].params == {
+        "model": "X"
+    }
+    assert got["scan.pdf"].reason == "input.carry.scan"
+    assert got["from-history.png"].reason == "input.carry.image_missing"
+    assert got["from-history.pdf"].reason == "input.carry.pdf_missing"
+    assert got["from-history.txt"].reason == "input.carry.text_missing"
+    assert got["blank.txt"].reason == "input.carry.blank"
     assert len(options) == 6, "all six are listed, available or not"
 
 
@@ -420,8 +423,8 @@ def test_the_pick_counts_what_the_message_box_already_holds_and_says_by_how_much
     held = carry_overage(many, other_count=SOFT_ATTACHMENTS - 2)
     assert (
         (held.count, held.files) == (11, 1)
-        and "多 1 个文件" in held.describe()
-        and "这条消息有 11 个附件" in held.describe()
+        and "多 1 个文件" in describe_overage(held)
+        and "这条消息有 11 个附件" in describe_overage(held)
     )
     assert not carry_overage(many, other_count=SOFT_ATTACHMENTS - 3).over
     big = [pdf_attachment("a.pdf", b"x" * 1000, parsed_text="")]

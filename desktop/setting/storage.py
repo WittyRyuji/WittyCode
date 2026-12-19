@@ -12,11 +12,12 @@ import stat
 from pathlib import Path
 from typing import Any
 
-from core.session import storage_policy
-from desktop.ui.cache import Cache
-from core.session.storage_meter import ArchiveMeter
+from desktop.localization.messages import message
+from core.session.storage import policy as storage_policy
+from desktop.ui.page.cache import Cache
+from core.session.storage.meter import ArchiveMeter
 from desktop.setting.profile import AppSettings
-from desktop.ui.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 class StorageSettings:
@@ -68,7 +69,9 @@ class StorageSettings:
         """The Storage page: the split and cap, real occupancy where the application measures it,
         and the metered archive's scope — root, boundary, unmetered entries, cleanup support."""
         view = storage_policy.report(self._storage_policy(), self.quota.usage(self.meter.usage()))
-        view["managed"] = {"archive": self.meter.describe()}
+        archive = self.meter.describe()
+        archive["cleanup"] = {kind: message(key) for kind, key in archive["cleanup"].items()}
+        view["managed"] = {"archive": archive}
         return view
 
     def update(self, params: dict[str, Any]) -> None:
@@ -83,7 +86,7 @@ class StorageSettings:
         elif key == "shares":
             shares = storage_policy.shares_from(value)
             if shares is None:
-                raise AppError("各类占比必须合计 100%。")
+                raise AppError("app.settings.percent")
             s.storage_shares = shares
         elif (
             key == "alertAt"
@@ -96,7 +99,7 @@ class StorageSettings:
         elif key == "autoclean":
             picks = storage_policy.autoclean_from(value)
             if picks is None:
-                raise AppError("这个设置的值不合法。")
+                raise AppError("session.setting.invalid")
             s.storage_autoclean = picks
         else:
-            raise AppError("这个设置的值不合法。")
+            raise AppError("session.setting.invalid")

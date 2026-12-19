@@ -20,6 +20,7 @@ import pytest
 
 from core.tool.builtin_tools import builtin_registry
 from core.tool import description as toolinfo
+from desktop.ui.page.toolinfo import describe_input
 from core.tool import file_access, file_patterns, file_read, file_write, files
 from core.tool.registry import (
     ToolContext,
@@ -37,14 +38,15 @@ def run(coro):
     return asyncio.run(coro)
 
 
-def test_file_registry_and_regex_worker_run_with_only_the_tool_package(tmp_path):
+def test_file_registry_and_regex_worker_run_with_only_tools_and_error_catalog(tmp_path):
     import shutil
 
     package = tmp_path / "library" / "core"
     package.mkdir(parents=True)
     source = Path(__file__).resolve().parents[1] / "core"
     shutil.copyfile(source / "__init__.py", package / "__init__.py")
-    shutil.copytree(source / "tool", package / "tool", ignore=shutil.ignore_patterns("__pycache__"))
+    for name in ("tool", "error"):
+        shutil.copytree(source / name, package / name, ignore=shutil.ignore_patterns("__pycache__"))
     project = tmp_path / "project"
     project.mkdir()
     program = """
@@ -226,12 +228,10 @@ def test_page_can_describe_every_ui_input(registry: ToolRegistry):
     for name, args in samples.items():
         spec = registry.get(name)
         assert spec is not None
-        text = toolinfo.describe_input(spec.ui_name, registry.ui_input(name, args))
+        text = describe_input(spec.ui_name, registry.ui_input(name, args))
         assert text, name
-    assert (
-        toolinfo.describe_input("Read", {"file_path": "a.py", "offset": 10}) == "a.py（从第 10 行）"
-    )
-    assert "**/*.py, *.md" in toolinfo.describe_input("Glob", {"patterns": ["**/*.py", "*.md"]})
+    assert describe_input("Read", {"file_path": "a.py", "offset": 10}) == "a.py（从第 10 行）"
+    assert "**/*.py, *.md" in describe_input("Glob", {"patterns": ["**/*.py", "*.md"]})
 
 
 def test_result_data_is_the_ui_input(registry: ToolRegistry, ctx: ToolContext):
@@ -303,7 +303,7 @@ def test_a_failing_handler_never_raises(ctx: ToolContext):
         raise RuntimeError("kaput")
 
     async def async_boom(args, context):
-        raise ToolError("tell the model this")
+        raise ToolError("tool.arguments", "tell the model this")
 
     schema = {"type": "object", "properties": {}, "required": []}
     registry.register(ToolSpec("boom", "d", schema, "Boom", "read"), boom, ui_input=lambda a: {})
@@ -314,7 +314,7 @@ def test_a_failing_handler_never_raises(ctx: ToolContext):
         is_async=True,
     )
     first = run(registry.run("boom", {}, ctx))
-    assert first.is_error and "RuntimeError" in first.output and "kaput" in first.output
+    assert first.is_error and "internal tool error" in first.output and "kaput" not in first.output
     second = run(registry.run("aboom", {}, ctx))
     assert second.is_error and second.output == "tell the model this"
     with pytest.raises(ValueError):

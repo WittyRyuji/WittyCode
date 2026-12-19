@@ -18,7 +18,9 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from core.error.log import ErrorLog
 from core.limits import MAX_STEPS_RANGE, RECONNECT_INTERVAL_RANGE, RECONNECT_LIMIT_RANGE
+from desktop.localization.messages import catalogs
 from desktop.setting import fusion_preferences
 from desktop.setting.session_rows import binding_keys
 from desktop.setting.profile import (
@@ -34,13 +36,13 @@ from desktop.setting.profile import (
     SIDEBAR_WIDTH_RANGE,
     CONVERSATION_WIDTH_RANGE,
     LANGUAGES,
-    MEMORY_ENGINES,
+    selected_memory_engines,
     valid_inspector_width,
 )
 from desktop.setting.storage import StorageSettings
-from desktop.ui import sounds
-from desktop.ui.audio import DesktopAudio
-from desktop.ui.platform import AppError
+from desktop.ui.media import sounds
+from desktop.ui.media.audio import DesktopAudio
+from desktop.ui.service.errors import AppError, error_notice
 
 log = logging.getLogger(__name__)
 CHOICES = {
@@ -85,7 +87,9 @@ class Preferences:
         path_changed: Callable[[], None] | None,
         defaults: Callable[[], dict],
         emit: Callable[[str, dict], None],
+        language_changed: Callable[[], None] | None = None,
     ):
+        self._language_changed = language_changed
         self.settings, self.path, self.persist = settings, path, persist
         self.storage, self.audio = storage, audio
         self._recent, self._check_speed, self._find_model = recent, check_speed, find_model
@@ -104,8 +108,9 @@ class Preferences:
             try:
                 save_settings(self.settings, self.path)
             except OSError as error:
-                log.warning("could not save settings: %s", error)
-                self._emit("notice", {"text": f"无法保存设置：{error}"})
+                failure = AppError("app.settings.save", detail={"errno": error.errno})
+                log.warning("could not save settings (errno=%s)", error.errno)
+                self._emit("notice", error_notice(failure))
 
     def _commit_rows(self, **fields) -> None:
         """A manual sidebar edit must be saved before closing its tab or reporting success."""
@@ -113,7 +118,7 @@ class Preferences:
             try:
                 save_settings(replace(self.settings, **fields), self.path)
             except OSError as error:
-                raise AppError("无法保存会话列表设置；原记录未改动。") from error
+                raise AppError("app.settings.sidebar") from error
         for field, value in fields.items():
             setattr(self.settings, field, value)
 
@@ -161,6 +166,8 @@ class Preferences:
             "memoryCapture": self.settings.memory_capture,
             "memoryCurate": self.settings.memory_curate,
             "memoryEngines": list(self.settings.memory_engines),
+            "uiLanguage": self.settings.ui_language,
+            "logFolder": str(ErrorLog(self.path.parent).folder),
             "theme": self.settings.theme,
             "fontScale": self.settings.font_scale,
             "followUp": self.settings.follow_up,
@@ -192,7 +199,7 @@ class Preferences:
         key, value = params.get("key"), params.get("value")
         s = self.settings
         if not isinstance(key, str) or "value" not in params:
-            raise AppError("这个设置的值不合法。")
+            raise AppError("session.setting.invalid")
         if key in CHOICES and value in CHOICES[key][1]:
             setattr(s, CHOICES[key][0], value)
         elif key in SWITCHES and type(value) is bool:
@@ -206,7 +213,7 @@ class Preferences:
             and isinstance(value, list)
             and all(isinstance(name, str) for name in value)
         ):
-            s.memory_engines = [name for name in MEMORY_ENGINES if name in value]
+            s.memory_engines = selected_memory_engines(value)
         elif key.startswith("fusion"):
             await fusion_preferences.apply(
                 s, key, value, check_speed=self._check_speed, find_model=self._find_model
@@ -214,6 +221,11 @@ class Preferences:
         elif key == "thinkChinese" and isinstance(value, bool):
             s.think_chinese = value
             s.thinking_language = "zh-CN" if value else "auto"
+        elif key == "uiLanguage" and isinstance(value, str) and value in catalogs():
+            if s.ui_language != value:
+                s.ui_language = value
+                if self._language_changed is not None:
+                    self._language_changed()
         elif key in ("answerLanguage", "thinkingLanguage") and value in LANGUAGES:
             if key == "answerLanguage":
                 s.answer_language = value
@@ -226,10 +238,7 @@ class Preferences:
                 self.audio.stop()
         elif key in ("soundQuestion", "soundComplete", "soundError") and isinstance(value, str):
             kind = key[5:].lower()
-            try:
-                path = await asyncio.to_thread(sounds.validate_path, value) if value.strip() else ""
-            except sounds.SoundProblem as error:
-                raise AppError(str(error)) from error
+            path = await asyncio.to_thread(sounds.validate_path, value) if value.strip() else ""
             setattr(s, "sound_" + kind, path)
         elif key == "inspectorWidth" and valid_inspector_width(value):
             s.inspector_width = value
@@ -239,7 +248,7 @@ class Preferences:
             if changed and self._path_changed is not None:
                 self._path_changed()
         else:
-            raise AppError("这个设置的值不合法。")
+            raise AppError("session.setting.invalid")
         self.save()
         view = self.view()
         self._emit("settings", {"settings": view})
@@ -270,7 +279,7 @@ class Preferences:
             or not isinstance(ids, list)
             or not all(isinstance(i, str) and i for i in ids)
         ):
-            raise AppError("这个设置的值不合法。")
+            raise AppError("session.setting.invalid")
         hidden = list(self.settings.hidden_models)
         if visible:
             gone = set(ids)

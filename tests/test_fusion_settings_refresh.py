@@ -17,7 +17,8 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.ui.platform import AppError
+from core.fusion.errors import WittyFusionError
+from desktop.ui.service.errors import AppError, error_payload
 from desktop.setting.profile import (
     default_settings_path,
     load_settings,
@@ -50,9 +51,33 @@ async def open_fusion(core, tmp_path):
     return cid, core.sessions[cid].controller
 
 
-def test_main_only_change_keeps_all_34_experts_and_session_authorisations(tmp_path):
-    from core.fusion.expert_view import ExpertView
+def test_affinity_changes_apply_on_the_next_turn_and_survive_retention(tmp_path):
+    from core.fusion import RetainedTeam, SeatAffinity
 
+    async def go():
+        core, fake, _, _, _ = await ready_core(tmp_path)
+        try:
+            cid, main = await open_fusion(core, tmp_path)
+            desired = {LUNA: {"identity": "Researcher", "exclusive": True}}
+            await core.call("settings.set", {"key": "fusionAffinities", "value": desired})
+            assert not main.active_team.registry.policy.affinities
+            fake.script(say("Ready."))
+            await core.call("session.send", {"id": cid, "text": "Start"})
+            await finish_turn(main)
+            policy = main.active_team.registry.policy
+            assert policy.affinities == {LUNA: SeatAffinity("Researcher", True)}
+            retained = main.team.snapshot(core.sessions[cid].ledger)
+            restored = RetainedTeam.decode(main.project, json.loads(json.dumps(retained)))
+            assert restored.registry.policy == policy and restored.settings["affinities"] == desired
+            await core.call("settings.set", {"key": "fusionAffinities", "value": {}})
+            assert not main.active_team.settings.pending().affinities
+        finally:
+            await core.shutdown()
+
+    asyncio.run(go())
+
+
+def test_main_only_change_keeps_all_34_experts_and_session_authorisations(tmp_path):
     async def go():
         core, fake, _, _, _ = await ready_core(tmp_path)
         try:
@@ -67,7 +92,7 @@ def test_main_only_change_keeps_all_34_experts_and_session_authorisations(tmp_pa
                     f"Sample {i}", (), SOL if i < 14 else LUNA, "worker", identity="Coder"
                 )
                 record.status, record.started_at, record.finished_at = "done", 1.0, 2.0
-                runtime.agents[record.id] = ExpertView(record)
+                runtime.agents[record.id] = runtime.expert_view(record)
             runtime.checkpoint()
             before = [record.to_json() for record in runtime.registry.agents.values()]
             count = len(fake.requests)
@@ -186,11 +211,53 @@ def test_refresh_failure_never_sends_message_or_changes_policy(tmp_path, monkeyp
                 raise RuntimeError("test summary failure")
 
             monkeypatch.setattr(main, "compact_for_switch", fail)
-            with pytest.raises(AppError):
+            with pytest.raises(
+                WittyFusionError if failure == "unavailable" else AppError
+            ) as caught:
                 await core.call("session.send", {"id": cid, "text": "Must not be sent"})
+            if failure == "unavailable":
+                assert caught.value.reason == "fusion.team.model_unavailable"
+                assert caught.value.sent == "no"
+                assert error_payload(caught.value) == {
+                    "ErrorCode": 409,
+                    "ErrorMsg": "配置的 Fusion 模型不可用，未自动替换模型。",
+                    "ErrorDetail": "",
+                }
             assert main.active_team.registry.to_json() == previous and main.saved.items == history
             assert len(fake.requests) == count and main.model == "gpt-6.1-sol"
             assert core.sessions[cid].preparation.task is None and not core.sessions[cid].switching
+        finally:
+            await core.shutdown()
+
+    asyncio.run(go())
+
+
+def test_binding_change_during_preset_apply_restores_the_original_team(tmp_path, monkeypatch):
+    async def go():
+        core, fake, _, _, _ = await ready_core(tmp_path)
+        try:
+            cid, main = await open_fusion(core, tmp_path)
+            team = main.active_team
+            original, agents, saved = team.registry, team.agents, deepcopy(main.saved.fusion)
+            await configure(core, worker=SOL)
+            apply = main.team.apply_prepared
+
+            def stale(runtime, model, reasoning, **kwargs):
+                assert runtime.registry is not original
+                kwargs["activate_paused"] = True
+                apply(runtime, model, reasoning, **kwargs)
+
+            monkeypatch.setattr(main.team, "apply_prepared", stale)
+            with pytest.raises(WittyFusionError) as caught:
+                await core.call("session.send", {"id": cid, "text": "Keep this draft"})
+            assert (
+                caught.value.reason == "fusion.team.binding_changed" and caught.value.sent == "no"
+            )
+            assert (
+                team.registry is original and team.agents is agents and main.saved.fusion == saved
+            )
+            assert not fake.requests and not core.sessions[cid].switching
+            assert core.sessions[cid].preparation.task is None
         finally:
             await core.shutdown()
 
@@ -240,33 +307,6 @@ def test_explicit_single_model_selection_takes_priority_over_changed_fusion_pres
             assert main.active_team is None and len(fake.requests) == 1
             assert fake.requests[0]["model"] == "gpt-6.1-sol"
             assert "delegate_task" not in {tool["name"] for tool in fake.requests[0]["tools"]}
-        finally:
-            await core.shutdown()
-
-    asyncio.run(go())
-
-
-def test_summary_unknown_usage_survives_policy_replacement_and_blocks_legacy_budget(tmp_path):
-    async def go():
-        core, fake, _, _, _ = await ready_core(tmp_path)
-        try:
-            cid, main = await open_fusion(core, tmp_path)
-            main.active_team.registry.policy = replace(
-                main.active_team.registry.policy, max_tokens=5_000_000
-            )
-            main.active_team.checkpoint()
-            fake.script(say("Initial result."))
-            await core.call("session.send", {"id": cid, "text": "Initial"})
-            await finish_turn(main)
-            await configure(core, main=LUNA)
-            summary = say("Initial result summary.")
-            summary[-1]["response"]["usage"] = None
-            fake.script(summary, say("Must not request the target model."))
-            with pytest.raises(AppError, match="Fusion"):
-                await core.call("session.send", {"id": cid, "text": "Next"})
-            assert main.active_team.registry.unmetered and main.active_team.registry.had_unknown
-            assert main.saved.fusion["unmetered"] and len(fake.requests) == 2
-            assert main.model == "gpt-6.1-sol" and len(main.saved.turns) == 1
         finally:
             await core.shutdown()
 
@@ -419,6 +459,12 @@ def test_expert_catalog_bridge_crud_uses_lazy_controlled_settings_root(tmp_path,
             )
             assert initial["revision"] == 0
             assert initial["experts"] and all(entry["builtin"] for entry in initial["experts"])
+            from desktop.localization.messages import message
+
+            for item in initial["workTypes"]:
+                key = item["labelKey"]
+                assert key == f"fusion.expert.{item['id']}"
+                assert message(key, language="zh-CN") != message(key, language="en-US")
             assert {item["id"] for item in initial["workTypes"]} == {
                 "execute",
                 "manage",

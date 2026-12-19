@@ -200,7 +200,7 @@ def test_reading_a_session_that_is_gone_fails_with_a_sentence(home):
     path.unlink()
     with pytest.raises(ImportFailed) as failure:
         src.read(info)
-    assert "找不到" in failure.value.message
+    assert failure.value.reason == "import.factory.missing"
 
 
 def test_no_folder_means_not_available(tmp_path):

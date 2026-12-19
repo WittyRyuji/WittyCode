@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { ClipboardCopy } from "lucide-react";
@@ -45,13 +46,13 @@ export function useImageMenu() {
       // Pass the pending PNG to the clipboard during the click, without losing the user gesture.
       await navigator.clipboard.write([new ClipboardItem({ "image/png": asPng(source.img, source.full) })]);
     } catch {
-      say("没能将图片复制到剪贴板。");
+      say(t("image.copy_failed"));
     }
   };
   const menu = source && createPortal(
     <div className="image-menu-layer">
       <Menu anchor={source.anchor} onClose={() => setSource(null)} minWidth={140}
-        items={[{ id: "copy-image", label: "复制图片", icon: <ClipboardCopy size={14} />, onSelect: () => void copy() }]} />
+        items={[{ id: "copy-image", label: t("image.copy"), icon: <ClipboardCopy size={14} />, onSelect: () => void copy() }]} />
     </div>, document.body,
   );
   return { show, menu };

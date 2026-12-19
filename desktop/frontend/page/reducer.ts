@@ -10,6 +10,7 @@ import type {
   ApiProvider,
   ChatGPTAccount,
   DevinAccount,
+  DisplayMessage,
   Engine,
   FilePanelState,
   FontScale,
@@ -22,8 +23,9 @@ import type {
   Turn,
   TurnHistory,
 } from "../types";
-import type { Events, FollowUp, InitResult, SavedRow, SettingsView } from "../protocol";
+import type { Events, FollowUp, FusionAffinities, InitResult, SavedRow, SettingsView } from "../protocol";
 import { pinnedOrder } from "./sessionOrder.ts"; // (with the extension: check/unit.mjs runs this file in Node)
+import { memoryEngines, runtimeEngine } from "../src/lib/sources.ts";
 
 /** The part of the store that Python owns in the live app. */
 export interface LiveData {
@@ -49,6 +51,8 @@ export interface LiveData {
   devinPath: string;
   /** model ids left out of the conversation's model menu (a model in use is shown anyway) */
   hiddenModels: string[];
+  uiLanguage: string;
+  logFolder: string;
   themeChoice: ThemeChoice;
   fontScale: FontScale;
   /** what Enter does with a message typed while a turn runs (Ctrl+Enter does the other) */
@@ -75,9 +79,8 @@ export interface LiveData {
   fusionLights: string[];
   fusionLight: string;
   fusionReasoning: Record<string, string>;
+  fusionAffinities: FusionAffinities;
   fusionPreference: number;
-  fusionMaxCalls: number;
-  fusionMaxTokens: number;
   fusionMaxSeconds: number;
   fusionMaxSecondsAdaptive: boolean;
   /** per-delegation step band shared by all experts; each side is adaptive or the remembered number */
@@ -111,7 +114,7 @@ export interface LiveData {
   pathMenu: { ref: string; x: number; y: number } | null;
 }
 
-export type Effect = { kind: "notice"; text: string } | { kind: "quit" };
+export type Effect = { kind: "notice"; text: DisplayMessage } | { kind: "quit" };
 
 export interface Applied {
   patch: Partial<LiveData>;
@@ -119,7 +122,6 @@ export interface Applied {
 }
 
 const NO_SETTINGS: SessionSettings = { model: "", reasoning: "", autonomy: "", mode: "auto" };
-export const ALL_ENGINES: Engine[] = ["devin", "chatgpt", "factory"];
 /** The percent of a model's window at which a ChatGPT Plan conversation is summarised: what the bridge accepts, and the default. */
 export const COMPACT_AT_MIN = 50;
 export const COMPACT_AT_MAX = 95;
@@ -169,6 +171,8 @@ export function emptyLiveData(theme: ThemeChoice = "system", fontScale: FontScal
     reconnectLimit: DEFAULT_RECONNECT_LIMIT,
     devinPath: "",
     hiddenModels: [],
+    uiLanguage: "zh-CN",
+    logFolder: "",
     themeChoice: theme,
     fontScale,
     followUp: "queue",
@@ -179,7 +183,7 @@ export function emptyLiveData(theme: ThemeChoice = "system", fontScale: FontScal
     memoryRecall: true,
     memoryCapture: true,
     memoryCurate: true,
-    memoryEngines: [...ALL_ENGINES],
+    memoryEngines: memoryEngines(),
     compactAuto: true,
     compactAt: COMPACT_AT_DEFAULT,
     maskAuto: true,
@@ -190,9 +194,8 @@ export function emptyLiveData(theme: ThemeChoice = "system", fontScale: FontScal
     fusionLights: [],
     fusionLight: "",
     fusionReasoning: {},
+    fusionAffinities: {},
     fusionPreference: 50,
-    fusionMaxCalls: 8,
-    fusionMaxTokens: 500000,
     fusionMaxSeconds: 900,
     fusionMaxSecondsAdaptive: true,
     fusionStepsMin: 16,
@@ -238,6 +241,8 @@ export function newConversation(id: string): Session {
   };
 }
 
+const archivedRow = (row: SavedRow): SavedRow => ({ ...row, engine: runtimeEngine(row.engine) });
+
 export function savedSession(row: SavedRow): Session {
   return {
     id: row.id,
@@ -245,7 +250,7 @@ export function savedSession(row: SavedRow): Session {
     title: row.title,
     modified: row.modified,
     modifiedAt: row.modifiedAt,
-    engine: row.engine,
+    engine: runtimeEngine(row.engine),
     fusion: row.fusion === true,
     pinned: row.pinned === true,
     turns: [],
@@ -280,6 +285,8 @@ export function settingsFields(v: SettingsView): Partial<LiveData> {
     reconnectLimit: v.reconnectLimit ?? DEFAULT_RECONNECT_LIMIT,
     devinPath: v.devinPath ?? "",
     hiddenModels: v.hiddenModels ?? [],
+    uiLanguage: v.uiLanguage ?? "zh-CN",
+    logFolder: v.logFolder ?? "",
     themeChoice: v.theme,
     fontScale: v.fontScale,
     followUp: v.followUp ?? "queue",
@@ -290,7 +297,7 @@ export function settingsFields(v: SettingsView): Partial<LiveData> {
     memoryRecall: v.memoryRecall ?? true,
     memoryCapture: v.memoryCapture ?? true,
     memoryCurate: v.memoryCurate ?? true,
-    memoryEngines: v.memoryEngines ?? [...ALL_ENGINES],
+    memoryEngines: v.memoryEngines ? [...new Set(v.memoryEngines.map(runtimeEngine))] : memoryEngines(),
     compactAuto: v.compactAuto ?? true,
     compactAt: v.compactAt ?? COMPACT_AT_DEFAULT,
     maskAuto: v.maskAuto ?? true,
@@ -301,9 +308,8 @@ export function settingsFields(v: SettingsView): Partial<LiveData> {
     fusionLights: v.fusionLights ?? (v.fusionLight ? [v.fusionLight] : []),
     fusionLight: (v.fusionLights ?? (v.fusionLight ? [v.fusionLight] : []))[0] ?? "",
     fusionReasoning: v.fusionReasoning ?? {},
+    fusionAffinities: v.fusionAffinities ?? {},
     fusionPreference: v.fusionPreference ?? 50,
-    fusionMaxCalls: v.fusionMaxCalls ?? 8,
-    fusionMaxTokens: v.fusionMaxTokens ?? 500000,
     fusionMaxSeconds: v.fusionMaxSeconds ?? 900,
     fusionMaxSecondsAdaptive: v.fusionMaxSecondsAdaptive ?? (v.fusionMaxSeconds === undefined),
     fusionStepsMin: v.fusionStepsMin ?? 16,
@@ -357,7 +363,7 @@ export function applyInit(s: LiveData, init: InitResult): Partial<LiveData> {
     ...withTabs(s, tabs, sessions, select),
     projects,
     pinnedSessionIds: pinnedOrder(projects, sessions, init.pinnedSessionIds),
-    archived: init.archived ?? [],
+    archived: init.archived?.map(archivedRow) ?? [],
     models: init.models,
     defaults: init.defaults,
     devin: init.devin ?? { cli: "missing", auth: "signed-out", enabled: false },
@@ -375,6 +381,7 @@ function onSession(s: LiveData, e: Events["session"]): Partial<LiveData> {
   const before = s.sessions[e.id] ?? newConversation(e.id);
   const { handoff, queued, preparing, ...rest } = e.patch;
   const next: Session = { ...before, ...rest, id: e.id };
+  if (next.engine) next.engine = runtimeEngine(next.engine);
   if (rest.pinned === undefined && s.pinnedSessionIds.includes(e.id)) next.pinned = true; // the strip's declared order already knows this row
   if ("handoff" in e.patch) next.handoff = handoff ?? undefined;
   if ("queued" in e.patch) next.queued = queued && queued.length > 0 ? queued : undefined;
@@ -428,8 +435,10 @@ function onRestore(s: LiveData, e: Events["restore"]): Partial<LiveData> {
 export function applyEvent(s: LiveData, name: string, payload: unknown): Applied {
   const done = (patch: Partial<LiveData>, effects: Effect[] = []): Applied => ({ patch, effects });
   switch (name) {
-    case "notice":
-      return done({}, [{ kind: "notice", text: String((payload as Events["notice"]).text ?? "") }]);
+    case "notice": {
+      const event = payload as Events["notice"];
+      return done({}, [{ kind: "notice", text: event.error ?? event.text }]);
+    }
     case "tabs": {
       const e = payload as Events["tabs"];
       const gone = s.agentPanel !== null && !e.tabs.includes(s.agentPanel.sessionId);
@@ -444,7 +453,7 @@ export function applyEvent(s: LiveData, name: string, payload: unknown): Applied
       const e = payload as Events["sidebar"];
       const projects = mergeProjects(s.projects, e.projects);
       const sessions = withSavedRows(s.sessions, e.sessions);
-      return done({ projects, sessions, pinnedSessionIds: pinnedOrder(projects, sessions, e.pinnedSessionIds), archived: e.archived ?? s.archived });
+      return done({ projects, sessions, pinnedSessionIds: pinnedOrder(projects, sessions, e.pinnedSessionIds), archived: e.archived?.map(archivedRow) ?? s.archived });
     }
     case "models": {
       const e = payload as Events["models"];

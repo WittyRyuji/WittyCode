@@ -21,6 +21,8 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import BinaryIO
 
+from core.error.base import WittyError
+
 MAGIC = 0xFD2FB528
 SKIPPABLE = 0x184D2A50
 """The magic numbers 0x184D2A50 to 0x184D2A5F start a frame to skip."""
@@ -116,7 +118,7 @@ ML_DEFAULT = (1, 4, 3) + (2,) * 6 + (1,) * 37 + (-1,) * 7
 OF_DEFAULT = (1, 1, 1, 1, 1, 1, 2, 2, 2) + (1,) * 15 + (-1,) * 5
 
 
-class ZstdError(ValueError):
+class ZstdError(WittyError, ValueError):
     """The data is not zstd, or is damaged, or uses what this decoder does not do."""
 
 
@@ -152,7 +154,7 @@ class _Backward:
 
     def __init__(self, data: bytes) -> None:
         if not data or data[-1] == 0:
-            raise ZstdError("a bit stream without its end mark")
+            raise ZstdError("import.zstd.end")
         self.data = data
         self.left = len(data) * 8 - (9 - data[-1].bit_length())
         """Bits not yet read."""
@@ -185,7 +187,7 @@ def _read_counts(
     bits = _Forward(data, start)
     log = bits.take(4) + 5
     if log > max_log:
-        raise ZstdError("an FSE table too large")
+        raise ZstdError("import.zstd.fse_size")
     remaining = (1 << log) + 1
     threshold = 1 << log
     width = log + 1
@@ -219,7 +221,7 @@ def _read_counts(
             width -= 1
             threshold >>= 1
     if remaining != 1 or len(counts) > max_symbol + 1:
-        raise ZstdError("a damaged FSE table")
+        raise ZstdError("import.zstd.fse")
     return counts, log, bits.end()
 
 
@@ -248,7 +250,7 @@ def _fse_table(
             while position > high:
                 position = (position + step) & mask
     if position != 0:
-        raise ZstdError("a damaged FSE table")
+        raise ZstdError("import.zstd.fse")
     widths = [0] * size
     bases = [0] * size
     for state in range(size):
@@ -272,14 +274,14 @@ _OF_TABLE = (_fse_table(OF_DEFAULT, 5), 5)
 def _huffman_weights(data: bytes, start: int) -> tuple[list[int], int]:
     """The weights of a Huffman tree description: (weights of the symbols before the last, index after it)."""
     if start >= len(data):
-        raise ZstdError("a Huffman tree past the end of the block")
+        raise ZstdError("import.zstd.tree_size")
     head = data[start]
     if head >= 128:
         count = head - 127
         size = (count + 1) // 2
         packed = data[start + 1 : start + 1 + size]
         if len(packed) < size:
-            raise ZstdError("a Huffman tree past the end of the block")
+            raise ZstdError("import.zstd.tree_size")
         weights = []
         for byte in packed:
             weights.append(byte >> 4)
@@ -287,7 +289,7 @@ def _huffman_weights(data: bytes, start: int) -> tuple[list[int], int]:
         return weights[:count], start + 1 + size
     end = start + 1 + head
     if end > len(data) or head == 0:
-        raise ZstdError("a damaged Huffman tree")
+        raise ZstdError("import.zstd.tree")
     block = data[start + 1 : end]
     counts, log, used = _read_counts(block, 0, 255, 6)
     symbols, widths, bases = _fse_table(counts, log)
@@ -306,7 +308,7 @@ def _huffman_weights(data: bytes, start: int) -> tuple[list[int], int]:
             weights.append(symbols[one])
             break
         if len(weights) > 255:
-            raise ZstdError("a damaged Huffman tree")
+            raise ZstdError("import.zstd.tree")
     return weights, end
 
 
@@ -314,14 +316,14 @@ def _huffman_table(weights: list[int]) -> tuple[list[int], int]:
     """A decoding table indexed by the next ``max_bits`` bits: entries are ``symbol | bits << 8``."""
     total = sum(1 << (w - 1) for w in weights if w > 0)
     if total == 0 or any(w > 11 for w in weights):
-        raise ZstdError("a damaged Huffman tree")
+        raise ZstdError("import.zstd.tree")
     max_bits = total.bit_length()
     left = (1 << max_bits) - total
     if left & (left - 1):
-        raise ZstdError("a damaged Huffman tree")
+        raise ZstdError("import.zstd.tree")
     weights = weights + [left.bit_length()]
     if max_bits > 11:
-        raise ZstdError("a Huffman tree too deep")
+        raise ZstdError("import.zstd.tree_depth")
     ranks = [0] * (max_bits + 2)
     for weight in weights:
         if weight:
@@ -345,7 +347,7 @@ def _huffman_table(weights: list[int]) -> tuple[list[int], int]:
 
 def _huffman_stream(data: bytes, count: int, table: list[int], max_bits: int) -> bytes:
     if not data or data[-1] == 0:
-        raise ZstdError("a Huffman stream without its end mark")
+        raise ZstdError("import.zstd.huffman_end")
     # (read backwards: with the bytes reversed, the stream is an ordinary high-bit-first one after the end mark; four
     # symbols at a time, as four never take more than 44 bits)
     reverse = data[::-1] + bytes(8)
@@ -388,7 +390,7 @@ def _huffman_stream(data: bytes, count: int, table: list[int], max_bits: int) ->
         have -= entry >> 8
     # (every bit of the stream is used, no more: 8 bits a byte were loaded after the first, partial, one)
     if (position - 1) * 8 - have != (len(data) - 1) * 8:
-        raise ZstdError("a damaged Huffman stream")
+        raise ZstdError("import.zstd.huffman_stream")
     return bytes(out)
 
 
@@ -421,10 +423,10 @@ class _Frame:
             if kind == 0:
                 data = block[used : used + size]
                 if len(data) < size:
-                    raise ZstdError("literals past the end of the block")
+                    raise ZstdError("import.zstd.literal_size")
                 return data, used + size
             if used >= len(block):
-                raise ZstdError("literals past the end of the block")
+                raise ZstdError("import.zstd.literal_size")
             return bytes([block[used]]) * size, used + 1
         if form < 2:
             value = int.from_bytes(block[0:3], "little")
@@ -442,28 +444,28 @@ class _Frame:
             size, compressed, used, streams = (value >> 4) & 0x3FFFF, (value >> 22) & 0x3FFFF, 5, 4
         end = used + compressed
         if end > len(block):
-            raise ZstdError("literals past the end of the block")
+            raise ZstdError("import.zstd.literal_size")
         position = used
         if kind == 2:
             weights, position = _huffman_weights(block, used)
             self.huffman = _huffman_table(weights)
         elif self.huffman is None:
-            raise ZstdError("literals that reuse a Huffman tree there is none of")
+            raise ZstdError("import.zstd.tree_missing")
         table, max_bits = self.huffman
         if streams == 1:
             return _huffman_stream(block[position:end], size, table, max_bits), end
         jumps = block[position : position + 6]
         if len(jumps) < 6:
-            raise ZstdError("literals past the end of the block")
+            raise ZstdError("import.zstd.literal_size")
         one, two, three = (int.from_bytes(jumps[i : i + 2], "little") for i in (0, 2, 4))
         position += 6
         part = (size + 3) // 4
         bounds = [position, position + one, position + one + two, position + one + two + three, end]
         if bounds[3] > end:
-            raise ZstdError("damaged literals")
+            raise ZstdError("import.zstd.literals")
         sizes = [part, part, part, size - 3 * part]
         if sizes[3] < 0:
-            raise ZstdError("damaged literals")
+            raise ZstdError("import.zstd.literals")
         out = b"".join(
             _huffman_stream(block[bounds[i] : bounds[i + 1]], sizes[i], table, max_bits)
             for i in range(4)
@@ -484,20 +486,20 @@ class _Frame:
             self.tables[which] = default
         elif mode == 1:
             if position >= len(block) or block[position] > max_symbol:
-                raise ZstdError("a damaged sequence table")
+                raise ZstdError("import.zstd.table")
             self.tables[which] = (([block[position]], [0], [0]), 0)
             position += 1
         elif mode == 2:
             counts, log, position = _read_counts(block, position, max_symbol, max_log)
             self.tables[which] = (_fse_table(counts, log), log)
         elif self.tables[which] is None:
-            raise ZstdError("sequences that reuse a table there is none of")
+            raise ZstdError("import.zstd.table_missing")
         return position
 
     def block(self, block: bytes) -> bytes:
         literals, position = self.literals(block)
         if position >= len(block):
-            raise ZstdError("a block without its sequences")
+            raise ZstdError("import.zstd.sequences")
         head = block[position]
         if head == 0:
             count, position = 0, position + 1
@@ -525,7 +527,7 @@ class _Frame:
         (ml_symbols, ml_widths, ml_bases), ml_log = self.tables[2]  # type: ignore[misc]
         stream = block[position:]
         if not stream or stream[-1] == 0:
-            raise ZstdError("a bit stream without its end mark")
+            raise ZstdError("import.zstd.end")
         # (the stream is read from its end down; reversed, it is an ordinary high-bit-first stream after the end mark, read
         # here through an accumulator because this loop runs once per match)
         reverse = stream[::-1]
@@ -588,19 +590,19 @@ class _Frame:
                 else:
                     offset = offsets[0] - 1 if which == 3 else offsets[which]
                     if offset <= 0:
-                        raise ZstdError("a damaged sequence")
+                        raise ZstdError("import.zstd.sequence")
                     if which > 1:
                         offsets[2] = offsets[1]
                     offsets[1] = offsets[0]
                     offsets[0] = offset
             if length:
                 if used + length > literal_count:
-                    raise ZstdError("a sequence past the end of the literals")
+                    raise ZstdError("import.zstd.sequence_size")
                 history += literals[used : used + length]
                 used += length
             end = len(history)
             if offset > end:
-                raise ZstdError("a match before the start of the data")
+                raise ZstdError("import.zstd.match")
             begin = end - offset
             if match <= offset:
                 history += history[begin : begin + match]
@@ -630,7 +632,7 @@ class _Frame:
                 ml_state = ml_bases[ml_state] + (extra & ((1 << ml_width) - 1))
                 ll_state = ll_bases[ll_state] + (extra >> ml_width)
         if left != 0:
-            raise ZstdError("a damaged sequence stream")
+            raise ZstdError("import.zstd.stream")
         history += literals[used:]
         return bytes(history[start:])
 
@@ -643,7 +645,7 @@ class _Frame:
 def _read(stream: BinaryIO, size: int) -> bytes:
     data = stream.read(size)
     if len(data) != size:
-        raise ZstdError("the data ends in the middle of a frame")
+        raise ZstdError("import.zstd.frame")
     return data
 
 
@@ -655,7 +657,7 @@ def chunks(stream: BinaryIO) -> Iterator[bytes]:
         if not magic_bytes and not first:
             return
         if len(magic_bytes) != 4:
-            raise ZstdError("not zstd data")
+            raise ZstdError("import.zstd.format")
         magic = int.from_bytes(magic_bytes, "little")
         if magic & 0xFFFFFFF0 == SKIPPABLE:
             size = int.from_bytes(_read(stream, 4), "little")
@@ -663,7 +665,7 @@ def chunks(stream: BinaryIO) -> Iterator[bytes]:
             first = False
             continue
         if magic != MAGIC:
-            raise ZstdError("not zstd data")
+            raise ZstdError("import.zstd.format")
         first = False
         yield from _frame(stream)
 
@@ -675,7 +677,7 @@ def _frame(stream: BinaryIO) -> Iterator[bytes]:
     checksum = bool(descriptor & 0x04)
     dictionary = descriptor & 3
     if descriptor & 0x08:
-        raise ZstdError("a frame with a reserved bit set")
+        raise ZstdError("import.zstd.bit")
     window = 0
     if not single:
         byte = _read(stream, 1)[0]
@@ -683,7 +685,7 @@ def _frame(stream: BinaryIO) -> Iterator[bytes]:
         window = base + (base // 8) * (byte & 7)
     if dictionary:
         if any(_read(stream, (0, 1, 2, 4)[dictionary])):
-            raise ZstdError("a frame that needs a dictionary")
+            raise ZstdError("import.zstd.dictionary")
     size_bytes = (1 if single else 0, 2, 4, 8)[size_flag]
     content = 0
     if size_bytes:
@@ -693,7 +695,7 @@ def _frame(stream: BinaryIO) -> Iterator[bytes]:
     if single:
         window = content
     if window > MAX_WINDOW:
-        raise ZstdError("a frame with a window too large")
+        raise ZstdError("import.zstd.window")
     frame = _Frame(max(window, 1))
     while True:
         header = int.from_bytes(_read(stream, 3), "little")
@@ -708,10 +710,10 @@ def _frame(stream: BinaryIO) -> Iterator[bytes]:
             frame.history += data
         elif kind == 2:
             if size > MAX_BLOCK:
-                raise ZstdError("a block too large")
+                raise ZstdError("import.zstd.block")
             data = frame.block(_read(stream, size))
         else:
-            raise ZstdError("a reserved block type")
+            raise ZstdError("import.zstd.type")
         if data:
             yield data
         frame.trim()

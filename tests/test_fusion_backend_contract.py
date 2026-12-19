@@ -14,12 +14,45 @@ import json
 
 import pytest
 
-from core.fusion import factory_guard
-from desktop.ui.platform import AppError
+from desktop.ui.service.errors import AppError
 from tests.chatgpt_support import finish_turn, until
 from tests.fake_responses import say
 from tests.fusion_backend_support import PROFILES, RUNNERS, configure, factory_turns, peers
 from tests.test_app_api import says
+
+
+@pytest.mark.parametrize("runner", [name for name in RUNNERS if name != "plan"])
+def test_registered_backend_can_become_main_without_a_second_engine_whitelist(
+    tmp_path, monkeypatch, runner
+):
+    async def scenario():
+        async with peers(tmp_path, monkeypatch) as (core, models, plan, api):
+            await configure(core, models, "plan", runner, "api")
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
+            main = core.sessions[cid].controller
+            native = main.session_id
+            assert (await core.call("fusion.changeMain", {"id": cid, "model": models[runner]}))[
+                "ok"
+            ]
+            assert (
+                main.session_id == native
+                and main.active_team.registry.policy.main == models[runner]
+            )
+            if runner == "api":
+                api.script(says("Answer from the selected source."))
+            assert (
+                await core.call("session.send", {"id": cid, "text": "Inspect the switched source"})
+            )["ok"]
+            await finish_turn(main)
+            assert main.saved.turns[-1].status == "done"
+            if runner == "factory":
+                assert any("switched source" in turn["prompt"] for turn in factory_turns(tmp_path))
+
+    asyncio.run(scenario())
 
 
 @pytest.mark.parametrize("runner", RUNNERS)
@@ -51,6 +84,7 @@ def test_single_backend_lifecycle(tmp_path, monkeypatch, runner):
                 "api": "Demo title",
                 "devin": "库存事务与去重",
                 "factory": "线协议验收",
+                "antigravity": "线协议验收",
             }
             assert (
                 main.title == titles[runner]
@@ -79,6 +113,7 @@ def test_single_backend_lifecycle(tmp_path, monkeypatch, runner):
                     "api": "API source summary",
                     "devin": "ACP summary",
                     "factory": "Factory handoff summary",
+                    "antigravity": "Factory handoff summary",
                 }[runner]
             )
             assert reopened.saved.compaction["summary"] == summary
@@ -123,10 +158,13 @@ def test_single_backend_lifecycle(tmp_path, monkeypatch, runner):
                 (second,) = [
                     t for t in turns if t["action"] == "answer" and "second sample" in t["prompt"]
                 ]
-                assert (
-                    "first sample" in second["prompt"]
-                    and "Factory local answer." in second["prompt"]
+                assert "first sample" not in second["prompt"]
+                assert "Factory local answer." not in second["prompt"]
+                first = next(
+                    t for t in turns if t["action"] == "answer" and "first sample" in t["prompt"]
                 )
+                assert first["session"] == second["session"]
+                assert first["pid"] != second["pid"]
 
     asyncio.run(scenario())
 
@@ -147,14 +185,14 @@ def test_working_factory_debate_seat_uses_its_own_tool_free_connection(tmp_path,
             main = core.sessions[cid].controller
             plan.script(
                 _declare("complex", "discussion", "Assess local evidence"),
-                say('{"conclusion":"Inspect the file first.","open_issue":""}'),
+                say('{"hypothesis":"The file may be incomplete.","open_issue":""}'),
                 say("Review complete."),
             )
             assert (await core.call("session.send", {"id": cid, "text": "Discuss the evidence"}))[
                 "ok"
             ]
             await finish_turn(main)
-            assert "Inspect the file first." in _output(main, "declare")
+            assert "Unverified hypothesis: The file may be incomplete." in _output(main, "declare")
             (debate,) = factory_turns(tmp_path)
             assert (debate["action"], debate["tools"], debate["model"], debate["effort"]) == (
                 "debate",
@@ -180,23 +218,13 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
             main = core.sessions[cid].controller
             assert (await core.call("session.send", {"id": cid, "text": "First delivery"}))["ok"]
             await finish_turn(main)
-            with monkeypatch.context() as denied:
-                denied.delenv("FACTORY_API_KEY")
-                assert (await core.call("session.send", {"id": cid, "text": "Unsent question"}))[
-                    "ok"
-                ]
-                await finish_turn(main)
-            assert [t.status for t in main.saved.turns] == [
-                "done"
-            ] and "Unsent question" not in str(main.saved.items)
-            assert not main.archive_mirror.broken and len(factory_turns(tmp_path)) == 2
             assert (await core.call("session.send", {"id": cid, "text": "[drop-wire]"}))["ok"]
             await finish_turn(main)
             assert [t.status for t in main.saved.turns] == [
                 "done",
                 "failed",
             ] and "[drop-wire]" in str(main.saved.items)
-            assert not main.archive_mirror.broken and main.active_team.registry.had_unknown
+            assert not main.archive_mirror.broken
             row = "cg:" + main.session_id
             await core.call("session.close", {"id": cid})
             await until(lambda: main.state.value == "closed")
@@ -205,7 +233,7 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
             core.catalog.replace(
                 Catalog.from_items([r for r in core.catalog.models if r["source"] == "factory"])
             )
-            await core.listings.reload(folder)
+            await core.listings.refresh(folder)
             assert any(r.id == row and r.fusion for r in core.sidebar.saved_for(folder))
             cid = (await core.call("session.openSaved", {"projectId": folder, "id": row}))["id"]
             assert not core.chatgpt.controllers
@@ -224,40 +252,5 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
                 "disconnect": 1,
                 "title": 1,
             }
-
-    asyncio.run(scenario())
-
-
-@pytest.mark.parametrize("missing", ["policy", "auth"])
-def test_factory_guard_refuses_title_without_dispatch_or_fallback(tmp_path, monkeypatch, missing):
-    async def scenario():
-        async with peers(tmp_path, monkeypatch) as (core, models, plan, api):
-            await configure(core, models, "factory", "factory", "factory")
-            if missing == "policy":
-                monkeypatch.setattr(factory_guard, "_SYSTEM_POLICY", tmp_path / "absent.json")
-            else:
-                monkeypatch.delenv("FACTORY_API_KEY")
-            cid = (
-                await core.call(
-                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
-                )
-            )["id"]
-            with pytest.raises(
-                AppError, match="机器托管策略" if missing == "policy" else "FACTORY_API_KEY"
-            ):
-                await core.call("session.send", {"id": cid, "text": "Never dispatch"})
-            main = core.sessions[cid].controller
-            assert (
-                main.active_team.registry.policy.main == models["factory"] and not main.saved.turns
-            )
-            assert not (
-                factory_turns(tmp_path)
-                or api.posts
-                or api.title_posts
-                or plan.requests
-                or plan.title_requests
-                or core.factory.controllers
-            )
-            assert not list((tmp_path / "guarded").rglob("received.jsonl"))
 
     asyncio.run(scenario())

@@ -456,7 +456,7 @@ class Curator:
                     by=APP,
                 )
             except MemoryRejected as rejected:
-                log.info("the memory curator did not write a note: %s", rejected.code)
+                log.info("the memory curator did not write a note: %s", rejected.reason)
                 continue
             review.add(
                 entry,

@@ -11,8 +11,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import queue
+import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -27,8 +30,8 @@ from pathlib import Path
 from PIL import Image
 from pypdf import PdfWriter
 from core.prompt.attachment import Attachment
-from desktop.ui.electron_platform import ElectronPlatform
-from desktop.ui.service import Service
+from desktop.ui.service.electron_platform import ElectronPlatform
+from desktop.ui.service.service import Service
 
 folder = Path(sys.argv[1])
 platform = ElectronPlatform(Service(BytesIO()))
@@ -51,12 +54,47 @@ finally:
 """
 
 
+def read_build_info(folder: Path) -> dict[str, str]:
+    """Require a valid manifest beside the executable, as the packaged host does."""
+    try:
+        file = folder / "BUILD-INFO.json"
+        entry = file.lstat()
+        if not stat.S_ISREG(entry.st_mode) or entry.st_size > 4096:
+            raise ValueError("not a small regular manifest")
+        info = json.loads(file.read_text(encoding="utf-8"))
+        branch, commit = info["branch"], info["commit"]
+        if (
+            not isinstance(branch, str)
+            or not branch.strip()
+            or len(branch) > 200
+            or re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]", branch)
+            or not isinstance(commit, str)
+            or not re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", commit)
+        ):
+            raise ValueError("invalid fields")
+    except (OSError, ValueError, TypeError, KeyError, RecursionError) as error:
+        raise RuntimeError("Missing or invalid packaged BUILD-INFO.json") from error
+    return {"branch": branch, "commit": commit}
+
+
 def smoke(folder: Path, profile: Path) -> None:
     """Open the bundled service, complete app.init and confirm normal EOF shutdown."""
 
-    from desktop.ui.service import read_frame, write_frame
+    from desktop.ui.service.service import read_frame, write_frame
 
-    host = folder / "resources" / "app"
+    read_build_info(folder)
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path(__file__).resolve().parents[1] / "dev-tool" / "architecture" / "checks.py"),
+            "--root",
+            str(folder / "app"),
+            "--package",
+        ],
+        check=True,
+        timeout=120,
+    )
+    host = folder / "resources" / "app" / "host"
     python = folder / "python" / "python.exe"
     for expected in (
         folder / "WittyCode.exe",
@@ -88,7 +126,7 @@ def smoke(folder: Path, profile: Path) -> None:
                 str(python),
                 "-B",
                 "-m",
-                "desktop.ui.service_entry",
+                "desktop.ui.service.entry",
                 "--settings",
                 str(profile / "settings.json"),
                 "--project",

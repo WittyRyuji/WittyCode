@@ -17,8 +17,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.fusion.backends import native_model
-from core.session import goal as goals
+from core.provider.sources import native_model
+from core.session.goal import goal as goals
 from evals.live.single import evidence, finish
 
 TEXT = "Create notes/goal.txt whose only line is the code word written in evidence.txt, then read it back to check it."

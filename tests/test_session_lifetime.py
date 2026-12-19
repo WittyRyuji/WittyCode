@@ -14,13 +14,13 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from core.session.engines import SessionLaunch
-from core.session.identity import SavedAddress
-from core.session.lifetime import SessionLifetime, StartRequest
-from core.session.live import LiveSession
-from core.session.registry import ResumeError, SessionRegistry
-from core.session.run_control import RunControl
-from core.session.saved_execution import SavedExecution
+from core.session.binding.engines import SessionLaunch
+from core.session.binding.identity import SavedAddress
+from core.session.binding.lifetime import SessionLifetime, StartRequest
+from core.session.binding.live import LiveSession
+from core.session.binding.registry import ResumeError, SessionRegistry
+from core.session.turn.control import RunControl
+from core.session.binding.saved import SavedExecution
 from core.session.state import SessionState
 
 
@@ -128,7 +128,7 @@ def test_a_delayed_stop_applies_only_to_the_observed_execution(change):
     source.busy, source.interrupt = True, AsyncMock()
     tab = LiveSession("test", source, "project", None)
     sessions.register(tab)
-    control = RunControl(sessions, spawn=pending.append, pause_goal=Mock())
+    control = RunControl(sessions, spawn=pending.append, pause_goal=Mock(), present=Mock())
     control.stop(tab)
     if change == "new-turn":
         source.transcript.active_turn = object()

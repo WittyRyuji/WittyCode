@@ -25,7 +25,7 @@ async def exercise():
     class Isolate:
         def find_spec(self, fullname, path, target=None):
             if fullname.split(".")[0] in {"desktop", "tests"} or fullname.startswith(
-                ("core.fusion", "core.provider.api", "core.provider.openai", "core.provider.acp")
+                ("core.fusion", "core.provider.api", "core.provider.chatgpt", "core.provider.acp")
             ):
                 raise AssertionError(fullname)
 

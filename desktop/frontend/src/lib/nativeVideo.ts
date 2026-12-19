@@ -1,14 +1,15 @@
+import { t } from "./locale.ts";
 import type { VideoInfo } from "../../protocol";
 
 const sourcePattern = /^witty-media:\/\/video\/[a-f0-9]{48}$/;
-const unavailable = "这个视频不能在这里预览：用默认程序打开。";
+const unavailable = () => t("video.unavailable");
 
 export type NativeVideo = { element: HTMLVideoElement; info: VideoInfo; close: () => void };
 
 /** Prepare a paused element; poster requests are silent and dispose of the decoder immediately. */
 export async function prepareVideo(source: string, width: number,
   { signal, poster = false }: { signal?: AbortSignal; poster?: boolean } = {}): Promise<NativeVideo> {
-  if (!sourcePattern.test(source) || signal?.aborted) throw new Error(unavailable);
+  if (!sourcePattern.test(source) || signal?.aborted) throw new Error(unavailable());
   const element = document.createElement("video");
   element.preload = "auto";
   element.playsInline = true;
@@ -29,7 +30,7 @@ export async function prepareVideo(source: string, width: number,
         element.removeEventListener("loadeddata", ready);
         element.removeEventListener("error", failed);
         signal?.removeEventListener("abort", failed);
-        if (success) resolve(); else reject(new Error(unavailable));
+        if (success) resolve(); else reject(new Error(unavailable()));
       };
       const ready = () => finish(true);
       const failed = () => finish();
@@ -40,7 +41,7 @@ export async function prepareVideo(source: string, width: number,
       element.src = source;
     });
     const { videoWidth, videoHeight } = element;
-    if (videoWidth <= 0 || videoHeight <= 0 || signal?.aborted) throw new Error(unavailable);
+    if (videoWidth <= 0 || videoHeight <= 0 || signal?.aborted) throw new Error(unavailable());
     let frame = "";
     if (poster) {
       const scale = Math.min(1, width / videoWidth, 1280 / videoHeight);
@@ -48,7 +49,7 @@ export async function prepareVideo(source: string, width: number,
       canvas.width = Math.max(1, Math.round(videoWidth * scale));
       canvas.height = Math.max(1, Math.round(videoHeight * scale));
       const context = canvas.getContext("2d");
-      if (!context) throw new Error(unavailable);
+      if (!context) throw new Error(unavailable());
       context.drawImage(element, 0, 0, canvas.width, canvas.height);
       frame = canvas.toDataURL("image/jpeg", 0.85);
     }
@@ -64,6 +65,6 @@ export async function prepareVideo(source: string, width: number,
     return { element, info, close };
   } catch {
     close();
-    throw new Error(unavailable);
+    throw new Error(unavailable());
   }
 }

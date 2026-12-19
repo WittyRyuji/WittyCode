@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from desktop.ui.service.errors import error_payload
+
 from core.extension import local_sources, manifest, skills
 from core.extension.local_sources import ConnectionError
 from tests.test_connections import rig, write_json
@@ -104,8 +106,9 @@ def test_discovery_does_not_hash_untrusted_plugin_assets_or_raise_the_import_lim
         "read-only discovery must not fail on unrelated package assets"
     )
     assert not scan["errors"]
-    with pytest.raises(ConnectionError, match="导入上限"):
+    with pytest.raises(ConnectionError) as caught:
         store.preview(str(root))
+    assert "导入上限" in error_payload(caught.value)["ErrorMsg"]
 
 
 def test_one_unreadable_skill_does_not_prevent_the_settings_page_from_opening(rig, monkeypatch):

@@ -606,7 +606,7 @@ def event(text, project, engine="codex"):
 def test_a_note_the_user_asked_for_is_a_lesson_when_the_learner_listens(tmp_path):
     launch = MemoryLaunch(tmp_path / "memory", python="py.exe", learn=lambda: True)
     context = launch.prompt_hook(event("记住：部署命令是 make ship-it", tmp_path))
-    assert context is not None and context.notice.startswith("已记下")
+    assert context is not None and context.notice.key == "memory.captured"
     assert launch.learner.counts() == (1, 0)
     (example,) = launch.learner.examples(True)
     assert (example.title, example.kind, example.scope) == (
@@ -633,9 +633,8 @@ def test_a_note_the_user_asked_for_is_a_lesson_when_the_learner_listens(tmp_path
 
 def test_by_default_a_note_the_user_asked_for_teaches_nothing(tmp_path):
     launch = MemoryLaunch(tmp_path / "memory", python="py.exe")
-    assert launch.prompt_hook(event("记住：部署命令是 make ship-it", tmp_path)).notice.startswith(
-        "已记下"
-    )
+    notice = launch.prompt_hook(event("记住：部署命令是 make ship-it", tmp_path)).notice
+    assert notice.key == "memory.captured" and notice.values == {"title": "部署命令是 make ship-it"}
     assert not (tmp_path / "memory" / "learned.json").exists() and launch.learner.labels == 0
 
 
@@ -649,7 +648,7 @@ def test_a_learner_that_fails_does_not_stop_the_note(tmp_path, caplog, monkeypat
     with caplog.at_level("WARNING"):
         context = launch.prompt_hook(event("记住：部署命令是 make ship-it", tmp_path))
     assert (
-        context.notice.startswith("已记下")
+        context.notice.key == "memory.captured"
         and len(MemoryStore(launch.root).entries()) == 1
         and "could not learn" in caplog.text
     )

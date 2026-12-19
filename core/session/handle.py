@@ -8,10 +8,10 @@
 # --------------------------------------------------------------------------
 """What every engine's conversation handle shares with the application.
 
-The own loop's ``HarnessSession`` and the native ``DevinController`` are both a ``SessionHandle``:
+The own loop's ``HarnessSession`` and the native ``AcpSession`` are both a ``SessionHandle``:
 listeners, background work, the open/busy/evicted questions, the title the sidebar shows, and the
 steps of opening, closing and reconnecting. Those steps are the engine's ``lifecycle`` owner
-(``core/session/service.py`` for the own loop, ``core/provider/acp/rpc.py`` for ACP); the states
+(``core/session/service.py`` for the own loop, ``core/provider/acp/connection.py`` for ACP); the states
 they move through are ``core/session/lifecycle.py``. An engine's class keeps only its own fields
 and what its protocol needs.
 """
@@ -24,10 +24,9 @@ from collections.abc import Callable
 from typing import Any
 
 from core.session.state import SessionState
+from core.session.turn.record import Turn
 
 log = logging.getLogger(__name__)
-
-UNTITLED = "新会话"
 
 
 class SessionHandle:
@@ -50,16 +49,16 @@ class SessionHandle:
             except Exception:
                 log.exception("session listener failed")
 
-    def _notify(self, kind: str) -> None:
+    def notify(self, kind: str) -> None:
         self._tell_listeners(kind)
-        self.manager._notify(self, kind)
+        self.manager.notify_session(self, kind)
 
-    def _changed(self) -> None:
-        self._notify("changed")
+    def changed(self) -> None:
+        self.notify("changed")
 
     # ------------------------------------------------------------------ background work
 
-    def _spawn(self, coroutine: Any) -> asyncio.Task[Any]:
+    def spawn(self, coroutine: Any) -> asyncio.Task[Any]:
         task = asyncio.ensure_future(coroutine)
         self._background.add(task)
         task.add_done_callback(self._background_done)
@@ -69,6 +68,11 @@ class SessionHandle:
         self._background.discard(task)
 
     # ------------------------------------------------------------------ what the application asks
+
+    @property
+    def current_turn(self) -> Turn | None:
+        """The turn that owns execution, including while stop or settlement is in progress."""
+        return self._turn
 
     @property
     def busy(self) -> bool:
@@ -84,11 +88,20 @@ class SessionHandle:
 
     @property
     def title(self) -> str:
-        return self.transcript.title or self._stored_title() or self.saved_title or UNTITLED
+        return self.content_title or self.manager.present("sidebar.new")
+
+    @property
+    def content_title(self) -> str:
+        """The name available to an archive or index, without the sidebar placeholder."""
+        return self.transcript.title or self._stored_title() or self.saved_title or ""
 
     def _stored_title(self) -> str:
         """The name a saved conversation keeps (none by default)."""
         return ""
+
+    async def retract_input(self, input_id: str) -> bool:
+        """A native owner overrides this when it can cancel a pending SDK input."""
+        return False
 
     # ------------------------------------------------------------------ opening, closing, reconnecting
 
@@ -98,15 +111,8 @@ class SessionHandle:
     async def open_saved(self, **options: Any) -> None:
         await self.lifecycle.open_saved(**options)
 
-    def _abandon(self, error: BaseException) -> None:
-        """Opening raised before there was anything to close."""
-        self.lifecycle.abandon(error)
-
     async def close(self) -> None:
         await self.lifecycle.close()
-
-    async def _do_close(self) -> None:
-        await self.lifecycle.do_close()
 
     async def reconnect(self) -> None:
         await self.lifecycle.reconnect()

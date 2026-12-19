@@ -29,18 +29,20 @@ import asyncio
 import hashlib
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import replace
 from typing import Any
 
 from core.harness.turn_operations import TurnOperations
 from core.harness import asking, plan_approval, recall_tool
-from core.session import output_store as outputs
+from core.session.record import output as outputs
 from core.harness.command_call import ALLOW, ASK, DENY, Call, Outcome, Verdict
 from core.extension.mcp import McpClient, McpTool
 from core.harness.permissions import (
     _rememberable_command,
     action_view,
     decide,
+    decide_level,
     remember_key,
 )
 from core.tool.shell_watch import ShellStatus, ShellWatch
@@ -56,9 +58,6 @@ PLAN_REFUSAL = (
     "your answer; the user switches to Auto to let you carry it out."
 )
 
-READ_ONLY_REFUSAL = (
-    "This Fusion brief is read-only: no edits or non-read-only commands are allowed."
-)
 IDENTITY_REFUSAL = "This tool is not available to the expert's Fusion identity."
 
 Asker = Callable[[Call, tuple[QuestionView, ...]], Awaitable["list[str | list[str]] | None"]]
@@ -111,14 +110,12 @@ class HarnessTools:
         self.plan_submitter: Callable[[str], None] | None = None
         self.turn_operations = TurnOperations()
         self.identity_tools: frozenset[str] | None = None
-        self.read_only_brief = False
-        self.frozen_paths: tuple[str, ...] | None = None
-        self.read_only_commands = False
         self.strict_context = False
         self.runner_shell = (
             False  # Enabled only by the Fusion delegation that owns the hard deadline.
         )
         self.active_shell: ShellWatch | None = None
+        self.observe_shell: Callable[[], AbstractAsyncContextManager] = nullcontext
         self.shell_progress: Callable[[Call, ShellStatus], None] | None = None
         self.shell_health_check: Callable[[Call, ShellStatus], str | None] | None = None
         self.permission_parent: HarnessTools | None = None
@@ -188,18 +185,13 @@ class HarnessTools:
 
     def identity_refusal(self, name: str) -> str:
         kinds = self.identity_tools
-        if kinds is None:
+        if kinds is None or "all" in kinds:
             return ""
         spec = self.registry.get(name)
         mcp = self._mcp.get(name)
         if mcp is not None:
             _, tool = mcp
-            if tool.server == "wittycode-memory":
-                if tool.name not in ("memory_search", "memory_read"):
-                    return IDENTITY_REFUSAL
-                kind = "read"
-            else:
-                kind = "read" if tool.read_only else "edit"
+            kind = "read" if tool.read_only else "edit"
         elif spec is not None:
             kind = spec.kind
         elif (operation := self.turn_operations.get(name)) is not None:
@@ -210,8 +202,6 @@ class HarnessTools:
             return IDENTITY_REFUSAL
         else:
             return ""  # Unknown names still go through the usual unknown-tool handling.
-        if kind == "edit" and self.read_only_brief:
-            return READ_ONLY_REFUSAL
         return "" if kind in kinds else IDENTITY_REFUSAL
 
     def known(self, name: str) -> bool:
@@ -223,39 +213,6 @@ class HarnessTools:
             or self.turn_operations.get(name) is not None
             or (name == recall_tool.NAME and self._history_declared())
         )
-
-    def _identity_check(self, call: Call) -> Verdict | None:
-        reason = self.identity_refusal(call.name)
-        if reason:
-            return Verdict(DENY, reason)
-        if self.frozen_paths is not None:
-            spec = self.registry.get(call.name)
-            if spec is not None and spec.kind == "edit":
-                raw = call.args.get("file_path")
-                if not isinstance(raw, str):
-                    return Verdict(DENY, "An unscoped write is outside the frozen unit.")
-                try:
-                    root = self.context.project
-                    target = (root / raw).resolve()
-                    if not any(target.is_relative_to(root / path) for path in self.frozen_paths):
-                        return Verdict(DENY, "Write outside frozen unit paths.")
-                except (OSError, ValueError, RuntimeError):
-                    return Verdict(DENY, "Invalid frozen unit path.")
-            mcp = self._mcp.get(call.name)
-            if mcp and not (getattr(mcp[0], "trusted_annotations", False) and mcp[1].read_only):
-                return Verdict(DENY, "This server tool cannot establish the frozen write scope.")
-        if self.read_only_brief or self.read_only_commands:
-            spec = self.registry.get(call.name)
-            if spec is not None and spec.kind == "exec":
-                verdict = self._planned(spec, call)
-                if verdict.verdict != ALLOW:
-                    reason = READ_ONLY_REFUSAL
-                    if verdict.reason != PLAN_REFUSAL:
-                        reason += f" {verdict.reason}"
-                    return Verdict(DENY, reason)
-                if not self.read_only_commands:
-                    return verdict  # Work orders still check live grants.
-        return None
 
     def _intent_check(self, call: Call) -> str:
         guard = self.turn_operations.guard
@@ -280,12 +237,61 @@ class HarnessTools:
             or name in (asking.NAME, plan_approval.NAME, recall_tool.NAME, "read_output")
         )
 
+    def native_check(self, call: Call, spec: ToolSpec) -> Verdict:
+        kinds = self.identity_tools
+        if kinds is not None and "all" not in kinds and spec.kind not in kinds:
+            return Verdict(DENY, IDENTITY_REFUSAL)
+        parent = self.permission_parent
+        context = parent.context if parent is not None else self.context
+        plan = self.plan or parent is not None and parent.plan
+        guard = self.turn_operations.guard
+        if guard is not None:
+            changes = spec.kind not in ("read", "exec") or (
+                spec.kind == "exec"
+                and decide_level("code", spec, call.args, context, remembered=set()).verdict
+                != ALLOW
+            )
+            if refusal := guard(call, False, changes):
+                return Verdict(DENY, refusal)
+        if plan:
+            if spec.kind not in ("read", "exec"):
+                return Verdict(DENY, PLAN_REFUSAL)
+            decision = decide_level(
+                "ask" if spec.kind == "read" else "code",
+                spec,
+                call.args,
+                context,
+                remembered=set(),
+            )
+            if spec.kind == "exec" and decision.verdict != ALLOW:
+                return Verdict(DENY, PLAN_REFUSAL)
+        else:
+            remembered = (
+                self.remembered | parent.remembered if parent is not None else self.remembered
+            )
+            decision = decide_level(
+                parent.level if parent is not None else self.level,
+                spec,
+                call.args,
+                context,
+                remembered=remembered,
+            )
+        return Verdict(decision.verdict, decision.reason)
+
+    def remember_native(self, call: Call, spec: ToolSpec) -> None:
+        if spec.kind != "exec" or _rememberable_command(str(call.args.get("command", ""))):
+            context = (
+                self.permission_parent.context
+                if self.permission_parent is not None
+                else self.context
+            )
+            self.remembered.add(remember_key(spec, call.args, context))
+
     def check(self, call: Call) -> Verdict:
         if self.turn_operations.get(call.name) is not None and self._reserved(call.name):
             return Verdict(DENY, "Turn operations cannot replace built-in or server tools.")
-        identity = self._identity_check(call)
-        if identity is not None:
-            return identity
+        if reason := self.identity_refusal(call.name):
+            return Verdict(DENY, reason)
         if refusal := self._intent_check(call):
             return Verdict(DENY, refusal)
         parent = self.permission_parent
@@ -327,7 +333,7 @@ class HarnessTools:
             return Verdict(ALLOW) if trusted and tool.read_only else Verdict(DENY, PLAN_REFUSAL)
         if level == "full" or trusted and tool.harmless or f"mcp:{call.name}" in remembered:
             return Verdict(ALLOW)
-        return Verdict(ASK, f"tool of the server {tool.server}")
+        return Verdict(ASK, self.context.present("approval.server", server=tool.server))
 
     def _decided(
         self,
@@ -421,7 +427,7 @@ class HarnessTools:
                     {"tool_name": call.name, "tool_input": call.args},
                 )
             except ConnectionError as error:
-                outcome = Outcome(str(error), True, cancelled=True)
+                outcome = Outcome(str(error.to_payload()["ErrorMsg"]), True, cancelled=True)
                 if self.tool_recorded is not None:
                     await self.tool_recorded(call, outcome, kind)
                 return outcome
@@ -454,7 +460,7 @@ class HarnessTools:
                     },
                 )
             except ConnectionError as error:
-                outcome.output += "\n" + str(error)
+                outcome.output += "\n" + str(error.to_payload()["ErrorMsg"])
         if self.tool_finished is not None:
             await self.tool_finished(call, outcome, kind)
         return outcome
@@ -512,9 +518,10 @@ class HarnessTools:
                 try:
                     # Ignore a legacy/hallucinated timeout instead of bringing back a second timer.
                     args = {k: v for k, v in call.args.items() if k != "timeout"}
-                    result = await self.registry.run(
-                        call.name, args, replace(self.context, shell_watch=watch)
-                    )
+                    async with self.observe_shell():
+                        result = await self.registry.run(
+                            call.name, args, replace(self.context, shell_watch=watch)
+                        )
                 finally:
                     self.active_shell = None
             else:
@@ -541,7 +548,10 @@ class HarnessTools:
     def action(self, call: Call) -> ActionView:
         if call.name == asking.NAME:
             return ActionView(
-                kind="ask_user", tool_use_id=call.call_id, tool_name="AskUser", title="回答问题"
+                kind="ask_user",
+                tool_use_id=call.call_id,
+                tool_name="AskUser",
+                title=self.context.present("approval.action.ask"),
             )
         spec = self.registry.get(call.name)
         if spec is not None:
@@ -551,7 +561,7 @@ class HarnessTools:
             kind="mcp",
             tool_use_id=call.call_id,
             tool_name=call.name,
-            title=f"调用 MCP 工具 {tool.name}（{tool.server}）",
+            title=self.context.present("approval.action.mcp", name=tool.name, server=tool.server),
         )
 
     def servers(self) -> list[tuple[str, str]]:

@@ -1,6 +1,7 @@
-// The shared memory of the design page: a few notes and changes in the shape Python sends (desktop/ui/memory_view.py),
+// The shared memory of the design page: a few notes and changes in the shape Python sends (desktop/ui/panel/memory_view.py),
 // and the same rules in small: nothing is deleted, forgetting marks a note, every change has a number to undo it by.
 
+import { ownEngine, runtimeEngine } from "../lib/sources.ts";
 import type { Bridge } from "../../bridge";
 import type { MemoryChange, MemoryEntry, MemoryKind, MemoryScope, MemoryReviewItem, MemoryState, MemoryWho } from "../../types";
 
@@ -63,7 +64,7 @@ let journal: Logged[] = [
 // the weekly review, the least sure first.
 const DAY = 24 * HOUR;
 const reviewOf = (id: string, title: string, text: string, kind: MemoryKind, score: number, why: string, explain: string[]): MemoryReviewItem => ({
-  id, title, text, scope: "project", project: PROJECT, projectName: "wittycode", kind, tags: [], engine: "chatgpt", conversation: "测试一下换GPT Plan", row: "s-chatgpt", why, score, explain, at: now - 6 * MIN, suggestKeep: score >= 0.5,
+  id, title, text, scope: "project", project: PROJECT, projectName: "wittycode", kind, tags: [], engine: ownEngine(), conversation: "测试一下换GPT Plan", row: "s-chatgpt", why, score, explain, at: now - 6 * MIN, suggestKeep: score >= 0.5,
 });
 // (the design page keeps the review apart from the list of notes below: it only shows how the review reads)
 let reviewItems: MemoryReviewItem[] = [
@@ -113,7 +114,7 @@ export const mockMemory: Bridge["memory"] = {
       .filter((e) => !filter.scope || e.scope === filter.scope)
       .filter((e) => !filter.kind || e.kind === filter.kind)
       .filter((e) => !filter.project || e.project === filter.project)
-      .filter((e) => !filter.engine || (e.source.kind === "agent" ? e.source.engine : "user") === filter.engine)
+      .filter((e) => !filter.engine || (e.source.kind === "agent" ? runtimeEngine(e.source.engine) : "user") === filter.engine)
       .filter((e) => words.every((w) => `${e.title} ${e.text} ${e.tags.join(" ")}`.toLowerCase().includes(w)))
       .sort((a, b) => b.updated - a.updated);
     const counts: Record<string, number> = {};

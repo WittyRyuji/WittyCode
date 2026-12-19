@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from core.provider.api.entries import (
+from core.provider.api.models import (
     _HEADER_NAME,
     _NO_KEY,
     BEDROCK,
@@ -92,25 +92,25 @@ class _Draft:
         return (self.kind, _norm_url(self.base_url))
 
 
-def _optional_count(value: Any, label: str) -> int | None:
+def _optional_count(value: Any, reason: str) -> int | None:
     if value is None or value == "":
         return None
     number = _positive_int(value)
     if number is None:
-        raise ProviderError(f"{label}要是正整数。")
+        raise ProviderError(reason)
     return number
 
 
 def _parse_key_edits(draft: Mapping) -> tuple[_KeyEdit, ...]:
     def parse_key(value: Any) -> str:
         if not isinstance(value, str):
-            raise ProviderError("API Key 必须是文本。")
+            raise ProviderError("api.key.type")
         value = value.strip(" \t")
         if value:
             try:
                 validate_key(value)
             except ProviderSecretError as error:
-                raise ProviderError(str(error)) from None
+                raise ProviderError(error.reason) from None
         return value
 
     if "newApiKeys" not in draft:
@@ -118,15 +118,15 @@ def _parse_key_edits(draft: Mapping) -> tuple[_KeyEdit, ...]:
         return (_KeyEdit("", key, None),) if key else ()
     edits = draft["newApiKeys"]
     if not isinstance(edits, list) or not edits:
-        raise ProviderError("请至少输入一个 API Key。")
+        raise ProviderError("api.key.minimum")
     parsed = []
     for row in edits:
         if not isinstance(row, Mapping):
-            raise ProviderError("API Key 列表格式不对。")
+            raise ProviderError("api.key.list")
         key = parse_key(row.get("key", ""))
         index = row.get("storedIndex")
         if not key and index is None:
-            raise ProviderError("请填写新增的 API Key，或删除空行。")
+            raise ProviderError("api.key.blank")
         parsed.append(_KeyEdit(_text(row.get("name")), key, index if not key else None))
     return tuple(parsed)
 
@@ -134,46 +134,44 @@ def _parse_key_edits(draft: Mapping) -> tuple[_KeyEdit, ...]:
 def _parse_draft(draft: Any, *, connection_only: bool = False) -> _Draft:
     """Validate a ProviderDraft the way the editor does. ``connection_only`` skips what a connection test does not need."""
     if not isinstance(draft, Mapping):
-        raise ProviderError("提交的 Provider 数据格式不对。")
+        raise ProviderError("api.draft.invalid")
     kind = draft.get("kind")
     if kind not in KINDS:
-        raise ProviderError("不支持这种接口类型。")
+        raise ProviderError("api.draft.protocol")
     name = _text(draft.get("name"))
     if not connection_only and not name:
-        raise ProviderError("请先给这个 Provider 起个名字。")
+        raise ProviderError("api.draft.name")
 
     base_url = ""
     if kind != BEDROCK:
         base_url = _text(draft.get("baseUrl"))
         if not base_url:
-            raise ProviderError("Base URL 不能是空的。")
+            raise ProviderError("api.url.empty")
         try:
             parts = urlsplit(base_url)
             valid = bool(re.match(r"^https?://\S+$", base_url) and parts.hostname)
         except ValueError:
             valid = False
         if not valid:
-            raise ProviderError("Base URL 要以 http:// 或 https:// 开头。")
+            raise ProviderError("api.url.scheme")
         if parts.username is not None or parts.password is not None:
-            raise ProviderError("Base URL 里不要带用户名和密码，请单独设置密钥来源。")
+            raise ProviderError("api.url.credentials")
 
     key_mode, key_hint = "none", ""
     key_edits: tuple[_KeyEdit, ...] = ()
     if kind != BEDROCK:
         key_mode = draft.get("keyMode")
         if key_mode not in ("env", "none", "inline", "protected"):
-            raise ProviderError("密钥来源不对。")
+            raise ProviderError("api.key.source")
         key_hint = _text(draft.get("keyHint")) if key_mode in ("env", "inline") else ""
         if key_mode == "protected":
             key_edits = _parse_key_edits(draft)
         elif draft.get("newApiKey") or draft.get("newApiKeys"):
-            raise ProviderError("仅「直接输入」模式接受 API Key。")
+            raise ProviderError("api.key.mode")
         if key_mode == "env":
             names = _env_names(key_hint)
             if not names:
-                raise ProviderError(
-                    "环境变量要写成 ${变量名}，多个用逗号分隔，例如 ${KEY1},${KEY2}。"
-                )
+                raise ProviderError("api.key.variables", example="${KEY1},${KEY2}")
             key_hint = ",".join("${" + name + "}" for name in names)
     bearer = bool(draft.get("bearer")) and kind == "anthropic" and key_mode != "none"
 
@@ -182,7 +180,7 @@ def _parse_draft(draft: Any, *, connection_only: bool = False) -> _Draft:
         raw = draft.get("bedrock") if isinstance(draft.get("bedrock"), Mapping) else {}
         method = raw.get("method") or "aws-credentials"
         if method not in BEDROCK_METHODS:
-            raise ProviderError("Bedrock 的凭据来源不对。")
+            raise ProviderError("api.bedrock.source")
         bedrock = {
             "method": method,
             "region": _text(raw.get("region")),
@@ -198,14 +196,14 @@ def _parse_draft(draft: Any, *, connection_only: bool = False) -> _Draft:
         value = value if isinstance(value, str) else ""
         if not header:
             if value.strip():
-                raise ProviderError("请求头的名字不能是空的。")
+                raise ProviderError("api.header.empty")
             continue
         if not _HEADER_NAME.match(header):
-            raise ProviderError(f"请求头名 {header} 不合法。")
+            raise ProviderError("api.header.name")
         if "\r" in value or "\n" in value:
-            raise ProviderError(f"请求头 {header} 的值里不能有换行。")
+            raise ProviderError("api.header.newline", header=header)
         if header.lower() in seen_headers:
-            raise ProviderError(f"请求头 {header} 重复了。")
+            raise ProviderError("api.header.duplicate", header=header)
         seen_headers.add(header.lower())
         headers.append((header, value))
 
@@ -218,24 +216,22 @@ def _parse_draft(draft: Any, *, connection_only: bool = False) -> _Draft:
         if "reasoningArgs" in draft:
             text = draft["reasoningArgs"]
             if not isinstance(text, str):
-                raise ProviderError("思考档位参数要是 JSON 文本。")
+                raise ProviderError("api.reasoning.text")
             try:
                 parsed = json.loads(text) if text.strip() else {}
             except ValueError:
-                raise ProviderError("思考档位参数不是合法的 JSON。") from None
+                raise ProviderError("api.reasoning.json") from None
             reasoning_args = _reasoning_args(parsed)
             if kind == BEDROCK and reasoning_args:
-                raise ProviderError(
-                    "思考档位参数只适用于 Chat、Responses 和 Anthropic HTTP 接口，不适用于 Bedrock。"
-                )
+                raise ProviderError("api.reasoning.bedrock")
         text = draft.get("extraArgs")
         if isinstance(text, str) and text.strip():
             try:
                 parsed = json.loads(text)
             except ValueError:
-                raise ProviderError("额外参数不是合法的 JSON。") from None
+                raise ProviderError("api.extra.json") from None
             if not isinstance(parsed, dict):
-                raise ProviderError('额外参数要是一个 JSON 对象，例如 {"temperature": 0.7}。')
+                raise ProviderError("api.extra.object")
             extra_args = parsed
         seen: set[str] = set()
         for item in draft.get("models") or []:
@@ -245,25 +241,25 @@ def _parse_draft(draft: Any, *, connection_only: bool = False) -> _Draft:
             if not model_id:
                 continue
             if model_id in seen:
-                raise ProviderError(f"有重复的模型 ID：{model_id}。")
+                raise ProviderError("api.model.duplicate", model=model_id)
             seen.add(model_id)
             reasoning = item.get("reasoning") or ""
             if reasoning not in ("", *EFFORTS):
-                raise ProviderError("推理档位不对。")
+                raise ProviderError("api.model.effort")
             selected_key_index = item.get("selectedKeyIndex", 0)
             models.append(
                 _Row(
                     id=model_id,
                     display_name=_text(item.get("displayName")),
-                    context=_optional_count(item.get("contextWindow"), "上下文窗口"),
-                    max_output=_optional_count(item.get("maxOutput"), "最大输出"),
+                    context=_optional_count(item.get("contextWindow"), "api.model.context"),
+                    max_output=_optional_count(item.get("maxOutput"), "api.model.output"),
                     reasoning=reasoning,
                     images=bool(item.get("images")),
                     selected_key_index=selected_key_index,
                 )
             )
         if not models:
-            raise ProviderError("至少要有一个模型 ID。")
+            raise ProviderError("api.model.required")
 
     return _Draft(
         id=_text(draft.get("id")) or "p" + uuid.uuid4().hex[:10],
@@ -371,9 +367,7 @@ def _build_entry(
         if block.get("authMethod") == "credentials-command" and not _text(
             block.get("awsCredentialExport")
         ):
-            raise ProviderError(
-                "Bedrock 的「命令导出凭据」还需要 awsCredentialExport 命令：先在 settings.json 里加上它。"
-            )
+            raise ProviderError("api.bedrock.command")
         entry["bedrock"] = block
     else:
         entry.pop("bedrock", None)

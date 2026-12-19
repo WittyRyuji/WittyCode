@@ -18,7 +18,41 @@ from core.session.title import clean
 from tests.app_support import ready_core
 from tests.fake_responses import say
 from tests.fakes import until
-from tests.test_desktop_app import idle, new_session, talk
+from tests.test_desktop_app import idle, new_session, saved, talk
+
+
+@pytest.mark.parametrize("listed", [True, False], ids=["listed", "disk-only"])
+def test_untitled_sidebar_text_is_not_a_saved_name(tmp_path, desktop_language, listed):
+    async def scenario():
+        core, _, events, _, _ = await ready_core(tmp_path, projects=False)
+        try:
+            desktop_language.ui_language = "en-US"
+            project, side = await saved(core, events, tmp_path, ("empty", "", 5))
+            row = side["sessions"]["cg:empty"]
+            assert row["title"] == "(Untitled)"
+            if not listed:
+                core.sidebar.replace_saved(project, [])
+            opened = await core.call(
+                "session.openSaved",
+                {"id": row["id"], "projectId": str(project), "title": row["title"]},
+            )
+            tab = core.sessions[opened["id"]]
+            assert not tab.controller.title
+            assert core.views.metadata(tab)["title"] == "New conversation"
+            desktop_language.ui_language = "zh-CN"
+            assert core.views.metadata(tab)["title"] == "新会话"
+            await core.tabs.activate(tab)
+            assert not tab.controller._snapshot().title
+            assert not core.views.snapshot(tab)[1]["title"]
+            await core.call("session.rename", {"id": tab.cid, "title": "New conversation"})
+            desktop_language.ui_language = "en-US"
+            assert core.views.snapshot(tab)[1]["title"] == "New conversation"
+            desktop_language.ui_language = "zh-CN"
+            assert core.views.metadata(tab)["title"] == "New conversation"
+        finally:
+            await core.shutdown()
+
+    asyncio.run(scenario())
 
 
 def test_title_received_after_binding_change_is_not_published_or_retried():
@@ -35,7 +69,7 @@ def test_title_received_after_binding_change_is_not_published_or_retried():
             current = False
             return "库存检查"
 
-        with pytest.raises(TitleRefused, match="会话已变化"):
+        with pytest.raises(TitleRefused, match="input.title.changed"):
             await state.prepare("  库存  ", ask, current=lambda: current, started=lambda: None)
         assert seen == ["  库存  "] and not state.draft and not state.running
 
@@ -43,8 +77,8 @@ def test_title_received_after_binding_change_is_not_published_or_retried():
 
 
 def test_account_revoked_at_title_preview_keeps_the_question_unsent(tmp_path, monkeypatch):
-    from desktop.ui.platform import AppError
-    from core.fusion import title
+    from desktop.ui.service.errors import AppError
+    from core.harness import title
 
     async def scenario():
         core, plan, events, _, _ = await ready_core(tmp_path)
@@ -106,7 +140,7 @@ def test_first_question_is_summarized_once_without_polluting_the_turn_history(tm
 
 
 def test_slow_title_blocks_the_first_turn_and_manual_rename_cannot_bypass_it(tmp_path):
-    from desktop.ui.platform import AppError
+    from desktop.ui.service.errors import AppError
 
     async def scenario():
         core, plan, events, _, _ = await ready_core(tmp_path)
@@ -136,7 +170,7 @@ def test_slow_title_blocks_the_first_turn_and_manual_rename_cannot_bypass_it(tmp
 
 
 def test_exhausted_title_retries_do_not_dispatch_and_preserve_the_draft(tmp_path):
-    from desktop.ui.platform import AppError
+    from desktop.ui.service.errors import AppError
     from tests.test_desktop_app import png_upload
 
     async def scenario():
@@ -208,7 +242,7 @@ def test_first_title_uses_raw_text_and_retries_invalid_answers_without_sending_m
 
 
 def test_stopping_first_title_does_not_start_the_turn(tmp_path):
-    from desktop.ui.platform import AppError
+    from desktop.ui.service.errors import AppError
 
     async def scenario():
         core, plan, events, _, _ = await ready_core(tmp_path)
@@ -239,7 +273,7 @@ def test_api_titles_use_the_selected_provider_and_a_30_second_deadline(tmp_path,
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    from core.fusion import title
+    from core.harness import title
     from tests.llm_support import FakeApi
     from tests.test_app_api import api_core, api_model_id, new_session as api_session, says
 

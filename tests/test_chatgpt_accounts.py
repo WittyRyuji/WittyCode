@@ -23,15 +23,15 @@ from datetime import datetime, timezone
 
 import pytest
 
-from core.provider.openai import accounts as accounts_module
-from core.provider.openai.accounts import (
+from core.provider.chatgpt import account as accounts_module
+from core.provider.chatgpt.account import (
     AccountRecord,
     AccountStore,
     TokenProvider,
     sign_out,
 )
-from core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
-from core.provider.openai.oauth import SCOPES
+from core.provider.chatgpt.errors import GPTPlanError
+from core.provider.chatgpt.auth import SCOPES
 from tests.fake_openai_auth import HOST_ID, FakeOpenAIAuth, no_proxy_client, signed_in
 
 
@@ -425,9 +425,9 @@ def test_a_dead_refresh_token_clears_the_tokens(auth, tmp_path, how):
     else:
         auth.live.clear()  # (OpenAI no longer knows it: invalid_grant)
     tokens = provider(store, auth, Clock(account.expires_at))
-    with pytest.raises(AuthError) as caught:
+    with pytest.raises(GPTPlanError) as caught:
         asyncio.run(tokens.access_token())
-    assert caught.value.terminal and caught.value.code == (
+    assert caught.value.terminal and caught.value.provider_code == (
         "refresh_token_reused" if how == "reused" else "invalid_grant"
     )
     cleared = store.get(account.client_id)
@@ -441,9 +441,9 @@ def test_a_dead_refresh_token_clears_the_tokens(auth, tmp_path, how):
         account.email,
         account.subject,
     )
-    with pytest.raises(AuthError) as caught:  # (signed out from now on, without asking OpenAI)
+    with pytest.raises(GPTPlanError) as caught:  # (signed out from now on, without asking OpenAI)
         asyncio.run(tokens.access_token())
-    assert caught.value.terminal and caught.value.code == "signed_out"
+    assert caught.value.terminal and caught.value.reason == "gpt.auth.signed_out"
     assert len(auth.forms("token", "refresh_token")) == 1
 
 
@@ -452,17 +452,23 @@ def test_a_renewal_that_fails_for_now_keeps_the_tokens(auth, tmp_path):
     account = signed_in(auth, store)
     tokens = provider(store, auth, Clock(account.expires_at - 60))
     auth.drop_next("token")
-    with pytest.raises(ChatGPTError) as caught:
+    with pytest.raises(GPTPlanError) as caught:
         asyncio.run(tokens.access_token())
-    assert caught.value.code == "network" and not isinstance(caught.value, AuthError)
+    assert (
+        caught.value.reason == "gpt.auth.network"
+        and not caught.value.terminal
+        and caught.value.transient
+    )
     assert store.get(account.client_id) == account
     for status, body in (
         (503, b"busy"),
+        (503, {"error": "invalid_grant"}),
+        (429, {"error": "refresh_token_expired"}),
         (401, {"error": "invalid_client"}),
         (400, {"error": "invalid_request"}),
     ):
         auth.fail_next("token", status, body)
-        with pytest.raises(ChatGPTError) as caught:
+        with pytest.raises(GPTPlanError) as caught:
             asyncio.run(tokens.access_token())
         assert not getattr(caught.value, "terminal", False)
         assert store.get(account.client_id) == account
@@ -475,17 +481,21 @@ def test_without_a_usable_account_there_is_no_token(auth, tmp_path):
     store = AccountStore(tmp_path)
     tokens = provider(store, auth)
     for client_id in (None, "oaiapp_Nobody"):
-        with pytest.raises(AuthError) as caught:
+        with pytest.raises(GPTPlanError) as caught:
             asyncio.run(tokens.access_token(client_id))
-        assert caught.value.terminal and caught.value.code == "signed_out"
+        assert caught.value.terminal and caught.value.reason == "gpt.auth.signed_out"
     store.save(record(refresh_token="", access_token=""))
-    with pytest.raises(AuthError) as caught:
+    with pytest.raises(GPTPlanError) as caught:
         asyncio.run(tokens.access_token())
-    assert caught.value.terminal and not isinstance(caught.value, PlanNotEnabled)
+    assert caught.value.terminal and caught.value.reason == "gpt.auth.signed_out"
     store.save(record(scopes=("openid", "email", "offline_access")))
-    with pytest.raises(PlanNotEnabled) as caught:
+    with pytest.raises(GPTPlanError, match="gpt.plan.disabled") as caught:
         asyncio.run(tokens.access_token())
-    assert not caught.value.terminal and auth.requests == []
+    assert (
+        caught.value.reason == "gpt.plan.disabled"
+        and not caught.value.terminal
+        and auth.requests == []
+    )
 
 
 def test_a_sign_in_saved_while_a_renewal_runs_is_not_overwritten(auth, tmp_path):
@@ -508,9 +518,9 @@ def test_cannot_rotate_a_registration_without_the_cross_process_lock(auth, tmp_p
     account = signed_in(auth, store)
     store.lock_path(account.client_id).mkdir()  # Cannot open a directory as a byte-range lock file.
     before = list(auth.requests)
-    with pytest.raises(ChatGPTError) as caught:
+    with pytest.raises(GPTPlanError) as caught:
         asyncio.run(provider(store, auth, Clock(account.expires_at - 1)).access_token())
-    assert caught.value.code == "lock_unavailable" and auth.requests == before
+    assert caught.value.reason == "gpt.auth.lock_unavailable" and auth.requests == before
     assert store.get(account.client_id) == account
 
 
@@ -519,9 +529,9 @@ def test_an_old_renewal_cannot_satisfy_a_request_from_a_replacement_registration
     old = signed_in(auth, store)
     newer = replace(old, refresh_token="replacement", expires_in=0)
     auth.on_refresh = lambda: store.save(newer)
-    with pytest.raises(AuthError) as caught:
+    with pytest.raises(GPTPlanError) as caught:
         asyncio.run(provider(store, auth, Clock(old.expires_at - 1)).access_token())
-    assert caught.value.code == "account_changed" and store.get(old.client_id) == newer
+    assert caught.value.reason == "gpt.auth.account_changed" and store.get(old.client_id) == newer
 
 
 def test_signing_out_revokes_and_clears_but_keeps_the_registration(auth, tmp_path):
@@ -566,7 +576,7 @@ def test_the_provider_signs_out_the_active_account(auth, tmp_path):
     account = signed_in(auth, store)
     tokens = provider(store, auth)
     assert asyncio.run(tokens.sign_out()) is True
-    with pytest.raises(AuthError) as caught:
+    with pytest.raises(GPTPlanError) as caught:
         asyncio.run(tokens.access_token())
     assert caught.value.terminal
     assert store.active_id() == account.client_id  # (the registration stays, for the next sign-in)

@@ -19,12 +19,12 @@ from typing import Any
 import pytest
 
 from core.session.conversation import PLAN
-from core.provider.openai.errors import AuthError, PlanNotEnabled
+from core.provider.chatgpt.errors import GPTPlanError
 from core.memory.launch import MemoryLaunch
 from core.memory.store import MemoryStore
 from core.session.state import SessionState
-from core.session.turn import PromptStatus, ToolStatus, TurnStatus
-from desktop.ui.session_presentation import status_label
+from core.session.turn.record import PromptStatus, ToolStatus, TurnStatus
+from desktop.ui.session.presentation import status_label
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, calls, fail, say, usage
 
@@ -76,8 +76,50 @@ async def opened(
     return engine, controller
 
 
+@pytest.mark.parametrize(
+    "running,source",
+    [
+        ("gpt-6.1-sol", "chatgpt"),
+        ("api:demo:m", "api"),
+        ("api:grok-subscription:m", "grok"),
+        ("antigravity:m", "antigravity"),
+        ("factory:m", "factory"),
+        ("devin:m", "devin"),
+        ("unlisted", "unknown"),
+    ],
+)
+def test_question_captures_the_running_source_not_the_next_selection(tmp_path, running, source):
+    from types import SimpleNamespace
+    from core.prompt.interaction import QuestionView
+
+    async def scenario():
+        with FakeResponses(token=ACCESS_TOKEN) as fake:
+            engine, controller = await opened(tmp_path, fake)
+            try:
+                await engine.list_models()
+                controller.slot.model = running
+                controller.slot.turn = controller.transcript.start_turn("question")
+                views = (QuestionView(0, "Choice", "Which?", ("A", "B"), False),)
+                asking = asyncio.create_task(
+                    controller.ask_questions(SimpleNamespace(call_id="ask"), views)
+                )
+                await until(lambda: controller.transcript.pending_prompts())
+                (prompt,) = controller.transcript.pending_prompts()
+                controller.slot.model = "api:next:m"
+                assert prompt.source == source
+                assert controller.answer_question(prompt.id, ["A"])
+                assert await asking == ["A"]
+            finally:
+                controller.slot.turn = None
+                await engine.close_all()
+
+    run(scenario())
+
+
 @pytest.mark.parametrize("approved", [False, True])
-def test_advisory_rating_never_blocks_or_replaces_the_finished_answer(tmp_path, approved):
+def test_advisory_rating_never_blocks_or_replaces_the_finished_answer(
+    desktop_language, tmp_path, approved
+):
     """Exercise both ordinary rating triggers and finish a later turn while the rating waits."""
 
     async def scenario():
@@ -128,7 +170,7 @@ def test_advisory_rating_never_blocks_or_replaces_the_finished_answer(tmp_path, 
 def test_nobody_signed_in_means_no_conversation(tmp_path):
     async def go() -> None:
         engine = make_engine(tmp_path, None, signed_in=False)
-        with pytest.raises(AuthError) as caught:
+        with pytest.raises(GPTPlanError) as caught:
             await engine.open_new(project(tmp_path))
         assert caught.value.terminal
         assert engine.subscription.snapshot()["auth"] == "signed-out"
@@ -142,7 +184,7 @@ def test_a_sign_in_without_the_permission_to_use_the_plan_opens_nothing(tmp_path
         engine = make_engine(tmp_path, None, plan=False)
         view = engine.subscription.snapshot()
         assert (view["auth"], view["planEnabled"]) == ("signed-in", False)
-        with pytest.raises(PlanNotEnabled):
+        with pytest.raises(GPTPlanError, match="gpt.plan.disabled"):
             await engine.open_new(project(tmp_path))
 
     run(go())
@@ -167,10 +209,14 @@ def test_the_account_view_names_the_account_and_marks_the_active_one(tmp_path):
 
 
 def test_a_message_gets_an_answer_and_the_conversation_is_saved(tmp_path):
+    from core.error.base import message_key
+
     async def go() -> None:
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(say("Hello there!", used=usage(200, 40, cached=50)))
             engine, controller = await opened(tmp_path, fake)
+            engine.present = message_key
+            assert controller.title == "sidebar.new"
             assert controller.state is SessionState.READY and controller.model == "gpt-6.1-sol"
             assert controller.send_prompt("Say hello")
             assert controller.state is SessionState.RUNNING
@@ -502,9 +548,13 @@ def test_a_usage_limit_error_is_shown_in_words_and_leaves_no_trace_in_the_histor
             assert controller.saved.items == [] and controller.saved.turns == []
             checkpoint = engine.sessions.load(controller.session_id)
             assert checkpoint is None, "a confirmed rejection leaves no first-turn archive"
+            archive = controller.archive_mirror.binding.archive
+            assert list(archive.source_events(controller.session_id)) == []
             controller.send_prompt("second try")
             await finish_turn(controller)
             assert len([i for i in fake.requests[1]["input"] if i["type"] == "message"]) == 1
+            assert not controller.archive_mirror.broken
+            assert len(archive.source_events(controller.session_id)) == len(controller.saved.items)
             await engine.close_all()
 
     run(go())
@@ -516,7 +566,7 @@ def test_a_bad_token_is_reported_as_a_refusal_not_a_crash(tmp_path, monkeypatch)
             engine, controller = await opened(tmp_path, fake)
 
             async def refused_refresh(client_id, record):
-                raise AuthError("refresh refused", code="invalid_grant", terminal=True)
+                raise GPTPlanError("gpt.auth.expired", provider_code="invalid_grant")
 
             monkeypatch.setattr(engine.tokens, "_renew", refused_refresh)
             controller.send_prompt("hi")
@@ -555,7 +605,7 @@ def test_the_shared_memory_is_offered_to_the_model_and_a_note_it_writes_says_who
             (note,) = memory.store.entries(project=None)
             assert (
                 note.title == "Deploy command"
-                and note.source["engine"] == "chatgpt"
+                and note.source["engine"] == "wittyharness"
                 and note.source["run"] == controller.run
             )
             tool = next(iter(tools_of(controller)))
@@ -603,7 +653,7 @@ def test_the_first_message_of_a_new_conversation_carries_the_notes_brief_once(tm
 
 def test_a_turn_tells_how_fast_the_model_wrote_and_how_long_it_took_to_begin(tmp_path):
     async def go() -> None:
-        from core.session.speed import speed_of
+        from core.session.meter.speed import speed_of
 
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(
@@ -663,7 +713,9 @@ def user_text(request: dict[str, Any], index: int = -1) -> str:
     return messages[index]["content"][0]["text"]
 
 
-def test_a_message_goes_with_the_notes_that_bear_on_it_once_and_the_page_says_so(tmp_path):
+def test_a_message_goes_with_the_notes_that_bear_on_it_once_and_the_page_says_so(
+    desktop_language, tmp_path
+):
     async def go() -> None:
         memory = MemoryLaunch(tmp_path / "memory")
         folder = project(tmp_path)
@@ -750,9 +802,19 @@ def test_a_picture_is_refused_for_a_model_that_cannot_read_it_and_a_pdf_without_
             scan = pdf_attachment("scan.pdf", b"%PDF-1.4", parsed_text="")
             controller = await engine.open_new(project(tmp_path), model="text-only")
             problem = controller.attachment_problem([picture])
-            assert problem is not None and "Text only" in problem and "图片" in problem
+            assert (
+                problem is not None
+                and problem.params == {"model": "Text only"}
+                and problem.reason == "input.attachments.images"
+            )
             problem = controller.attachment_problem([scan])
-            assert problem is not None and "scan.pdf" in problem
+            assert (
+                problem is not None
+                and problem.params == {"name": "scan.pdf"}
+                and problem.reason == "input.attachments.harness_pdf"
+            )
+            problem = problem.to_payload()["ErrorMsg"]
+            assert "WittyHarness" in problem and "ChatGPT" not in problem and "登录" not in problem
             assert controller.attachment_problem([text_attachment("n.txt", "hi")]) is None
             await controller.update_settings(model="gpt-6.1-sol")
             assert controller.attachment_problem([picture]) is None
@@ -781,7 +843,9 @@ def test_a_turn_that_runs_out_of_steps_says_so(tmp_path):
     run(go())
 
 
-def test_an_instruction_file_that_is_too_long_is_cut_by_section_and_the_page_says_so_once(tmp_path):
+def test_an_instruction_file_that_is_too_long_is_cut_by_section_and_the_page_says_so_once(
+    desktop_language, tmp_path
+):
     async def go() -> None:
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(say("one"), say("two"))
@@ -862,7 +926,7 @@ def test_a_sign_in_that_is_gone_is_told_to_the_page_when_a_message_meets_it(tmp_
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             engine, controller = await opened(tmp_path, fake)
             seen: list[dict[str, Any]] = []
-            engine.subscription.subscribe(seen.append)
+            engine.subscription.add_listener(seen.append)
             engine.accounts.clear_tokens(
                 engine.accounts.active_id(), keep_id_token=False
             )  # (signed out in another window)
@@ -888,7 +952,7 @@ def test_an_imported_title_survives_the_first_turn(tmp_path):
             folder = project(tmp_path)
             started = 1_790_000_000.0
             from core.prompt.input import user_message
-            from core.session.record import SavedSession, SavedTurn
+            from core.session.record.saved import SavedSession, SavedTurn
             from core.prompt.output import assistant_item
 
             saved = SavedSession(

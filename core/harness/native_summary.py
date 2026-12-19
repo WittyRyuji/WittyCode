@@ -9,12 +9,16 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import Callable
 
 from core.harness import compact
+from core.harness.errors import WittyHarnessError
+from core.provider.contracts import GuardedRunner, GuardedState
+from core.provider.sources import GUARDED, source_for
 from core.harness.switcher import SwitchError
 from core.session.state import SessionState
-from core.session.turn import ActivityBlock, TextBlockView, TurnStatus
+from core.session.turn.record import ActivityBlock, TextBlockView, TurnStatus
 
 NATIVE_SUMMARY = (
     "WittyCode model-switch compaction request. Summarise this conversation for the next model; "
@@ -28,7 +32,7 @@ async def summarize(
 ) -> str:
     def require_source():
         if not current() or controller.state is not SessionState.READY:
-            raise SwitchError("原会话已关闭、更换或尚未就绪，未切换模型。")
+            raise SwitchError("session.summary.not_ready")
 
     require_source()
     if not controller.transcript.turns:
@@ -47,27 +51,27 @@ async def summarize(
     before, accepted = None, False
     try:
         if not await controller.update_settings(autonomy=restricted):
-            raise SwitchError("无法限制摘要请求的执行权限，未发送压缩请求。")
+            raise SwitchError("session.summary.permissions")
         require_source()
         before = controller.transcript.snapshot()
-        controller._switch_summary = True
+        controller.summarizing_switch = True
         accepted = controller.send_prompt(NATIVE_SUMMARY)
         if not accepted:
-            raise SwitchError("原模型未接受压缩请求。")
+            raise SwitchError("session.summary.declined")
         turn = controller.transcript.active_turn
         async with asyncio.timeout(180):
             while controller.state is SessionState.RUNNING and current():
                 await asyncio.sleep(0.05)
         require_source()
         if turn is None or turn.status is not TurnStatus.DONE:
-            raise SwitchError("原模型的压缩请求失败或已停止。")
+            raise SwitchError("session.summary.failed")
         if any(isinstance(block, ActivityBlock) and block.tools for block in turn.blocks):
-            raise SwitchError("压缩请求尝试调用工具，未接受摘要或切换模型。")
+            raise SwitchError("session.summary.tool")
         result = "\n\n".join(
             block.text for block in turn.blocks if isinstance(block, TextBlockView)
         ).strip()
         if not result or (window and compact.estimate_text(result) > compact.budget(window) // 2):
-            raise SwitchError("摘要为空或超过目标模型窗口，未切换模型。")
+            raise SwitchError("session.summary.window")
         return result
     except BaseException:
         if accepted and current() and controller.state is SessionState.RUNNING:
@@ -75,11 +79,57 @@ async def summarize(
         raise
     finally:
         if before is not None:
-            controller._switch_summary = False
+            controller.summarizing_switch = False
         if current():
             if accepted:
                 controller.transcript.restore(before)
             if controller.state is SessionState.READY and not await controller.update_settings(
                 autonomy=autonomy
             ):
-                raise SwitchError("压缩后未能恢复原权限；会话保留在受限权限下，未切换模型。")
+                raise SwitchError("session.summary.restore")
+
+
+def _summary(engine, root, project, request, *, advisory=False, before_prompt=None):
+    profile = engine.guarded_profile
+    runner: GuardedRunner = profile.create_runner(GuardedState())
+    suffix = (
+        "Do not call any tools. Respect the response format above."
+        if advisory
+        else "Do not call any tools. Return only the summary."
+    )
+    supplied = "\n\n".join(compact.render_parts(request.get("input", [])))
+    return runner.summary(
+        profile,
+        root=root.resolve() / "fusion-acp" / ("summary-" + uuid.uuid4().hex),
+        project=project,
+        model=str(request["model"]).removeprefix(engine.session_profile.source.prefix),
+        effort=request.get("reasoning", {}).get("effort", ""),
+        prompt="\n\n".join((request.get("instructions", ""), suffix, supplied)),
+        before_prompt=before_prompt,
+    )
+
+
+def native_advisory(engine, project, request):
+    """The configured desktop reviewer uses a separate tool-free seat, never the live conversation."""
+    return _summary(engine, engine.root, project, request, advisory=True)
+
+
+def native_stream(controller, model, *, before_prompt=None, advisory=False):
+    if not model.startswith(GUARDED):
+        return None
+    source = source_for(model)
+
+    def send(request):
+        engine = getattr(controller.manager, source.engine, None)
+        if engine is None:
+            raise WittyHarnessError("harness.request.not_sent", backend=source.id, sent="no")
+        return _summary(
+            engine,
+            controller.manager.root,
+            controller.project,
+            request,
+            advisory=advisory,
+            before_prompt=before_prompt,
+        )
+
+    return send

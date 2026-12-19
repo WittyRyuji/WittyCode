@@ -115,7 +115,7 @@ export function dragonPalette(identity: DragonIdentity, id: string): DragonPalet
 }
 
 export function dragonIdentity(role: AgentInfo["fusionRole"]): DragonIdentity {
-  return role === "light" ? "light" : "worker";
+  return role === "main" || role === "light" ? role : "worker";
 }
 
 export function dragonColours(palette: DragonPalette, status: DragonStatus) {

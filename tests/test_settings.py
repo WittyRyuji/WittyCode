@@ -216,6 +216,19 @@ def test_save_is_atomic_and_writes_a_version(tmp_path):
     assert load_settings(target).chatgpt_autonomy == "full"
 
 
+def test_display_language_round_trip_is_separate_from_model_languages(tmp_path):
+    path = tmp_path / "settings.json"
+    assert settings_from_dict({}).ui_language == "zh-CN"
+    settings = settings_from_dict(
+        {"ui_language": "en-US", "answer_language": "zh-CN", "thinking_language": "auto"}
+    )
+    save_settings(settings, path)
+    restored = load_settings(path)
+    assert restored.ui_language == "en-US"
+    assert (restored.answer_language, restored.thinking_language) == ("zh-CN", "auto")
+    assert settings_from_dict({"ui_language": "xx"}).ui_language == "en-US"
+
+
 def test_chatgpt_plan_settings_default_and_are_validated():
     from desktop.setting.profile import CHATGPT_PERMISSIONS, settings_from_dict
 
@@ -410,19 +423,39 @@ def test_archived_sessions_their_names_and_the_last_project_survive_the_file_and
     assert len(crowded.archived_sessions) == settings_module.MAX_REMEMBERED_SESSIONS
 
 
+def test_settings_keep_one_runtime_identity_and_a_rollback_readable_wire_value():
+    from desktop.setting.profile import settings_from_dict, settings_to_dict
+
+    raw = {
+        "version": 2,
+        "memory_engines": ["chatgpt", "wittyharness"],
+        "default_model": "chatgpt:base",
+        "chatgpt_autonomy": "ask",
+    }
+    settings = settings_from_dict(raw)
+    assert settings.memory_engines == ["wittyharness"]
+    data = settings_to_dict(settings)
+    assert data["memory_engines"] == ["chatgpt"]
+    assert data["default_model"] == "chatgpt:base" and data["chatgpt_autonomy"] == "ask"
+    assert settings_from_dict(data) == settings
+
+
 def test_the_shared_memory_engines_are_the_ones_there_are():
     from desktop.setting.profile import settings_from_dict
 
-    assert settings_from_dict({}).memory_engines == ["devin", "chatgpt", "factory"], (
-        "on for every engine to begin with"
-    )
+    assert settings_from_dict({}).memory_engines == [
+        "devin",
+        "wittyharness",
+        "factory",
+        "antigravity",
+    ], "on for every engine to begin with"
     assert settings_from_dict({"version": 2, "memory_engines": ["chatgpt"]}).memory_engines == [
-        "chatgpt"
+        "wittyharness"
     ], "a choice is kept"
     # a file from before the own loop joined the memory, with every engine then known on: the own loop gets it too
     assert settings_from_dict({"version": 1, "memory_engines": ["devin"]}).memory_engines == [
         "devin",
-        "chatgpt",
+        "wittyharness",
     ]
     # names of engines this version does not have are dropped
     assert settings_from_dict(

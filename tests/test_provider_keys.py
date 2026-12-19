@@ -17,13 +17,15 @@ from urllib.error import HTTPError
 
 import pytest
 
-from core.provider import protection as secret_protection
-from core.provider.openai.errors import ChatGPTError, RequestNotSent
+from core import protection as secret_protection
+
+from desktop.setting.provider_panel import probe_view
+from core.harness.errors import WittyHarnessError
 from core.provider.inference import Finished, TextDelta, TextDone
-from core.provider.api.backend import ApiBackend
+from core.provider.api.transport import ApiTransport
 from core.provider.api.keys import PROTECTED_KEY_FIELD, PROTECTED_KEYS_FIELD, seal
-from core.provider.api.store import BACKUP_SUFFIX
-from core.provider.api.entries import ProviderError
+from core.provider.api.account import BACKUP_SUFFIX
+from core.provider.api.models import ProviderError
 from tests.fakes import until
 from tests.llm_support import FakeApi, http_error
 from tests.test_app_api import api_core, api_model_id, blocks, chunk, new_session
@@ -91,6 +93,16 @@ def test_dpapi_save_and_reopen_without_plaintext_or_ciphertext_in_the_view(tmp_p
     assert not run(reopened.test(saved))["ok"]
 
 
+def test_a_missing_selected_key_is_reported_before_transport(tmp_path):
+    store = make_store(tmp_path)
+    store.save(direct())
+    (row,) = entries_of(store)
+    put_settings(store, {"customModels": [{**row, "selectedKeyIndex": 1}]})
+    with pytest.raises(WittyHarnessError, match="api.setup.selection") as missing:
+        run(ApiTransport(store).route(store.api_models()[0]))
+    assert missing.value.sent == "no" and KEY not in str(missing.value.to_payload())
+
+
 def test_named_keys_are_write_only_and_can_be_kept_renamed_or_removed(tmp_path, monkeypatch):
     opener = Opener({"data": []})
     store = make_store(tmp_path, opener=opener)
@@ -124,14 +136,14 @@ def test_named_keys_are_write_only_and_can_be_kept_renamed_or_removed(tmp_path, 
         assert store.list() == [saved]
         specs = store.api_models()
     assert store.api_key(specs[0]) == KEY
-    with pytest.raises(ProviderError, match="无法读取"):
+    with pytest.raises(ProviderError, match="api.setup.decrypt"):
         store.api_key(specs[1])
     changed = {
         **saved,
         "newApiKeys": [{"name": "Renamed", "storedIndex": 1}],
         "models": [model("a"), model("b")],
     }
-    with pytest.raises(ProviderError, match="已更改"):
+    with pytest.raises(ProviderError, match="api.key.changed"):
         store.save({**changed, "baseUrl": "https://different.test/v1"})
     updated = store.save(changed)
     assert updated["availableKeys"] == [{"name": "Renamed"}]
@@ -159,7 +171,7 @@ def test_switch_source_removes_old_protected_key_and_switching_back_needs_input(
     changed = store.save({**saved, "keyMode": mode, "keyHint": hint})
     assert PROTECTED_KEY_FIELD not in entries_of(store)[0]
     assert store.api_key(store.api_models()[0]) == expected
-    with pytest.raises(ProviderError, match="输入 API Key"):
+    with pytest.raises(ProviderError, match="api.key.required"):
         store.save({**changed, "keyMode": "protected"})
 
 
@@ -212,9 +224,9 @@ def test_endpoint_edit_requires_explicit_key_for_save_test_and_fetch(tmp_path):
         {"kind": "openai"},
     ):
         moved = {**saved, **edit}
-        with pytest.raises(ProviderError, match="已更改"):
+        with pytest.raises(ProviderError, match="api.key.changed"):
             store.save(moved)
-        assert "已更改" in run(store.test(moved))["text"]
+        assert "已更改" in probe_view(run(store.test(moved)))["text"]
         assert run(store.model_details(moved)) == []
     assert not opener.requests
     moved = {**saved, "baseUrl": "https://different.test/v1", "newApiKey": NEXT_KEY}
@@ -226,13 +238,13 @@ def test_protected_key_cannot_use_a_custom_host_header(tmp_path):
     opener = Opener({"data": []})
     store = make_store(tmp_path, opener=opener)
     pending = direct(headers=[{"k": "hOsT", "v": "other.example.test"}])
-    with pytest.raises(ProviderError, match="Host"):
+    with pytest.raises(ProviderError, match="api.header.host"):
         store.save(pending)
     assert not run(store.test(pending))["ok"] and not opener.requests
     store.save(direct())
     (row,) = entries_of(store)
     put_settings(store, {"customModels": [{**row, "extraHeaders": {"HOST": "other.example.test"}}]})
-    with pytest.raises(ProviderError, match="Host"):
+    with pytest.raises(ProviderError, match="api.setup.header"):
         store.api_key(store.api_models()[0])
 
 
@@ -253,11 +265,11 @@ def test_direct_entry_rejects_auth_headers_for_save_probe_fetch_and_runtime(
         store = make_store(tmp_path, opener=opener, environ={"ALTERNATE_KEY": "demo-other"})
         config = direct(kind=kind, baseUrl=api.base_url, bearer=bearer)
         conflict = {**config, "headers": [{"k": header, "v": "${ALTERNATE_KEY}"}]}
-        assert "Authorization" in run(store.test(conflict))["text"]
+        assert "Authorization" in probe_view(run(store.test(conflict)))["text"]
         for call in (store.list_models, store.model_details):
-            with pytest.raises(ProviderError, match="Authorization"):
+            with pytest.raises(ProviderError, match="api.header.auth"):
                 run(call(conflict))
-        with pytest.raises(ProviderError, match="Authorization"):
+        with pytest.raises(ProviderError, match="api.header.auth"):
             store.save(conflict)
         assert not store.models_file.exists() and not opener.requests
 
@@ -266,10 +278,12 @@ def test_direct_entry_rejects_auth_headers_for_save_probe_fetch_and_runtime(
         put_settings(
             store, {"customModels": [{**row, "extraHeaders": {header: "${ALTERNATE_KEY}"}}]}
         )
-        backend = ApiBackend(store)
-        with pytest.raises(RequestNotSent, match="Authorization") as error:
+        backend = ApiTransport(store)
+        with pytest.raises(WittyHarnessError, match="api.setup.header") as error:
             run(ask(backend, request_for(backend.models()[0].id)))
-        assert KEY not in str(error.value) and not api.posts
+        assert error.value.sent == "no" and not api.posts
+        assert "Authorization" in error.value.to_payload()["ErrorMsg"]
+        assert KEY not in str(error.value.to_payload())
 
 
 @pytest.mark.parametrize("mode, hint", [("env", "${PRIMARY_KEY}"), ("none", "")])
@@ -287,7 +301,7 @@ def test_other_key_modes_still_allow_custom_auth_headers(tmp_path, mode, hint):
     )
     assert run(store.test(saved))["ok"] and opener.headers["authorization"] == "Bearer demo-header"
     assert (
-        run(ApiBackend(store).route(store.api_models()[0])).headers["Authorization"]
+        run(ApiTransport(store).route(store.api_models()[0])).headers["Authorization"]
         == "Bearer demo-header"
     )
 
@@ -302,14 +316,14 @@ def test_dpapi_failure_never_persists_plaintext_or_falls_back_to_other_sources(
     old_sidecar = store.sidecar.read_bytes()
 
     def unavailable(*args, **kwargs):
-        raise secret_protection.ProtectionError("failure detail " + NEXT_KEY)
+        raise secret_protection.ProtectionError("protection.failed", detail={"body": NEXT_KEY})
 
     monkeypatch.setattr(secret_protection, "crypt", unavailable)
     unsaved = make_store(tmp_path / "new")
-    with pytest.raises(ProviderError, match="无法加密"):
+    with pytest.raises(ProviderError, match="api.key.encrypt"):
         unsaved.save(direct())
     assert not unsaved.models_file.exists() and not unsaved.sidecar.exists()
-    with pytest.raises(ProviderError, match="无法加密") as err:
+    with pytest.raises(ProviderError, match="api.key.encrypt") as err:
         store.save({**saved, "newApiKey": NEXT_KEY})
     assert NEXT_KEY not in str(err.value) and NEXT_KEY not in caplog.text
     assert (
@@ -317,8 +331,8 @@ def test_dpapi_failure_never_persists_plaintext_or_falls_back_to_other_sources(
     )
     assert not run(store.test(saved))["ok"] and run(store.list_models(saved)) == []
     assert not opener.requests
-    backend = ApiBackend(store)
-    with pytest.raises(RequestNotSent, match="无法读取"):
+    backend = ApiTransport(store)
+    with pytest.raises(WittyHarnessError, match="api.setup.decrypt"):
         run(ask(backend, request_for(backend.models()[0].id)))
     assert run(store.test({**saved, "newApiKey": NEXT_KEY}))["ok"], (
         "unsaved probes do not depend on DPAPI"
@@ -343,7 +357,7 @@ def test_inference_uses_dpapi_at_request_time_and_never_sends_key_after_manual_e
         )
         store = make_store(tmp_path)
         store.save(direct(baseUrl=api.base_url))
-        backend = ApiBackend(make_store(tmp_path))
+        backend = ApiTransport(make_store(tmp_path))
         request = request_for(backend.models()[0].id)
         assert "Hello." in repr(run(ask(backend, request)))
         ((path, headers, body),) = api.posts
@@ -365,7 +379,7 @@ def test_inference_uses_dpapi_at_request_time_and_never_sends_key_after_manual_e
             },
         )
         (model_info,) = backend.models()
-        with pytest.raises(RequestNotSent, match="无法读取"):
+        with pytest.raises(WittyHarnessError, match="api.setup.decrypt"):
             run(ask(backend, request_for(model_info.id)))
         assert not other.posts
 
@@ -374,7 +388,7 @@ def test_http_and_stream_echoes_do_not_reach_errors_or_logs(tmp_path, monkeypatc
     monkeypatch.setenv("NO_PROXY", "*")
     opener = Opener(error=HTTPError("https://example.test", 400, KEY, {}, None))
     store = make_store(tmp_path, opener=opener)
-    assert KEY not in json.dumps(run(store.test(direct())))
+    assert KEY not in json.dumps(probe_view(run(store.test(direct()))))
     with FakeApi() as api:
         api.script(
             http_error(400, {"error": {"code": KEY, "message": "The key was " + KEY}}),
@@ -388,14 +402,16 @@ def test_http_and_stream_echoes_do_not_reach_errors_or_logs(tmp_path, monkeypatc
             http_error(422, {"error": {"message": "Invalid settings", "details": {KEY: "echo"}}}),
         )
         store.save(direct(baseUrl=api.base_url))
-        backend = ApiBackend(store)
+        backend = ApiTransport(store)
         for _ in range(3):
-            with pytest.raises(ChatGPTError, match="包含 API Key") as err:
+            with pytest.raises(WittyHarnessError, match="harness.stream.echo") as err:
                 run(ask(backend, request_for(backend.models()[0].id)))
-            assert KEY not in str(err.value) and KEY not in repr(err.value.body)
-        with pytest.raises(ChatGPTError, match="Invalid settings") as err:
+            assert KEY not in str(err.value) and KEY not in repr(vars(err.value))
+        with pytest.raises(WittyHarnessError, match="harness.request.invalid") as err:
             run(ask(backend, request_for(backend.models()[0].id)))
-        assert err.value.body is None
+        assert KEY not in repr(vars(err.value)) and "Invalid settings" not in str(
+            err.value.to_payload()
+        )
     assert KEY not in caplog.text
 
 
@@ -423,7 +439,7 @@ def test_short_key_does_not_match_protocol_fields_or_event_types(tmp_path, monke
         )
         store = make_store(tmp_path)
         store.save(direct(kind="openai", baseUrl=api.base_url, newApiKey=key))
-        backend = ApiBackend(store)
+        backend = ApiTransport(store)
         events = run(ask(backend, request_for(backend.models()[0].id)))
         assert [event.text for event in events if isinstance(event, TextDelta)] == ["Hel", "lo."]
         assert [event.text for event in events if isinstance(event, TextDone)] == ["Hello."]

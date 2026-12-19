@@ -17,11 +17,10 @@ from pathlib import Path
 
 import pytest
 
-from core.fusion import expert_catalog as catalog_module
-from core.fusion import catalog_storage
-from core.fusion.expert_catalog import (
+from core.fusion.catalog import expert_catalog as catalog_module
+from core.fusion.catalog import storage as catalog_storage
+from core.fusion.catalog.expert_catalog import (
     MAX_P1_SERIALIZED_UTF8,
-    WORK_TYPE_LABELS,
     WORK_TYPES,
     ExpertCatalog,
     ExpertCatalogError,
@@ -30,8 +29,8 @@ from core.fusion.expert_catalog import (
     UnknownExpertError,
     split_tags,
 )
-from core.fusion.identity import load
-from core.fusion.first_pack import FIRST_PACK_SECTION_TOKENS, FIRST_PACK_TOKENS
+from core.fusion.catalog.identity import load
+from core.fusion.context.first_pack import FIRST_PACK_SECTION_TOKENS, FIRST_PACK_TOKENS
 
 
 def test_desktop_and_execution_can_open_one_lazy_catalog_concurrently(tmp_path):
@@ -67,6 +66,7 @@ def test_builtin_identities_are_visible_legacy_resolvable_and_protected(tmp_path
         "Runner",
         "QualitySampler",
         "Observer",
+        "Researcher",
     ]
     assert catalog.snapshot().revision == 0
     coder = catalog.get("coder")
@@ -86,12 +86,12 @@ def test_builtin_identities_are_visible_legacy_resolvable_and_protected(tmp_path
     ):
         with pytest.raises(ProtectedExpertError, match="protected"):
             operation()
-    with pytest.raises(UnknownExpertError, match="No such expert version"):
+    with pytest.raises(UnknownExpertError, match="fusion.catalog.version"):
         catalog.resolve_version("Coder", 1)
 
 
-@pytest.mark.parametrize("name", ["Coder", "Runner", "QualitySampler", "Observer"])
-def test_builtin_text_edits_keep_canonical_capabilities_and_frozen_versions(tmp_path, name):
+@pytest.mark.parametrize("name", load(None).names)
+def test_builtin_text_edits_keep_the_stable_id_and_frozen_versions(tmp_path, name):
     catalog = _catalog(tmp_path)
     factory = catalog.resolve(name)
     first = catalog.update(name.lower(), name="显示名", expected_version=0)
@@ -102,7 +102,7 @@ def test_builtin_text_edits_keep_canonical_capabilities_and_frozen_versions(tmp_
     assert catalog.update(name, markdown=text) == second  # no-op does not consume a version
     reopened = _catalog(tmp_path)
     assert reopened.get("显示名") is None and reopened.get("新版") == second
-    assert len(reopened.list()) == 4 and second in reopened.query(work_type=first.work_type)
+    assert len(reopened.list()) == 5 and second in reopened.query(work_type=first.work_type)
     assert reopened.snapshot().get(name) == second and reopened.snapshot().revision == 2
     assert reopened.resolve_version(name, 0) == factory
     assert reopened.resolve_version(name, 1).summary.name == "显示名"
@@ -113,11 +113,6 @@ def test_builtin_text_edits_keep_canonical_capabilities_and_frozen_versions(tmp_
         and profile.editable_body == "Review inventory."
     )
     assert profile.instructions.endswith("\nDo not delegate or write to long-term memory.")
-    assert (profile.tools, profile.reuse, profile.role) == (
-        factory.identity.tools,
-        factory.identity.reuse,
-        factory.identity.role,
-    )
 
 
 def test_builtin_update_checks_conflicts_and_never_changes_protected_fields(tmp_path):
@@ -139,7 +134,6 @@ def test_builtin_update_checks_conflicts_and_never_changes_protected_fields(tmp_
         *(
             {"markdown": _markdown(header=header + "\n")}
             for header in (
-                "tools: read, exec",
                 "role: worker",
                 "reuse: true",
                 "name: Coder",
@@ -161,7 +155,7 @@ def test_builtin_update_checks_conflicts_and_never_changes_protected_fields(tmp_
         ("execute", "worker", {"read", "edit", "exec"}, True),
         ("manage", "worker", {"read", "edit", "exec"}, True),
         ("review", "worker", {"read", "exec"}, False),
-        ("research", "light", {"read", "exec"}, False),
+        ("research", "worker", {"read", "exec"}, False),
         ("verify", "light", {"read", "exec"}, False),
         ("observe", "light", {"read"}, False),
     ],
@@ -169,7 +163,7 @@ def test_builtin_update_checks_conflicts_and_never_changes_protected_fields(tmp_
 def test_every_stable_work_type_maps_to_existing_identity_permissions(
     tmp_path, work_type, role, tools, reuse
 ):
-    assert WORK_TYPE_LABELS[work_type] in ("执行", "管理", "审核", "信息查找", "运行验证", "观察")
+    assert work_type in WORK_TYPES
     catalog = _catalog(tmp_path)
     summary = catalog.create(
         stable_id=f"expert-{work_type}",
@@ -187,23 +181,39 @@ def test_every_stable_work_type_maps_to_existing_identity_permissions(
     assert set(WORK_TYPES) == {"execute", "manage", "review", "research", "verify", "observe"}
 
 
-def test_observer_is_reserved_and_custom_observation_cannot_be_widened(tmp_path):
+def test_research_entries_inherit_the_new_role_without_changing_their_document(
+    tmp_path, monkeypatch
+):
     catalog = _catalog(tmp_path)
-    with pytest.raises(ProtectedExpertError):
-        catalog.create(
-            stable_id="watcher",
-            name="Observer",
-            work_type="observe",
-            markdown=_markdown("Watch.", "tools: read\n"),
+    with monkeypatch.context() as old:
+        old.setitem(catalog_module.WORK_TYPE_CEILING, "research", "Runner")
+        before = catalog.create(
+            stable_id="lab",
+            name="Lab",
+            work_type="research",
+            markdown=_markdown(header="tools: all\n"),
         )
-    for header in ("tools: read, exec\n", "role: worker\n", "reuse: true\n"):
-        with pytest.raises(ValueError, match="cannot exceed"):
-            catalog.create(
-                stable_id="watcher",
-                name="Watcher",
-                work_type="observe",
-                markdown=_markdown("Watch.", header),
-            )
+        assert before.role == "light"
+    current = _catalog(tmp_path)
+    assert current.get("Researcher").work_type == "research"
+    resolved = current.resolve("lab")
+    assert resolved.identity.role == resolved.summary.role == "worker"
+    assert resolved.identity.tools == {"all"}
+    assert resolved.summary.content_hash == before.content_hash
+    assert current.resolve_version("lab", before.version) == resolved
+    changed = current.update("lab", name="New Lab", markdown=_markdown(header="tools: read\n"))
+    disabled = current.set_enabled("lab", False)
+    reopened = _catalog(tmp_path)
+    assert reopened.snapshot().get("lab") == disabled
+    assert reopened.resolve_version("lab", changed.version).identity.tools == {"read"}
+    assert not reopened.resolve_version("lab", disabled.version).summary.enabled
+    enabled = reopened.set_enabled("lab", True)
+    assert _catalog(tmp_path).resolve("New Lab").summary == enabled
+    reopened.delete("lab")
+    archived = _catalog(tmp_path)
+    assert archived.snapshot().get("lab") is None
+    assert archived.resolve_version("lab", before.version) == resolved
+    assert archived.resolve_version("lab", enabled.version).identity.tools == {"read"}
 
 
 def test_create_list_get_snapshot_and_work_type_tag_index_are_lightweight(tmp_path, monkeypatch):
@@ -286,25 +296,6 @@ def test_update_enable_disable_and_delete_keep_frozen_versions_resolvable(tmp_pa
     assert catalog.snapshot().revision == 5
 
 
-def test_update_revalidates_markdown_against_a_changed_work_type_ceiling(tmp_path):
-    catalog = _catalog(tmp_path)
-    catalog.create(
-        stable_id="ceiling-change",
-        name="Ceiling",
-        work_type="execute",
-        markdown=_markdown("Body.", "tools: read, edit, exec\n"),
-    )
-    with pytest.raises(ValueError, match="tools cannot exceed"):
-        catalog.update("ceiling-change", work_type="review")
-    unchanged = catalog.get("ceiling-change")
-    assert unchanged.work_type == "execute" and unchanged.version == 1
-    updated = catalog.update(
-        "ceiling-change", work_type="review", markdown=_markdown("Body.", "tools: read, exec\n")
-    )
-    assert updated.version == 2 and updated.role == "worker"
-    assert catalog.resolve("ceiling-change").identity.tools == {"read", "exec"}
-
-
 def test_legacy_crlf_bom_markdown_is_normalized_and_remains_parseable(tmp_path):
     catalog = _catalog(tmp_path)
     raw = "\ufeff---\r\nname: 旧身份\r\ntools: read, exec\r\ncompact_at: 75\r\nunknown: ignored\r\n---\r\n旧正文。\r\n"
@@ -336,7 +327,7 @@ def test_stable_id_rejects_paths_whitespace_and_overlong_values(tmp_path, stable
         ({"name": "bad\nname"}, "name"),
         ({"tags": tuple(f"tag{number}" for number in range(33))}, "at most 32 tags"),
         ({"markdown": "---\n---\n   "}, "must not be empty"),
-        ({"markdown": "no front matter"}, "opening front matter"),
+        ({"markdown": "no front matter"}, "identity.opening"),
     ],
 )
 def test_invalid_user_fields_are_rejected_before_storage(tmp_path, kwargs, problem):
@@ -447,7 +438,7 @@ def test_immutable_body_tampering_and_controlled_path_tampering_are_rejected(tmp
     with sqlite3.connect(tmp_path / "second" / "experts.sqlite") as db:
         db.execute("UPDATE experts SET md_path = '../outside.md' WHERE id = 'path-check'")
         db.execute("UPDATE versions SET md_path = '../outside.md' WHERE id = 'path-check'")
-    with pytest.raises(ExpertStorageError, match="path is invalid"):
+    with pytest.raises(ExpertStorageError, match="fusion.catalog.path_invalid"):
         catalog2.resolve("path-check")
     assert summary2.md_path.startswith("bodies/")
 
@@ -469,7 +460,7 @@ def test_body_directory_symlink_escape_is_rejected(tmp_path):
             pytest.skip(
                 f"this Windows account cannot create a directory link: {error}; {linked.stderr.strip()}"
             )
-    with pytest.raises(ExpertStorageError, match="links are not allowed"):
+    with pytest.raises(ExpertStorageError, match="fusion.catalog.links"):
         catalog.resolve("linked")
 
 

@@ -44,7 +44,7 @@ M = [
     ("G6 controller: the usage is measured by the chosen model", CONTROLLER, "        model = self.running_model\n        window = self.manager.model_window(model) or self.context.window", "        model = self.model\n        window = self.manager.model_window(model) or self.context.window"),
     ("G6 controller: the page shows the chosen model's window at once", CONTROLLER, "    def refresh_context(self) -> None:\n        model = self.running_model\n", "    def refresh_context(self) -> None:\n        model = self.model\n"),
     ("G6 controller: the level of the turn is the chosen one", CONTROLLER, "                reasoning=reasoning or None,\n", "                reasoning=self.reasoning or None,\n"),
-    ("G6 controller: nothing says the change waits for the next message", CONTROLLER, "        self._explain_pending()\n        self._changed()\n", "        self._changed()\n"),
+    ("G6 controller: nothing says the change waits for the next message", Path("core/session/conversation.py"), "        self._explain_pending()\n        self.changed()\n", "        self.changed()\n"),
     # ---- G7: what one turn measured starts the next turn's estimate
     ("G7 controller: the exact figure is never carried", CONTROLLER, "        if kept is not None and kept[0] == model and kept[1] == self._record_marker():\n", "        if False:\n"),
     ("G7 controller: the exact figure of another model is used", CONTROLLER, "        if kept is not None and kept[0] == model and kept[1] == self._record_marker():\n", "        if kept is not None and kept[1] == self._record_marker():\n"),
@@ -118,7 +118,7 @@ def main() -> int:
     copy = Path(tempfile.mkdtemp(prefix="wittycode-g678-"))
     survivors: list[str] = []
     try:
-        for folder in ("desktop", "tests", "fixtures"):
+        for folder in ("core", "desktop", "tests", "fixtures"):
             if (ROOT / folder).is_dir():
                 shutil.copytree(ROOT / folder, copy / folder, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         shutil.copy2(ROOT / "pyproject.toml", copy / "pyproject.toml")

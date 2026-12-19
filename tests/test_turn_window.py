@@ -16,15 +16,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.ui.cache import Cache
-from core.session.record import SavedSession, SavedTurn
-from core.session.store import SessionStore
-from core.session.indexed_store import IndexedSessionStore
+from desktop.ui.page.cache import Cache
+from core.session.record.saved import SavedSession, SavedTurn
+from core.session.record.store import SessionStore
+from core.session.record.indexed import IndexedSessionStore
 from tests.app_support import make_core
 from tests.fakes import until
 
-from desktop.ui.turn_delta import changed_blocks
-from desktop.ui.turn_window import view_window
+from desktop.ui.page.turn_delta import changed_blocks
+from desktop.ui.page.turn_window import view_window
 
 
 def test_view_window_only_renders_the_tail_and_explicit_pages():
@@ -174,7 +174,7 @@ def bodies(reads, tag=b"body"):
 
 def test_expert_index_preparation_checks_the_same_binding_as_reading(tmp_path):
     from core.harness.binding import InstanceBinding
-    from desktop.ui.expert_roster import ExpertRoster
+    from desktop.ui.history.expert_roster import ExpertRoster
 
     store = IndexedSessionStore(tmp_path)
     saved = hundred(tmp_path, "physical")
@@ -460,22 +460,33 @@ def test_native_send_resumes_once_after_local_only_browsing(
             row = "fy:" + sid
             folder = tmp_path / "peer"
             folder.mkdir()
-            messages = [
-                {"role": "user", "content": [{"type": "text", "text": f"body-{i:03}"}]}
-                for i in range(1, 101)
-            ]
+            messages = []
+            for i in range(1, 101):
+                messages.extend(
+                    [
+                        {
+                            "id": str(i),
+                            "role": "user",
+                            "prompt": [{"type": "text", "text": f"body-{i:03}"}],
+                        },
+                        {"role": "assistant", "text": "Done"},
+                    ]
+                )
             session = {
+                "cwd": str(project),
                 "messages": messages,
                 "title": "History",
-                "tokenUsage": {"inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0},
+                "used": 0,
+                "settings": {
+                    "model": "demo-model",
+                    "reasoning_effort": "medium",
+                    "autonomy_level": "normal",
+                },
             }
-            (folder / (sid + ".json")).write_text(
-                json.dumps({"session": session, "settings": {"modelId": "demo-model"}}),
-                encoding="utf-8",
-            )
+            (folder / (sid + ".json")).write_text(json.dumps(session), encoding="utf-8")
 
             def resumes():
-                return [r for r in peer_requests(folder) if r["method"] == "droid.load_session"]
+                return [r for r in peer_requests(folder) if r["method"] == "session/load"]
 
         core, _, events, _, _ = make_core(tmp_path, cache=cache, **{backend + "_engine": engine})
         engine.settings = core.settings

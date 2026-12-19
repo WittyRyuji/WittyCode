@@ -10,9 +10,9 @@ from unittest.mock import Mock
 
 from core.prompt.handoff import Handoff
 from core.prompt.outgoing import assemble
-from core.session.input_receipt import InputReceipt
-from core.session.steering import LiveSteers
-from core.session.transcript import Transcript
+from core.session.input.receipt import InputReceipt
+from core.session.input.steering import LiveSteers
+from core.session.view.transcript import Transcript
 
 
 def test_only_a_matching_turn_consumes_the_exact_outgoing_context():

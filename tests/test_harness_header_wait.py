@@ -15,8 +15,8 @@ import threading
 
 import pytest
 
-from core.provider.openai import http
-from core.provider.openai.errors import ChatGPTError
+from core.provider.common import http
+from core.harness.errors import WittyHarnessError
 from tests.test_chatgpt_http import server, client, _Handler
 
 
@@ -50,9 +50,10 @@ def test_header_timeout_after_sending_is_not_retryable_network_error(server, cli
             )
         ]
 
-    with pytest.raises(ChatGPTError) as caught:
+    with pytest.raises(WittyHarnessError) as caught:
         asyncio.run(go())
-    assert caught.value.code == "stream_idle" and not caught.value.transient
+    assert caught.value.provider_code == "stream_idle" and not caught.value.transient
+    assert caught.value.sent == "unknown"
     assert len(_Handler.seen) == 1
 
 

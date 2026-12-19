@@ -24,58 +24,62 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from core.fusion.expert_catalog import CatalogSource
-from core.fusion.profile_refresh import ProfileRefresh
+from desktop.localization.messages import current_text, message
+from core.provider.sources import OWN_ENGINE
+from core.fusion import CatalogSource, ProfileRefresh
 from desktop.setting.factory_panel import FactoryPanel
-from desktop.ui.platform import Platform
-from desktop.ui.cache import Cache
+from desktop.setting.antigravity_panel import AntigravityPanel
+from desktop.ui.service.platform import Platform
+from desktop.ui.service.errors import session_message
+from desktop.ui.page.cache import Cache
 from desktop.setting.extension_panel import ExtensionPanel
 from core.extension.connections import ConnectionStore
 from core.extension.connector_auth import ConnectorStore
-from core.session.conversation_history import ConversationHistory
+from core.session.record.history import ConversationHistory
 from desktop.setting.managed_test_hook import MANAGED_TEST_HOOK
-from desktop.ui.memory_view import MemoryBridge
+from desktop.ui.panel.memory_view import MemoryBridge
 from core.provider.acp import side as devin_side
-from core.fusion.title import draft_request as harness_title_request
+from core.harness.title import draft_request as harness_title_request
 from core.extension.skill_marketplace import SkillMarketplace
-from core.provider.model_discovery import ModelSources
+from core.provider.discovery import ModelSources
 from desktop.setting.devin_panel import DevinPanel
 from desktop.setting.model_menu import ModelMenu
 from desktop.setting.plan_panel import PlanPanel
 from desktop.setting.preferences import Preferences
-from desktop.ui.audio import DesktopAudio
-from desktop.ui.display_cache import DisplayCache
+from desktop.ui.media.audio import DesktopAudio
+from desktop.ui.page.display_cache import DisplayCache
 from desktop.setting.storage import StorageSettings
-from core.session.identity import row_id
-from core.session.engines import SessionEngines
+from core.session.binding.identity import row_id
+from core.session.binding.engines import SessionEngines
 from core.memory.launch import MemoryLaunch
 from desktop.setting.data_layout import active_paths
 from desktop.setting.profile import (
     AppSettings,
     default_settings_path,
 )
-from desktop.ui.history_pages import HistoryPages
+from desktop.ui.history.pages import HistoryPages
 from workspace.project import Workspace
 from collections.abc import Mapping
-from core.provider.grok import GrokSubscription
-from desktop.ui.platform import AppError
-from desktop.ui.service_lifetime import ServiceLifetime
+from core.provider.grok.account import GrokAccount
+from desktop.ui.service.errors import AppError
+from desktop.ui.service.lifetime import ServiceLifetime
 from core.session import title as session_title
 from desktop.setting.grok_panel import GrokPanel
-from desktop.ui.memory_panel import MemoryPanel
+from desktop.ui.panel.memory_panel import MemoryPanel
 from core.memory.turn_capture import SessionCuration
 from desktop.setting.expert_panel import ExpertPanel
-from desktop.ui.session_tabs import SessionTab
-from desktop.ui.page_wiring import wire_page
-from desktop.ui.session_owners import wire_sessions
+from desktop.ui.session.tabs import SessionTab
+from desktop.ui.service.page_wiring import wire_page
+from desktop.ui.service.session_owners import wire_sessions
 from desktop.setting.backends import (
     make_chatgpt,
+    make_antigravity,
     make_devin,
     make_factory,
     memory_launch,
     prompt_hooks,
 )
-from desktop.ui.memory_wiring import wire_memory
+from desktop.ui.service.memory_wiring import wire_memory
 
 
 class Desktop:
@@ -86,8 +90,8 @@ class Desktop:
     page) are listed in ``desktop/frontend/protocol.ts``.
     """
 
-    def say(self, text: str) -> None:
-        self.emit("notice", {"text": text})
+    def say(self, text: str | dict[str, object]) -> None:
+        self.emit("notice", {"text": current_text(text)} if isinstance(text, str) else text)
 
     async def call(self, method: str, params: Mapping[str, Any] | None = None) -> Any:
         return await self.bridge.call(method, params)
@@ -100,10 +104,10 @@ class Desktop:
     def busy(self) -> list[SessionTab]:
         return self.session.busy()
 
-    def _conversation(self, cid: str) -> SessionTab:
+    def conversation(self, cid: str) -> SessionTab:
         conv = self.sessions.get(cid)
         if conv is None:
-            raise AppError("这个会话已经关闭。")
+            raise AppError("session.closed")
         return conv
 
     def _models_changed(self, refresh_profiles: bool) -> None:
@@ -120,20 +124,18 @@ class Desktop:
         for folder in self.workspace.projects:
             self.service_lifetime.spawn(self.listings.reload(folder), quiet=True)
 
-    def _has_api_models(self) -> bool:
+    def has_api_models(self) -> bool:
         """Whether the model list holds a model of an API provider: it runs in the same engine as the ChatGPT plan's models, so
         that engine's saved conversations are listed for it even when the plan is switched off."""
         return self.catalog is not None and any(
-            model.get("engine") == "chatgpt" for model in self.catalog.models
+            model.get("engine") == OWN_ENGINE for model in self.catalog.models
         )
 
     async def _devin_path_changed(self) -> None:
         """A new Devin program: read its account and models again, and drop the old process unless sessions use it."""
         stopped = await self.devin.path_changed()
         if not stopped:
-            self.say(
-                "Devin 的路径已改：已打开的 Devin 会话还在用原来的程序，把它们关掉之后新路径才会生效。"
-            )
+            self.say(message("devin.path_changed"))
         self.emit("accounts", {"devin": await self.devin_panel.account({})})
         self.menu.schedule()
 
@@ -175,8 +177,9 @@ def _wire(
     plan_panel: PlanPanel,
     devin_panel: DevinPanel,
     factory_panel: FactoryPanel,
+    antigravity_panel: AntigravityPanel,
     profiles: ProfileRefresh,
-    grok: GrokSubscription | None,
+    grok: GrokAccount | None,
     experts: CatalogSource,
     display: DisplayCache,
     pages: HistoryPages,
@@ -192,8 +195,9 @@ def _wire(
     app.platform = platform
     app.engines = engines
     app.factory = engines.get("factory")
+    app.antigravity = engines.get("antigravity")
     app.devin = engines.get("devin")
-    app.chatgpt = engines.get("chatgpt")
+    app.chatgpt = engines.get(OWN_ENGINE)
     app.grok = grok
     app.grok_panel = GrokPanel(grok)
     app.extensions = extensions
@@ -219,6 +223,7 @@ def _wire(
     )
     app.menu, app.catalog = menu, menu.catalog
     app.profiles, app.factory_panel = profiles, factory_panel
+    app.antigravity_panel = antigravity_panel
     app.plan_panel, app.devin_panel = plan_panel, devin_panel
     wire_sessions(app, title_sources)
     wire_page(app)
@@ -230,6 +235,7 @@ def assemble_desktop(
     platform: Platform,
     *,
     factory: Any = None,
+    antigravity: Any = None,
     devin: Any = None,
     chatgpt: Any = None,
     providers: Any = None,
@@ -255,24 +261,34 @@ def assemble_desktop(
     storage = StorageSettings(
         settings, archive_root, cache, bridge.store.index_path if bridge is not None else None
     )
-    for engine in (factory, devin, chatgpt):
+    for engine in (factory, antigravity, devin, chatgpt):
         if engine is None:
             continue
         engine.connections = connections
+        if hasattr(engine, "present"):
+            engine.present = session_message
         if hasattr(engine, "hooks"):
             engine.hooks = hooks
         if memory is not None and hasattr(engine, "memory"):
             engine.memory = memory
     if chatgpt is not None:
-        chatgpt.factory, chatgpt.devin = factory, devin
+        chatgpt.factory, chatgpt.devin, chatgpt.antigravity = factory, devin, antigravity
         chatgpt.archive_meter = storage.meter
     workspace = Workspace(settings)
     plan = getattr(chatgpt, "subscription", None)
-    grok = getattr(getattr(chatgpt, "api", None), "grok", None)
+    subscription = getattr(chatgpt, "grok", None)
+    grok = subscription.account if subscription is not None else None
     plan_directory = getattr(chatgpt, "plan_directory", None)
     menu = ModelMenu(
         settings,
-        ModelSources(factory, devin, plan_directory, providers, grok),
+        ModelSources(
+            factory,
+            devin,
+            plan_directory,
+            providers,
+            grok.directory if grok is not None else None,
+            antigravity=antigravity,
+        ),
         model_info=getattr(chatgpt, "model_info", lambda _: None),
         devin_account=lambda: devin_panel.account({}),
         plan_account=lambda: plan_panel.account({}),
@@ -301,6 +317,7 @@ def assemble_desktop(
         if devin is not None
         else None,
         defaults=menu.defaults,
+        language_changed=lambda: core.updates.retranslate(),
         emit=lambda name, data: core.emit(name, data),
     )
     plan_panel = PlanPanel(
@@ -309,7 +326,7 @@ def assemble_desktop(
         emit=lambda view: core.emit("accounts", {"chatgpt": view}),
         save=preferences.save,
         catalog=menu.schedule,
-        invalidate=plan_directory.invalidate_models if plan_directory is not None else lambda: None,
+        invalidate=plan_directory.invalidate if plan_directory is not None else lambda: None,
         prune=menu.prune,
         reload_projects=lambda: core.reload_projects(),
     )
@@ -336,7 +353,7 @@ def assemble_desktop(
         platform,
         workspace=workspace,
         menu=menu,
-        title_sources={"chatgpt": harness_title_request, "devin": devin_side.draft_request},
+        title_sources={OWN_ENGINE: harness_title_request, "devin": devin_side.draft_request},
         plan_panel=plan_panel,
         devin_panel=devin_panel,
         factory_panel=FactoryPanel(
@@ -346,11 +363,20 @@ def assemble_desktop(
             catalog=menu.schedule,
             reload_projects=lambda: core.reload_projects(),
         ),
+        antigravity_panel=AntigravityPanel(
+            antigravity,
+            settings,
+            save=preferences.save,
+            catalog=menu.schedule,
+            reload_projects=lambda: core.reload_projects(),
+        ),
         profiles=ProfileRefresh(root, menu.sources.api_native_names),
         grok=grok,
         experts=getattr(chatgpt, "professors", None)
         or CatalogSource(active_paths(root).professors),
-        engines=SessionEngines({"factory": factory, "devin": devin, "chatgpt": chatgpt}),
+        engines=SessionEngines(
+            {"factory": factory, "devin": devin, OWN_ENGINE: chatgpt, "antigravity": antigravity}
+        ),
         providers=providers,
         extensions=ExtensionPanel(
             workspace,
@@ -360,7 +386,7 @@ def assemble_desktop(
             ConnectorStore(root),
             SkillMarketplace(connections),
             hooks,
-            session_project=lambda cid: core._conversation(cid).project,
+            session_project=lambda cid: core.conversation(cid).project,
         ),
         history=history,
         display=display,
@@ -397,17 +423,18 @@ def make_core(
 ) -> Desktop:
     """Build one core with the current backend's storage and desktop hooks, not new owners."""
 
-    from core.provider.api.store import ProviderStore
+    from core.provider.api.account import ApiAccount
 
     path = default_settings_path()
     root = path.parent
     storage = active_paths(root)
-    providers = ProviderStore(profile_root=root)
+    providers = ApiAccount(profile_root=root)
     memory = memory_launch(settings, storage.memories)
     core = assemble_desktop(
         settings,
         platform,
         factory=make_factory(settings, root),
+        antigravity=make_antigravity(settings, root),
         devin=make_devin(settings, root, platform.open_url),
         chatgpt=make_chatgpt(settings, root, platform.open_url, providers, storage),
         providers=providers,

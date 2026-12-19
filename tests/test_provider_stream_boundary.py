@@ -23,6 +23,8 @@ def test_cold_api_stream_without_a_desktop_or_harness(tmp_path):
 async def exercise():
     class Isolate:
         def find_spec(self, fullname, path, target=None):
+            if fullname in {"core.harness", "core.harness.errors"}:
+                return None
             if fullname.split(".")[0] in {"desktop", "workspace", "tests"} or fullname.startswith(
                 ("core.harness", "core.fusion")
             ):
@@ -30,10 +32,11 @@ async def exercise():
 
     sys.meta_path.insert(0, Isolate())
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from core.provider.api.backend import ApiBackend
-    from core.provider.api.entries import ApiModelSpec
+    from core.provider.api.transport import ApiTransport
+    from core.provider.api.models import ApiModels, ApiModelSpec
+    from core.provider.common.http import StreamGroup
     from core.provider.inference import Finished, TextDelta
-    from core.provider.openai.errors import ChatGPTError
+    from core.harness.errors import WittyHarnessError
 
     spec = ApiModelSpec(
         id="api:sample:one",
@@ -56,7 +59,8 @@ async def exercise():
     closed = []
     end = True
 
-    async def stream_lines(method, url, *, headers, json_body, timeout):
+    async def stream_lines(method, url, *, headers, json_body, timeout, group):
+        assert group is store.streams
         taken.append((method, url, json_body["messages"]))
         try:
             yield 'data: {"choices":[{"delta":{"content":"hello"}}]}'
@@ -72,13 +76,15 @@ async def exercise():
         api_key=lambda _: None,
         api_headers=lambda _: {},
     )
-    backend = ApiBackend(store, SimpleNamespace(stream_lines=stream_lines))
+    store.directory = ApiModels(store)
+    store.streams = StreamGroup()
+    backend = ApiTransport(store, SimpleNamespace(stream_lines=stream_lines))
     assert [model.id for model in backend.models()] == [spec.id] and not taken
     codecs = {
-        "core.provider.api.chat_completions",
-        "core.provider.api.bedrock_converse",
-        "core.provider.api.anthropic_messages",
-        "core.provider.openai.responses",
+        "core.provider.common.chat_completions",
+        "core.provider.common.bedrock_converse",
+        "core.provider.common.anthropic_messages",
+        "core.provider.common.responses",
     }
     assert not codecs.intersection(sys.modules)
     request = {
@@ -96,8 +102,8 @@ async def exercise():
     try:
         async for event in backend.stream(request):
             partial.append(event)
-    except ChatGPTError as error:
-        assert error.code == "stream"
+    except WittyHarnessError as error:
+        assert error.provider_code == "stream"
     else:
         raise AssertionError("unconfirmed stream returned successfully")
     assert any(isinstance(event, TextDelta) for event in partial) and not any(
@@ -108,7 +114,7 @@ async def exercise():
         == [("POST", spec.base_url + "/chat/completions", [{"role": "user", "content": "Hi"}])] * 2
     )
     assert closed == [True, True] and codecs.intersection(sys.modules) == {
-        "core.provider.api.chat_completions"
+        "core.provider.common.chat_completions"
     }
 
 

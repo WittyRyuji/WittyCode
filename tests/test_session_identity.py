@@ -8,7 +8,18 @@
 # --------------------------------------------------------------------------
 import pytest
 
-from core.session.identity import aliases, relink, resolve, row_id
+from core.session.binding.identity import aliases, relink, resolve, row_id
+
+
+def test_registered_engines_keep_the_existing_archive_row_keys():
+    from core.provider.sources import MEMORY_ENGINES
+
+    assert {row_id(engine, "saved") for engine in MEMORY_ENGINES} == {
+        "dv:saved",
+        "cg:saved",
+        "fy:saved",
+        "ag:saved",
+    }
 
 
 def test_reentering_a_segment_has_one_head_and_does_not_change_the_old_index():

@@ -24,21 +24,22 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from copy import deepcopy
+from core.provider.sources import IMPORT_LABELS, OWN_ENGINE, native_model
 from core.harness.attempt import RunHandle
 from core.harness.permissions import normalize_level
-from core.provider.openai.errors import ChatGPTError
-from core.provider.openai.errors import friendly_failure
-from core.session import replay as saved_history
-from core.session.checkpoint_repair import recover
-from core.session.context import ContextState
+from core.error.base import WittyError
+from core.harness.errors import WittyHarnessError
+from core.session.record import replay as saved_history
+from core.session.checkpoint.repair import recover
+from core.session.meter.context import ContextState
 from core.session.lifecycle import HandleLifecycle
-from core.session.owned_sessions import require_public
+from core.session.binding.owned import require_public
 from core.session.state import LiveSettings
 from core.session.state import PLAN
 from core.session.state import SessionState
-from core.session.store import FIRST_PROMPT
-from core.session.turn import Turn
-from core.session.turn_lifetime import INTERRUPT_GRACE_SECONDS
+from core.session.record.store import FIRST_PROMPT
+from core.session.turn.record import Turn
+from core.session.turn.lifetime import INTERRUPT_GRACE_SECONDS
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -48,17 +49,17 @@ import uuid
 import logging
 from core.harness.permissions import PendingAnswers
 from core.prompt.interaction import answer_text
-from core.session.delivery import SessionDelivery
-from core.session.events import SessionEvents
-from core.session.goal_execution import GoalExecution
-from core.session.lifetime import SessionLifetime
-from core.session.outbox import SessionOutbox
-from core.session.registry import SessionRegistry
-from core.session.run_control import RunControl
-from core.session.saved_execution import SavedExecution
-from core.session.submission import SessionSubmission
+from core.session.input.delivery import SessionDelivery
+from core.session.view.events import SessionEvents
+from core.session.goal.execution import GoalExecution
+from core.session.binding.lifetime import SessionLifetime
+from core.session.input.outbox import SessionOutbox
+from core.session.binding.registry import SessionRegistry
+from core.session.turn.control import RunControl
+from core.session.binding.saved import SavedExecution
+from core.session.input.submission import SessionSubmission
 
-log = logging.getLogger("desktop.chatgpt")
+log = logging.getLogger(__name__)
 DEFAULT_LEVEL = "code"
 """The own loop's permission level when none was chosen (as in ``conversation``)."""
 QUEUE_SECONDS = 180.0
@@ -68,11 +69,11 @@ QUEUE_SECONDS = 180.0
 class TurnQuestions(PendingAnswers):
     """The model's ask-user questions and the answers that belong to the same turn."""
 
-    async def question(self, call, views, who):
+    async def question(self, call, views, source):
         owner = self._current()
         if owner is None or owner is not self._log.active_turn:
             return None
-        prompt = self._log.add_question_prompt(call.call_id, views, who=who)
+        prompt = self._log.add_question_prompt(call.call_id, views, source=source)
         return await self._wait(owner, prompt)
 
     def answer_question(self, prompt_id, answers) -> bool:
@@ -120,6 +121,7 @@ class SessionService:
         apply_pending: Callable[..., Any],
         mode: Callable[[Any], Any],
         unconfirmed: Callable[[Any], Any],
+        present: Callable[..., str],
         queue_seconds: float = QUEUE_SECONDS,
     ) -> None:
         def quiet(work):
@@ -176,10 +178,13 @@ class SessionService:
             spawn=quiet,
             changed=changed,
             unconfirmed=unconfirmed,
+            present=present,
             titled=recorded,
             released=self.outbox.released,
         )
-        self.run_control = RunControl(sessions, spawn=spawn, pause_goal=self.goals.pause)
+        self.run_control = RunControl(
+            sessions, spawn=spawn, pause_goal=self.goals.pause, present=present
+        )
         self.submission = SessionSubmission(
             sessions,
             self.delivery,
@@ -223,29 +228,29 @@ class SessionLifecycle:
         host = self.host
         host.checkpoints.claim()
         memory = host.manager.memory
-        host.preface = memory.brief_for("chatgpt", host.project) if memory is not None else ""
+        host.preface = memory.brief_for(OWN_ENGINE, host.project) if memory is not None else ""
         # An engine with a session root archives; one without (a bare fake manager) is never even asked to.
-        host.archive_mirror.pending = host._fusion_parent is None and isinstance(
-            getattr(host.manager, "root", None), Path
-        )
+        host.archive_mirror.pending = (
+            host.fusion_parent is None or "all" in getattr(host.fusion_identity, "tools", ())
+        ) and isinstance(getattr(host.manager, "root", None), Path)
         self.ready()
 
     async def open_saved(self, *, worker_checkpoint=None) -> None:
         host = self.host
         host.checkpoints.claim()
-        host._notify(
+        host.notify(
             "state"
         )  # announce the opening tab so its cached history can be shown before reading the archive
         saved = await asyncio.to_thread(host.manager.sessions.load, host.session_id)
         if saved is None:
-            raise ChatGPTError("这个会话的存档找不到了。", code="missing_session")
+            raise WittyHarnessError("harness.session.missing", sent="no")
         if worker_checkpoint is None:
             require_public(host.project, saved.project, saved.origin)
-        elif host._fusion_parent is None or not worker_checkpoint(saved):
-            raise ChatGPTError("工单检查点已变更，不能继续。", code="missing_checkpoint")
+        elif host.fusion_parent is None or not worker_checkpoint(saved):
+            raise WittyHarnessError("harness.checkpoint.changed", sent="no")
         recovered = await asyncio.to_thread(recover, saved)
         if worker_checkpoint is not None and recovered:
-            raise ChatGPTError("工单检查点有未结算的动作，不能继续。", code="missing_checkpoint")
+            raise WittyHarnessError("harness.checkpoint.unsettled", sent="no")
         if saved.origin.pop(FIRST_PROMPT, None) is True:
             # The process died before it could tell whether the first dispatch reached the model. Preserve it.
             recovered = True
@@ -257,22 +262,26 @@ class SessionLifecycle:
                 "id": uuid.uuid4().hex,
                 "text": saved.plan["text"],
                 "status": "pending",
-                "warning": "上次批准后会话在启动阶段中断，可能已有副作用；请先检查，再明确选择是否执行。",
+                "warning": host.manager.present("session.plan_interrupted"),
             }
             saved.mode = PLAN
         host.saved = saved
-        if worker_checkpoint is None:
+        if worker_checkpoint is None or "all" in getattr(host.fusion_identity, "tools", ()):
             host.archive_mirror.reopen()
         host.checkpoints.written = True
-        host.requested_model = saved.model
+        host.requested_model = (
+            native_model(saved.model)
+            if not saved.fusion and saved.origin.get("app") in IMPORT_LABELS
+            else saved.model
+        )
         host.reasoning = saved.reasoning
         host.autonomy = normalize_level(saved.autonomy) or DEFAULT_LEVEL
         host.mode = PLAN if saved.mode == PLAN else "auto"
         host.saved_title = saved.title or host.saved_title
-        host.transcript.model = saved.model or None
+        host.transcript.model = host.requested_model or None
         builder, outputs, registry = (
             host.transcript.history_builder(),
-            host._outputs,
+            host.outputs,
             host.manager.registry,
         )
 
@@ -291,20 +300,22 @@ class SessionLifecycle:
             model=host.model, reasoning=host.reasoning, autonomy=host.autonomy, mode=host.mode
         )
         if saved.fusion:
-            from core.fusion.policy import FusionError
+            from core.fusion.errors import WittyFusionRestoreError
 
             try:
-                host.team.restore(saved)
-            except FusionError as error:
-                raise ChatGPTError(
-                    "Fusion 状态损坏或主模型不一致，已暂停恢复，原始存档未被覆盖。", code="fusion"
-                ) from error
+                await host.team.restore(saved)
+            except WittyFusionRestoreError:
+                log.exception(
+                    "Fusion restore failed",
+                    extra={"session_id": host.session_id, "stage": "fusion.restore"},
+                )
+                raise
         if recovered_plan:
             await host.checkpoints.durable(required=True)
             host.transcript.add_notice(saved.plan["warning"])
         if recovered:
             log.warning(
-                "the ChatGPT conversation %s was saved in the middle of a turn (the application closed or crashed); repaired",
+                "the WittyHarness conversation %s was saved in the middle of a turn (the application closed or crashed); repaired",
                 host.session_id,
             )
             writing = asyncio.create_task(
@@ -319,32 +330,33 @@ class SessionLifecycle:
             except OSError:
                 log.warning("could not save the repaired conversation", exc_info=True)
         if saved.goal:
-            host.transcript.add_notice(
-                "未完成目标已保留；重新打开后不会自动执行。用 /goal resume 明确继续，或 /goal off 清除。"
-            )
+            host.transcript.add_notice(host.manager.present("goal.retained"))
         self.ready()
 
     def ready(self) -> None:
         host = self.host
         memory = host.manager.memory
         host.servers.begin(
-            partial(memory.hosted_server, "chatgpt") if memory is not None else None,
+            partial(memory.hosted_server, OWN_ENGINE) if memory is not None else None,
             getattr(host.manager, "connections", None),
             host.run,
             host.saved.prompt.setdefault("mcp", {}),
         )
         host.state = SessionState.READY
         host.refresh_context()
-        host._notify("state")
-        host._changed()
-        host._schedule_fusion_recovery()
+        host.notify("state")
+        host.changed()
+        host.schedule_fusion_recovery()
 
     def abandon(self, error: BaseException) -> None:
         host = self.host
         self.states.abandoned(
-            friendly_failure(error)
-            if isinstance(error, ChatGPTError)
-            else f"{type(error).__name__}: {error}",
+            host.manager.present(
+                "session.failure",
+                failure=error
+                if isinstance(error, WittyError)
+                else WittyHarnessError("harness.loop.internal"),
+            ),
             before=host.checkpoints.release,
             release=lambda: host.manager.owned.release(host),
         )
@@ -381,7 +393,7 @@ class SessionLifecycle:
         await host.native_seat.close()
         await host.servers.close()
         with contextlib.suppress(Exception):
-            await host._hook_context.end(
+            await host.hook_context.end(
                 getattr(host.manager, "connections", None), host.project, host.session_id
             )
         try:

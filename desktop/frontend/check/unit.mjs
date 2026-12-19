@@ -26,13 +26,13 @@ import { localTarget, parsePathRef } from "../src/lib/pathref.ts";
 import { normalizeMathSource } from "../src/lib/markdownMath.ts";
 import { carryOverage } from "../src/lib/carry.ts";
 import { API_EFFORTS, contextProblem, contextWindowOf, imagesAfterKindChange, imagesByDefault, modelSpecification, withRemoteFigures } from "../src/lib/providerDefaults.ts";
-import { CATEGORY_LABELS, groupSummary, toolLabel, usageTotal } from "../src/lib/format.ts";
+import { categoryLabel, groupSummary, toolLabel, usageTotal } from "../src/lib/format.ts";
 import { changeVerb, isUnseen, parseTags, samePath, scopeLabel, sourceLine, whoConversation, whoName } from "../src/lib/memory.ts";
-import { PRESETS } from "../src/lib/vocab.ts";
+import { apiFormats, modeChoices, providerPresets, reasoningLevels } from "../src/lib/vocab.ts";
 import { engineLabel, engineOfSource, envHintOf, envNameOf, envNamesOf, envVarText, sameProviderEndpoint, sourceLabel, sourceTag } from "../src/lib/models.ts";
 import { effortLabel, permissionsFor, reasoningChoices, startingLevel } from "../src/lib/vocab.ts";
 import { CALL_TIMEOUT_MS, ElectronTransport } from "../src/transport.ts";
-import { COMMANDS, commandNamed, fromSkills, parseSlash, suggestions, unavailable } from "../src/lib/commands.ts";
+import { builtInCommands, commandNamed, fromSkills, parseSlash, suggestions, unavailable } from "../src/lib/commands.ts";
 import { quitWarning } from "../src/lib/quit.ts";
 import "./usage.test.mjs";
 import "./plan.test.mjs";
@@ -41,7 +41,10 @@ import "./agent-team.test.mjs";
 import "./dragon-sprites.test.mjs";
 import "./turn-navigation.test.mjs";
 import "./factory.test.mjs";
+import "./antigravity.test.mjs";
+import "./backend-registry.test.mjs";
 import "./fusion.test.mjs";
+import "./expert-tools.test.mjs";
 import "./reasoning-args.test.mjs";
 import "./preload-fixture.test.mjs";
 import "./transport.test.mjs";
@@ -52,6 +55,18 @@ import "./skill-icons.test.mjs";
 import "./office.test.mjs";
 import "./media.test.mjs";
 import "./copy-chat.test.mjs";
+import "./chat-paths.test.mjs";
+import { problems } from "./check-localization.mjs";
+
+test("production labels and missing catalog arguments are reported, not comments or model prompts", () => {
+  const inspect = (text) => problems("src/example.tsx", text);
+  assert.deepEqual(inspect('// 提示\nconst button = <button title={t("common.cancel")} />;'), []);
+  assert.equal(inspect('const button = <button title="Retry">重新连接</button>;').length, 2);
+  assert.equal(inspect('const title = `发送 ${name}`;').length, 1);
+  assert.equal(inspect('const title = t("turns.number");').length, 1);
+  assert.equal(inspect('const title = t("no.such.label");').length, 1);
+  assert.deepEqual(problems("src/lib/copyChat.ts", 'const text = `这是什么意思，解释一下：${body}`;'), []);
+});
 import "./storage-settings.test.mjs";
 
 test("a saved literal credential can be retained only at the same API kind and endpoint", () => {
@@ -636,7 +651,7 @@ test("the ChatGPT account: what the card says and when the plan may be used", ()
 });
 
 test("a ChatGPT Plan model, session and permission scale are told apart from the others'", () => {
-  assert.equal(engineOfSource("chatgpt"), "chatgpt");
+  assert.equal(engineOfSource("chatgpt"), "wittyharness");
   assert.equal(sourceLabel("chatgpt", []), "ChatGPT Plan");
   assert.equal(sourceTag("chatgpt"), "订阅");
   assert.deepEqual(permissionsFor("chatgpt").map((l) => l.value), ["ask", "code", "full"], "the order of WittyCode's own levels, least to most");
@@ -741,7 +756,7 @@ test("a call that waits for the user has no timeout; any other call gives up aft
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(
     boxes.map((b) => b.state),
-    ["waiting", "waiting", "waiting", "waiting", "waiting", "waiting", "WittyCode 后台 120 秒没有回应（providers.list）。", "WittyCode 后台 120 秒没有回应（devin.account）。"],
+    ["waiting", "waiting", "waiting", "waiting", "waiting", "waiting", "[408] WittyCode 后台 120 秒没有回应（providers.list）。", "[408] WittyCode 后台 120 秒没有回应（devin.account）。"],
     "the sign-ins and the file dialogs wait for as long as the user takes",
   );
 });
@@ -765,7 +780,7 @@ test("Devin's program path is a setting like the others", () => {
 });
 
 test("a Devin model, session and permission scale are told apart from the own loop's", () => {
-  assert.deepEqual(["devin", "api:x", "chatgpt"].map(engineOfSource), ["devin", "chatgpt", "chatgpt"], "an API provider's models run in the own loop");
+  assert.deepEqual(["devin", "api:x", "chatgpt"].map(engineOfSource), ["devin", "wittyharness", "wittyharness"], "an API provider's models run in the own loop");
   assert.deepEqual(["devin", "chatgpt", "api:x", "api:p1"].map(engineLabel), ["Devin", "ChatGPT Plan", "API", "API"], "to the user they are API, never the plan");
   assert.equal(sourceLabel("devin", []), "Devin");
   assert.equal(sourceLabel("chatgpt", []), "ChatGPT Plan");
@@ -855,12 +870,12 @@ test("Masking old tool results: on, one earlier turn and 50% by default; the set
 
 test("shared memory: switches come with the settings, the badge with app.init and the memory event", () => {
   const empty = emptyLiveData();
-  assert.deepEqual([empty.memoryEnabled, empty.memoryRecall, empty.memoryCapture, empty.memoryCurate, empty.memoryEngines, empty.memory], [true, true, true, true, ["devin", "chatgpt", "factory"], { latest: 0, unseen: 0, seen: 0, pending: 0 }]);
+  assert.deepEqual([empty.memoryEnabled, empty.memoryRecall, empty.memoryCapture, empty.memoryCurate, empty.memoryEngines, empty.memory], [true, true, true, true, ["devin", "wittyharness", "factory", "antigravity"], { latest: 0, unseen: 0, seen: 0, pending: 0 }]);
   const off = { ...SETTINGS, memoryEnabled: false, memoryRecall: false, memoryCapture: false, memoryCurate: false, memoryEngines: ["devin"] };
   const { state } = play(started(), ["settings", { settings: off }]);
   assert.deepEqual([state.memoryEnabled, state.memoryRecall, state.memoryCapture, state.memoryCurate, state.memoryEngines], [false, false, false, false, ["devin"]]);
   const defaults = play(state, ["settings", { settings: SETTINGS }]).state;
-  assert.deepEqual([defaults.memoryEnabled, defaults.memoryRecall, defaults.memoryCapture, defaults.memoryCurate, defaults.memoryEngines], [true, true, true, true, ["devin", "chatgpt", "factory"]], "a settings view without the keys is the default: on, for every engine");
+  assert.deepEqual([defaults.memoryEnabled, defaults.memoryRecall, defaults.memoryCapture, defaults.memoryCurate, defaults.memoryEngines], [true, true, true, true, ["devin", "wittyharness", "factory", "antigravity"]], "a settings view without the keys is the default: on, for every engine");
   const init = applyInit(emptyLiveData(), { ...INIT, memory: { latest: 7, unseen: 2, seen: 5, pending: 3 } });
   assert.deepEqual(init.memory, { latest: 7, unseen: 2, seen: 5, pending: 3 });
   assert.deepEqual(applyInit(emptyLiveData(), { ...INIT, memory: null }).memory, { latest: 0, unseen: 0, seen: 0, pending: 0 }, "an application without memory");
@@ -899,7 +914,7 @@ test("shared memory: its tools read the same whichever way the engine names them
   assert.deepEqual(names.map(toolLabel), ["记住", "记住", "记住"]);
   assert.deepEqual(["memory_search", "memory_read", "memory_update", "memory_forget"].map((t) => toolLabel(`wittycode-memory/${t}`)), ["回忆", "读取记忆", "修改记忆", "忘记"]);
   assert.equal(toolLabel("other-server/memory_write"), "other-server/memory_write", "only this server's tools");
-  assert.equal(CATEGORY_LABELS.memory, "记忆");
+  assert.equal(categoryLabel("memory"), "记忆");
   const block = { kind: "activity", id: "b1", entries: [{ kind: "tool", id: "t1", name: names[1], category: "memory", status: "done", description: "记住：x" }] };
   assert.match(groupSummary(block), /1 步 · 记忆 1/);
 });
@@ -910,9 +925,10 @@ test("usageTotal: everything sent (new, cache written, cache read) and everythin
 });
 
 test("provider presets: every one has a usable address, the bearer key only where the format allows it, models that fit", () => {
-  const ids = PRESETS.map((p) => p.id);
+  const presets = providerPresets();
+  const ids = presets.map((p) => p.id);
   assert.equal(new Set(ids).size, ids.length, "ids are unique");
-  for (const p of PRESETS) {
+  for (const p of presets) {
     if (p.kind !== "bedrock-converse" && p.id !== "custom") assert.match(p.baseUrl, /^https?:\/\/\S+$/, p.id);
     if (p.bearer) assert.equal(p.kind, "anthropic", `${p.id}: a bearer key goes only in the Anthropic format`);
     if (p.models) {
@@ -920,10 +936,10 @@ test("provider presets: every one has a usable address, the bearer key only wher
       assert.equal(new Set(p.models.map((m) => m.id)).size, p.models.length, `${p.id}: duplicate model`);
     }
   }
-  const mimo = PRESETS.filter((p) => p.id.startsWith("mimo-"));
+  const mimo = presets.filter((p) => p.id.startsWith("mimo-"));
   assert.deepEqual(mimo.map((p) => new URL(p.baseUrl).host), ["token-plan-cn.xiaomimimo.com", "token-plan-sgp.xiaomimimo.com", "token-plan-ams.xiaomimimo.com"]);
   assert.ok(mimo.every((p) => p.kind === "anthropic" && p.bearer && p.baseUrl.endsWith("/anthropic") && p.envName === "MIMO_API_KEY"));
-  const deepseek = PRESETS.find((p) => p.id === "deepseek");
+  const deepseek = presets.find((p) => p.id === "deepseek");
   assert.equal(deepseek?.baseUrl, "https://api.deepseek.com/anthropic");
   assert.deepEqual(deepseek?.models?.map((m) => m.id), ["deepseek-v4-pro", "deepseek-flash"]);
 });
@@ -962,7 +978,7 @@ test("window, notice, closeRequested and unknown events", () => {
 
 // ----------------------------------------------------------------------------------------------- relative times
 
-test("formatRelative words times the way desktop/core/timefmt.py does", () => {
+test("formatRelative words times the way desktop/ui/page/timefmt.py does", () => {
   const at = (y, mo, d, h, mi, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime();
   const now = at(2026, 10, 29, 15, 30);
   assert.equal(formatRelative(now - 59_000, now), "刚刚");
@@ -1037,7 +1053,7 @@ test("parseSlash: one word after a slash is a command, anything else is a messag
 });
 
 test("suggestions: the commands whose name starts with what is typed, only while the name is being typed", () => {
-  assert.deepEqual(suggestions("/").map((c) => c.name), COMMANDS.map((c) => c.name));
+  assert.deepEqual(suggestions("/").map((c) => c.name), builtInCommands().map((c) => c.name));
   assert.deepEqual(suggestions("/co").map((c) => c.name), ["compact"]);
   assert.deepEqual(suggestions("/P").map((c) => c.name), ["plan"], "case does not matter");
   assert.deepEqual(suggestions("/goal").map((c) => c.name), ["goal"]);
@@ -1052,7 +1068,7 @@ test("commandNamed finds a command by its name, in any case", () => {
   assert.equal(commandNamed("PLAN")?.name, "plan");
   assert.equal(commandNamed("nope"), undefined);
   assert.equal(commandNamed(""), undefined);
-  assert.ok(COMMANDS.every((c) => c.hint.length > 0 && /^[a-z]+$/.test(c.name)));
+  assert.ok(builtInCommands().every((c) => c.hint.length > 0 && /^[a-z]+$/.test(c.name)));
 });
 
 test("unavailable: why a command cannot run, and null when it can", () => {
@@ -1083,7 +1099,7 @@ test("unavailable: why a command cannot run, and null when it can", () => {
 });
 
 test("the page's own commands are /compact, /plan and /goal: the new-conversation button does not need a /new", () => {
-  assert.deepEqual(COMMANDS.map((c) => c.name), ["compact", "plan", "goal"]);
+  assert.deepEqual(builtInCommands().map((c) => c.name), ["compact", "plan", "goal"]);
   assert.equal(commandNamed("new"), undefined);
   assert.deepEqual(suggestions("/n").map((c) => c.name), []);
   const mine = fromSkills([{ name: "new-feature", description: "d", hint: "", kind: "skill", source: "project" }]);
@@ -1166,10 +1182,56 @@ test("chat math: backslash delimiters become dollars, display stays display, and
   );
 });
 
+test("tool labels, step counts and durations switch without reloading modules", async () => {
+  const { setLanguage } = await import("../src/lib/locale.ts");
+  const { turnSummary } = await import("../src/lib/format.ts");
+  const block = { entries: [{ kind: "tool", category: "edit", status: "error" }] };
+  try {
+    assert.equal(groupSummary(block), "1 步 · 编辑 1 · 1 个失败");
+    setLanguage("en-US");
+    assert.equal(groupSummary(block), "1 step · Edit 1 · 1 failed");
+    assert.equal(turnSummary(61, 3), "Elapsed: 1 min 01 s · 3 steps");
+    assert.equal(formatRelative(0, 300_000), "5 min ago");
+    assert.equal(toolLabel("Execute"), "Command");
+    assert.equal(toolLabel("mcp__wittycode-memory__memory_write"), "Remember");
+    assert.equal(toolLabel("custom"), "custom");
+  } finally {
+    setLanguage("zh-CN");
+  }
+  assert.equal(turnSummary(61, 3), "用时 1 分 01 秒 · 3 步");
+});
+
+test("provider choices follow live display language without changing protocol values", async () => {
+  const { setLanguage } = await import("../src/lib/locale.ts");
+  const choices = () => [reasoningLevels()[1].label, modeChoices()[1].hint, providerPresets()[0].name, apiFormats().openai.hint];
+  const values = () => providerPresets().map(({ id, kind, baseUrl, envName, models }) => ({ id, kind, baseUrl, envName, models }));
+  const initial = choices(), endpoints = values();
+  assert.equal(initial[0], "动态");
+  try {
+    setLanguage("en-US");
+    assert.deepEqual(choices().slice(0, 3), ["Dynamic", "Propose a plan and wait for approval before acting", "Xiaomi MiMo Token Plan (China)"]);
+    assert.match(choices()[3], /Responses-compatible/);
+    assert.deepEqual(values(), endpoints);
+  } finally {
+    setLanguage("zh-CN");
+  }
+  assert.deepEqual(choices(), initial);
+});
+
+test("all shipped languages have the base keys and named arguments", async () => {
+  const { BASE, CATALOGS } = await import("../src/lib/locale.ts");
+  const base = CATALOGS[BASE];
+  assert.ok(base && CATALOGS["zh-CN"]);
+  const names = (value) => [...new Set(value.match(/\{[a-z][a-z0-9_]*\}/g))].sort();
+  for (const [language, table] of Object.entries(CATALOGS)) {
+    assert.deepEqual(Object.keys(table).sort(), Object.keys(base).sort(), language);
+    for (const [key, value] of Object.entries(table))
+      assert.deepEqual(names(value), names(base[key]), `${language}: ${key}`);
+  }
+});
+
 test("the six work-order operations read their status from the desktop catalogs", async () => {
-  const { CATALOGS, readCatalog, setLanguage, t } = await import("../src/lib/locale.ts");
-  assert.deepEqual(Object.keys(CATALOGS).sort(), ["en-US", "zh-CN"]);
-  assert.deepEqual(Object.keys(CATALOGS["zh-CN"]).sort(), Object.keys(CATALOGS["en-US"]).sort());
+  const { readCatalog, setLanguage, t } = await import("../src/lib/locale.ts");
   assert.equal(toolLabel("task_push"), "启动任务");
   assert.equal(toolLabel("plan_init", { goal: "g", plan_id: "P".repeat(16) }), "重新计划");
   assert.equal(toolLabel("task_budget", { task_id: "T", is_newrun: "0" }), "正在重算预算");

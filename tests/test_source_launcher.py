@@ -26,7 +26,7 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     host = root / "desktop/ui"
     for file in (
         host / "node_modules/electron/dist/electron.exe",
-        host / "build/entry.js",
+        host / "build/host/entry.js",
         root / "desktop/ui_dist/index.html",
     ):
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -48,7 +48,7 @@ def test_pythonw_starts_electron_with_a_console_service_and_resolved_arguments(
         assert cwd == checkout and not check
         assert args == [
             str(host / "node_modules/electron/dist/electron.exe"),
-            str(host / "build/entry.js"),
+            str(host / "build/host/entry.js"),
             "--page",
             str(checkout / "desktop/ui_dist/index.html"),
             "--python",
@@ -114,6 +114,6 @@ def test_missing_builds_explain_how_to_proceed(checkout: Path) -> None:
     page.unlink()
     with pytest.raises(SystemExit, match="npm run build:app"):
         launcher.main([])
-    (checkout / "desktop/ui/build/entry.js").unlink()
+    (checkout / "desktop/ui/build/host/entry.js").unlink()
     with pytest.raises(SystemExit, match="desktop/ui"):
         launcher.main([])

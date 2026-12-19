@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { X } from "lucide-react";
 import type { AttachmentView } from "../../types";
 import { formatBytes } from "../lib/format";
@@ -20,7 +21,7 @@ export function AttachmentCard({ a, onRemove }: { a: AttachmentView; onRemove?: 
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => picture && openLightbox(a)}
         disabled={!picture}
-        title={picture ? "点击查看大图" : a.name}
+        title={picture ? t("attachment.enlarge") : a.name}
       >
         {picture ? <img className="att-thumb" src={a.url} alt="" onContextMenu={(e) => show(e, a.id)} /> : <span className={`ficon ficon-${a.kind}`}>{EXT[a.kind]}</span>}
         <span className="att-text">
@@ -33,7 +34,7 @@ export function AttachmentCard({ a, onRemove }: { a: AttachmentView; onRemove?: 
         </span>
       </button>
       {onRemove && (
-        <button type="button" className="att-x" aria-label={`移除 ${a.name}`} onMouseDown={(e) => e.preventDefault()} onClick={onRemove}>
+        <button type="button" className="att-x" aria-label={t("attachment.remove", { name: a.name })} onMouseDown={(e) => e.preventDefault()} onClick={onRemove}>
           <X size={13} />
         </button>
       )}
@@ -50,7 +51,7 @@ export function SentAttachments({ items }: { items: AttachmentView[] }) {
     <div className="atts">
       {items.map((a) =>
         a.kind === "image" && a.url ? (
-          <button key={a.id} type="button" className="att-img" onClick={() => openLightbox(a)} title={`${a.name} · 点击查看大图`}>
+          <button key={a.id} type="button" className="att-img" onClick={() => openLightbox(a)} title={t("attachment.view", { name: a.name })}>
             <img src={a.url} alt={a.name} onContextMenu={(e) => show(e, a.id)} />
           </button>
         ) : (

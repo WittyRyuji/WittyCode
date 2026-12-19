@@ -1,7 +1,11 @@
 // A scripted renderer-facing preload facade for browser checks. It is never bundled into the live app.
 // The actual Electron host and Python private pipe are tested separately.
+import { readBackendRegistry } from "../build/backend-sources.mjs";
+
+const backendRegistry = readBackendRegistry();
+
 export function fakeBackendScripts(config = {}) {
-  return { client: "scripted Electron preload facade", scripts: [`(${fakeBackend.toString()})(${JSON.stringify(config)});`] };
+  return { client: "scripted Electron preload facade", scripts: [`(${fakeBackend.toString()})(${JSON.stringify({ backendRegistry, ...config })});`] };
 }
 
 function fakeBackend(config) {
@@ -62,10 +66,10 @@ function fakeBackend(config) {
     enabled: true,
     welcomed: false,
   };
-  const engineOf = (model) => (model.startsWith("devin:") ? "devin" : "chatgpt");
-  const START = { devin: "code", chatgpt: "code" };
+  const engineOf = (model) => (model.startsWith("devin:") ? "devin" : "wittyharness");
+  const START = { devin: "code", wittyharness: "code" };
   const ago = (minutes) => Date.now() - minutes * 60_000;
-  const savedRow = (id, projectId, title, modifiedAt, engine = "chatgpt") => ({
+  const savedRow = (id, projectId, title, modifiedAt, engine = "wittyharness") => ({
     id,
     projectId,
     title,
@@ -96,6 +100,7 @@ function fakeBackend(config) {
   const initReady = new Promise((resolve) => { releaseInit = resolve; if (!config.initHold) resolve(); });
   const S = {
     factory: { cli: "missing", cliPath: "", path: "", enabled: false },
+    antigravity: { cli: "missing", cliPath: "", path: "", enabled: false, version: "", auth: "unknown", loginCommand: "agy acp --login", ...config.antigravity },
     connections: config.connectionItems || [
       { id: "local-skill", kind: "skill", name: "summarize-diff", source: "C:\\Users\\me\\.agents\\skills\\summarize-diff\\SKILL.md", project: "", config: { path: "C:\\Users\\me\\.agents\\skills\\summarize-diff\\SKILL.md" }, enabled: true, imported: false },
       { id: "local-mcp", kind: "mcp", name: "local-tools", source: "C:\\Users\\me\\.codex\\config.toml", project: "", config: { command: "python", args: ["-m", "demo_mcp"] }, enabled: false, imported: false },
@@ -121,7 +126,7 @@ function fakeBackend(config) {
     models: [...GW_MODELS],
     providers: [clone(GATEWAY)],
     defaults: { model: "", reasoning: "", autonomy: "code", mode: "auto" },
-    settings: { maxOpen: 4, maxSteps: 80, devinPath: "", hiddenModels: [], theme: "dark", fontScale: "md", sidebarWidth: 300, memoryEnabled: true, memoryRecall: true, memoryCapture: true, memoryCurate: true, memoryEngines: ["devin", "chatgpt", "factory"], compactAuto: true, compactAt: 85, maskAuto: true, maskKeep: 1, maskAt: 50, answerLanguage: "auto", thinkingLanguage: "zh-CN", thinkChinese: true, numberedReply: true, lastProject: "" },
+    settings: { maxOpen: 4, maxSteps: 80, devinPath: "", hiddenModels: [], theme: "dark", fontScale: "md", sidebarWidth: 300, memoryEnabled: true, memoryRecall: true, memoryCapture: true, memoryCurate: true, memoryEngines: ["devin", "wittyharness", "factory"], compactAuto: true, compactAt: 85, maskAuto: true, maskKeep: 1, maskAt: 50, answerLanguage: "auto", thinkingLanguage: "zh-CN", thinkChinese: true, numberedReply: true, lastProject: "" },
     devin: { cli: "found", auth: "checking", enabled: true },
     chatgpt: clone(CHATGPT_OUT),
     rules: {},
@@ -225,7 +230,7 @@ function fakeBackend(config) {
       model,
       engine,
       reasoning: info?.defaultEffort ?? "",
-      autonomy: engine === "chatgpt" && S.defaults.autonomy ? S.defaults.autonomy : START[engine],
+      autonomy: engine === "wittyharness" && S.defaults.autonomy ? S.defaults.autonomy : START[engine],
       mode: "auto",
       mark: "opening",
       title: "新会话",
@@ -316,7 +321,7 @@ function fakeBackend(config) {
     turn.prompts = [];
     c.mark = "ready";
     c.workingLabel = "就绪";
-    c.usage = { input: 1200 * c.sends, output: 340 * c.sends, cacheWrite: c.engine === "chatgpt" ? null : 800, cacheRead: 5000 * c.sends };
+    c.usage = { input: 1200 * c.sends, output: 340 * c.sends, cacheWrite: c.engine === "wittyharness" ? null : 800, cacheRead: 5000 * c.sends };
     c.speed = { tps: 42.3 + c.sends, tokens: 340 * c.sends, seconds: 8, first: 1.2, genTps: 50.1 };
     c.context = { used: 12345, window: c.engine === "devin" ? 262000 : 0, model: c.model, compacted: false };
     if (status === "done") recordActivity(c);
@@ -517,6 +522,7 @@ function fakeBackend(config) {
       });
       return {
         version: 1,
+        backendRegistry: clone(config.backendRegistry),
         memory: memoryState(),
         projects: projectRows(),
         sessions: {},
@@ -554,7 +560,7 @@ function fakeBackend(config) {
       const already = S.order.find((cid) => S.convs[cid].savedId === p.id);
       if (already) return { id: already };
       const row = S.saved.find((r) => r.id === p.id);
-      const c = open(p.projectId, row?.engine === "devin" ? "devin:swe-2-high" : "api:gw:claude-haiku-5-5", { title: p.title || row?.title || "（无标题）", savedId: p.id, nativeId: p.id, usedAt: row?.modifiedAt ?? Date.now() });
+      const c = open(p.projectId, row?.engine === "devin" ? "devin:swe-2-high" : "api:gw:claude-haiku-5-5", { title: row?.title || "（无标题）", savedId: p.id, nativeId: p.id, usedAt: row?.modifiedAt ?? Date.now() });
       // Python sends the restored history before the conversation's first session event
       c.turns = [{ id: nid("t"), status: "done", seconds: 4.2, blocks: [{ kind: "user", id: nid("b"), text: "上次的问题" }, { kind: "text", id: nid("b"), markdown: "上次的回答，见 `docs/notes.md:5`，另有 `docs/report.pdf`、`docs/long.pdf`、`docs/broken.pdf` 和 `shots/ui.png`。" + (config.office ? " 样例：`sample.docx`、`sample.xlsx`、`sample.pptx`。安全测试：`hostile.docx`、`hostile.xlsx`、`hostile.pptx`。" : "") + (config.pictures ? " 图片：`sample.gif`、`sample.apng`、`sample.webp`。" : "") + (config.video ? " 视频：`sample.mp4`、`sample.webm`、`broken.mov`。" : ""), streaming: false }], prompts: [] }];
       later(20, () => emitTurns(c, c.turns));
@@ -764,8 +770,8 @@ function fakeBackend(config) {
       const from = modelOf(c.model);
       const to = modelOf(p.value);
       const carried = c.turns.flatMap((t) => t.blocks).filter((b) => b.kind === "user" || (b.kind === "text" && b.markdown)).length;
-      const names = { devin: "Devin", chatgpt: "ChatGPT Plan" };
-      const shownEngine = (m) => (m.source.startsWith("api:") ? "API" : names[engineOf(m.id)]);
+      const names = { devin: "Devin", wittyharness: "WittyHarness" };
+      const shownEngine = (m) => names[engineOf(m.id)];
       Object.assign(c, { engine, model: p.value, reasoning: to.defaultEffort, autonomy: START[engine], usage: null, speed: null, context: { used: null, window: to.window, model: "", compacted: false }, handoff: carried || chosen.length ? { carried, truncated: false, attachments: chosen.length, to: to.label } : null, sent: {} });
       emitSidebar();
       if (carried) {
@@ -850,7 +856,7 @@ function fakeBackend(config) {
       else if (p.key === "memoryRecall" && typeof v === "boolean") s.memoryRecall = v;
       else if (p.key === "memoryCapture" && typeof v === "boolean") s.memoryCapture = v;
       else if (p.key === "memoryCurate" && typeof v === "boolean") s.memoryCurate = v;
-      else if (p.key === "memoryEngines" && Array.isArray(v) && v.every((e) => ["devin", "chatgpt", "factory"].includes(e))) s.memoryEngines = [...new Set(v)];
+      else if (p.key === "memoryEngines" && Array.isArray(v) && v.every((e) => ["devin", "wittyharness", "factory"].includes(e))) s.memoryEngines = [...new Set(v)];
       else if (p.key === "compactAuto" && typeof v === "boolean") s.compactAuto = v;
       else if (p.key === "compactAt" && Number.isInteger(v) && v >= 50 && v <= 95) s.compactAt = v;
       else if (p.key === "maskAuto" && typeof v === "boolean") s.maskAuto = v;
@@ -942,6 +948,8 @@ function fakeBackend(config) {
     "connections.test": () => ({ ok: true, text: "连接成功 · 1 个工具", tools: ["echo"] }),
     "factory.account": () => clone(S.factory),
     "factory.configure": (p) => (S.factory = { ...S.factory, ...p }),
+    "antigravity.account": () => clone(S.antigravity),
+    "antigravity.configure": (p) => (S.antigravity = { ...S.antigravity, ...p }),
     "devin.account": () => S.devin,
     "devin.login": async () => {
       await sleep(200);
@@ -1076,7 +1084,7 @@ function fakeBackend(config) {
     },
     /** an agent writes a note to the memory, from a conversation (saved row s-saved-1) or from none */
     /** the application wrote a note by itself after a turn (it is in the memory, waiting for the weekly review) */
-    autoNote: (title, text, score = 0.7, engine = "chatgpt", conversation = "整理发布说明") => {
+    autoNote: (title, text, score = 0.7, engine = "wittyharness", conversation = "整理发布说明") => {
       const made = memoryNew({ title, text, scope: "project", project: PROJECT, kind: "convention" }, { kind: "app" });
       M.review.push({ id: made.entry.id, title, text, scope: "project", project: PROJECT, projectName: PROJECT.split(/[\\/]/).pop(), kind: "convention", tags: [], engine, conversation, row: "s-saved-1", why: "用户明确说了", score, explain: ["提交", "中文"], at: Date.now(), suggestKeep: score >= 0.5 });
       emit("memory", memoryState());
@@ -1100,7 +1108,10 @@ function fakeBackend(config) {
   };
   // Model only what the renderer sees. The real host and pipe are covered by Electron window tests.
   window.wittycode = Object.freeze({
-    commands: Object.freeze(Object.fromEntries(Object.keys(H).map((method) => [method, (params) => call(method, params)]))),
+    commands: Object.freeze(Object.fromEntries(Object.keys(H).map((method) => [method, async (params) => {
+      try { return { ok: true, value: await call(method, params) }; }
+      catch (error) { return { ok: false, error: error.message }; }
+    }]))),
     onEvent(listener) {
       wire.push(["page", "subscribe"]);
       listeners.add(listener);

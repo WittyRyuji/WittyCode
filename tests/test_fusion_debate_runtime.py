@@ -21,9 +21,9 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from core.fusion.policy import Policy
+from core.fusion.team.policy import Policy
 from desktop.setting.profile import AppSettings
-from desktop.ui.viewmodel import turn_json
+from desktop.ui.page.viewmodel import turn_json
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses, call, say
 from tests.test_fusion_identity_runtime import (
@@ -52,7 +52,7 @@ async def _debating(tmp_path, *, preference=75, active=("v3",)):
         engine = make_engine(tmp_path, fake, settings=AppSettings(fusion_gates=_gates(*active)))
         main = await engine.open_new(project, model="gpt-6.1-sol", autonomy="full")
         main.team.enable(
-            Policy(MAIN, (WORKER,), LIGHT, 0, max_seconds=30, preference=preference, reasoning={})
+            Policy(MAIN, (WORKER,), LIGHT, max_seconds=30, preference=preference, reasoning={})
         )
         try:
             yield main, fake
@@ -124,7 +124,8 @@ def test_unusable_openings_do_not_change_the_declaration(tmp_path, opening):
     async def go():
         async with _fusion(tmp_path, active=("v3",)) as (main, fake):
             await _turn(main, fake, _declare(next_step=opening), say("Done."))
-            assert "Declared simple" in _output(main, "declare")
+            assert "Discussion=False" in _output(main, "declare")
+            assert "get_detail" in _output(main, "declare")
             assert not _opening(main.transcript.turns[-1])
 
     asyncio.run(go())
@@ -149,6 +150,29 @@ def test_read_only_work_can_have_an_opening_without_debate(tmp_path):
     asyncio.run(go())
 
 
+def test_execute_declaration_rolls_back_when_the_task_cannot_be_saved(tmp_path, monkeypatch):
+    async def go():
+        async with _fusion(tmp_path, active=("v3",)) as (main, fake):
+            store = main.manager.sessions
+            save = store.save
+            attempts = []
+
+            def fail_task(snapshot):
+                if snapshot.turns and snapshot.turns[-1].fusion_task and not attempts:
+                    attempts.append(snapshot.turns[-1].fusion_task)
+                    raise OSError("synthetic task checkpoint failure")
+                return save(snapshot)
+
+            monkeypatch.setattr(store, "save", fail_task)
+            await _turn(main, fake, _declare(), say("Stopped."))
+            assert len(attempts) == 1 and not main.agents
+            assert "Could not save the Fusion task" in _output(main, "declare")
+            turn = store.load(main.session_id).turns[-1]
+            assert not turn.fusion_task and not turn.fusion_kind
+
+    asyncio.run(go())
+
+
 def test_gates_off_keeps_the_undeclared_flow(tmp_path):
     async def go():
         async with _fusion(tmp_path, active=()) as (main, fake):
@@ -169,7 +193,7 @@ def test_the_gate_covers_map_tools_and_untrusted_mcp_reads(tmp_path):
     trusty.trusted_annotations = True
     tools = make(tmp_path, clients=[rogue, trusty])
     from functools import partial
-    from core.fusion.turn_tools import intent_guard
+    from core.fusion.turn.tools import intent_guard
 
     tools.turn_operations.guard = partial(intent_guard, lambda: None)
     denied = tools.check(tool_call("update_map_entry"))

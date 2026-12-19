@@ -28,22 +28,71 @@ find_file_by_name   search      ``query``, ``path``            ``Glob``
 from __future__ import annotations
 
 import base64
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import quote
 
-from core.provider.acp.models import DevinModel
+
+from core.provider.model import ModelInfo
+from core.provider.inference import Usage
 from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, sniff_image
-from core.prompt.input import attachment_block, split_handoff, user_message_parts
+from core.prompt.input import InvalidInput, attachment_block, split_handoff, user_message_parts
 from core.prompt.output import APPLY_PATCH, CREATE, EDIT, EXECUTE
 from core.tool.diffs import FileDiff, diff_for_new_file, diff_from_contents
-from core.session.turn import ToolStatus
-from core.session.token_count import Tokens
+from core.session.turn.record import ToolStatus
+from core.usage import Tokens
 
-TOOL_NAME_META = "cognition.ai/inferenceToolName"
-TIMESTAMP_META = "cognition.ai/timestamp"
-CLIENT_MESSAGE_META = "cognition.ai/clientMessageId"
-SUBAGENT_META = "cognition.ai/subagent_context"
+WirePath = tuple[str, ...]
+StatsDecoder = Callable[[Mapping[str, Any]], Usage | None]
+
+
+@dataclass(frozen=True, slots=True)
+class AcpExtensions:
+    """Optional backend encodings, wire paths and notifications; defaults read standard ACP fields."""
+
+    tool_name: WirePath = ()
+    infer_tool_prefix: bool = False
+    pdf_resources: bool = False
+    steer_capability: WirePath = ()
+    steer_documented: bool = False
+    timestamp: WirePath = ()
+    client_message: WirePath = ()
+    subagent: WirePath = ()
+    permission_rule: WirePath = ()
+    editable_command: WirePath = ()
+    terminal_exit_code: WirePath = ()
+    usage_input: WirePath = ()
+    usage_output: WirePath = ()
+    usage_cached: WirePath = ()
+    thinking_complete_method: str = ""
+    thinking_milliseconds: WirePath = ()
+    stats_method: str = ""
+    stats_message: WirePath = ()
+    decode_stats: StatsDecoder | None = None
+    # Backend codec: only a negotiated, exclusive named MCP choice may produce prompt options.
+    force_mcp_tool: Callable[[Mapping[str, Any], str, str], dict[str, Any] | None] | None = None
+
+    def can_steer(self, capabilities: Mapping[str, Any]) -> bool:
+        return self.steer_documented or wire_value(capabilities, self.steer_capability) is True
+
+
+def wire_value(value: Any, path: WirePath, default: Any = None) -> Any:
+    if not path:
+        return default
+    for part in path:
+        if not isinstance(value, Mapping) or part not in value:
+            return default
+        value = value[part]
+    return value
+
+
+def wire_present(value: Any, path: WirePath) -> bool:
+    missing = object()
+    return wire_value(value, path, missing) is not missing
+
+
 READ = "Read"
 GREP = "Grep"
 GLOB = "Glob"
@@ -52,10 +101,9 @@ SEARCH = "WebSearch"
 
 __all__ = [
     "APPLY_PATCH",
-    "CLIENT_MESSAGE_META",
+    "AcpExtensions",
+    "wire_value",
     "EXECUTE",
-    "SUBAGENT_META",
-    "TIMESTAMP_META",
     "call_diffs",
     "call_status",
     "content_text",
@@ -63,7 +111,6 @@ __all__ = [
     "parse_time",
     "prompt_blocks",
     "split_handoff",
-    "stats_tokens",
     "tool_spec",
     "usage_call",
     "user_text_and_attachments",
@@ -74,19 +121,14 @@ def _text(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _meta(update: Mapping[str, Any]) -> Mapping[str, Any]:
-    meta = update.get("_meta")
-    return meta if isinstance(meta, Mapping) else {}
-
-
-def native_name(update: Mapping[str, Any]) -> str:
-    """Devin's own name for the tool (``exec``): from the update's meta, else the id's prefix (``exec:0#…``)."""
-    named = _text(_meta(update).get(TOOL_NAME_META))
+def native_name(update: Mapping[str, Any], *, extensions: AcpExtensions = AcpExtensions()) -> str:
+    """The configured native tool name; interpreting a call-id prefix requires an explicit backend opt-in."""
+    named = _text(wire_value(update, extensions.tool_name))
     if named:
         return named
     return (
         _text(update.get("toolCallId")).split(":", 1)[0]
-        if ":" in _text(update.get("toolCallId"))
+        if extensions.infer_tool_prefix and ":" in _text(update.get("toolCallId"))
         else ""
     )
 
@@ -130,10 +172,12 @@ def call_diffs(contents: Any) -> tuple[FileDiff, ...]:
     return tuple(diffs)
 
 
-def tool_spec(update: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+def tool_spec(
+    update: Mapping[str, Any], *, extensions: AcpExtensions = AcpExtensions()
+) -> tuple[str, dict[str, Any]]:
     """``(tool name, input)`` for a ``tool_call`` update."""
     raw = dict(update["rawInput"]) if isinstance(update.get("rawInput"), Mapping) else {}
-    native, kind = native_name(update), _text(update.get("kind"))
+    native, kind = native_name(update, extensions=extensions), _text(update.get("kind"))
     if native.lower() in ("todo_write", "todowrite"):
         return "TodoWrite", raw
     path = _path(update, raw)
@@ -183,6 +227,17 @@ def tool_spec(update: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
     return name, raw
 
 
+def message_text(update: Mapping[str, Any]) -> str:
+    content = update.get("content")
+    if isinstance(content, Mapping):
+        return _text(content.get("text"))
+    return "\n".join(
+        _text(part.get("text"))
+        for part in content or ()
+        if isinstance(part, Mapping) and part.get("type") == "text"
+    )
+
+
 def content_text(contents: Any) -> str:
     """What a tool call's content says in words: its text, the names of the files it found, a line per diff."""
     parts: list[str] = []
@@ -204,49 +259,53 @@ def content_text(contents: Any) -> str:
     return "\n".join(parts)
 
 
+def notice_text(update: Mapping[str, Any]) -> str:
+    return "\n".join(text for key in ("title", "description") if (text := _text(update.get(key))))
+
+
+def output_text(update: Mapping[str, Any]) -> str | None:
+    """A tool output patch: absent leaves it unchanged, explicit empty text clears it."""
+    if "rawOutput" in update:
+        raw = update["rawOutput"]
+        if raw is None:
+            return ""
+        if isinstance(raw, Mapping) and isinstance(raw.get("text"), str):
+            return raw["text"]
+    content = [
+        item
+        for item in update.get("content") or ()
+        if isinstance(item, Mapping) and item.get("type") != "diff"
+    ]
+    text = content_text(content)
+    if text or any(
+        isinstance(item.get("content"), Mapping) and item["content"].get("type") == "text"
+        for item in content
+    ):
+        return text
+    return None
+
+
 def call_status(status: Any) -> ToolStatus | None:
     """The terminal status of an update; ``None`` while the tool is still going."""
     if status == "completed":
         return ToolStatus.DONE
     if status == "failed":
         return ToolStatus.ERROR
+    if status == "cancelled":
+        return ToolStatus.CANCELLED
     return None
 
 
 # ---------------------------------------------------------------------------------------------- statistics
 
 
-def _dimension(dimensions: Any, uid: str) -> float | None:
-    for item in dimensions or ():
-        if isinstance(item, Mapping) and item.get("uid") == uid:
-            kind = item.get("kind")
-            value = kind.get("value") if isinstance(kind, Mapping) else None
-            return (
-                float(value)
-                if isinstance(value, (int, float)) and not isinstance(value, bool)
-                else None
-            )
-    return None
-
-
-def stats_tokens(params: Mapping[str, Any]) -> Tokens | None:
-    """What one prompt cost, from ``_cognition.ai/turn_stats`` (``None`` when it carries no figures, as a stopped turn's
-    does). ``input_tokens`` there is what was not read from the cache (verified: the call's ``inputTokens`` minus its
-    ``cachedReadTokens``, summed over the turn's calls)."""
-    dimensions = params.get("responseDimensions")
-    read, write = _dimension(dimensions, "input_tokens"), _dimension(dimensions, "output_tokens")
-    cached = _dimension(dimensions, "cached_input_tokens")
-    if read is None and write is None and cached is None:
-        return None
-    return Tokens(int(read or 0), int(write or 0), None, int(cached or 0))
-
-
-def usage_call(update: Mapping[str, Any]) -> tuple[Tokens | None, int | None, int | None]:
+def usage_call(
+    update: Mapping[str, Any], *, extensions: AcpExtensions = AcpExtensions()
+) -> tuple[Tokens | None, int | None, int | None]:
     """A ``usage_update`` is one model call: ``(its tokens, the context size after it, the window)``."""
-    meta = _meta(update)
 
-    def count(key: str) -> int | None:
-        value = meta.get(key)
+    def count(key: WirePath) -> int | None:
+        value = wire_value(update, key)
         return (
             int(value)
             if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
@@ -254,9 +313,9 @@ def usage_call(update: Mapping[str, Any]) -> tuple[Tokens | None, int | None, in
         )
 
     read, write, cached = (
-        count("cognition.ai/inputTokens"),
-        count("cognition.ai/outputTokens"),
-        count("cognition.ai/cachedReadTokens"),
+        count(extensions.usage_input),
+        count(extensions.usage_output),
+        count(extensions.usage_cached),
     )
     tokens = None
     if read is not None or write is not None:
@@ -293,22 +352,38 @@ def parse_time(value: Any) -> float | None:
 # ---------------------------------------------------------------------------------------------- what the user sent
 
 
-def attachment_problem(attachments: Sequence[Attachment], model: DevinModel | None) -> str | None:
-    """Validate native image capability and require extracted text for PDFs."""
+def attachment_problem(
+    attachments: Sequence[Attachment],
+    model: ModelInfo | None,
+    *,
+    extensions: AcpExtensions = AcpExtensions(),
+) -> InvalidInput | None:
+    """Validate images and the profile's native PDF encoding."""
 
     if (
         model is not None
         and not model.supports_images
         and any(item.kind == IMAGE for item in attachments)
     ):
-        return f"当前模型「{model.display_name}」不支持图片输入：请先移除图片，或换一个支持图片的模型。"
+        return InvalidInput(
+            "input.attachments.images", params={"model": model.display_name}, sent="no"
+        )
     for item in attachments:
-        if item.kind == PDF and not (item.parsed_text or "").strip():
-            return f"Devin 只能读 PDF 里的文字，「{item.name}」里没有提取到文字：请换成图片或文本文件再发送。"
+        if (
+            item.kind == PDF
+            and not (extensions.pdf_resources and item.data)
+            and not (item.parsed_text or "").strip()
+        ):
+            return InvalidInput("input.attachments.pdf", params={"name": item.name}, sent="no")
     return None
 
 
-def prompt_blocks(text: str, attachments: Sequence[Attachment] = ()) -> list[dict[str, Any]]:
+def prompt_blocks(
+    text: str,
+    attachments: Sequence[Attachment] = (),
+    *,
+    extensions: AcpExtensions = AcpExtensions(),
+) -> list[dict[str, Any]]:
     """``session/prompt.prompt``: the typed text first, then pictures (inline data) and files (their text)."""
     blocks: list[dict[str, Any]] = [{"type": "text", "text": text}]
     for attachment in attachments:
@@ -328,9 +403,27 @@ def prompt_blocks(text: str, attachments: Sequence[Attachment] = ()) -> list[dic
                     "text": attachment_block(attachment.name, "text/plain", attachment.text),
                 }
             )
+        elif (
+            attachment.kind == PDF
+            and extensions.pdf_resources
+            and attachment.data
+            and not (attachment.parsed_text or "").strip()
+        ):
+            blocks.append(
+                {
+                    "type": "resource",
+                    "resource": {
+                        "uri": "attachment:///" + quote(attachment.name, safe=""),
+                        "mimeType": "application/pdf",
+                        "blob": base64.b64encode(attachment.data).decode("ascii"),
+                    },
+                }
+            )
         elif attachment.kind == PDF:
             if not (attachment.parsed_text or "").strip():
-                raise ValueError(f"PDF「{attachment.name}」里没有可读的文字")
+                raise InvalidInput(
+                    "input.attachments.pdf", params={"name": attachment.name}, sent="no"
+                )
             blocks.append(
                 {
                     "type": "text",

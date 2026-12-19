@@ -19,12 +19,12 @@ from pathlib import Path
 from shutil import copyfile
 from typing import Any
 
-from desktop.ui.errors import error_text
-from core.provider.openai.input import user_item
-from core.session.record import SavedTurn
+from desktop.ui.service.errors import error_payload
+from core.provider.common.responses import user_item
+from core.session.record.saved import SavedTurn
 from desktop.setting.profile import SETTINGS_ENV
-from desktop.ui.electron_platform import ElectronPlatform
-from desktop.ui.service import Service
+from desktop.ui.service.electron_platform import ElectronPlatform
+from desktop.ui.service.service import Service
 from tests.app_support import make_core, save_conversation
 from tests.fake_responses import say
 
@@ -119,7 +119,7 @@ async def _run(root: Path, *, review: bool = False) -> None:
 
     core.emit = emit
     try:
-        await wire.serve(source, platform.with_media_reads(dispatch), error_text)
+        await wire.serve(source, platform.with_media_reads(dispatch), error_payload)
     finally:
         if release_task is not None:
             release_task.cancel()

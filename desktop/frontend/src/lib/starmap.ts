@@ -1,13 +1,15 @@
+import { t } from "./locale.ts";
 // The shared memory as a star chart (components/MemoryStarMap.tsx draws it): a tree with the root 「记忆」 in the centre,
 // the scopes (全局 and one node per project folder) on the first ring, the kinds of note under each on the second, and
 // the notes themselves as stars on rows of arcs outside them. Pure and deterministic: no clock and no Math.random (the
 // small scatter of the stars comes from a hash of the note's id), so check/starmap.test.mjs runs it in Node as it is.
 
-import type { MemoryEntry, MemoryWho } from "../../types";
+import type { Engine, MemoryEntry, MemoryWho } from "../../types";
 import { KINDS, engineName, kindLabel } from "./memory.ts";
+import { memoryEngines, ownEngine, runtimeEngine } from "./sources.ts";
 
 export type ColorBy = "kind" | "source";
-export type SourceKey = "user" | "chatgpt" | "devin" | "factory" | "other" | "unknown";
+export type SourceKey = Engine | "user" | "other" | "unknown";
 export type StarType = "root" | "scope" | "kind" | "note" | "cluster";
 export type Direction = "left" | "right" | "up" | "down";
 
@@ -195,32 +197,31 @@ export const KIND_COLORS: Record<string, string> = {
   fact: "#8fe3a0",
 };
 export const OTHER_KIND_COLOR = "#c7cfe2";
+const ENGINE_COLORS = ["#b99dff", "#ff8fae", "#84dcb7"];
+const MEMORY_ENGINES = memoryEngines().sort((a, b) => Number(b === ownEngine()) - Number(a === ownEngine()));
 export const SOURCE_COLORS: Record<SourceKey, string> = {
   user: "#ffd66b",
-  chatgpt: "#b99dff",
-  devin: "#ff8fae",
-  factory: "#84dcb7",
+  ...Object.fromEntries(MEMORY_ENGINES.map((engine, index) => [engine, ENGINE_COLORS[index % ENGINE_COLORS.length]])),
   other: "#86b4ff",
   unknown: "#a9b2c6",
 };
 export const BRANCH_COLOR = "#e4eaf7";
 export const SOURCES: { id: SourceKey; label: string }[] = [
-  { id: "user", label: "我" },
-  { id: "chatgpt", label: engineName("chatgpt") },
-  { id: "devin", label: engineName("devin") },
-  { id: "factory", label: engineName("factory") },
-  { id: "other", label: "其他代理" },
-  { id: "unknown", label: "未知" },
+  { id: "user", get label() { return t("memory.me"); } },
+  ...MEMORY_ENGINES.map((id) => ({ id, label: engineName(id) })),
+  { id: "other", get label() { return t("stars.agents"); } },
+  { id: "unknown", get label() { return t("memory.unknown"); } },
 ];
-
-const AGENTS = new Set<string>(["devin", "chatgpt", "factory"]);
 
 /** Who wrote a note, as a colour of the chart: the user, one of the engines, another agent (a note brought in by an import,
  *  or written by an engine of an earlier version), or unknown. */
 export function sourceKey(who: MemoryWho | null | undefined): SourceKey {
   if (!who) return "unknown";
   if (who.kind === "user") return "user";
-  if (who.kind === "agent") return AGENTS.has(who.engine) ? (who.engine as SourceKey) : "other";
+  if (who.kind === "agent") {
+    const engine = runtimeEngine(who.engine);
+    return memoryEngines().includes(engine) ? engine : "other";
+  }
   return "unknown";
 }
 
@@ -255,7 +256,7 @@ export function legendItems(entries: readonly MemoryEntry[], by: ColorBy): Legen
   if (by === "kind") {
     const present = new Set(entries.map((e) => kindKey(String(e.kind ?? ""))));
     const items: LegendItem[] = KINDS.filter((k) => present.has(k.id)).map((k) => ({ key: `k-${k.id}`, label: k.label, color: KIND_COLORS[k.id] }));
-    if (present.has("other")) items.push({ key: "k-other", label: "其他", color: OTHER_KIND_COLOR });
+    if (present.has("other")) items.push({ key: "k-other", label: t("stars.other"), color: OTHER_KIND_COLOR });
     return items;
   }
   const present = new Set(entries.map((e) => sourceKey(e.source)));
@@ -323,7 +324,7 @@ export function snippet(text: string, max = 80): string {
   return parts.length > max ? `${parts.slice(0, max).join("").trimEnd()}…` : parts.join("");
 }
 
-export const noteTitle = (entry: Pick<MemoryEntry, "title">) => String(entry.title ?? "").replace(/\s+/g, " ").trim() || "（无标题）";
+export const noteTitle = (entry: Pick<MemoryEntry, "title">) => String(entry.title ?? "").replace(/\s+/g, " ").trim() || t("common.untitled");
 
 // --------------------------------------------------------------------------------------------------- the stars
 
@@ -494,7 +495,7 @@ function groups(notes: MemoryEntry[], collapsed: Set<string>): ScopeGroup[] {
     s.entries.push(e);
   }
   const scopes = [...byId.values()].sort((a, b) => (a.global !== b.global ? (a.global ? -1 : 1) : compare(a.name.toLowerCase(), b.name.toLowerCase()) || compare(a.id, b.id)));
-  for (const s of scopes) s.display = s.global ? "全局" : s.name || "项目";
+  for (const s of scopes) s.display = s.global ? t("memory.global") : s.name || t("memory.project");
   // Two projects with the same name: each gets its parent folder, or failing that a number.
   const byName = new Map<string, ScopeGroup[]>();
   for (const s of scopes) if (!s.global) byName.set(s.display.toLowerCase(), [...(byName.get(s.display.toLowerCase()) ?? []), s]);
@@ -526,7 +527,7 @@ function groups(notes: MemoryEntry[], collapsed: Set<string>): ScopeGroup[] {
       k.entries.sort((a, b) => timeOf(b) - timeOf(a) || compare(a.id, b.id));
       k.collapsed = !s.collapsed && collapsed.has(k.id);
       k.leaves = k.collapsed ? 1 : k.entries.length;
-      k.text = KIND_ORDER.includes(k.kind) ? kindLabel(k.kind) : "其他";
+      k.text = KIND_ORDER.includes(k.kind) ? kindLabel(k.kind) : t("stars.other");
       k.count = String(k.entries.length);
       k.width = LABEL_FONT;
     }
@@ -886,7 +887,7 @@ export function layoutStarMap(entries: readonly MemoryEntry[], options: StarMapO
 
   const root = blank(ROOT_ID, "root");
   root.r = ROOT_R;
-  root.name = "记忆";
+  root.name = t("stars.root");
   root.count = notes.length;
   root.angle = -Math.PI / 2;
   nodes.push(root);
@@ -912,7 +913,7 @@ export function layoutStarMap(entries: readonly MemoryEntry[], options: StarMapO
     scope.r = SCOPE_R;
     scope.count = s.entries.length;
     scope.collapsed = s.collapsed;
-    scope.name = s.global ? "全局：所有项目都适用的笔记" : s.path ? `${s.display}\n${s.path}` : s.display;
+    scope.name = s.global ? t("stars.global") : s.path ? `${s.display}\n${s.path}` : s.display;
     at(scope, r1, a0 + span / 2);
     scope.label = arcLabel(s.text, s.width, r1 + SCOPE_LABEL_OUT, a0 + span / 2, span);
     nodes.push(scope);
@@ -925,7 +926,7 @@ export function layoutStarMap(entries: readonly MemoryEntry[], options: StarMapO
       cluster.r = CLUSTER_R;
       cluster.count = s.entries.length;
       cluster.brightness = brightest(s.entries);
-      cluster.name = `${s.display}：${s.entries.length} 条笔记已收起`;
+      cluster.name = t("stars.branch", { name: s.display, count: s.entries.length });
       at(cluster, r2, a0 + span / 2);
       nodes.push(cluster);
       leaves.push(cluster);
@@ -946,7 +947,7 @@ export function layoutStarMap(entries: readonly MemoryEntry[], options: StarMapO
       kind.kind = k.kind;
       kind.count = k.entries.length;
       kind.collapsed = k.collapsed;
-      kind.name = `${s.display} · ${kindLabel(k.kind) || "其他"}`;
+      kind.name = `${s.display} · ${kindLabel(k.kind) || t("stars.other")}`;
       at(kind, r2, k0 + kspan / 2);
       kind.label = stackLabel(k.text, r2, r1, k0 + kspan / 2, kspan);
       nodes.push(kind);
@@ -960,7 +961,7 @@ export function layoutStarMap(entries: readonly MemoryEntry[], options: StarMapO
         cluster.kind = k.kind;
         cluster.count = k.entries.length;
         cluster.brightness = brightest(k.entries);
-        cluster.name = `${kind.name}：${k.entries.length} 条笔记已收起`;
+        cluster.name = t("stars.branch", { name: kind.name, count: k.entries.length });
         at(cluster, r3, k0 + kspan / 2);
         nodes.push(cluster);
         leaves.push(cluster);
@@ -1065,7 +1066,7 @@ export function layoutStarMap(entries: readonly MemoryEntry[], options: StarMapO
     if (n.label?.shape === "arc") obstacles.boxes.push(...arcBoxes(n.label, LABEL_FONT * LINE));
     if (n.label?.shape === "stack") for (const c of stackPositions(n.label, 1)) obstacles.boxes.push({ x: c.x - LABEL_FONT * 0.6, y: c.y - LABEL_FONT * 0.6, w: LABEL_FONT * 1.2, h: LABEL_FONT * 1.2 });
   }
-  root.label = { shape: "flat", text: "记忆", count: String(notes.length), x: 0, y: round(ROOT_R + 13), anchor: "middle", width: round(textWidth("记忆", LABEL_FONT) + countWidth(String(notes.length)), 1), height: LABEL_FONT * LINE };
+  root.label = { shape: "flat", text: t("stars.root"), count: String(notes.length), x: 0, y: round(ROOT_R + 13), anchor: "middle", width: round(textWidth(t("stars.root"), LABEL_FONT) + countWidth(String(notes.length)), 1), height: LABEL_FONT * LINE };
   obstacles.boxes.push(flatBox(root.label));
   for (const n of leaves) {
     if (n.type !== "cluster") continue;

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-
+from core.fusion import DEFAULT_PROFESSORS
 from desktop.setting.data_layout import MigrationError, active_paths, layout, migrate
 from desktop.setting.install import install_profile
 
@@ -62,7 +62,7 @@ def test_migration_refuses_occupied_new_root_and_installer_preserves_edited_defa
     modern = layout(profile, modern=True)
     modern.memories.mkdir()
     (modern.memories / "conflict").write_bytes(b"independent data")
-    with pytest.raises(MigrationError, match="do not match"):
+    with pytest.raises(MigrationError, match="data.copy_conflict"):
         migrate(profile)
     assert active_paths(profile) == layout(profile, modern=False)
     assert (modern.memories / "conflict").read_bytes() == b"independent data"
@@ -71,7 +71,10 @@ def test_migration_refuses_occupied_new_root_and_installer_preserves_edited_defa
     assert not active_paths(fresh).professors.exists()
     installed = install_profile(fresh)
     names = {p.name for p in installed.professors.glob("*.md")}
-    assert names == {"coder.md", "runner.md", "quality-sampler.md", "observer.md"}
+    assert names == {"coder.md", "runner.md", "quality-sampler.md", "observer.md", "researcher.md"}
+    assert (installed.professors / "researcher.md").read_bytes() == (
+        DEFAULT_PROFESSORS / "researcher.md"
+    ).read_bytes()
     (installed.professors / "coder.md").write_bytes(b"local user edit")
     assert install_profile(fresh) == installed
     assert (installed.professors / "coder.md").read_bytes() == b"local user edit"
@@ -100,7 +103,7 @@ def test_assembly_injects_the_selected_paths_without_a_core_dependency(tmp_path,
     assert app.chatgpt.professors.root == selected.professors
     assert app.chatgpt.expert_overrides == selected.professors
     assert app.extensions.connections.extensions == selected.extensions
-    from core.session.indexed_store import IndexedSessionStore
+    from core.session.record.indexed import IndexedSessionStore
 
     assert isinstance(app.chatgpt.sessions, IndexedSessionStore)
     assert app.chatgpt.archive_meter is app.preferences.storage.meter

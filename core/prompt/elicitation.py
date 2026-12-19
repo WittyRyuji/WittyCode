@@ -29,11 +29,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from core.prompt.interaction import QuestionView
+from core.error.base import ui_text
+from core.prompt.interaction import ChoiceKey, QuestionView
 
-ALLOW, DENY = "允许", "拒绝"
-SESSION, ALWAYS = "允许，本会话内同一工具不再询问", "允许，以后一律允许这个工具"
-OPEN, YES, NO = "打开链接并继续", "是", "否"
+ALLOW, DENY = ChoiceKey("elicit.allow"), ChoiceKey("elicit.deny")
+SESSION, ALWAYS = ChoiceKey("elicit.session"), ChoiceKey("elicit.always")
+OPEN, YES, NO = ChoiceKey("elicit.open"), ChoiceKey("elicit.yes"), ChoiceKey("elicit.no")
 FORM_MODES = ("form", "openai/form", "openaiForm")
 MAX_FIELDS = 12
 APPROVAL = "mcp_tool_call"
@@ -137,7 +138,15 @@ def plan_of(params: Mapping[str, Any]) -> Plan | None:
         return Plan(
             "confirm",
             server,
-            (QuestionView(0, server, message or f"{server} 请求确认", (ALLOW, DENY), False),),
+            (
+                QuestionView(
+                    0,
+                    server,
+                    message or ui_text("elicit.confirm", server=server),
+                    (ALLOW, DENY),
+                    False,
+                ),
+            ),
         )
     if not isinstance(properties, Mapping) or len(properties) > MAX_FIELDS:
         return None
@@ -171,7 +180,7 @@ def plan_of(params: Mapping[str, Any]) -> Plan | None:
 
 def _approval(server: str, message: str, meta: Mapping[str, Any]) -> Plan:
     """Codex asking whether a tool of an MCP server may run: the question says which tool, what it is for and with what."""
-    lines = [message or f"允许 {server} 运行一个工具吗？"]
+    lines = [message or ui_text("elicit.tool", server=server)]
     if _text(meta.get("tool_description")).strip():
         lines.append(_text(meta["tool_description"]).strip())
     shown = meta.get("tool_params_display")
@@ -188,7 +197,10 @@ def _approval(server: str, message: str, meta: Mapping[str, Any]) -> Plan:
         detail = ""
     if detail:
         lines.append(
-            "参数：" + (detail if len(detail) <= DETAIL_CHARS else detail[: DETAIL_CHARS - 1] + "…")
+            ui_text(
+                "elicit.args",
+                detail=detail if len(detail) <= DETAIL_CHARS else detail[: DETAIL_CHARS - 1] + "…",
+            )
         )
     persist = meta.get("persist") if isinstance(meta.get("persist"), list) else []
     options = (
@@ -197,7 +209,10 @@ def _approval(server: str, message: str, meta: Mapping[str, Any]) -> Plan:
         *([ALWAYS] if "always" in persist else []),
         DENY,
     )
-    return Plan("approval", server, (QuestionView(0, server, "\n".join(lines), options, False),))
+    question = lines[0]
+    for line in lines[1:]:
+        question = ui_text("elicit.line", first=question, next=line)
+    return Plan("approval", server, (QuestionView(0, server, question, options, False),))
 
 
 def _convert(field: Field, answer: Sequence[str]) -> Any:

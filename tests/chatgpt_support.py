@@ -16,10 +16,10 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from core.provider.openai.accounts import AccountRecord, AccountStore
-from core.session.model_engine import ModelSessionEngine
-from core.provider.openai.http import HttpClient
-from core.provider.openai.oauth import PLAN_SCOPE, Endpoints
+from core.provider.chatgpt.account import AccountRecord, AccountStore
+from core.session.harness_engine import ModelSessionEngine
+from core.provider.common.http import HttpClient
+from core.provider.chatgpt.auth import PLAN_SCOPE, Endpoints
 from core.session.state import SessionState
 from desktop.setting.profile import AppSettings, default_settings_path
 from tests.fake_responses import FakeResponses
@@ -89,6 +89,9 @@ def make_engine(
     engine = ModelSessionEngine(
         settings or AppSettings(), folder, http=http, base_url=base_url, **kwargs
     )
+    from desktop.ui.service.errors import session_message
+
+    engine.present = session_message
     return engine
 
 
@@ -103,7 +106,7 @@ async def until(predicate: Any, *, timeout: float = 30.0, message: str = "the co
 async def finish_turn(controller: Any, *, timeout: float = 30.0) -> None:
     """Wait until the running turn is over (the controller is READY again)."""
     await until(
-        lambda: controller.state is SessionState.READY and controller._turn is None,
+        lambda: controller.state is SessionState.READY and controller.current_turn is None,
         timeout=timeout,
         message="the turn to end",
     )

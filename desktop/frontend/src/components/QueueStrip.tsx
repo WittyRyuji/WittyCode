@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Check, Eye, EyeOff, Paperclip, Pencil, SendHorizontal, X } from "lucide-react";
 import { useStore } from "../store";
@@ -32,7 +33,7 @@ function Row({ session, item, index, count }: { session: Session; item: QueuedMe
     el.style.overflowY = wanted > 120 ? "auto" : "hidden";
   }, [draft]);
   const connecting = session.mark === "opening";
-  const wait = index === 0 ? (connecting ? "连上就发出" : "本轮结束后发出") : "等前面的发完";
+  const wait = index === 0 ? (connecting ? t("queue.connected") : t("queue.after")) : t("queue.previous");
   const save = () => {
     if (draft === null) return;
     if (draft.trim() !== item.text.trim()) editQueued(session.id, item.id, draft);
@@ -41,7 +42,7 @@ function Row({ session, item, index, count }: { session: Session; item: QueuedMe
   return (
     <div className={`qs-row${open ? " open" : ""}${editing ? " editing" : ""}`} role="listitem">
       <span className="qs-tag" title={wait}>
-        {count > 1 ? `排队 ${index + 1}/${count}` : "排队"}
+        {count > 1 ? t("queue.position", { index: index + 1, count }) : t("common.queue")}
       </span>
       {editing ? (
         <textarea
@@ -50,7 +51,7 @@ function Row({ session, item, index, count }: { session: Session; item: QueuedMe
           ref={box}
           rows={1}
           value={draft}
-          aria-label="修改排队的消息"
+          aria-label={t("queue.modify")}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -64,7 +65,7 @@ function Row({ session, item, index, count }: { session: Session; item: QueuedMe
           }}
         />
       ) : (
-        <span className="qs-text selectable">{item.text || "（只有附件）"}</span>
+        <span className="qs-text selectable">{item.text || t("queue.attachments")}</span>
       )}
       {item.attachments.length > 0 && !editing && (
         <span className="qs-att" title={item.attachments.map((a) => a.name).join("、")}>
@@ -75,31 +76,31 @@ function Row({ session, item, index, count }: { session: Session; item: QueuedMe
       <span className="qs-icons">
         {editing ? (
           <>
-            <IconButton label="保存修改（Enter）" onClick={save}>
+            <IconButton label={t("queue.save")} onClick={save}>
               <Check size={15} />
             </IconButton>
-            <IconButton label="放弃修改（Esc）" onClick={() => setDraft(null)}>
+            <IconButton label={t("queue.discard")} onClick={() => setDraft(null)}>
               <X size={15} />
             </IconButton>
           </>
         ) : (
           <>
-            <IconButton label={open ? "收起" : "查看全文"} onClick={() => setOpen((v) => !v)}>
+            <IconButton label={open ? t("common.collapse") : t("queue.full")} onClick={() => setOpen((v) => !v)}>
               {open ? <EyeOff size={15} /> : <Eye size={15} />}
             </IconButton>
-            <IconButton label="修改" onClick={() => setDraft(item.text)}>
+            <IconButton label={t("queue.edit")} onClick={() => setDraft(item.text)}>
               <Pencil size={15} />
             </IconButton>
-            <IconButton label="取消排队（放回输入框）" onClick={() => unqueue(session.id, item.id)}>
+            <IconButton label={t("queue.withdraw")} onClick={() => unqueue(session.id, item.id)}>
               <X size={15} />
             </IconButton>
-            <IconButton
-              label={connecting ? "还没连上，连上就会发出" : "立即发送（交给正在运行的这一轮）"}
+            {session.canSteer !== false && <IconButton
+              label={connecting ? t("queue.wait") : t("queue.steer")}
               disabled={connecting}
               onClick={() => sendQueued(session.id, item.id)}
             >
               <SendHorizontal size={15} />
-            </IconButton>
+            </IconButton>}
           </>
         )}
       </span>
@@ -114,7 +115,7 @@ export function QueueStrip({ session }: { session: Session }) {
   const queued = session.queued;
   if (!queued || queued.length === 0) return null;
   return (
-    <div className="queue-strip" role="list" aria-label="排队的消息">
+    <div className="queue-strip" role="list" aria-label={t("queue.title")}>
       {queued.map((item, index) => (
         <Row key={item.id} session={session} item={item} index={index} count={queued.length} />
       ))}

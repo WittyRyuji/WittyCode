@@ -17,23 +17,25 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from desktop.localization.messages import message
+
 _ROOT = Path(__file__).resolve().parent.parent
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="WittyCode", description="启动 Electron 桌面应用")
-    parser.add_argument("--settings", metavar="FILE", type=Path, help="使用指定的设置文件")
+    parser = argparse.ArgumentParser(prog="WittyCode", description=message("launcher.start"))
+    parser.add_argument("--settings", metavar="FILE", type=Path, help=message("launcher.settings"))
     parser.add_argument(
         "--project",
         metavar="DIR",
         type=Path,
         action="append",
         default=[],
-        help="启动时加入项目文件夹（可重复）",
+        help=message("launcher.project"),
     )
-    parser.add_argument("--page", metavar="FILE", type=Path, help="使用指定的已构建界面文件")
-    parser.add_argument("--preview", action="store_true", help="启动没有应用权限的设计预览")
-    parser.add_argument("--debug", action="store_true", help="在控制台输出后台调试日志")
+    parser.add_argument("--page", metavar="FILE", type=Path, help=message("launcher.page"))
+    parser.add_argument("--preview", action="store_true", help=message("launcher.preview"))
+    parser.add_argument("--debug", action="store_true", help=message("launcher.debug"))
     return parser
 
 
@@ -44,14 +46,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     host = _ROOT / "desktop/ui"
     package = host / "node_modules/electron/dist"
     electron = package / "electron.exe" if sys.platform == "win32" else package / "electron"
-    entry = host / "build/entry.js"
+    entry = host / "build/host/entry.js"
     page = options.page or _ROOT / "desktop/ui_dist/index.html"
     if not electron.is_file() or not entry.is_file():
-        raise SystemExit(
-            "请先在 desktop/ui 安装并构建锁定版本的 Electron（见 docs/development.md）。"
-        )
+        raise SystemExit(message("launcher.host"))
     if not page.is_file():
-        raise SystemExit("找不到前端页面，请先在 desktop/frontend 执行 npm run build:app。")
+        raise SystemExit(message("launcher.missing"))
     service = Path(sys.executable)
     if service.name.lower() == "pythonw.exe":
         # The window is GUI-only, but the service must have stdin and stdout redirected by Electron.

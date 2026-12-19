@@ -224,6 +224,9 @@ def test_the_page_sees_the_droid_style_name_for_built_in_tools_and_the_plain_nam
 
 def test_an_mcp_action_is_described_for_the_approval_card(tmp_path):
     tools = make(tmp_path, clients=[StubClient("memory", [tool("memory", "memory_write")])])
+    from desktop.ui.service.errors import session_message
+
+    tools.context.present = session_message
     action = tools.action(call("mcp__memory__memory_write"))
     assert (
         action.kind == "mcp"

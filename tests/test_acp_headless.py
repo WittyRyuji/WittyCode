@@ -34,10 +34,10 @@ async def native():
     sys.meta_path.insert(0, Isolate())
     root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(root))
-    from core.provider.acp.engine import DevinEngine
-    from core.provider.acp.locate import DevinBinary
+    from core.provider.devin.engine import DevinEngine
+    from core.provider.devin.locate import DevinBinary
     from core.session.state import SessionState
-    from core.session.turn import TurnStatus
+    from core.session.turn.record import TurnStatus
 
     work = Path.cwd()
     peer = root / "tests/fake_devin.py"
@@ -69,8 +69,8 @@ async def native():
 
 def test_native_permission_can_be_answered_synchronously_but_not_after_a_rebind():
     from core.provider.acp.interaction import AcpInteraction
-    from core.provider.acp.policy import CANCELLED
-    from core.session.transcript import Transcript
+    from core.provider.acp.values import CANCELLED
+    from core.session.view.transcript import Transcript
 
     async def exercise():
         current = Transcript()
@@ -92,6 +92,8 @@ def test_native_permission_can_be_answered_synchronously_but_not_after_a_rebind(
             quiet=lambda: False,
             open_url=lambda _: None,
             changed=changed,
+            source_name="Native test agent",
+            backend="test",
         )
         reply = await asyncio.wait_for(service.request("session/request_permission", params, 1), 1)
         assert reply["outcome"]["optionId"] == "allow_once"
@@ -111,9 +113,62 @@ def test_native_permission_can_be_answered_synchronously_but_not_after_a_rebind(
     asyncio.run(exercise())
 
 
+def test_permission_metadata_uses_explicit_paths_and_neutral_defaults():
+    from core.provider.acp.interaction import AcpInteraction
+    from core.provider.acp.items import AcpExtensions
+    from core.session.view.transcript import Transcript
+    from tests.acp_extension_support import EXTENSIONS
+
+    async def exercise(extensions, expected_command, expected_reason):
+        transcript = Transcript()
+        transcript.start_turn("sample")
+        actions = []
+
+        def changed():
+            for prompt in transcript.pending_prompts():
+                actions.extend(prompt.actions)
+                assert interaction.answer_permission(prompt.id, "one-operation")
+
+        interaction = AcpInteraction(
+            lambda: transcript,
+            live=lambda: transcript.active_turn,
+            quiet=lambda: False,
+            open_url=None,
+            changed=changed,
+            source_name="Native test agent",
+            backend="test",
+            extensions=extensions,
+        )
+        result = await interaction.request(
+            "session/request_permission",
+            {
+                "toolCall": {
+                    "toolCallId": "opaque",
+                    "kind": "execute",
+                    "rawInput": {"command": "echo original"},
+                    "_meta": {
+                        "cognition.ai/editableCommand": "echo unrelated",
+                        "cognition.ai/permissionRule": "unrelated rule",
+                    },
+                    "native": {
+                        "permission": {"command": "echo reviewed", "reason": "Review scope"}
+                    },
+                },
+                "options": [{"optionId": "one-operation", "kind": "allow_once"}],
+            },
+            1,
+        )
+        assert result["outcome"]["optionId"] == "one-operation"
+        (action,) = actions
+        assert (action.command, action.reason) == (expected_command, expected_reason)
+
+    asyncio.run(exercise(EXTENSIONS, "echo reviewed", "Review scope"))
+    asyncio.run(exercise(AcpExtensions(), "echo original", None))
+
+
 def test_router_never_releases_a_grant_from_a_retired_binding():
-    from core.provider.acp.policy import CANCELLED, selected
-    from core.provider.acp.rpc import Endpoints
+    from core.provider.acp.values import CANCELLED, selected
+    from core.provider.acp.connection import Endpoints
 
     async def exercise():
         peers = Endpoints()

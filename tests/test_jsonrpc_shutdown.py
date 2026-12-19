@@ -24,9 +24,9 @@ from io import BytesIO
 
 import pytest
 
-from core.provider.process_errors import EngineProcessError
-from core.provider.jsonrpc import JsonRpcClient
-from desktop.ui.service import Service, read_frame
+from core.provider.acp.errors import ACPProcessError
+from core.provider.acp.jsonrpc import JsonRpcClient
+from desktop.ui.service.service import Service, read_frame
 
 EOF_SERVER = "import sys, time; sys.stdin.read(); time.sleep(0.2)"
 
@@ -142,7 +142,7 @@ async def probe(case):
                 assert not finished_too_soon, (
                     "close returned while a subprocess was still being acquired"
                 )
-                assert isinstance(outcome[0], EngineProcessError) and outcome[0].closed
+                assert isinstance(outcome[0], ACPProcessError) and outcome[0].closed
             elif case == "cancelled_start":
                 starting.cancel()
                 loop.call_later(0.03, release.set)
@@ -182,7 +182,7 @@ async def probe(case):
         elif case == "close_before_start":
             rpc = client()
             await rpc.close()
-            with pytest.raises(EngineProcessError) as ended:
+            with pytest.raises(ACPProcessError) as ended:
                 await rpc.start()
             assert ended.value.closed and rpc.pid is None
         elif case == "drain_pipes":
@@ -236,7 +236,7 @@ async def probe(case):
             await asyncio.wait_for(rpc.close(grace=0.05), 3)
             assert_settled(rpc)
             result = await asyncio.gather(writing, return_exceptions=True)
-            assert isinstance(result[0], EngineProcessError), "the blocked write was not released"
+            assert isinstance(result[0], ACPProcessError), "the blocked write was not released"
         elif case == "handler_close":
             rpc = client('import sys; print(\'{"method":"stop"}\', flush=True); sys.stdin.read()')
             returned = asyncio.Event()
@@ -253,7 +253,7 @@ async def probe(case):
         elif case == "failed_start":
             rpc = client()
             rpc.argv[0] = str(Path(tempfile.gettempdir()) / "no-rpc-binary" / "python")
-            with pytest.raises(EngineProcessError):
+            with pytest.raises(ACPProcessError):
                 await rpc.start()
             await rpc.close(grace=0.05)
             assert rpc.pid is None

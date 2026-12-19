@@ -1,3 +1,4 @@
+import { t } from "../lib/locale";
 import { useRef, useState } from "react";
 import { liveCall } from "../liveBridge";
 import { messageOf } from "../lib/errors";
@@ -29,6 +30,6 @@ export function useOlderTurns(id: string | undefined, agentId: string | undefine
 
 export function OlderTurns({ loading, onLoad }: { loading: boolean; onLoad: () => void }) {
   return <div className="history-more"><button type="button" className="linkbtn" disabled={loading} onClick={onLoad}>
-    {loading ? "正在加载更早的对话…" : "加载更早的对话"}
+    {loading ? t("turns.loading") : t("turns.load")}
   </button></div>;
 }

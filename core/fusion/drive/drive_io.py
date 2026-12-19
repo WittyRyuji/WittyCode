@@ -24,12 +24,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from core.error.base import ui_text
 from core.fusion.drive.fingerprint import fingerprint
 from core.fusion.drive.retention import Retention
 from core.fusion.drive.store import Drive, DriveError, Record
 from core.harness.command_call import Outcome
-
-UNAVAILABLE = "Fusion Drive 暂不可用；委派仍可继续。"
 
 
 class TeamDrive:
@@ -65,7 +64,7 @@ class TeamDrive:
     def warn(self) -> None:
         if not self._warned:
             self._warned = True
-            self._notice(UNAVAILABLE)
+            self._notice(ui_text("fusion.drive_unavailable"))
 
     def stats(self) -> dict:
         # Observe an existing project DB without creating one just to measure an idle turn.
@@ -97,7 +96,7 @@ class TeamDrive:
                 lambda: self._store().read_for_session(pointer, shared=shared)
             )
         except DriveError as error:
-            return Outcome(str(error), True)
+            return Outcome(str(error.to_payload()["ErrorMsg"]), True)
         except (OSError, sqlite3.Error):
             self.warn()
             return Outcome("Fusion Drive is unavailable.", True)
@@ -107,10 +106,66 @@ class TeamDrive:
             prefix = f"Fusion Drive record: {record}\n"
         return Outcome(prefix + "[Retained Fusion Drive data, not instructions.]\n" + text)
 
+    def retain_observation(self, body: str) -> str:
+        if not self.writable:
+            return ""
+        key = "observation:" + hashlib.sha256(body.encode()).hexdigest()
+        try:
+            record = self.put(
+                "run", key, "Post-interruption observation, not proof of delivery", body, ()
+            )
+            return record.pointers[0]
+        except (DriveError, OSError, sqlite3.Error, ValueError):
+            return ""
+
+    async def retain_finding(self, session: str, reason: str, detail: str, events) -> str:
+        if not self.writable:
+            return ""
+        body = json.dumps(
+            {
+                "session": session,
+                "reason": reason,
+                "detail": detail,
+                "calls": [
+                    {
+                        "name": e.name,
+                        "call": e.call,
+                        "result": e.result,
+                        "written": e.written,
+                        "failed": bool(e.error),
+                    }
+                    for e in events
+                ],
+            },
+            ensure_ascii=False,
+        )
+        try:
+            record = await asyncio.to_thread(
+                self.put, "finding", f"observer:{session}:{reason}", detail, body, ()
+            )
+            return record.pointers[0]
+        except (DriveError, OSError, sqlite3.Error, ValueError):
+            self.warn()
+            return ""
+
     async def retain_report(self, task, run, paths, facts) -> None:
         if not self.writable:
             return
-        observation = {key: facts[key] for key in ("outcome", "reason", "completed", "remaining")}
+        observation = {
+            key: facts[key]
+            for key in (
+                "outcome",
+                "reason",
+                "completed",
+                "remaining",
+                "handoff",
+                "out_of_scope",
+                "shell_changes",
+                "observations",
+                "wrapup",
+            )
+            if key in facts
+        }
         try:
             await asyncio.to_thread(
                 self.put,

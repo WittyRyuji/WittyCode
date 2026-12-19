@@ -93,10 +93,10 @@ export function runTurn(sessionId: string) {
     patchEntry(sessionId, turnId, g.id, think.id, (e) => ({ ...(e as ThinkingEntry), complete: true, seconds: 1.4 }));
 
     const read: ToolItem = {
-      kind: "tool", id: nid("t"), name: "Read", category: "read", description: "desktop/core/context.py", status: "running",
-      meta: { file_path: "desktop/core/context.py" },
+      kind: "tool", id: nid("t"), name: "Read", category: "read", description: "sample/context.py", status: "running",
+      meta: { file_path: "sample/context.py" },
     };
-    setWorking(sessionId, "正在运行：读取 desktop/core/context.py");
+    setWorking(sessionId, "正在运行：读取 sample/context.py");
     patchBlock(sessionId, turnId, g.id, (b) => ({ ...(b as unknown as ActivityBlock), entries: [...(b as unknown as ActivityBlock).entries, read] }) as unknown as typeof b);
     await sleep(900);
     if (!alive()) return;
@@ -114,7 +114,7 @@ export function runTurn(sessionId: string) {
     patchBlock(sessionId, turnId, lead.id, (b) => ({ ...b, streaming: false }));
 
     const edit: ToolItem = {
-      kind: "tool", id: nid("t"), name: "Edit", category: "edit", description: "desktop/core/context.py", status: "pending",
+      kind: "tool", id: nid("t"), name: "Edit", category: "edit", description: "sample/context.py", status: "pending",
       diffs: [CONTEXT_DIFF],
     };
     const g2: ActivityBlock = { kind: "activity", id: nid("g"), entries: [edit] };
@@ -129,7 +129,7 @@ export function runTurn(sessionId: string) {
         kind: "permission",
         id: nid("perm"),
         status: "pending",
-        actions: [{ title: "编辑文件 desktop/core/context.py", toolName: "Edit", path: "desktop/core/context.py", impact: "medium", diffs: [CONTEXT_DIFF] }],
+        actions: [{ title: "编辑文件 sample/context.py", toolName: "Edit", path: "sample/context.py", impact: "medium", diffs: [CONTEXT_DIFF] }],
         options: [
           { value: "proceed_once", label: "允许（仅此一次）", tone: "primary" },
           { value: "proceed_always", label: "允许，并始终允许低风险操作", tone: "normal" },
@@ -151,7 +151,7 @@ export function runTurn(sessionId: string) {
 
     if (allowed) {
       patchEntry(sessionId, turnId, g2.id, edit.id, (e) => ({ ...(e as ToolItem), status: "running" }));
-      setWorking(sessionId, "正在运行：编辑 desktop/core/context.py");
+      setWorking(sessionId, "正在运行：编辑 sample/context.py");
       await sleep(1100);
       if (!alive()) return;
       patchEntry(sessionId, turnId, g2.id, edit.id, (e) => ({ ...(e as ToolItem), status: "done", seconds: 1.1 }));

@@ -8,9 +8,9 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
-from core.session import storage_policy
+from core.session.storage import policy as storage_policy
 from desktop.setting.profile import AppSettings, load_settings, save_settings, settings_from_dict
-from core.session.storage_policy import (
+from core.session.storage.policy import (
     CATEGORIES,
     DEFAULT_SHARES,
     StoragePolicy,
@@ -205,8 +205,8 @@ def test_storage_rpc_and_capacity_gate(tmp_path):
 
     import pytest
 
-    from desktop.ui.platform import AppError
-    from desktop.ui.cache import Cache
+    from desktop.ui.service.errors import AppError
+    from desktop.ui.page.cache import Cache
     from tests.app_support import make_core
 
     cache_dir = tmp_path / "cache"
@@ -238,7 +238,7 @@ def test_storage_rpc_and_capacity_gate(tmp_path):
         )
 
         # A real archive write shows up as real occupancy on the next view — evidence, not a demo.
-        from core.session.archive import SessionArchive
+        from core.session.archive.store import SessionArchive
 
         archive = SessionArchive.create(
             core.preferences.storage.meter.root, meter=core.preferences.storage.meter
@@ -255,7 +255,7 @@ def test_storage_rpc_and_capacity_gate(tmp_path):
 
         # Over the user's configured cap the gate refuses — live policy, no fake defaults.
         core.settings.storage_max_bytes = 1
-        from core.session.storage_meter import QuotaExceeded
+        from core.session.storage.meter import QuotaExceeded
 
         with pytest.raises(QuotaExceeded) as refusal:
             core.preferences.storage.meter.check_now("history", 1)

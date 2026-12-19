@@ -15,8 +15,11 @@ import asyncio
 import sys
 import textwrap
 
-from core.provider.acp.errors import DevinProcessError
-from core.provider.ordered_rpc import OrderedRpcClient
+import pytest
+
+from core.provider.acp.errors import ACPError, ACPProcessError, ACPRpcError, ACPTimeoutError
+from core.provider.acp.jsonrpc import JsonRpcClient
+from core.provider.acp.ordered import OrderedRpcClient
 
 ECHO = textwrap.dedent(
     """
@@ -42,6 +45,78 @@ ANSWER_AND_LEAVE = textwrap.dedent(
 
 def run(coroutine):
     return asyncio.run(coroutine)
+
+
+@pytest.mark.parametrize("transport", [JsonRpcClient, OrderedRpcClient])
+def test_acp_errors_keep_wire_identity_and_delivery_separate_from_safe_status(transport):
+    peer = textwrap.dedent("""
+        import json, sys
+        for line in sys.stdin:
+            request = json.loads(line)
+            if request['method'] == 'wait':
+                continue
+            if request['method'] == 'exit':
+                sys.exit(7)
+            if request['method'] == 'reject':
+                response = {'error': {'code': -32602, 'message': 'peer text', 'data': {'raw': 'private body'}}}
+            else:
+                response = {'result': request['method']}
+            print(json.dumps({'id': request['id'], **response}), flush=True)
+    """)
+
+    async def scenario():
+        client = transport([sys.executable, "-c", peer], backend="example")
+        await client.start()
+        try:
+            with pytest.raises(ACPRpcError) as refused:
+                await client.request("reject", timeout=10)
+            rpc = refused.value
+            assert (rpc.backend, rpc.code, rpc.rpc_code) == ("example", 502, -32602)
+            assert rpc.sent == "no"
+            assert rpc.data == {"raw": "private body"} and rpc.message == "peer text"
+            assert rpc.to_payload()["ErrorDetail"] == "" and str(rpc) == "acp.rpc.failed"
+            with pytest.raises(ACPTimeoutError) as late:
+                await client.request("wait", timeout=0.05)
+            assert isinstance(late.value, TimeoutError)
+            assert (late.value.sent, late.value.code, late.value.backend) == (
+                "unknown",
+                504,
+                "example",
+            )
+            assert await client.request("again", timeout=10) == "again"
+            with pytest.raises(ACPProcessError) as lost:
+                await client.request("exit", timeout=10)
+            assert (lost.value.sent, lost.value.backend, lost.value.detail) == (
+                "unknown",
+                "example",
+                {"exit_code": 7},
+            )
+            with pytest.raises(ACPError) as gone:
+                await client.request("no longer running", timeout=10)
+            assert gone.value.sent == "no" and gone.value.backend == "example"
+        finally:
+            await client.close()
+
+    run(scenario())
+
+
+def test_reverse_rpc_internal_error_does_not_echo_request_or_exception(monkeypatch, caplog):
+    from unittest.mock import AsyncMock
+
+    async def scenario():
+        async def fail(method, params, request_id):
+            raise ValueError("private diagnostic")
+
+        rpc = JsonRpcClient([], backend="devin", on_request=fail)
+        write = AsyncMock()
+        monkeypatch.setattr(rpc, "_write", write)
+        await rpc._serve({"method": "private method", "id": 1})
+        write.assert_awaited_once_with(
+            {"id": 1, "error": {"code": -32603, "message": "Internal error"}}
+        )
+        assert "private" not in caplog.text
+
+    run(scenario())
 
 
 def test_every_message_carries_the_protocol_version():
@@ -104,7 +179,7 @@ def test_what_a_process_said_before_it_left_is_delivered_and_only_then_are_the_w
             assert notes == ["note"]
             try:
                 await client.request("ask", None, timeout=10)
-            except DevinProcessError:
+            except ACPProcessError:
                 pass
             else:
                 raise AssertionError("a process that is gone answers nothing")

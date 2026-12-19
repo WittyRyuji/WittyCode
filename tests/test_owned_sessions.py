@@ -10,9 +10,9 @@ import asyncio
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError
-from core.session.owned_sessions import SessionScopeError
-from core.session.record import SavedSession, SavedTurn
+from core.harness.errors import WittyHarnessError
+from core.session.binding.owned import SessionScopeError
+from core.session.record.saved import SavedSession, SavedTurn
 from tests.chatgpt_support import make_engine
 
 
@@ -28,7 +28,7 @@ def test_scope_checked_before_repair_and_before_returning_a_live_owner(tmp_path,
         store.save(saved)
         path = store._path(saved.id)
         before = path.read_bytes()
-        with pytest.raises(ChatGPTError, match="不属于"):
+        with pytest.raises(WittyHarnessError, match="harness.session.scope"):
             await engine.open_saved(other, saved.id)
         assert path.read_bytes() == before and not engine.controllers
 
@@ -53,7 +53,7 @@ def test_scope_checked_before_repair_and_before_returning_a_live_owner(tmp_path,
         a, b = await asyncio.gather(first, second)
         assert a is b and opens == 1
         try:
-            with pytest.raises(ChatGPTError, match="不属于"):
+            with pytest.raises(WittyHarnessError, match="harness.session.scope"):
                 await engine.open_saved(other, saved.id)
         finally:
             await engine.close_all()
@@ -70,7 +70,7 @@ def test_private_worker_never_becomes_a_public_reopen_and_cannot_replace_an_exis
         parent = await engine.owned.new(project)
         try:
             child = await engine.owned.worker(parent, session_id="sample", expert="worker")
-            with pytest.raises(ChatGPTError, match="专家"):
+            with pytest.raises(WittyHarnessError, match="harness.session.scope"):
                 await engine.open_saved(project, child.session_id)
             assert not engine.sessions.contains(child.session_id), "preparation is not a dispatch"
             child.saved.turns.append(SavedTurn(0, 1, 2))
@@ -78,9 +78,9 @@ def test_private_worker_never_becomes_a_public_reopen_and_cannot_replace_an_exis
             await child.close()
             path = engine.sessions._path(child.session_id)
             before = path.read_bytes()
-            with pytest.raises(ChatGPTError, match="专家"):
+            with pytest.raises(WittyHarnessError, match="harness.session.scope"):
                 await engine.open_saved(project, child.session_id)
-            with pytest.raises(SessionScopeError, match="已被使用"):
+            with pytest.raises(SessionScopeError, match="session.scope.duplicate"):
                 await engine.owned.worker(parent, session_id=child.session_id, expert="replacement")
             assert engine.controllers == [parent] and path.read_bytes() == before
         finally:

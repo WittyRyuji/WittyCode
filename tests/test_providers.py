@@ -22,9 +22,10 @@ from pathlib import Path
 import pytest
 
 from core.provider.api.environment import _registry_environment
-from core.provider.api.discovery import BEDROCK_TEST_NOTE
-from core.provider.api.store import MODELS_FILE_ENV, ProviderStore
-from core.provider.api.entries import ProviderError, custom_model_id
+from desktop.setting.provider_panel import probe_view
+from desktop.ui.service.errors import error_payload
+from core.provider.api.account import MODELS_FILE_ENV, ApiAccount
+from core.provider.api.models import ProviderError, custom_model_id
 
 SECRET = "sk-" + "SENTINEL-0123456789-abcdef-7Qd2"
 MASKED = "sk-" + "\u2022" * 8 + "7Qd2"
@@ -66,8 +67,8 @@ class Opener:
         return {k.lower(): v for k, v in self.requests[-1].header_items()}
 
 
-def make_store(tmp_path: Path, *, environ=None, registry=None, opener=None) -> ProviderStore:
-    return ProviderStore(
+def make_store(tmp_path: Path, *, environ=None, registry=None, opener=None) -> ApiAccount:
+    return ApiAccount(
         models_file=tmp_path / "home" / ".factory" / "settings.json",
         sidecar=tmp_path / "app" / "providers.json",
         environ={} if environ is None else environ,
@@ -76,18 +77,18 @@ def make_store(tmp_path: Path, *, environ=None, registry=None, opener=None) -> P
     )
 
 
-def put_settings(store: ProviderStore, doc: object) -> None:
+def put_settings(store: ApiAccount, doc: object) -> None:
     store.models_file.parent.mkdir(parents=True, exist_ok=True)
     store.models_file.write_text(
         json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
 
 
-def get_settings(store: ProviderStore) -> dict:
+def get_settings(store: ApiAccount) -> dict:
     return json.loads(store.models_file.read_text(encoding="utf-8"))
 
 
-def entries_of(store: ProviderStore) -> list[dict]:
+def entries_of(store: ApiAccount) -> list[dict]:
     return get_settings(store)["customModels"]
 
 
@@ -350,9 +351,9 @@ def test_models_select_distinct_environment_keys_without_changing_model_ids(tmp_
     assert [spec.id for spec in store.api_models()] == ids
     assert [store.api_key(spec) for spec in store.api_models()] == ["first", "second"]
     assert run(store.test(saved))["ok"] and opener.headers["authorization"] == "Bearer first"
-    with pytest.raises(ProviderError, match="模型所选的 API Key 不存在"):
+    with pytest.raises(ProviderError, match="api.setup.selection"):
         store.save({**saved, "keyHint": "${DEMO_A}"})
-    with pytest.raises(ProviderError, match="环境变量要写成"):
+    with pytest.raises(ProviderError, match="api.key.variables"):
         store.save({**saved, "keyHint": "${DEMO_A},"})
     assert store.list() == [saved]
 
@@ -361,7 +362,7 @@ def test_legacy_key_helper_is_never_run_and_is_removed_on_save(tmp_path, monkeyp
     def unexpected(*args, **kwargs):
         pytest.fail("legacy API key helper must not execute")
 
-    monkeypatch.setattr("core.provider.api.store.subprocess.Popen", unexpected)
+    monkeypatch.setattr("core.provider.api.account.subprocess.Popen", unexpected)
     opener = Opener({"data": []})
     store = make_store(tmp_path, opener=opener)
     saved = store.save(draft(keyMode="none"))
@@ -375,7 +376,7 @@ def test_legacy_key_helper_is_never_run_and_is_removed_on_save(tmp_path, monkeyp
     assert run(store.test(saved))["ok"] and "authorization" not in opener.headers
     store.save(saved)
     assert {"apiKeyHelper", "apiKeyHelperTtlMs"}.isdisjoint(entries_of(store)[0])
-    with pytest.raises(ProviderError, match="密钥来源"):
+    with pytest.raises(ProviderError, match="api.key.source"):
         store.save({**saved, "keyMode": "command"})
 
 
@@ -442,7 +443,7 @@ def test_bedrock_credentials_command_needs_an_export_command(tmp_path):
         **BEDROCK_DRAFT,
         "bedrock": {"method": "credentials-command", "region": "us-west-2", "profile": ""},
     }
-    with pytest.raises(ProviderError, match="awsCredentialExport"):
+    with pytest.raises(ProviderError, match="api.bedrock.command"):
         store.save(bad)
     assert not store.models_file.exists()
 
@@ -450,7 +451,7 @@ def test_bedrock_credentials_command_needs_an_export_command(tmp_path):
 # ------------------------------------------------------------------------------------------- legacy plaintext keys
 
 
-def legacy_settings(store: ProviderStore) -> None:
+def legacy_settings(store: ApiAccount) -> None:
     put_settings(
         store,
         {
@@ -981,9 +982,10 @@ def test_two_providers_cannot_share_an_address(tmp_path):
     store = make_store(tmp_path)
     store.save(draft())
     before = store.models_file.read_bytes()
-    with pytest.raises(ProviderError, match="OpenRouter"):
+    with pytest.raises(ProviderError, match="api.key.duplicate") as duplicate:
         store.save(draft(id="p2", name="Same place", baseUrl="https://openrouter.ai/api/v1/"))
     assert store.models_file.read_bytes() == before
+    assert "OpenRouter" in error_payload(duplicate.value)["ErrorMsg"]
     store.save(draft(id="p2", name="Other kind", kind="openai"))
 
 
@@ -1046,8 +1048,9 @@ def test_validation_errors_are_chinese_and_write_nothing(tmp_path, change, fragm
     store = make_store(tmp_path)
     with pytest.raises(ProviderError) as caught:
         store.save(draft(**change))
-    assert fragment in str(caught.value)
-    assert any("\u4e00" <= ch <= "\u9fff" for ch in str(caught.value))
+    text = error_payload(caught.value)["ErrorMsg"]
+    assert fragment in text
+    assert any("\u4e00" <= ch <= "\u9fff" for ch in text)
     assert not store.models_file.exists() and not store.sidecar.exists()
 
 
@@ -1236,7 +1239,7 @@ def test_saved_models_get_the_ids_droid_will_use(tmp_path):
 
 
 def test_env_status():
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("unused.json"),
         sidecar=Path("unused-sidecar.json"),
         environ={"SET_VAR": "x", "EMPTY": ""},
@@ -1253,7 +1256,7 @@ def test_env_status():
 
 def test_env_status_reads_the_registry_only_when_needed():
     calls = []
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("unused.json"),
         sidecar=Path("unused-sidecar.json"),
         environ={"A": "1"},
@@ -1268,7 +1271,7 @@ def test_a_broken_registry_reads_as_unset():
     def boom():
         raise OSError("no registry")
 
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("unused.json"),
         sidecar=Path("unused-sidecar.json"),
         environ={},
@@ -1287,13 +1290,11 @@ def test_the_models_file_sits_next_to_the_settings_and_its_location_can_be_overr
     tmp_path, monkeypatch
 ):
     target = tmp_path / "elsewhere" / "models.json"
-    store = ProviderStore(
-        sidecar=tmp_path / "providers.json", environ={MODELS_FILE_ENV: str(target)}
-    )
+    store = ApiAccount(sidecar=tmp_path / "providers.json", environ={MODELS_FILE_ENV: str(target)})
     assert store.models_file == target
     monkeypatch.setenv("WITTYCODE_SETTINGS", str(tmp_path / "wc" / "settings.json"))
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    default = ProviderStore(
+    default = ApiAccount(
         sidecar=tmp_path / "providers.json", environ={}, profile_root=tmp_path / "wc"
     )
     assert default.models_file == tmp_path / "wc" / "models.json"
@@ -1311,7 +1312,7 @@ def test_another_programs_settings_are_never_read(tmp_path, monkeypatch):
     )
     monkeypatch.setenv("WITTYCODE_SETTINGS", str(tmp_path / "wc" / "settings.json"))
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    store = ProviderStore(
+    store = ApiAccount(
         sidecar=tmp_path / "providers.json", environ={}, profile_root=tmp_path / "wc"
     )
     assert store.list() == [] and not store.models_file.exists(), (
@@ -1321,7 +1322,7 @@ def test_another_programs_settings_are_never_read(tmp_path, monkeypatch):
 
 def test_default_sidecar_sits_next_to_the_app_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("WITTYCODE_SETTINGS", str(tmp_path / "wc" / "settings.json"))
-    store = ProviderStore(models_file=tmp_path / "f.json", environ={}, profile_root=tmp_path / "wc")
+    store = ApiAccount(models_file=tmp_path / "f.json", environ={}, profile_root=tmp_path / "wc")
     assert store.sidecar == tmp_path / "wc" / "providers.json"
 
 
@@ -1334,13 +1335,13 @@ def conn(**over) -> dict:
 
 def test_a_successful_test_lists_the_models():
     opener = Opener({"data": [{"id": "gpt-a"}, {"id": "gpt-b"}, {"id": "gpt-a"}, {"object": "x"}]})
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"),
         sidecar=Path("u2.json"),
         environ={"OPENROUTER_API_KEY": SECRET},
         opener=opener,
     )
-    result = run(store.test(conn(headers=[{"k": "X-Team", "v": "core"}])))
+    result = probe_view(run(store.test(conn(headers=[{"k": "X-Team", "v": "core"}]))))
     assert result["ok"] is True and result["models"] == ["gpt-a", "gpt-b"]
     assert isinstance(result["ms"], int)
     assert result["text"] == f"连接成功 · {result['ms']} ms · 2 个模型"
@@ -1355,13 +1356,13 @@ def test_a_successful_test_lists_the_models():
 
 
 def test_a_server_without_a_model_list_still_connects():
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"),
         sidecar=Path("u2.json"),
         environ={"OPENROUTER_API_KEY": "k"},
         opener=Opener(b"<html>hello</html>"),
     )
-    result = run(store.test(conn()))
+    result = probe_view(run(store.test(conn())))
     assert result["ok"] is True and result["models"] is None
     assert result["text"] == f"连接成功 · {result['ms']} ms"
 
@@ -1375,7 +1376,7 @@ def test_other_list_shapes(tmp_path):
         ),
         ({"data": []}, []),
     ]:
-        store = ProviderStore(
+        store = ApiAccount(
             models_file=Path("u.json"),
             sidecar=Path("u2.json"),
             environ={"OPENROUTER_API_KEY": "k"},
@@ -1397,7 +1398,7 @@ def anthropic_draft(**over) -> dict:
 
 def test_anthropic_requests():
     opener = Opener({"data": [{"id": "claude-x"}]})
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"),
         sidecar=Path("u2.json"),
         environ={"ANTHROPIC_API_KEY": SECRET},
@@ -1420,10 +1421,12 @@ def test_anthropic_requests():
 
 def test_a_keyless_provider_sends_no_credentials():
     opener = Opener({"data": []})
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"), sidecar=Path("u2.json"), environ={}, opener=opener
     )
-    result = run(store.test(conn(baseUrl="http://localhost:11434/v1", keyMode="none", keyHint="")))
+    result = probe_view(
+        run(store.test(conn(baseUrl="http://localhost:11434/v1", keyMode="none", keyHint="")))
+    )
     assert result["ok"] is True
     assert "authorization" not in opener.headers and "x-api-key" not in opener.headers
     assert opener.requests[0].full_url == "http://localhost:11434/v1/models"
@@ -1432,48 +1435,64 @@ def test_a_keyless_provider_sends_no_credentials():
 @pytest.mark.parametrize(
     ("error", "text"),
     [
-        (urllib.error.HTTPError("u", 401, "Unauthorized", {}, None), "401：密钥无效"),
+        (urllib.error.HTTPError("u", 401, "Unauthorized", {}, None), "[401] 密钥无效"),
         (
             urllib.error.HTTPError("u", 403, "Forbidden", {}, None),
-            "403：没有权限，密钥无效或没有开通这个接口",
+            "[403] 没有权限，密钥无效或没有开通这个接口",
         ),
         (
             urllib.error.HTTPError("u", 404, "Not Found", {}, None),
-            "404：没有找到 /models 接口，Base URL 可能不对",
+            "[404] 没有找到 /models 接口，Base URL 可能不对",
         ),
-        (urllib.error.HTTPError("u", 429, "Too Many", {}, None), "429：请求太频繁，或者额度用完了"),
-        (urllib.error.HTTPError("u", 503, "Unavailable", {}, None), "503：服务端出错了"),
-        (urllib.error.HTTPError("u", 418, "I'm a teapot", {}, None), "418：I'm a teapot"),
+        (
+            urllib.error.HTTPError("u", 429, "Too Many", {}, None),
+            "[429] 请求太频繁，或者额度用完了",
+        ),
+        (
+            urllib.error.HTTPError("u", 503, "Unavailable", {}, None),
+            "[502] 模型目录服务端出错了（HTTP 503）。",
+        ),
+        (
+            urllib.error.HTTPError("u", 418, "I'm a teapot", {}, None),
+            "[502] 模型目录返回 HTTP 418。",
+        ),
         (
             urllib.error.URLError(ConnectionRefusedError(10061, "refused")),
-            "连不上 localhost:11434：服务没有运行？",
+            "[503] 连不上 localhost:11434：服务没有运行？",
         ),
         (
             urllib.error.URLError(OSError("network is unreachable")),
-            "连不上 localhost:11434：网络错误（OSError）",
+            "[503] 连不上 localhost:11434：网络错误",
         ),
-        (TimeoutError(), "连不上 localhost:11434：10 秒内没有响应"),
+        (TimeoutError(), "[504] 连不上 localhost:11434：10 秒内没有响应"),
         (
             urllib.error.URLError(TimeoutError("timed out")),
-            "连不上 localhost:11434：10 秒内没有响应",
+            "[504] 连不上 localhost:11434：10 秒内没有响应",
         ),
         (
             urllib.error.URLError(socket.gaierror(11001, "no such host")),
-            "连不上 localhost:11434：找不到这个域名",
+            "[503] 连不上 localhost:11434：找不到这个域名",
         ),
         (
             urllib.error.URLError(__import__("ssl").SSLCertVerificationError("bad cert")),
-            "localhost:11434 的 HTTPS 证书没有通过验证",
+            "[502] localhost:11434 的 HTTPS 证书没有通过验证",
         ),
-        (ConnectionResetError("reset"), "连不上 localhost:11434：网络错误（ConnectionResetError）"),
+        (ConnectionResetError("reset"), "[503] 连不上 localhost:11434：网络错误"),
     ],
 )
 def test_failures_are_one_line_chinese_reasons(error, text):
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"), sidecar=Path("u2.json"), environ={}, opener=Opener(error=error)
     )
-    result = run(store.test(conn(baseUrl="http://localhost:11434/v1", keyMode="none", keyHint="")))
-    assert result == {"ok": False, "text": text, "ms": None, "models": None}
+    result = probe_view(
+        run(store.test(conn(baseUrl="http://localhost:11434/v1", keyMode="none", keyHint="")))
+    )
+    assert not result["ok"] and result["text"] == text and result["ms"] is result["models"] is None
+    payload = result["error"]
+    assert text == f"[{payload['ErrorCode']}] {payload['ErrorMsg']}"
+    if isinstance(error, urllib.error.HTTPError):
+        assert json.loads(payload["ErrorDetail"]) == {"status": error.code}
+    assert "teapot" not in json.dumps(result)
     assert (
         run(
             store.list_models(conn(baseUrl="http://localhost:11434/v1", keyMode="none", keyHint=""))
@@ -1483,41 +1502,41 @@ def test_failures_are_one_line_chinese_reasons(error, text):
 
 
 def test_an_unexpected_error_is_reported_without_its_message():
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"),
         sidecar=Path("u2.json"),
         environ={"OPENROUTER_API_KEY": SECRET},
         opener=Opener(error=RuntimeError(f"boom {SECRET}")),
     )
-    result = run(store.test(conn()))
+    result = probe_view(run(store.test(conn())))
     assert (
         result["ok"] is False
-        and "RuntimeError" in result["text"]
+        and result["error"]["ErrorCode"] == 500
+        and "RuntimeError" not in result["text"]
         and SECRET not in json.dumps(result)
     )
 
 
 def test_garbage_drafts_never_raise():
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"), sidecar=Path("u2.json"), environ={}, opener=Opener({"data": []})
     )
     assert run(store.test("nope"))["ok"] is False
     assert run(store.test({}))["ok"] is False
     assert run(store.list_models({"kind": 5})) == []
     assert (
-        run(store.test(conn(baseUrl="ftp://x")))["text"] == "Base URL 要以 http:// 或 https:// 开头"
+        probe_view(run(store.test(conn(baseUrl="ftp://x"))))["text"]
+        == "[400] Base URL 要以 http:// 或 https:// 开头。"
     )
 
 
 def test_bedrock_cannot_be_tested_here(tmp_path):
     opener = Opener({"data": []})
     store = make_store(tmp_path, opener=opener)
-    result = run(store.test(BEDROCK_DRAFT))
+    result = probe_view(run(store.test(BEDROCK_DRAFT)))
     assert (
         result["ok"] is False
-        and result["text"]
-        == BEDROCK_TEST_NOTE
-        == "Bedrock 暂不支持在这里测试连接，保存后在会话里试一下。"
+        and result["text"] == "[400] Bedrock 暂不支持在这里测试连接，保存后在会话里试一下。"
     )
     assert run(store.list_models(BEDROCK_DRAFT)) == []
     assert opener.requests == []
@@ -1525,16 +1544,16 @@ def test_bedrock_cannot_be_tested_here(tmp_path):
 
 def test_an_unset_variable_stops_the_test_before_any_request():
     opener = Opener({"data": []})
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"),
         sidecar=Path("u2.json"),
         environ={},
         registry_env=lambda: {},
         opener=opener,
     )
-    result = run(store.test(conn()))
+    result = probe_view(run(store.test(conn())))
     assert (
-        result["text"] == "环境变量 OPENROUTER_API_KEY 没有设置，请求没有带密钥"
+        result["text"] == "[400] 环境变量 OPENROUTER_API_KEY 没有设置，请求没有带密钥"
         and result["ok"] is False
     )
     assert opener.requests == []
@@ -1542,29 +1561,29 @@ def test_an_unset_variable_stops_the_test_before_any_request():
 
 def test_a_variable_set_after_the_app_started_asks_for_a_restart():
     opener = Opener({"data": []})
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"),
         sidecar=Path("u2.json"),
         environ={},
         registry_env=lambda: {"OPENROUTER_API_KEY": SECRET},
         opener=opener,
     )
-    result = run(store.test(conn()))
+    result = probe_view(run(store.test(conn())))
     assert (
         result["text"]
-        == "环境变量 OPENROUTER_API_KEY 是在 WittyCode 启动之后设置的：重启 WittyCode 再试"
+        == "[400] 环境变量 OPENROUTER_API_KEY 是在 WittyCode 启动之后设置的：重启 WittyCode 再试"
     )
     assert opener.requests == [] and SECRET not in json.dumps(result)
 
 
 def test_header_variables_are_expanded_or_reported():
     opener = Opener({"data": []})
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=Path("u.json"), sidecar=Path("u2.json"), environ={"TEAM": "core"}, opener=opener
     )
     d = conn(keyMode="none", keyHint="", headers=[{"k": "X-Team", "v": "t-${TEAM}"}])
     assert run(store.test(d))["ok"] is True and opener.headers["x-team"] == "t-core"
-    result = run(store.test({**d, "headers": [{"k": "X-Team", "v": "${MISSING}"}]}))
+    result = probe_view(run(store.test({**d, "headers": [{"k": "X-Team", "v": "${MISSING}"}]})))
     assert result["ok"] is False and "MISSING" in result["text"] and "X-Team" in result["text"]
 
 
@@ -1573,11 +1592,11 @@ def test_the_stored_inline_key_is_used_for_a_test_but_never_returned(tmp_path):
     store = make_store(tmp_path, opener=opener)
     legacy_settings(store)
     (view,) = store.list()
-    result = run(store.test(view))
+    result = probe_view(run(store.test(view)))
     assert result["ok"] is True
     assert opener.headers["authorization"] == f"Bearer {SECRET}"
     assert SECRET not in json.dumps(result, ensure_ascii=False)
-    unknown = run(store.test({**view, "id": "not-saved"}))
+    unknown = probe_view(run(store.test({**view, "id": "not-saved"})))
     assert unknown["ok"] is False and SECRET not in json.dumps(unknown)
 
 
@@ -1587,7 +1606,7 @@ def test_a_legacy_inline_key_cannot_follow_an_endpoint_edit(tmp_path):
     legacy_settings(store)
     (saved,) = store.list()
     moved = {**saved, "baseUrl": "https://other.example/v1"}
-    with pytest.raises(ProviderError, match="已更改"):
+    with pytest.raises(ProviderError, match="api.key.changed"):
         store.save(moved)
     assert not run(store.test(moved))["ok"] and not opener.requests
     assert store.list() == [saved]
@@ -1605,7 +1624,7 @@ def test_a_stored_secret_header_is_used_for_a_test_but_never_returned(tmp_path):
         },
     )
     (view,) = store.list()
-    result = run(store.test({**view, "keyMode": "none", "keyHint": ""}))
+    result = probe_view(run(store.test({**view, "keyMode": "none", "keyHint": ""})))
     assert result["ok"] is True and opener.headers["authorization"] == f"Bearer {SECRET}"
     assert SECRET not in json.dumps(result, ensure_ascii=False)
 
@@ -1750,7 +1769,7 @@ def test_the_page_gets_every_model_the_server_lists_with_the_figures_it_gave_for
             ]
         }
     )
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=tmp_path / "f.json",
         sidecar=tmp_path / "s.json",
         environ={"OPENROUTER_API_KEY": "k"},
@@ -1760,7 +1779,7 @@ def test_the_page_gets_every_model_the_server_lists_with_the_figures_it_gave_for
         {"id": "with", "contextWindow": 64_000, "contextSource": "server", "maxOutput": 4_096},
         {"id": "without"},
     ]
-    broken = ProviderStore(
+    broken = ApiAccount(
         models_file=tmp_path / "f.json",
         sidecar=tmp_path / "s.json",
         environ={"OPENROUTER_API_KEY": "k"},

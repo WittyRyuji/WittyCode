@@ -13,10 +13,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.harness.switcher import BackendSwitcher, SwitchError, Transfer
-from core.session.archive_binding import archive_sid_of
-from core.session.engines import SessionEngines, SessionLaunch
-from core.session.replacement import Replacement
-from core.session.token_count import UsageLedger
+from core.session.archive.binding import archive_sid_of
+from core.session.binding.engines import SessionEngines, SessionLaunch
+from core.session.binding.replacement import Replacement
+from core.session.meter.token_count import UsageLedger
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,7 @@ class BackendChange:
 
         def require_source():
             if self.sessions.for_handle(source) is not session:
-                raise SwitchError("会话已关闭或更换，未切换模型。")
+                raise SwitchError("session.switch.changed")
 
         require_source()
         sid = await archive_sid_of(self._meter.root, source)

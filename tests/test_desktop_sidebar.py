@@ -16,7 +16,7 @@ import pytest
 from desktop import sidebar
 from desktop.setting.profile import AppSettings
 from desktop.sidebar import LiveRow, SavedRow, Sidebar
-from desktop.ui.platform import AppError
+from desktop.ui.service.errors import AppError
 from workspace.project import Workspace
 
 
@@ -52,7 +52,7 @@ def test_pin_uses_live_display_id_but_persists_only_the_saved_key(tmp_path):
 @pytest.mark.parametrize("invalidate", ["newer", "remove-and-add", "shutdown"])
 def test_late_native_summary_cannot_admit_a_draft_or_repopulate_the_index(tmp_path, invalidate):
     from types import SimpleNamespace
-    from desktop.ui.sidebar_listings import SidebarListings
+    from desktop.ui.sidebar.listings import SidebarListings
 
     async def scenario():
         root = str(tmp_path)
@@ -96,9 +96,8 @@ def test_late_native_summary_cannot_admit_a_draft_or_repopulate_the_index(tmp_pa
 
         listings = SidebarListings(
             view,
-            factory=None,
+            native={"devin": list_native},
             own=None,
-            devin=list_native,
             has_api=lambda: False,
             model=lambda *_: "",
             include_devin=include,
@@ -166,5 +165,61 @@ def test_refresh_is_coalesced_and_cannot_outlive_the_sidebar(tmp_path, monkeypat
         asyncio.get_running_loop().call_later(0, next_tick.set_result, None)
         await next_tick
         assert reloads == [a] and len(notifications) == 1
+
+    asyncio.run(scenario())
+
+
+def test_linked_head_inherits_the_fusion_source_without_opening_a_backend(tmp_path):
+    from types import SimpleNamespace
+
+    from desktop.setting.profile import AppSettings
+    from desktop.sidebar import Sidebar
+    from desktop.ui.sidebar.listings import SidebarListings
+    from workspace.project import Workspace
+
+    async def scenario():
+        root = str(tmp_path)
+        settings = AppSettings(projects=[root], chatgpt_enabled=True)
+        settings.session_links = {"cg:old": "dv:new"}
+        view = Sidebar(
+            Workspace(settings),
+            settings,
+            open_rows=lambda _: (),
+            save=lambda: None,
+            emit=lambda *_: None,
+            reload=lambda _: None,
+        )
+
+        async def own(project, limit):
+            return [
+                SimpleNamespace(
+                    id="old",
+                    title="Fusion history",
+                    modified_at=2,
+                    created_at=1,
+                    messages=1,
+                    model="",
+                    fusion=True,
+                )
+            ]
+
+        listings = SidebarListings(
+            view,
+            native={},
+            own=own,
+            has_api=lambda: False,
+            model=lambda *_: "",
+            include_devin=lambda *_: True,
+            cache=lambda *_: None,
+            staged_sources=lambda *_: {},
+        )
+        try:
+            await listings.reload(root)
+            rows = {row.id: row for row in view.saved_for(root)}
+            assert rows["dv:new"].fusion and rows["dv:new"].native == "new"
+            assert rows["dv:new"].engine == "devin"
+        finally:
+            listings.close()
+            view.close()
 
     asyncio.run(scenario())

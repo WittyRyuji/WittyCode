@@ -26,8 +26,8 @@ from typing import Any
 from core.tool.builtin_tools import builtin_registry
 from core.harness import recall_tool
 from core.harness.command_call import Call
-from core.session.output_store import OutputStore
-from core.session.recall_budget import FILENAME, LIMIT, RecallLedger
+from core.session.record.output import OutputStore
+from core.session.recall.budget import FILENAME, LIMIT, RecallLedger
 from core.tool.registry import ToolContext
 from core.harness.toolset import HarnessTools
 
@@ -63,7 +63,7 @@ def controller(
         turn = SimpleNamespace(id="t-1", user_block=SimpleNamespace(text=user_text))
     turns = [] if start is None else [SimpleNamespace(start=start, finished=None)]
     return SimpleNamespace(
-        _turn=turn,
+        current_turn=turn,
         saved=SimpleNamespace(items=list(items or []), compaction=None, prompt={}, turns=turns),
         session_id="s-1",
         running_model="model-x",

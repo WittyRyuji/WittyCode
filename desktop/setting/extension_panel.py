@@ -18,9 +18,9 @@ from core.extension.local_sources import ConnectionError
 from core.extension import customization, skills
 from core.extension.connections import ConnectionStore
 from core.extension.connector_auth import ConnectorStore
-from core.extension.plugin_http import PluginError
 from core.extension.skill_marketplace import SkillMarketplace
-from desktop.ui.platform import AppError
+from desktop.localization.messages import message
+from desktop.ui.service.errors import AppError, error_notice
 from workspace.project import Workspace, normalize_folder
 
 
@@ -83,12 +83,12 @@ class ExtensionPanel:
     def _connection_project(self, params: dict[str, Any]) -> str:
         project = params.get("projectId", "")
         if not isinstance(project, str):
-            raise AppError("项目路径不合法。")
+            raise AppError("project.path.invalid")
         if not project:
             return ""
         folder = normalize_folder(project)
         if not self.workspace.contains(folder):
-            raise AppError("请先把这个文件夹添加为项目。")
+            raise AppError("project.folder.add")
         return folder
 
     def _rules_path(self, params: dict[str, Any]) -> Path:
@@ -102,12 +102,8 @@ class ExtensionPanel:
     async def customization_read(self, params: dict[str, Any]) -> dict[str, Any]:
         try:
             return await asyncio.to_thread(customization.read_rules, self._rules_path(params))
-        except (OSError, customization.RulesError) as error:
-            raise AppError(
-                str(error)
-                if isinstance(error, customization.RulesError)
-                else "规则文件不可读，请检查权限。"
-            ) from error
+        except OSError as error:
+            raise customization.RulesError("rules.read", detail={"errno": error.errno}) from error
 
     async def customization_save(self, params: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -117,126 +113,88 @@ class ExtensionPanel:
                 params.get("text"),
                 params.get("revision"),
             )
-        except (OSError, customization.RulesError) as error:
-            raise AppError(
-                str(error)
-                if isinstance(error, customization.RulesError)
-                else "规则文件未保存，请检查权限。"
-            ) from error
+        except OSError as error:
+            raise customization.RulesError("rules.write", detail={"errno": error.errno}) from error
 
     async def connectors_list(self, params: dict[str, Any]) -> list:
-        try:
-            return await asyncio.to_thread(self.connectors.views)
-        except PluginError as error:
-            raise AppError(str(error)) from error
+        return await asyncio.to_thread(self.connectors.views)
 
     async def connectors_configure(self, params: dict[str, Any]) -> list:
-        try:
-            if isinstance(params.get("config"), dict) and params["config"].get("enabled") is False:
-                self.connectors.cancel(params.get("provider"))
-            return await asyncio.to_thread(
-                self.connectors.configure, params.get("provider"), params.get("config")
-            )
-        except PluginError as error:
-            raise AppError(str(error)) from error
+        if isinstance(params.get("config"), dict) and params["config"].get("enabled") is False:
+            self.connectors.cancel(params.get("provider"))
+        return await asyncio.to_thread(
+            self.connectors.configure, params.get("provider"), params.get("config")
+        )
 
     async def connectors_login(self, params: dict[str, Any]) -> list:
-        try:
-            return await self.connectors.login(params.get("provider"), self.open_url)
-        except PluginError as error:
-            raise AppError(str(error)) from error
+        return await self.connectors.login(params.get("provider"), self.open_url)
 
     async def connectors_cancel(self, params: dict[str, Any]) -> list:
-        try:
-            self.connectors.cancel(params.get("provider"))
-            return self.connectors.views()
-        except PluginError as error:
-            raise AppError(str(error)) from error
+        self.connectors.cancel(params.get("provider"))
+        return self.connectors.views()
 
     async def connectors_disconnect(self, params: dict[str, Any]) -> list:
-        try:
-            self.connectors.cancel(params.get("provider"))
-            return await asyncio.to_thread(self.connectors.disconnect, params.get("provider"))
-        except PluginError as error:
-            raise AppError(str(error)) from error
+        self.connectors.cancel(params.get("provider"))
+        return await asyncio.to_thread(self.connectors.disconnect, params.get("provider"))
 
     async def marketplace_list(self, params: dict[str, Any]) -> dict:
-        try:
-            return await self.marketplace.catalog(
-                params.get("source"), refresh=params.get("refresh") is True
-            )
-        except PluginError as error:
-            raise AppError(str(error)) from error
+        return await self.marketplace.catalog(
+            params.get("source"), refresh=params.get("refresh") is True
+        )
 
     async def marketplace_preview(self, params: dict[str, Any]) -> dict:
-        try:
-            return await self.marketplace.preview(params.get("source"), params.get("name"))
-        except PluginError as error:
-            raise AppError(str(error)) from error
+        return await self.marketplace.preview(params.get("source"), params.get("name"))
 
     async def marketplace_install(self, params: dict[str, Any]) -> dict:
-        try:
-            return await asyncio.to_thread(
-                self.marketplace.install,
-                params.get("preview"),
-                confirmed=params.get("confirmed") is True,
-            )
-        except (PluginError, ConnectionError) as error:
-            raise AppError(str(error)) from error
+        return await asyncio.to_thread(
+            self.marketplace.install,
+            params.get("preview"),
+            confirmed=params.get("confirmed") is True,
+        )
 
     async def marketplace_cancel(self, params: dict[str, Any]) -> dict:
         return await asyncio.to_thread(self.marketplace.cancel, params.get("preview"))
 
     async def connections_addMcp(self, params: dict[str, Any]) -> dict:
-        try:
-            return await asyncio.to_thread(
-                self.connections.add_mcp,
-                params.get("name", ""),
-                params.get("configText"),
-                self._connection_project(params),
-                confirmed=params.get("confirmed") is True,
-            )
-        except ConnectionError as error:
-            raise AppError(str(error)) from error
+        return await asyncio.to_thread(
+            self.connections.add_mcp,
+            params.get("name", ""),
+            params.get("configText"),
+            self._connection_project(params),
+            confirmed=params.get("confirmed") is True,
+        )
 
     async def connections_list(self, params: dict[str, Any]) -> dict[str, Any]:
-        try:
-            scan = await asyncio.to_thread(self.connections.scan, self._connection_project(params))
-            return {**scan, "builtinHooks": self.hooks.builtin_prompt_hooks()}
-        except ConnectionError as error:
-            raise AppError(str(error)) from error
+        scan = await asyncio.to_thread(self.connections.scan, self._connection_project(params))
+        scan["errors"] = [
+            {
+                "source": issue["source"],
+                **error_notice(ConnectionError(issue["reason"], params=issue.get("params"))),
+            }
+            for issue in scan["errors"]
+        ]
+        return {**scan, "builtinHooks": self.hooks.builtin_prompt_hooks()}
 
     async def connections_preview(self, params: dict[str, Any]) -> dict[str, Any]:
-        try:
-            return await asyncio.to_thread(
-                self.connections.preview, params.get("path", ""), self._connection_project(params)
-            )
-        except ConnectionError as error:
-            raise AppError(str(error)) from error
+        return await asyncio.to_thread(
+            self.connections.preview, params.get("path", ""), self._connection_project(params)
+        )
 
     async def connections_import(self, params: dict[str, Any]) -> dict[str, Any]:
-        try:
-            return await asyncio.to_thread(
-                self.connections.commit, params.get("preview"), params.get("confirmed")
-            )
-        except ConnectionError as error:
-            raise AppError(str(error)) from error
+        return await asyncio.to_thread(
+            self.connections.commit, params.get("preview"), params.get("confirmed")
+        )
 
     async def connections_update(self, params: dict[str, Any]) -> dict[str, Any]:
-        try:
-            return await asyncio.to_thread(
-                self.connections.update,
-                params.get("id"),
-                enabled=params.get("enabled"),
-                config=params.get("config"),
-                confirmed=params.get("confirmed") is True,
-                project=self._connection_project(params),
-            )
-        except ConnectionError as error:
-            raise AppError(str(error)) from error
+        return await asyncio.to_thread(
+            self.connections.update,
+            params.get("id"),
+            enabled=params.get("enabled"),
+            config=params.get("config"),
+            confirmed=params.get("confirmed") is True,
+            project=self._connection_project(params),
+        )
 
     async def connections_test(self, params: dict[str, Any]) -> dict[str, Any]:
-        try:
-            return await self.connections.test(params.get("id"), self._connection_project(params))
-        except ConnectionError as error:
-            raise AppError(str(error)) from error
+        tools = await self.connections.test(params.get("id"), self._connection_project(params))
+        return {"ok": True, "text": message("mcp.connected", count=len(tools)), "tools": tools}

@@ -17,7 +17,7 @@ CASES = (
     "session_messages::test_submitted_input_does_not_drop_a_missing_attachment_or_consume_a_reused_id",
     "checkpoint_page_boundary::test_raw_pages_never_need_rendering_or_start_execution",
     "provider_stream_boundary::test_cold_api_stream_without_a_desktop_or_harness",
-    "harness_tools::test_file_registry_and_regex_worker_run_with_only_the_tool_package",
+    "harness_tools::test_file_registry_and_regex_worker_run_with_only_tools_and_error_catalog",
     "harness_runtime::test_provider_acceptance_is_distinct_from_scheduling_and_completion",
     "harness_runtime::test_a_local_failure_never_fabricates_provider_acceptance",
     "fusion_v12_contract::test_report_text_cannot_finish_a_running_ticket_or_replace_its_formal_result",

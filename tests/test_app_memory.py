@@ -15,10 +15,11 @@ import sys
 
 import pytest
 
-from desktop.ui import memory_panel
+from desktop.ui.panel import memory_panel
 from core.memory.launch import MemoryLaunch
 from core.memory.store import MemoryStore, agent
-from core.tool.description import Category, describe_input, memory_tool, tool_category
+from core.tool.description import Category, memory_tool, tool_category
+from desktop.ui.page.toolinfo import describe_input
 from tests import chatgpt_support, devin_support
 from tests.fake_responses import fail, say
 from tests.app_support import make_core, ready_core, without_numbered_reply
@@ -77,7 +78,7 @@ def test_a_new_own_loop_session_is_given_the_memory_server_and_the_note_after_it
         assert server.name == "wittycode-memory" and server.command == sys.executable
         assert args_of(server.args) == {
             "--store": str(memory.root),
-            "--engine": "chatgpt",
+            "--engine": "wittyharness",
             "--project": str((tmp_path / "proj").resolve()),
             "--run": controller.run,
         }
@@ -250,6 +251,7 @@ def notices_of(turn):
 
 
 def test_an_own_loop_message_goes_with_the_notes_that_bear_on_it_once_and_the_page_says_so(
+    desktop_language,
     tmp_path,
 ):
     async def scenario():
@@ -372,7 +374,7 @@ def test_nothing_is_added_when_nothing_bears_on_the_message_or_the_recall_is_off
     run(scenario())
 
 
-def test_a_devin_message_goes_with_the_notes_that_bear_on_it(tmp_path):
+def test_a_devin_message_goes_with_the_notes_that_bear_on_it(desktop_language, tmp_path):
     async def scenario():
         memory = launch(tmp_path)
         harness = devin_support.make_engine(tmp_path)
@@ -533,7 +535,8 @@ def test_the_page_lists_edits_forgets_restores_and_undoes_notes(tmp_path):
 def test_what_the_store_refuses_is_said_in_the_users_words(tmp_path):
     async def scenario():
         core, *_ = await ready_core(tmp_path, memory=launch(tmp_path))
-        from desktop.ui.platform import AppError
+        from core.memory.store import MemoryRejected
+        from desktop.ui.service.errors import error_payload
 
         for params, words in (
             (
@@ -548,15 +551,54 @@ def test_what_the_store_refuses_is_said_in_the_users_words(tmp_path):
             ({"title": "x" * 90, "text": "x", "scope": "global"}, "标题太长"),
             ({"title": "x", "text": "y", "scope": "project"}, "项目"),
         ):
-            with pytest.raises(AppError) as refused:
+            with pytest.raises(MemoryRejected) as refused:
                 await core.call("memory.create", params)
-            assert words in str(refused.value)
-        with pytest.raises(AppError) as missing:
+            payload = error_payload(refused.value)
+            assert words in payload["ErrorMsg"] and payload["ErrorDetail"] == ""
+            assert payload["ErrorCode"] == refused.value.code
+            assert refused.value.message not in str(payload)
+        with pytest.raises(MemoryRejected) as missing:
             await core.call("memory.forget", {"id": "m-0-none"})
-        assert "找不到" in str(missing.value)
-        with pytest.raises(AppError):
+        assert "找不到" in error_payload(missing.value)["ErrorMsg"] and missing.value.code == 404
+        with pytest.raises(MemoryRejected):
             await core.call("memory.undo", {"seq": "one"})
         await core.shutdown()
+
+    run(scenario())
+
+
+def test_author_filter_reads_both_generations_before_limits_without_resigning(tmp_path):
+    async def scenario():
+        memory = launch(tmp_path)
+        core, *_ = make_core(tmp_path, memory=memory)
+        try:
+            store = MemoryStore(memory.root)
+            authors = ("chatgpt", "wittyharness", "devin")
+            for stamp, author in enumerate(authors, 1):
+                store.create(
+                    title=author,
+                    text=f"inventory by {author}",
+                    by=agent(author),
+                    scope="global",
+                    now=stamp,
+                )
+            for engine in authors[:2]:
+                assert [e.source["engine"] for e in store.entries(engine=engine, limit=1)] == [
+                    "wittyharness"
+                ]
+                assert (
+                    store.search("inventory", engine=engine, limit=1)[0].entry.source["engine"]
+                    == "wittyharness"
+                )
+                for query in ("", "inventory"):
+                    entries = (await core.call("memory.list", {"engine": engine, "query": query}))[
+                        "entries"
+                    ]
+                    assert {e["title"]: e["source"]["engine"] for e in entries} == {
+                        a: a for a in authors[:2]
+                    }
+        finally:
+            await core.shutdown()
 
     run(scenario())
 
@@ -622,7 +664,12 @@ def test_the_page_is_told_when_an_agent_writes_and_how_many_notes_it_has_not_see
             init["memory"] == {"latest": 0, "unseen": 0, "seen": 0, "pending": 0}
             and init["settings"]["memoryEnabled"] is True
         )
-        assert init["settings"]["memoryEngines"] == ["devin", "chatgpt", "factory"]
+        assert init["settings"]["memoryEngines"] == [
+            "devin",
+            "wittyharness",
+            "factory",
+            "antigravity",
+        ]
         store = MemoryStore(memory.root)
         store.create(title="By the user", text="The user wrote this.", scope="global", by="user")
         await until(lambda: events.of("memory"), timeout=3)
@@ -657,12 +704,12 @@ def test_the_page_is_told_when_an_agent_writes_and_how_many_notes_it_has_not_see
 def test_the_memory_settings_are_checked(tmp_path):
     async def scenario():
         core, *_ = await ready_core(tmp_path, memory=launch(tmp_path))
-        from desktop.ui.platform import AppError
+        from desktop.ui.service.errors import AppError
 
         view = await core.call(
             "settings.set", {"key": "memoryEngines", "value": ["chatgpt", "nothing", "devin"]}
         )
-        assert view["memoryEngines"] == ["devin", "chatgpt"], (
+        assert view["memoryEngines"] == ["devin", "wittyharness"], (
             "known engines only, in the usual order"
         )
         assert (await core.call("settings.set", {"key": "memoryEnabled", "value": False}))[
@@ -691,7 +738,7 @@ def test_the_memory_settings_are_checked(tmp_path):
 def test_without_a_memory_the_calls_say_so(tmp_path):
     async def scenario():
         core, *_ = await ready_core(tmp_path)
-        from desktop.ui.platform import AppError
+        from desktop.ui.service.errors import AppError
 
         with pytest.raises(AppError):
             await core.call("memory.list", {})
@@ -706,17 +753,18 @@ def test_a_settings_file_without_the_memory_keys_gets_the_defaults_and_a_bad_one
 
     assert settings_from_dict({}).memory_enabled is True and settings_from_dict(
         {}
-    ).memory_engines == ["devin", "chatgpt", "factory"]
+    ).memory_engines == ["devin", "wittyharness", "factory", "antigravity"]
     odd = settings_from_dict(
         {"memory_enabled": "yes", "memory_engines": ["chatgpt", "bogus", "chatgpt"]}
     )
-    assert odd.memory_enabled is True and odd.memory_engines == ["chatgpt"]
+    assert odd.memory_enabled is True and odd.memory_engines == ["wittyharness"]
     assert settings_from_dict({"memory_engines": "devin"}).memory_engines == [
         "devin",
-        "chatgpt",
+        "wittyharness",
         "factory",
+        "antigravity",
     ]
-    assert settings_from_dict(settings_to_dict(odd)).memory_engines == ["chatgpt"]
+    assert settings_from_dict(settings_to_dict(odd)).memory_engines == ["wittyharness"]
     assert (
         settings_from_dict({}).memory_recall is True
         and settings_from_dict({"memory_recall": "no"}).memory_recall is True

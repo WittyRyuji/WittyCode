@@ -1,5 +1,7 @@
+import { t } from "../lib/locale";
 import { useId } from "react";
 import { currentSession, useStore } from "../store";
+import { Message } from "./Message";
 import type { ContextState, Speed, Usage } from "../../types";
 import { cacheHitRate, formatCount, formatSpeed, formatTokens, usageTotal } from "../lib/format";
 import { StateDot, Tip } from "./ui";
@@ -11,13 +13,15 @@ const UNKNOWN = "—";
 function ContextTip({ c }: { c: ContextState }) {
   return (
     <div className="tip-lines">
-      <b>Context 上下文</b>
-      <div>本会话发给模型的内容（系统提示、工具说明和全部对话）占用的 token。</div>
+      <b>{t("status.context")}</b>
+      <div>{t("status.context_hint")}</div>
       <div>
-        已用：{c.used === null ? (c.compacted ? "—（刚压缩过对话，下一次模型调用后更新）" : "—（发送一条消息后显示）") : c.used.toLocaleString()}
+        {t("status.used")}{c.used === null ? (c.compacted ? t("status.compacted") : t("status.pending")) : c.used.toLocaleString()}
       </div>
       <div>
-        窗口：{c.window > 0 ? `${c.window.toLocaleString()}（${c.model ? `${c.model} 的` : ""}上下文窗口）` : "—（还不知道这个模型的上下文窗口）"}
+        {t("status.window")}{c.window <= 0 ? t("status.unknown_window") : c.model
+          ? t("status.model_window", { count: c.window.toLocaleString(), model: c.model })
+          : t("status.context_window", { count: c.window.toLocaleString() })}
       </div>
     </div>
   );
@@ -53,7 +57,7 @@ function ModelUsageChart({ total, byModel, models }: { total: number; byModel?: 
   });
   return (
     <div className="usage-models">
-      <svg className="usage-pie" viewBox="0 0 120 120" role="img" aria-label={`模型 Token 占比：${slices.map((s) => `${s.label} ${usagePercent(s.share)}`).join("，")}`}>
+      <svg className="usage-pie" viewBox="0 0 120 120" role="img" aria-label={t("status.shares", { shares: slices.map((s) => `${s.label} ${usagePercent(s.share)}`).join("，") })}>
         <defs>{slices.map((s, i) => {
           const [start, end] = usageGradient(s.color);
           return <linearGradient key={s.id} id={`${prefix}-${i}`} x1="0" y1="0" x2="1" y2="1"><stop stopColor={start} /><stop offset="1" stopColor={end} /></linearGradient>;
@@ -79,18 +83,18 @@ function UsageTip({ u, byModel, models }: { u: Usage; byModel?: Record<string, n
   const rate = cacheHitRate(u);
   // A service that does not report cache writes (OpenAI's, Devin's) has no such row, rather than a row of dashes.
   const rows: [string, string][] = [
-    ["合计", usageTotal(u).toLocaleString()],
+    [t("status.total"), usageTotal(u).toLocaleString()],
     ["In", u.input.toLocaleString()],
     ["Out", u.output.toLocaleString()],
     ...(u.cacheWrite === null ? [] : [["Cache Write", u.cacheWrite.toLocaleString()] as [string, string]]),
     ["Cache Read", u.cacheRead.toLocaleString()],
-    ["Cache 命中率", rate === null ? UNKNOWN : `${(rate * 100).toFixed(1)}%`],
+    [t("status.hit_rate"), rate === null ? UNKNOWN : `${(rate * 100).toFixed(1)}%`],
   ];
   return (
     <div className="tip-lines usage-tip">
       <ModelUsageChart total={usageTotal(u)} byModel={byModel} models={models} />
-      {Object.values(byModel ?? {}).reduce((sum, n) => sum + n, 0) < usageTotal(u) && <div className="tip-note">旧记录未保存模型明细的部分显示为「未归属」，不会猜填。已知明细保存在本地，重启后保留。</div>}
-      <b>Token 用量（整个对话累计）</b>
+      {Object.values(byModel ?? {}).reduce((sum, n) => sum + n, 0) < usageTotal(u) && <div className="tip-note">{t("status.unattributed_hint")}</div>}
+      <b>{t("status.usage")}</b>
       <dl className="tip-table">
         {rows.map(([k, v]) => (
           <div key={k} className="tip-row">
@@ -105,15 +109,15 @@ function UsageTip({ u, byModel, models }: { u: Usage; byModel?: Record<string, n
 
 function SpeedTip({ s }: { s: Speed }) {
   const rows: [string, string][] = [
-    ["TPS", `${formatSpeed(s.tps)} token/秒`],
-    ["输出", `${s.tokens.toLocaleString()} token`],
-    ["模型用时（不含工具、确认）", `${s.seconds.toFixed(1)} 秒`],
-    ...(s.first === null ? [] : [["首字等待", `${s.first.toFixed(1)} 秒`] as [string, string]]),
-    ...(s.genTps === null ? [] : [["不含首字等待", `${formatSpeed(s.genTps)} token/秒`] as [string, string]]),
+    ["TPS", t("status.tps", { rate: formatSpeed(s.tps) })],
+    [t("status.output"), `${s.tokens.toLocaleString()} token`],
+    [t("status.model_time"), t("status.seconds", { time: s.seconds.toFixed(1) })],
+    ...(s.first === null ? [] : [[t("status.first"), t("status.seconds", { time: s.first.toFixed(1) })] as [string, string]]),
+    ...(s.genTps === null ? [] : [[t("status.after_first"), t("status.tps", { rate: formatSpeed(s.genTps) })] as [string, string]]),
   ];
   return (
     <div className="tip-lines">
-      <b>估算值：输出速度（最近一次能测的一轮）</b>
+      <b>{t("status.estimated")}</b>
       <dl className="tip-table">
         {rows.map(([k, v]) => (
           <div key={k} className="tip-row">
@@ -131,7 +135,7 @@ function SpeedTip({ s }: { s: Speed }) {
 function SpeedText({ s }: { s: Speed | null | undefined }) {
   if (!s) {
     return (
-      <Tip text={<div className="tip-lines"><b>输出速度</b><div>还没有测到：需要一轮输出不少于 10 个 token、用时不少于半秒。</div></div>} className="speed">
+      <Tip text={<div className="tip-lines"><b>{t("status.speed")}</b><div>{t("status.no_speed")}</div></div>} className="speed">
         <span className="k">TPS</span>
         <span className="v">{UNKNOWN}</span>
       </Tip>
@@ -157,7 +161,7 @@ function UsageText({ u, byModel }: { u: Usage | null; byModel?: Record<string, n
   }
   return (
     <Tip text={<UsageTip u={u} byModel={byModel} models={models} />} className="usage" interactive>
-      <span className="k">Token 合计</span>
+      <span className="k">{t("status.tokens")}</span>
       <span className="v">{formatCount(usageTotal(u))}</span>
       <span className="k">In</span>
       <span className="v">{formatCount(u.input)}</span>
@@ -176,15 +180,15 @@ export function StatusBar() {
       <div className="st-left">
         {disconnected ? <span className="notice-text">{disconnected}</span> : notice ? (
           <span key={notice.id} className="notice-text">
-            {notice.text}
+            <Message value={notice.text} />
           </span>
         ) : session ? (
           <>
             <StateDot mark={session.mark} size={8} />
-            <span>{session.mark === "attention" ? "等待你的确认" : session.workingLabel}</span>
+            <span>{session.mark === "attention" ? t("status.waiting") : session.workingLabel}</span>
           </>
         ) : (
-          <span className="muted-text">没有打开的会话</span>
+          <span className="muted-text">{t("status.closed")}</span>
         )}
       </div>
       {session && (

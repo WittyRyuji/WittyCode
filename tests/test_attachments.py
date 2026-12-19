@@ -21,6 +21,7 @@ import pytest
 from PIL import Image
 
 from core.prompt import attachment as core
+from desktop.ui.session.composer import describe_overage
 from core.prompt.attachment import (
     DEFAULT_PROMPT,
     HARD_ATTACHMENTS,
@@ -36,20 +37,21 @@ from core.prompt.attachment import (
     Rejection,
     admit,
     decode_text,
-    describe_rejections,
     format_size,
     image_attachment,
     image_size,
     insertable_path,
     overage,
     pdf_attachment,
-    too_many,
     sniff_image,
     text_attachment,
     unique_name,
 )
 from samples import make_pdf, sample_picture
-from desktop.ui import pictures
+from core.error.base import WittyError
+from desktop.ui.media import pictures
+from desktop.ui.session.composer import describe_rejections
+from desktop.ui.service.errors import error_payload
 from tests.support import tiny_png
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -144,7 +146,7 @@ def test_image_size_reads_the_header_of_every_format_models_accept(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["shot.bmp", "scan.tif"])
-def test_other_pictures_are_converted_to_png(tmp_path, name):
+def test_other_pictures_are_converted_to_png(desktop_language, tmp_path, name):
     path = picture_file(tmp_path, name, "BMP" if name.endswith("bmp") else "TIFF")
     item = loaded(path)
     assert (item.kind, item.media_type, item.note) == (IMAGE, "image/png", "已转为 PNG")
@@ -200,8 +202,10 @@ def test_a_file_without_a_known_extension_is_text_when_it_is_clean_utf8(tmp_path
     assert loaded(wide).text == "宽字符 text"
 
 
-def test_a_legacy_encoded_text_file_is_read_with_a_note(tmp_path, monkeypatch):
-    monkeypatch.setattr(core.locale, "getpreferredencoding", lambda _do_setlocale=False: "cp936")
+def test_a_legacy_encoded_text_file_is_read_with_a_note(desktop_language, tmp_path, monkeypatch):
+    import locale
+
+    monkeypatch.setattr(locale, "getpreferredencoding", lambda _do_setlocale=False: "cp936")
     path = tmp_path / "notes.txt"
     path.write_bytes("你好，世界".encode("gbk"))
     item = loaded(path)
@@ -229,7 +233,10 @@ def test_other_binary_files_are_refused_with_a_reason_and_their_path(tmp_path, n
     path.write_bytes(content)
     rejection = refused(path)
     assert rejection.name == name and rejection.path == str(path.absolute())
-    assert rejection.reason == core.BINARY and "二进制" in rejection.reason
+    assert (
+        rejection.error.reason == "attachment.binary"
+        and "二进制" in error_payload(rejection.error)["ErrorMsg"]
+    )
 
 
 def test_folders_missing_and_empty_files_are_refused(tmp_path):
@@ -237,16 +244,20 @@ def test_folders_missing_and_empty_files_are_refused(tmp_path):
     folder.mkdir()
     empty = tmp_path / "empty.txt"
     empty.write_bytes(b"")
-    assert "文件夹" in refused(folder).reason and refused(folder).path == str(folder.absolute())
-    assert "空" in refused(empty).reason
-    assert "找不到" in refused(tmp_path / "gone.txt").reason
+    assert "文件夹" in error_payload(refused(folder).error)["ErrorMsg"] and refused(
+        folder
+    ).path == str(folder.absolute())
+    assert "空" in error_payload(refused(empty).error)["ErrorMsg"]
+    assert "找不到" in error_payload(refused(tmp_path / "gone.txt").error)["ErrorMsg"]
 
 
 def test_oversize_text_is_refused_but_its_path_is_kept(tmp_path):
     path = tmp_path / "big.log"
     path.write_text("x" * (core.MAX_TEXT_BYTES + 10), encoding="utf-8")
     rejection = refused(path)
-    assert "超过 1 MB" in rejection.reason and rejection.path == str(path.absolute())
+    assert "超过 1 MB" in error_payload(rejection.error)["ErrorMsg"] and rejection.path == str(
+        path.absolute()
+    )
     assert insertable_path(rejection.path) == rejection.path  # no spaces: typed as it is
 
 
@@ -255,8 +266,8 @@ def test_an_oversize_pdf_is_refused_but_its_path_is_kept(tmp_path):
     path.write_bytes(make_pdf(["x"]) + b"\x00" * (core.MAX_PDF_BYTES + 1))
     rejection = refused(path)
     assert (
-        "PDF" in rejection.reason
-        and "超过 3 MB" in rejection.reason
+        "PDF" in error_payload(rejection.error)["ErrorMsg"]
+        and "超过 3 MB" in error_payload(rejection.error)["ErrorMsg"]
         and rejection.path == str(path.absolute())
     )
 
@@ -264,13 +275,13 @@ def test_an_oversize_pdf_is_refused_but_its_path_is_kept(tmp_path):
 def test_a_corrupt_picture_is_refused(tmp_path):
     path = tmp_path / "broken.png"
     path.write_bytes(PNG_MAGIC + b"this is not a png body")
-    assert refused(path).reason == core.BROKEN_IMAGE
+    assert refused(path).error.reason == "attachment.image"
 
 
 # --------------------------------------------------------------------------- shrinking pictures
 
 
-def test_a_picture_with_a_side_beyond_the_model_limit_is_scaled_down(tmp_path):
+def test_a_picture_with_a_side_beyond_the_model_limit_is_scaled_down(desktop_language, tmp_path):
     path = tmp_path / "banner.png"
     Image.new("RGB", (9000, 300), "#3a7bd5").save(path)
     assert path.stat().st_size < core.MAX_IMAGE_BYTES, "small in bytes, too long in pixels"
@@ -288,7 +299,7 @@ def test_a_picture_with_a_side_beyond_the_model_limit_is_scaled_down(tmp_path):
     ids=["lower-jpeg-quality", "smaller-picture"],
 )
 def test_a_picture_above_the_size_limit_is_shrunk_until_it_fits(
-    tmp_path, monkeypatch, limit, keeps_its_size
+    desktop_language, tmp_path, monkeypatch, limit, keeps_its_size
 ):
     limit_pictures(monkeypatch, limit)
     path = tmp_path / "grainy.png"
@@ -308,7 +319,9 @@ def test_a_picture_that_cannot_be_made_small_enough_is_refused(tmp_path, monkeyp
     path = tmp_path / "grainy.png"
     noise(200, 200).save(path)
     rejection = refused(path)
-    assert "图片太大" in rejection.reason and rejection.path == str(path.absolute())
+    assert "图片太大" in error_payload(rejection.error)["ErrorMsg"] and rejection.path == str(
+        path.absolute()
+    )
 
 
 def test_fit_image_prefers_lossless_and_only_then_jpeg(monkeypatch):
@@ -345,7 +358,7 @@ def test_a_clipboard_picture_becomes_a_named_png():
     assert isinstance(core.load_bytes("粘贴的图片.png", b""), Rejection)
 
 
-def test_a_clipboard_picture_that_is_too_large_is_compressed(monkeypatch):
+def test_a_clipboard_picture_that_is_too_large_is_compressed(desktop_language, monkeypatch):
     limit_pictures(monkeypatch, 150_000)
     item = core.load_bytes("粘贴的图片.png", _encode_png(noise(500, 400)))
     assert isinstance(item, Attachment), item
@@ -381,7 +394,7 @@ def test_only_the_safety_ceiling_refuses_files():
     assert [item.name for item in accepted] == ["last.txt"]
     assert [item.name for item in rejected] == [
         "over.txt"
-    ] and f"最多附加 {HARD_ATTACHMENTS}" in rejected[0].reason
+    ] and f"最多附加 {HARD_ATTACHMENTS}" in error_payload(rejected[0].error)["ErrorMsg"]
     assert HARD_ATTACHMENTS == 5 * SOFT_ATTACHMENTS and HARD_TOTAL_BYTES == 10 * SOFT_TOTAL_BYTES
 
 
@@ -389,12 +402,14 @@ def test_the_total_size_has_a_safety_ceiling_too():
     existing = [make("a.txt", HARD_TOTAL_BYTES - 100)]
     accepted, rejected = admit(existing, [make("small.txt", 50), make("big.txt", 200)])
     assert [item.name for item in accepted] == ["small.txt"]
-    assert "总大小不能超过 200 MB" in rejected[0].reason
+    assert "总大小不能超过 200 MB" in error_payload(rejected[0].error)["ErrorMsg"]
 
 
 def test_overage_says_by_how_much_a_message_is_over_what_it_usually_holds():
     usual = overage([make(f"f{n}.txt", MIB) for n in range(SOFT_ATTACHMENTS)])
-    assert not usual.over and usual.files == 0 and usual.bytes == 0 and usual.describe() == ""
+    assert (
+        not usual.over and usual.files == 0 and usual.bytes == 0 and describe_overage(usual) == ""
+    )
     held = overage([make(f"f{n}.txt", 2 * MIB) for n in range(12)])
     assert (
         (held.count, held.total, held.files, held.bytes) == (12, 24 * MIB, 2, 4 * MIB)
@@ -402,17 +417,17 @@ def test_overage_says_by_how_much_a_message_is_over_what_it_usually_holds():
         and not held.beyond_ceiling
     )
     assert (
-        held.describe()
+        describe_overage(held)
         == "比一条消息通常带的量多 2 个文件、多 4.0 MB（这条消息有 12 个附件、24.0 MB；通常最多 10 个、20 MB）"
     )
     only_files = overage([make(f"f{n}.txt", 10) for n in range(11)])
     assert (
-        only_files.describe()
+        describe_overage(only_files)
         == "比一条消息通常带的量多 1 个文件（这条消息有 11 个附件、110 B；通常最多 10 个、20 MB）"
     )
     only_size = overage([make("big.txt", 21 * MIB)])
     assert (
-        only_size.describe()
+        describe_overage(only_size)
         == "比一条消息通常带的量多 1.0 MB（这条消息有 1 个附件、21.0 MB；通常最多 10 个、20 MB）"
     )
 
@@ -426,9 +441,13 @@ def test_a_picture_without_a_recorded_size_counts_by_its_bytes_and_past_the_ceil
         and Overage(1, HARD_TOTAL_BYTES + 1).beyond_ceiling
         and not Overage(HARD_ATTACHMENTS, HARD_TOTAL_BYTES).beyond_ceiling
     )
-    assert f"最多 {HARD_ATTACHMENTS} 个、{HARD_TOTAL_BYTES // MIB} MB" in too_many(
-        many
-    ) and f"现在有 {HARD_ATTACHMENTS + 1} 个" in too_many(many)
+    text = error_payload(WittyError("input.attachments.limit", params=many.limit_params()))[
+        "ErrorMsg"
+    ]
+    assert (
+        f"最多 {HARD_ATTACHMENTS} 个、{HARD_TOTAL_BYTES // MIB} MB" in text
+        and f"现在有 {HARD_ATTACHMENTS + 1} 个" in text
+    )
 
 
 def test_load_paths_does_not_even_open_files_beyond_the_room(tmp_path):
@@ -440,7 +459,10 @@ def test_load_paths_does_not_even_open_files_beyond_the_room(tmp_path):
     result = core.load_paths(paths, room=3)
     assert [item.name for item in result.attachments] == ["f0.txt", "f1.txt", "f2.txt"]
     assert [item.name for item in result.rejections] == ["f3.txt", "f4.txt"]
-    assert all("最多附加" in item.reason and item.path for item in result.rejections)
+    assert all(
+        "最多附加" in error_payload(item.error)["ErrorMsg"] and item.path
+        for item in result.rejections
+    )
 
 
 def test_names_that_clash_get_a_number():
@@ -463,9 +485,9 @@ def test_sizes_read_like_a_file_manager():
 
 
 def test_rejections_are_listed_one_per_line_and_truncated():
-    items = [Rejection(f"f{number}.zip", "不行") for number in range(9)]
+    items = [Rejection(f"f{number}.zip", WittyError("attachment.empty")) for number in range(9)]
     text = describe_rejections(items, limit=3)
-    assert text.splitlines()[:3] == ["• f0.zip：不行", "• f1.zip：不行", "• f2.zip：不行"]
+    assert text.splitlines()[:3] == [f"• f{i}.zip：[400] 文件是空的。" for i in range(3)]
     assert text.splitlines()[-1] == "• 还有 6 个文件……"
 
 

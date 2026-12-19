@@ -10,8 +10,8 @@
 
 Page ids: ChatGPT Plan's models are ``chatgpt:<id>``, Devin's ``devin:<id>``; an API provider's are
 ``api:<providerId>:<model entry id>``. An API provider's model is run by WittyCode's own agent loop (``core/llm``), in the
-engine that also runs the ChatGPT plan's models, under the same id the page uses (``Target("chatgpt", "api:...")``).
-An id of no known form (a model of an engine WittyCode no longer has) leads nowhere: ``Target("chatgpt", "")``.
+engine that also runs the ChatGPT plan's models, under the same id the page uses (``Target("wittyharness", "api:...")``).
+An id of no known form (a model of an engine WittyCode no longer has) leads nowhere: ``Target("wittyharness", "")``.
 Pure: no Qt.
 """
 
@@ -21,12 +21,20 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from core.provider.openai.models import (
+from core.provider.sources import (
+    ENGINE_PREFIXES,
+    GUARDED,
+    OWN_ENGINE,
+    SOURCE_BY_ID,
+    SOURCE_BY_ENGINE,
+    runtime_engine,
+    stored_engine,
+    backend_for,
     SERVICE_TIER_LABELS,
     speed_model_id,
     split_speed_model,
 )
-from core.fusion.backends import GUARDED, backend_for
+from core.provider.model import ModelInfo
 from core.session.state import SessionState
 
 
@@ -38,12 +46,8 @@ def speed_choice_id(model: str, speed: tuple[str, str]) -> str:
     return f"{SPEED_PREFIX}{scope}:{tier}:{model}"
 
 
-DEVIN_PREFIX = "devin:"
-CHATGPT_PREFIX = "chatgpt:"
-API_PREFIX = "api:"
-OWN_ENGINE = "chatgpt"
-ENGINE_PREFIXES = {"devin": DEVIN_PREFIX, "chatgpt": CHATGPT_PREFIX, "factory": "factory:"}
-"""The page-id prefix of each engine's own models."""
+CHATGPT_PREFIX = SOURCE_BY_ID["chatgpt"].prefix
+API_PREFIX = SOURCE_BY_ID["api"].prefix
 
 
 def _split_api_id(page_id: str) -> tuple[str, str] | None:
@@ -106,7 +110,11 @@ class Catalog:
 
     def cache_items(self) -> list[dict[str, Any]]:
         return [
-            {key: value for key, value in item.items() if key != "speedChoices"}
+            {
+                key: stored_engine(value) if key == "engine" else value
+                for key, value in item.items()
+                if key != "speedChoices"
+            }
             for item in self.models
         ]
 
@@ -138,8 +146,10 @@ class Catalog:
                 continue
             if backend := backend_for(item["id"]):
                 item["fusionBackend"] = (
-                    backend.name
+                    backend.fusion_backend
                 )  # Older cached rows predate seat capability metadata.
+            if "engine" in item:
+                item["engine"] = runtime_engine(item["engine"])
             catalog.models.append(item)
             catalog._targets[item["id"]] = target
             catalog._page_ids[(target.engine, target.model)] = item["id"]
@@ -168,10 +178,13 @@ class Catalog:
         return Target(OWN_ENGINE, "")
 
     def page_id(self, engine: str, model: str) -> str:
+        engine = runtime_engine(engine)
         found = self._page_ids.get((engine, model))
         if found is not None:
             return found
-        if model.startswith(API_PREFIX) or (engine == OWN_ENGINE and model.startswith(GUARDED)):
+        if model.startswith(API_PREFIX) or (
+            engine == OWN_ENGINE and model.startswith((CHATGPT_PREFIX, *GUARDED))
+        ):
             return model
         return ENGINE_PREFIXES.get(engine, "") + model
 
@@ -186,7 +199,7 @@ class Catalog:
             return found["source"]
         for engine, prefix in ENGINE_PREFIXES.items():
             if page_id.startswith(prefix):
-                return engine
+                return SOURCE_BY_ENGINE[engine].id
         parsed = _split_api_id(page_id)
         return f"{API_PREFIX}{parsed[0]}" if parsed is not None else ""
 
@@ -204,53 +217,48 @@ def _efforts(values: Iterable[Any] | None) -> list[str]:
 
 def build_catalog(
     *,
-    factory_models: Sequence[Any] = (),
+    factory_models: Sequence[ModelInfo] = (),
     devin_models: Sequence[Any] = (),
+    antigravity_models: Sequence[ModelInfo] = (),
     chatgpt_models: Sequence[Any] = (),
     speed_scope: str = "",
     speed_available: Callable[[str, str, str], bool] | None = None,
     api_models: Sequence[Any] = (),
+    grok_models: Sequence[ModelInfo] = (),
 ) -> Catalog:
     """Project native descriptors into the page menu. API specs already carry their provider and window."""
     catalog = Catalog(_speed_available=speed_available)
 
     def add(item: dict[str, Any], target: Target, native: str) -> None:
         if backend := backend_for(item["id"]):
-            item["fusionBackend"] = backend.name
+            item["fusionBackend"] = backend.fusion_backend
         catalog.models.append(item)
         catalog._targets[item["id"]] = target
         catalog._page_ids[(target.engine, native)] = item["id"]
 
-    for model in factory_models:
-        native = model["id"]
-        item = {
-            "id": "factory:" + native,
-            "label": model.get("displayName") or native,
-            "source": "factory",
-            "efforts": model.get("supportedReasoningEfforts") or [],
-            "defaultEffort": model.get("defaultReasoningEffort") or "",
-            "window": model.get("contextWindow") or 0,
-        }
-        if model.get("noImageSupport"):
-            item["noImages"] = True
-        add(item, Target("factory", native), native)
-
-    for model in devin_models:
-        item = {
-            "id": DEVIN_PREFIX + model.id,
-            "label": model.display_name or model.id,
-            "source": "devin",
-            "efforts": list(model.efforts),
-            "defaultEffort": model.default_effort or "",
-            "window": model.context_window or 0,
-        }
-        if model.group:
-            item["group"] = model.group
-        if model.note:
-            item["note"] = model.note
-        if not model.supports_images:
-            item["noImages"] = True
-        add(item, Target("devin", model.id), model.id)
+    for backend, models in (
+        ("factory", factory_models),
+        ("devin", devin_models),
+        ("antigravity", antigravity_models),
+    ):
+        source = SOURCE_BY_ID[backend]
+        for model in models:
+            item = {
+                "id": source.prefix + model.id,
+                "label": model.display_name or model.id,
+                "source": source.id,
+                "efforts": list(model.efforts),
+                "defaultEffort": model.default_effort or "",
+                "window": model.context_window or 0,
+            }
+            if backend == "devin":
+                if model.group:
+                    item["group"] = model.group
+                if model.note:
+                    item["note"] = model.note
+            if not model.supports_images:
+                item["noImages"] = True
+            add(item, Target(source.engine, model.id), model.id)
 
     for model in chatgpt_models:
         item = {
@@ -263,7 +271,7 @@ def build_catalog(
         }
         if not model.supports_images:
             item["noImages"] = True
-        add(item, Target("chatgpt", model.id), model.id)
+        add(item, Target(OWN_ENGINE, model.id), model.id)
         if speed_scope and not model.id.startswith((API_PREFIX, *GUARDED)):
             for tier in getattr(model, "service_tiers", ()):
                 label = SERVICE_TIER_LABELS.get(tier)
@@ -304,6 +312,19 @@ def build_catalog(
         if not spec.images:
             item["noImages"] = True
         add(item, Target(OWN_ENGINE, spec.id), spec.id)
+    for model in grok_models:
+        item = {
+            "id": model.id,
+            "label": model.display_name,
+            "source": SOURCE_BY_ID["grok"].prefix.removesuffix(":"),
+            "engine": OWN_ENGINE,
+            "efforts": list(model.efforts),
+            "defaultEffort": model.default_effort,
+            "window": model.context_window or 0,
+        }
+        if not model.supports_images:
+            item["noImages"] = True
+        add(item, Target(OWN_ENGINE, model.id), model.id)
     return catalog
 
 

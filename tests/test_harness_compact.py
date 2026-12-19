@@ -16,7 +16,8 @@ from typing import Any
 
 import pytest
 
-from core.provider.openai.errors import ChatGPTError
+from core.harness.errors import WittyHarnessError
+from core.provider.common.http import response_failure
 from core.provider.inference import call_output
 from core.prompt.input import user_message
 from core.harness import compact
@@ -366,7 +367,7 @@ def test_an_empty_or_cut_short_summary_stops_without_a_request_only_digest():
         run(
             compact.compact(view, stream=Script(say("   ")), model="m", reasoning=None, window=4000)
         )
-    with pytest.raises(compact.CompactionFailed, match="cut short"):
+    with pytest.raises(compact.CompactionFailed, match="harness.summary.truncated"):
         run(
             compact.compact(
                 view,
@@ -390,9 +391,23 @@ def test_an_empty_or_cut_short_summary_stops_without_a_request_only_digest():
     assert view == long_view()
 
 
+def test_explicit_digest_fallback_keeps_private_failures_out_of_diagnostics(caplog):
+    async def broken(request):
+        yield compact.Started()
+        raise RuntimeError("private response fragment")
+
+    result = run(
+        compact.compact(
+            long_view(), stream=broken, model="m", reasoning=None, window=4000, fallback=True
+        )
+    )
+    assert result.mechanical and result.problem == "harness.loop.internal"
+    assert "private response fragment" not in str(result) + caplog.text
+
+
 def test_a_failed_summary_does_not_replace_the_execution_record():
     view = long_view()
-    with pytest.raises(ChatGPTError, match="overloaded"):
+    with pytest.raises(WittyHarnessError) as failure:
         run(
             compact.compact(
                 view,
@@ -402,6 +417,7 @@ def test_a_failed_summary_does_not_replace_the_execution_record():
                 window=4000,
             )
         )
+    assert failure.value.provider_message == "overloaded"
     assert view == long_view()
 
 
@@ -439,23 +455,25 @@ def test_a_summary_request_is_asked_again_a_few_times_at_most_and_never_for_a_fa
     busy = Script(
         *[fail("server_error", "overloaded") for _ in range(len(compact.RETRY_DELAYS) + 1)]
     )
-    with pytest.raises(ChatGPTError, match="overloaded"):
+    with pytest.raises(WittyHarnessError) as failure:
         run(compact.compact(long_view(), stream=busy, model="m", reasoning=None, window=4000))
+    assert failure.value.provider_message == "overloaded"
     assert len(busy.requests) == len(compact.RETRY_DELAYS) + 1 and pauses == list(
         compact.RETRY_DELAYS
     )
     pauses.clear()
     wrong = Script(fail("invalid_request_error", "bad request"), say("never"))
-    with pytest.raises(ChatGPTError, match="bad request"):
+    with pytest.raises(WittyHarnessError) as failure:
         run(compact.compact(long_view(), stream=wrong, model="m", reasoning=None, window=4000))
+    assert failure.value.provider_message == "bad request"
     assert len(wrong.requests) == 1 and pauses == []
 
 
 def test_a_summary_request_waits_as_long_as_the_server_asks_within_a_limit(monkeypatch):
     pauses = _pauses(monkeypatch)
     errors = [
-        ChatGPTError("slow", status=429, retry_after=7.0),
-        ChatGPTError("slow", status=429, retry_after=600.0),
+        response_failure("slow", status=429, retry_after=7.0),
+        response_failure("slow", status=429, retry_after=600.0),
     ]
     answers = Script(say("S"))
 
@@ -510,7 +528,7 @@ def test_nothing_is_asked_when_there_is_nothing_to_cut():
     ],
 )
 def test_the_refusals_that_mean_too_big(code, message):
-    assert compact.is_overflow(ChatGPTError(message, code=code, status=400))
+    assert compact.is_overflow(response_failure(message, code=code, status=400))
 
 
 @pytest.mark.parametrize(
@@ -527,7 +545,7 @@ def test_the_refusals_that_mean_too_big(code, message):
     ],
 )
 def test_the_refusals_that_do_not(code, message):
-    assert not compact.is_overflow(ChatGPTError(message, code=code))
+    assert not compact.is_overflow(response_failure(message, code=code))
 
 
 # ----------------------------------------------------------------------------------------------- the loop's doors
@@ -631,8 +649,9 @@ def test_a_refusal_in_a_later_step_is_tried_again_whatever_the_earlier_steps_str
 
 def test_a_refusal_the_observer_cannot_help_with_is_the_error():
     script = Script(fail("context_length_exceeded", "too long"))
-    with pytest.raises(ChatGPTError, match="too long"):
+    with pytest.raises(WittyHarnessError) as failure:
         run_loop(script, Watching())
+    assert failure.value.provider_message == "too long"
 
 
 def test_a_second_refusal_is_the_error_not_another_attempt():
@@ -642,15 +661,16 @@ def test_a_second_refusal_is_the_error_not_another_attempt():
         say("never"),
     )
     observer = Watching(replace_with=[u("go")], replace_on=2)
-    with pytest.raises(ChatGPTError, match="still too long"):
+    with pytest.raises(WittyHarnessError) as failure:
         run_loop(script, observer)
+    assert failure.value.provider_message == "still too long"
     assert len(script.requests) == 2
 
 
 def test_a_refusal_after_the_answer_began_is_not_tried_again():
     broken = [*say("partial text")[:3], fail("context_length_exceeded", "too long")[1]]
     observer = Watching(replace_with=[u("go")], replace_on=2)
-    with pytest.raises(ChatGPTError):
+    with pytest.raises(WittyHarnessError):
         run_loop(Script(broken, say("never")), observer)
     assert len(observer.asked_before) == 1, (
         "the observer was asked once, before the request, and not again for the refusal"
@@ -659,7 +679,7 @@ def test_a_refusal_after_the_answer_began_is_not_tried_again():
 
 def test_an_error_that_is_not_about_size_is_not_tried_again():
     observer = Watching(replace_with=[u("go")], replace_on=2)
-    with pytest.raises(ChatGPTError):
+    with pytest.raises(WittyHarnessError):
         run_loop(
             Script(fail("invalid_request_error", "oops"), say("never")), observer
         )  # (a busy server is asked again, so not that kind of error)

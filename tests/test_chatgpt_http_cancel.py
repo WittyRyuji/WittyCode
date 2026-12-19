@@ -24,9 +24,9 @@ from collections.abc import Callable
 
 import pytest
 
-from core.provider.openai import http as http_module
-from core.provider.openai.errors import ChatGPTError
-from core.provider.openai.http import HttpClient
+from core.provider.common import http as http_module
+from core.harness.errors import WittyHarnessError
+from core.provider.common.http import HttpClient
 from tests.test_chatgpt_http import _Handler, client, server  # noqa: F401  (fixtures)
 
 URL = "http://stream.invalid/responses"
@@ -126,7 +126,7 @@ def streams_since(baseline: set[threading.Thread]) -> list[threading.Thread]:
     return [
         t
         for t in threading.enumerate()
-        if t not in baseline and t.name == "chatgpt-stream" and t.is_alive()
+        if t not in baseline and t.name == "wittyharness-stream" and t.is_alive()
     ]
 
 
@@ -186,7 +186,7 @@ def test_the_worker_is_a_daemon_so_a_stuck_connect_cannot_keep_the_application_a
     call = new_call(FakeOpener(FakeResponse(), gate=gate))
     thread = call.start()
     try:
-        assert thread.daemon and thread.name == "chatgpt-stream"
+        assert thread.daemon and thread.name == "wittyharness-stream"
     finally:
         call.cancel()
         gate.set()
@@ -281,9 +281,9 @@ def test_an_error_body_that_is_cut_short_ends_the_stream_with_an_error(server, c
         async for _ in client.stream_lines("POST", server + "/error-cut", json_body={}):
             pass
 
-    with pytest.raises(ChatGPTError) as caught:
+    with pytest.raises(WittyHarnessError) as caught:
         asyncio.run(asyncio.wait_for(read(), 10))
-    assert caught.value.code == "stream" and not caught.value.transient, (
+    assert caught.value.provider_code == "stream" and not caught.value.transient, (
         "a sent request with a truncated error body must not be blindly replayed"
     )
 
@@ -455,9 +455,9 @@ def test_a_connection_that_cannot_be_made_is_delivered_as_a_network_error():
         async for _ in HttpClient(opener).stream_lines("POST", URL, json_body={}):
             pass
 
-    with pytest.raises(ChatGPTError) as caught:
+    with pytest.raises(WittyHarnessError) as caught:
         asyncio.run(asyncio.wait_for(read(), 10))
-    assert caught.value.code == "network"
+    assert caught.value.provider_code == "network"
 
 
 def test_an_unexpected_failure_in_the_worker_reaches_the_reader_instead_of_hanging_it():

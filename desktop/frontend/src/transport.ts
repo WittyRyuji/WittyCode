@@ -1,18 +1,36 @@
+import codes from "../../../core/error/codes.json" with { type: "json" };
+import type { ErrorPayload } from "../types";
+import { t } from "./lib/locale.ts";
+
+type LocalReason = Extract<keyof typeof codes, `app.${string}`>;
+
+export function localFailure(reason: LocalReason, values: Record<string, string | number> = {}): ErrorPayload {
+  return { ErrorCode: codes[reason].code, ErrorMsg: t(`error.${reason}`, values), ErrorDetail: "" };
+}
+
 // The live page calls named operations on the sandboxed Electron preload.
 export interface Transport {
   call<T>(method: string, params?: object): Promise<T>;
   onEvent(cb: (name: string, payload: unknown) => void): void;
 }
 
+export type DesktopReply = { ok: true; value: unknown } | { ok: false; reason?: LocalReason; error: string | ErrorPayload };
+
 /** A call the host or service refused, or that did not return a reply before its deadline. */
 export class CallError extends Error {
   override name = "CallError";
+  readonly payload?: ErrorPayload;
+
+  constructor(error: string | ErrorPayload) {
+    super(typeof error === "string" ? error : `[${error.ErrorCode}] ${error.ErrorMsg}`);
+    if (typeof error !== "string") this.payload = error;
+  }
 }
 
 /** A plain design preview has no desktop host. */
 export interface DesktopBridge {
   readonly buildId?: string;
-  commands: Readonly<Record<string, (params: object) => Promise<unknown>>>;
+  commands: Readonly<Record<string, (params: object) => Promise<DesktopReply>>>;
   onEvent(listener: (name: string, payload: unknown) => void): () => void;
 }
 
@@ -35,8 +53,11 @@ export class ElectronTransport implements Transport {
   }
 
   async call<T>(method: string, params: object = {}): Promise<T> {
-    if (!Object.hasOwn(this.desktop.commands, method)) throw new CallError(`没有这个桌面操作：${method}`);
-    const reply = this.desktop.commands[method](params) as Promise<T>;
+    if (!Object.hasOwn(this.desktop.commands, method)) throw new CallError(localFailure("app.command.missing", { name: method }));
+    const reply = this.desktop.commands[method](params).then(response => {
+      if (!response.ok) throw new CallError(response.reason ? localFailure(response.reason) : response.error);
+      return response.value as T;
+    }, () => { throw new CallError(localFailure("app.host.disconnected")); });
     // Sending or switching an open model can compact first; sign-ins and dialogs wait for the user.
     if (WAITS_FOR_USER.has(method) || method === "session.send" || method === "fusion.changeMain"
         || (method === "session.choose" && "id" in params && "field" in params && params.field === "model")) {
@@ -45,8 +66,9 @@ export class ElectronTransport implements Transport {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new CallError(`WittyCode 后台 ${CALL_TIMEOUT_MS / 1000} 秒没有回应（${method}）。`)),
-          CALL_TIMEOUT_MS);
+        timer = setTimeout(() => reject(new CallError(localFailure("app.command.timeout", {
+          name: method, seconds: CALL_TIMEOUT_MS / 1000,
+        }))), CALL_TIMEOUT_MS);
       });
       // An expired UI request may already have committed in the service. Never resend it here.
       return await Promise.race([reply, timeout]);
@@ -57,7 +79,12 @@ export class ElectronTransport implements Transport {
 
   onEvent(cb: (name: string, payload: unknown) => void): void {
     this.desktop.onEvent((name, payload) => {
-      try { cb(name, payload); }
+      try {
+        if ((name === "host.disconnected" || name === "notice") && payload && typeof payload === "object" && "reason" in payload) {
+          const error = localFailure(payload.reason as LocalReason);
+          cb(name, { text: `[${error.ErrorCode}] ${error.ErrorMsg}`, error });
+        } else cb(name, payload);
+      }
       catch (error) { console.error(`handling the "${name}" event failed`, error); }
     });
   }

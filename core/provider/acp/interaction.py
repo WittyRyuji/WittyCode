@@ -15,20 +15,39 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from core.prompt.elicitation import plan_of, reply_for
 from core.provider.acp import items
-from core.provider.acp.errors import DevinRpcError
-from core.provider.acp.policy import CANCELLED, option_views, outcome_for
+from core.error.base import message_key
+from core.provider.acp.errors import ACPRpcError
+from core.provider.acp.values import CANCELLED, option_views, outcome_for
 from core.prompt.interaction import ActionView
 from core.prompt.interaction import answer_text
-from core.session.turn import PromptStatus, ToolItem, ToolStatus
-from core.provider.acp.wire_values import METHOD_NOT_FOUND, _text
+from core.session.turn.record import PromptStatus, ToolItem, ToolStatus
+from core.provider.acp.values import METHOD_NOT_FOUND, _text
 
 
 class AcpInteraction:
     """Map native questions and permits to Session prompts."""
 
-    def __init__(self, transcript, *, live, quiet, open_url, changed):
+    def __init__(
+        self,
+        transcript,
+        *,
+        live,
+        quiet,
+        open_url,
+        changed,
+        source_name,
+        backend,
+        present=message_key,
+        option_label=None,
+        extensions: items.AcpExtensions = items.AcpExtensions(),
+    ):
+        self._extensions = extensions
+        self._source_name = source_name
+        self._backend = backend
         self._current, self._live, self._quiet = transcript, live, quiet
         self._open_url, self._changed = open_url, changed
+        self._present = present
+        self._option_label = option_label
         self._pending = {}
 
     @property
@@ -46,16 +65,20 @@ class AcpInteraction:
             return await self._permission(params, request_id)
         if method == "elicitation/create":
             return await self._elicitation(params, request_id)
-        raise DevinRpcError(METHOD_NOT_FOUND, f"WittyCode does not handle {method}")
+        raise ACPRpcError(METHOD_NOT_FOUND, "Method not found", backend=self._backend)
 
     async def _elicitation(self, params: Mapping[str, Any], request_id: Any) -> dict[str, Any]:
         """Devin asks the user something (its ``ask_user_question``): ACP's ``elicitation/create``, the MCP data model (a
         ``form`` with a flat schema, or a ``url`` to open). Shown with the question cards; answered ``accept`` (with the
         values), ``decline`` or ``cancel``. What cannot be shown is declined, and the user is told."""
-        plan = plan_of({**params, "serverName": "Devin"})
+        plan = plan_of({**params, "serverName": self._source_name})
         if plan is None:
             self.transcript.add_notice(
-                f"Devin 发来一种 WittyCode 不会显示的提问（{_text(params.get('mode')) or '未知'}），已拒绝。"
+                self._present(
+                    "acp.unsupported_question",
+                    backend=self._source_name,
+                    mode=_text(params.get("mode")) or self._present("acp.unknown_mode"),
+                )
             )
             self._changed()
             return {"action": "decline"}
@@ -66,7 +89,7 @@ class AcpInteraction:
         call_id = _text(params.get("toolCallId"))
         item_id = call_id or f"elicitation-{request_id}"
         source = self.transcript
-        prompt = source.add_question_prompt(item_id, plan.views, who="Devin")
+        prompt = source.add_question_prompt(item_id, plan.views, who=self._source_name)
         if prompt is None or prompt.status is not PromptStatus.PENDING:
             return {"action": "cancel"}
         value = await self._wait(prompt.id)
@@ -77,9 +100,11 @@ class AcpInteraction:
             self._open_url(plan.url)
         tool = turn.tools.get(item_id)
         if tool is not None and not call_id and not tool.terminal:
-            done = {"accept": "已回答。", "decline": "已拒绝。", "cancel": "已跳过。"}[
-                reply["action"]
-            ]
+            done = self._present(
+                {"accept": "acp.answered", "decline": "acp.declined", "cancel": "acp.skipped"}[
+                    reply["action"]
+                ]
+            )
             self.transcript.finish_tool(
                 turn,
                 tool,
@@ -90,19 +115,18 @@ class AcpInteraction:
         return reply
 
     def _action(self, call_id: str, call: Mapping[str, Any], tool: ToolItem) -> ActionView:
-        meta = call.get("_meta") if isinstance(call.get("_meta"), Mapping) else {}
-        rule = _text(meta.get("cognition.ai/permissionRule"))
+        rule = _text(items.wire_value(call, self._extensions.permission_rule))
         path = _text(tool.input.get("file_path")) or (tool.diffs[0].path if tool.diffs else "")
         name = path.replace("\\", "/").rsplit("/", 1)[-1] if path else ""
         if tool.name == items.EXECUTE:
-            command = _text(meta.get("cognition.ai/editableCommand")) or _text(
+            command = _text(items.wire_value(call, self._extensions.editable_command)) or _text(
                 tool.input.get("command")
             )
             return ActionView(
                 kind="execute",
                 tool_use_id=call_id,
                 tool_name=tool.name,
-                title="运行命令",
+                title=self._present("approval.action.execute"),
                 command=command,
                 reason=rule or None,
             )
@@ -111,7 +135,7 @@ class AcpInteraction:
                 kind="create",
                 tool_use_id=call_id,
                 tool_name=tool.name,
-                title=f"创建文件 {name}",
+                title=self._present("approval.action.create", name=name),
                 path=path or None,
                 diffs=tool.diffs,
                 reason=rule or None,
@@ -121,7 +145,7 @@ class AcpInteraction:
                 kind="edit",
                 tool_use_id=call_id,
                 tool_name=tool.name,
-                title=f"编辑文件 {name}",
+                title=self._present("approval.action.edit", name=name),
                 path=path or None,
                 diffs=tool.diffs,
                 reason=rule or None,
@@ -130,7 +154,7 @@ class AcpInteraction:
             kind="other",
             tool_use_id=call_id,
             tool_name=tool.name,
-            title=f"使用工具 {tool.name}",
+            title=self._present("approval.action.use", name=tool.name),
             path=path or None,
             diffs=tool.diffs,
             reason=rule or None,
@@ -145,12 +169,14 @@ class AcpInteraction:
             return outcome_for("cancel", options)
         tool = turn.tools.get(call_id)
         if tool is None:
-            name, data = items.tool_spec(call)
+            name, data = items.tool_spec(call, extensions=self._extensions)
             tool = self.transcript.ensure_tool(turn, call_id, name)
             if not tool.input_final and data:
                 self.transcript.set_tool_input(turn, tool, data, final=False)
         prompt = self.transcript.add_permission_prompt(
-            [call_id], [self._action(call_id, call, tool)], option_views(options)
+            [call_id],
+            [self._action(call_id, call, tool)],
+            option_views(options, label=self._option_label),
         )
         if prompt is None or prompt.status is not PromptStatus.PENDING:
             return CANCELLED

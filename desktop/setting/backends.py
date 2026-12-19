@@ -22,7 +22,12 @@ from core.memory.launch import MemoryLaunch
 from core.prompt import language
 from desktop.setting import official_skill
 from desktop.setting.data_layout import DataPaths, layout
-from desktop.setting.engine_values import acp_values, factory_values, model_values
+from desktop.setting.engine_values import (
+    acp_values,
+    antigravity_values,
+    factory_values,
+    model_values,
+)
 from desktop.setting.profile import AppSettings, load_settings, migrate_legacy_settings
 from workspace.project import Workspace
 
@@ -41,12 +46,12 @@ def load_profile(projects: Sequence[str] = ()) -> AppSettings:
 def make_devin(settings: AppSettings, root: Path, open_url) -> Any:
     """Build the native ACP engine; a broken distribution is a startup error."""
 
-    from core.provider.acp.engine import DevinEngine
+    from core.provider.devin.engine import DevinEngine
 
-    from core.fusion.summary import devin_advisory
+    from core.harness.native_summary import native_advisory
 
     engine = DevinEngine(acp_values(settings), profile_root=root, open_url=open_url)
-    engine.rating_stream = partial(devin_advisory, engine, root)
+    engine.rating_stream = partial(native_advisory, engine)
     return engine
 
 
@@ -59,12 +64,12 @@ def make_chatgpt(
 ) -> Any:
     """Build the existing own-harness engine with its plan and API-backed models."""
 
-    from core.session.model_engine import ModelSessionEngine
-    from core.provider.api.backend import ApiBackend
-    from core.provider.grok import GrokSubscription
+    from core.session.harness_engine import ModelSessionEngine
+    from core.provider.api.transport import ApiTransport
+    from core.provider.grok.account import GrokAccount
+    from core.provider.grok.transport import GrokTransport
 
-    subscription = GrokSubscription(root / "grok-subscription.bin", open_browser=open_url)
-    api = ApiBackend(providers, grok_subscription=subscription)
+    subscription = GrokAccount(root / "grok-subscription.bin", open_browser=open_url)
     overrides = (
         storage.professors if storage == layout(root, modern=True) else root / "configs" / "agents"
     )
@@ -73,7 +78,8 @@ def make_chatgpt(
         root / "chatgpt",
         profile_root=root,
         open_browser=open_url,
-        api=api,
+        api=ApiTransport(providers),
+        grok=GrokTransport(subscription),
         professors_dir=storage.professors,
         expert_overrides=overrides,
     )
@@ -82,12 +88,27 @@ def make_chatgpt(
 def make_factory(settings: AppSettings, root: Path) -> Any:
     """Build the native Factory binding using the existing settings root."""
 
-    from core.provider.factory_engine import FactoryEngine
+    from core.provider.factory.engine import FactoryEngine
 
-    from core.fusion.factory_seat import advisory
+    from core.harness.native_summary import native_advisory
 
     engine = FactoryEngine(factory_values(settings), root / "factory")
-    engine.rating_stream = partial(advisory, engine)
+    engine.rating_stream = partial(native_advisory, engine)
+    return engine
+
+
+def make_antigravity(settings: AppSettings, root: Path) -> Any:
+    from core.provider.antigravity.engine import AntigravityEngine
+    from core.harness.native_summary import native_advisory
+
+    engine = AntigravityEngine(
+        antigravity_values(settings),
+        root / "antigravity",
+        project=lambda: Path(
+            settings.last_project or (settings.projects[0] if settings.projects else Path.cwd())
+        ),
+    )
+    engine.rating_stream = partial(native_advisory, engine)
     return engine
 
 

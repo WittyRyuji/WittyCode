@@ -13,7 +13,7 @@ from dataclasses import replace
 
 import pytest
 
-from core.fusion.observer import (
+from core.fusion.budget.watch import (
     CONFIDENCE,
     REPEAT_LIMIT,
     STALL_ROUNDS,
@@ -33,85 +33,16 @@ FAILED = replace(READ, error="missing input")
 YES = '{"stuck": true, "confidence": 0.9}'
 
 
-def test_watch_timeout_on_tick_is_strict_and_once_only():
-    watch = Watch([], seconds=5, started=10)
-    assert watch.tick(15) is None
-    report = watch.tick(15.01)
-    assert (report.kind, report.category) == ("timeout", "fact")
-    assert report.detail.endswith(".")
-    assert watch.tick(30) is None
-    assert watch.observe(replace(READ, at=40)) is None
-    assert Watch([]).tick(40) is None
-
-
-def test_watch_timeout_is_also_checked_on_finished_calls():
-    watch = Watch([], seconds=5, started=10)
-    assert watch.observe(replace(READ, at=15)) is None
-    assert watch.observe(replace(READ, at=16)).kind == "timeout"
-    assert watch.tick(17) is None
-
-
-def test_watch_steps_count_all_calls_even_failures_and_never_ticks():
-    watch = Watch([], steps=2)
-    for now in range(5):
-        assert watch.tick(now) is None
-    assert watch.observe(READ) is None
-    assert watch.observe(replace(FAILED, result="failure")) is None
-    report = watch.observe(READ)
-    assert (report.kind, report.category) == ("over_budget", "fact")
-    assert watch.observe(replace(READ, call="new-call")) is None
-    unlimited = Watch([])
-    assert all(unlimited.observe(replace(READ, call=str(i))) is None for i in range(20))
-
-
-def test_watch_declared_paths_match_exactly_or_at_a_directory_boundary():
-    watch = Watch(["src/a", "docs/file.md"])
-    edit = Event(
-        "edit_file", "edit-call", "edit-result", "edit", ("src/a", "src/a/file.py", "docs/file.md")
-    )
-    assert watch.observe(edit) is None
-    assert watch.observe(replace(edit, call="backslash", written=(r"src\a\file.py",))) is None
-    report = watch.observe(replace(edit, written=("src/a", "src/ab/file.py")))
-    assert (report.kind, report.category) == ("out_of_scope", "fact")
-    assert "src/ab/file.py" in report.detail
-    assert watch.observe(replace(edit, call="new-edit", written=("docs/other.md",))) is None
-
-
-@pytest.mark.parametrize("paths", [(), ("src/a",)])
-def test_watch_read_only_counts_writes_even_from_exec(paths):
-    watch = Watch(paths, read_only=True)
-    assert watch.observe(READ) is None
-    report = watch.observe(
-        Event("shell", "exec-call", "exec-error", "exec", ("src/a",), error="command failed")
-    )
-    assert (report.kind, report.category) == ("out_of_scope", "fact")
-    assert "read-only" in report.detail
-    assert (
-        watch.observe(
-            Event("edit_file", "edit-call", "edit-result", "edit", ("src/b",), changed=True)
-        )
-        is None
-    )
-
-
-def test_watch_empty_scope_allows_writes_anywhere_inside_project():
-    watch = Watch([])
-    assert (
-        watch.observe(replace(READ, kind="exec", written=("docs/file.md", "src/a/file.py"))) is None
-    )
-    assert (
-        watch.observe(replace(READ, kind="exec", written=("../other/file.md",))).kind
-        == "out_of_scope"
-    )
-
-
 def test_watch_repeat_requires_consecutive_equal_calls_and_results_and_reports_once():
     assert REPEAT_LIMIT == 3
-    watch = Watch([])
+    watch = Watch()
     for event in (
         READ,
         READ,
         replace(READ, result="new-result"),
+        READ,
+        READ,
+        replace(READ, name="different_tool"),
         READ,
         READ,
         replace(READ, call="new-call"),
@@ -128,16 +59,6 @@ def test_watch_repeat_requires_consecutive_equal_calls_and_results_and_reports_o
         assert watch.observe(replace(FAILED, result="failure")) is None
 
 
-def test_watch_preserves_all_coincident_facts_for_subsequent_calls():
-    watch = Watch([], steps=2, seconds=5, read_only=True)
-    assert watch.observe(READ) is None
-    assert watch.observe(READ) is None
-    report = watch.observe(replace(READ, at=6, written=("src/a",)))
-    reports = [report] + [watch.tick(6) for _ in range(3)]
-    assert {item.kind for item in reports} == {"timeout", "over_budget", "out_of_scope", "repeat"}
-    assert watch.tick(6) is None
-
-
 def test_precondition_requires_only_the_last_rounds_to_be_unchanged_with_one_error():
     assert STALL_ROUNDS == 4
     stuck = [FAILED] * STALL_ROUNDS
@@ -150,11 +71,12 @@ def test_precondition_requires_only_the_last_rounds_to_be_unchanged_with_one_err
     assert not precondition([READ] * STALL_ROUNDS)
     assert not precondition([*stuck[:-1], replace(FAILED, error="different error")])
     assert not precondition([*stuck[:-1], replace(FAILED, changed=True)])
+    assert not precondition([*stuck[:-1], replace(FAILED, written=("changed.txt",))])
 
 
 def test_prompt_shows_only_task_and_selected_call_metadata():
     event = Event(
-        "read_file", "call-digest", "result-digest", "read", ("private.txt",), 1234, "missing", True
+        "read_file", "call-digest", "result-digest", "read", ("private.txt",), "missing", True
     )
     events = [replace(event, name=f"tool-{i}") for i in range(15)]
     prompt = judgement_prompt("Check the input.", events)
@@ -242,7 +164,7 @@ def test_judgement_asks_exactly_twice_only_after_precondition(answers, reported)
 
     assert judgement("Fix the input.", [FAILED] * (STALL_ROUNDS - 1), ask) is None
     assert prompts == []
-    watch = Watch([])
+    watch = Watch()
     for event in [FAILED] * STALL_ROUNDS:
         report = watch.observe(event)
         assert report is None or report.category == "fact"

@@ -29,6 +29,7 @@ from tests.fake_devin import is_title_prompt
 from tests.fake_responses import call, fail, http_error, say, usage
 from tests.fakes import until
 from tests.support import tiny_png
+from tests.test_app_fusion_e2e import build_page
 from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
@@ -96,6 +97,139 @@ def test_bad_gateway_shows_the_30_second_retry_notice(tmp_path):
             assert len(rig.plan.requests) == 1
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
                 await rig.shot(".block.notice", Path(evidence) / "bad-gateway-retry.png")
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
+def test_host_error_log_records_a_lost_service_once_in_the_window_profile(tmp_path):
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        model = await new_conversation(rig)
+        try:
+            model.next(say("Local reply"), hold=False)
+            await rig.send("Private conversation example")
+            await rig.wait_text(".transcript", "Local reply")
+            await rig.disconnect_service()
+            await rig.wait_text(".statusbar", "未重新发送")
+            assert await rig.exists(".input:disabled")
+            assert len(rig.plan.requests) == 1
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".statusbar", Path(evidence) / "host-disconnected.png")
+        finally:
+            await finish(rig, model)
+
+    run(scenario())
+    [path] = (tmp_path / "logs").glob("error.*.log")
+    text = path.read_text(encoding="utf-8")
+    [row] = [json.loads(line) for line in text.splitlines()]
+    assert (row["reason"], row["ErrorCode"], row["stage"]) == ("app.host.disconnected", 503, "host")
+    assert "Private conversation example" not in text and "Local reply" not in text
+
+
+@pytest.mark.parametrize("english", [False, True], ids=["zh-CN", "en-US"])
+def test_plan_quota_failure_keeps_the_login_and_hides_the_wire_message(tmp_path, english):
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        try:
+            await new_conversation(rig)
+            if english:
+                await rig.press(",", modifiers=2)
+                await rig.wait_text(".settings-body h2", "外观")
+                await rig.click_text(".segc button", "English")
+                await rig.wait_text(".settings-body h2", "Appearance")
+                await rig.press("Escape")
+                await rig.wait_for(".settings", 0)
+            rig.plan.script(
+                http_error(
+                    429,
+                    {
+                        "error": {
+                            "code": "subscription_sharing_usage_limit_exceeded",
+                            "message": "private wire sample",
+                        }
+                    },
+                )
+            )
+            await rig.send("检查套餐用量")
+            caption = "ChatGPT plan usage limit reached" if english else "ChatGPT 套餐用量到了上限"
+            await rig.wait_text(".block.error", caption)
+            text = await rig.text(".block.error")
+            assert text.count("[429]") == 1 and "登录" not in text and "sign in" not in text.lower()
+            assert "private wire sample" not in text
+            prefix = "plan-quota-en" if english else "plan-quota"
+            assert len(rig.plan.requests) == 1
+            assert (await rig.core.call("chatgpt.account"))["auth"] == "signed-in"
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.js(
+                    "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
+                )
+                await rig.shot(".block.error", Path(evidence) / f"{prefix}-error.png")
+            await rig.click(".block.error .message-with-detail button")
+            await rig.wait_for(".error-details:modal")
+            assert json.loads(await rig.text(".error-details pre")) == {"status": 429}
+            assert "private wire sample" not in await rig.text(".error-details")
+            assert caption in await rig.text(".error-details")
+            if evidence:
+                await rig.shot(".error-details", Path(evidence) / f"{prefix}-details.png")
+            await rig.click(".error-details button")
+            await rig.wait_for(".error-details", 0)
+            await rig.press(",", modifiers=2)
+            await rig.wait_text(".settings-body h2", "Appearance" if english else "外观")
+            await rig.click_text(".segc button", "简体中文" if english else "English")
+            await rig.wait_text(".settings-body h2", "外观" if english else "Appearance")
+            await rig.press("Escape")
+            await rig.wait_for(".settings", 0)
+            translated = (
+                "ChatGPT 套餐用量到了上限" if english else "ChatGPT plan usage limit reached"
+            )
+            await rig.wait_text(".block.error", translated)
+            assert caption not in await rig.text(".block.error")
+            await rig.click(".block.error .message-with-detail button")
+            await rig.wait_for(".error-details:modal")
+            assert translated in await rig.text(".error-details")
+            assert json.loads(await rig.text(".error-details pre")) == {"status": 429}
+            if evidence:
+                await rig.shot(".error-details", Path(evidence) / f"{prefix}-switched.png")
+            assert len(rig.plan.requests) == 1
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
+def test_retained_output_limit_explains_the_pause_in_both_languages(tmp_path, monkeypatch):
+    from core.session.record import output
+    from tests.fake_responses import calls
+
+    monkeypatch.setattr(output, "MAX_OUTPUTS", 2)
+
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        try:
+            model = await new_conversation(rig, autonomy="full")
+            reads = []
+            for name in ("first", "second", "third"):
+                file = rig.project / f"{name}.txt"
+                file.write_text((name + " evidence\n") * 500, encoding="utf-8")
+                reads.append(("read_file", json.dumps({"file_path": file.name}), name, "f-" + name))
+            model.next(calls(reads), hold=False)
+            await rig.send("Read the three files")
+            await rig.wait_text(".block.error", "已保存 2 份输出")
+            assert "[507]" in await rig.text(".block.error")
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".block.error", Path(evidence) / "retention-zh.png")
+            await rig.press(",", modifiers=2)
+            await rig.wait_text(".settings-body h2", "外观")
+            await rig.click_text(".segc button", "English")
+            await rig.wait_text(".settings-body h2", "Appearance")
+            await rig.press("Escape")
+            await rig.wait_for(".settings", 0)
+            await rig.wait_text(".block.error", "2 retained outputs")
+            if evidence:
+                await rig.shot(".block.error", Path(evidence) / "retention-en.png")
+            assert len(model.requests) == 1
         finally:
             await rig.finish()
 
@@ -373,6 +507,43 @@ def test_an_approval_is_answered_from_the_card(tmp_path):
             "the session is marked as waiting for you"
         )
         assert not (rig.project / "marker.txt").exists(), "nothing ran before the answer"
+        for language, heading, title, choices in (
+            (
+                "English",
+                "Appearance",
+                "Run command",
+                ["Allow once", "Allow similar actions for this session", "Deny"],
+            ),
+            (
+                "简体中文",
+                "外观",
+                "运行命令",
+                ["允许（仅此一次）", "允许，本会话内同类操作不再询问", "拒绝"],
+            ),
+        ):
+            await rig.press(",", modifiers=2)
+            await rig.wait_for(".settings")
+            await rig.click_text(".segc button", language)
+            await rig.wait_text(".settings-body h2", heading)
+            await rig.wait_text(".prompt.perm .atitle", title)
+            await rig.press("Escape")
+            await rig.wait_for(".settings", 0)
+            assert await rig.text(".prompt.perm .atitle") == title
+            assert await rig.texts(".prompt.perm .pbtns button") == choices
+            await rig.wait_text(".prompt.perm .copy", "Copy" if language == "English" else "复制")
+            await rig.wait_text(
+                ".prompt.perm .phead",
+                "Approval required" if language == "English" else "需要你的确认",
+            )
+            assert "New-Item marker.txt" in await rig.text(".prompt.perm")
+            assert not (rig.project / "marker.txt").exists()
+            assert len(model.requests) == 1
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                locale = "en" if language == "English" else "zh"
+                await rig.js(
+                    "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
+                )
+                await rig.shot(".prompt.perm", Path(evidence) / f"approval-{locale}.png")
         await rig.click(".prompt.perm .btn.primary")
         await rig.wait_for(".prompt.perm", 0)
         await rig.wait_text(".statusbar .st-left", "就绪", timeout=15)
@@ -462,10 +633,58 @@ def test_the_message_box_changes_only_the_session_not_the_saved_defaults(tmp_pat
     run(scenario())
 
 
+def test_plan_badge_tracks_the_confirmed_model_source_not_the_session_engine(tmp_path):
+    page = build_page(tmp_path)
+
+    async def scenario():
+        rig = await open_rig(tmp_path, page_file=page)
+        try:
+            assert not await rig.exists(".plan-badge")
+            peer = await new_conversation(rig)
+            await rig.wait_text(".plan-badge", "Using ChatGPT Plan")
+            assert not rig.plan.requests
+            peer.next(say("Source recorded"), hold=False)
+            await rig.send("Check source labels")
+            await rig.wait_text(".transcript", "Source recorded")
+            folder = Path(os.environ["WITTYCODE_TEST_EVIDENCE"])
+            await rig.shot(".composer-wrap", folder / "confirmed-plan.png")
+            model = rig.core.catalog.find("chatgpt:gpt-6.1-sol")
+            assert model and model["source"] == "chatgpt"
+            sidebar = ".srow.current .ssub"
+            await rig.wait_text(sidebar, "ChatGPT Plan")
+            for source, tag, label in [
+                (None, "未知", "未知"),
+                ("api:other", "API", "API"),
+                ("api:grok-subscription", "订阅", "Grok 订阅"),
+                ("unregistered", "未知", "未知"),
+            ]:
+                models = [] if source is None else [{**model, "source": source}]
+                rig.core.emit("models", {"models": models, "defaults": rig.core.menu.defaults()})
+                await rig.wait_text(".chip-model .src-tag", tag)
+                assert (await rig.text(sidebar)).split(" · ")[-1] == label
+                assert not await rig.exists(".plan-badge, .hint .inline-link")
+                if source is None:
+                    await rig.js(
+                        "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
+                    )
+                    await rig.shot(".srow.current", folder / "unresolved-sidebar.png")
+                    await rig.shot(".composer-wrap", folder / "unresolved-source.png")
+            rig.core.emit("models", {"models": [model], "defaults": rig.core.menu.defaults()})
+            await rig.wait_text(".plan-badge a", "Manage usage")
+            await rig.wait_text(sidebar, "ChatGPT Plan")
+            assert peer.prompts == ["Check source labels"]
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
 def test_the_conversation_can_move_to_devin_and_back(tmp_path):
+    page = build_page(tmp_path)
+
     async def scenario():
         harness = make_devin(tmp_path)
-        rig = await open_rig(tmp_path, devin_engine=harness.engine)
+        rig = await open_rig(tmp_path, devin_engine=harness.engine, page_file=page)
         await devin_listed(rig)
         model = await new_conversation(rig)
         model.next(say("first answer"), hold=False)
@@ -482,17 +701,27 @@ def test_the_conversation_can_move_to_devin_and_back(tmp_path):
         await rig.wait_for(".block.engine-switch", 1, timeout=15)
         assert await rig.count(".tab") == 1, "the same tab"
         assert "Devin" in await rig.text(".block.engine-switch .sw-main")
+        assert "WittyHarness" in await rig.text(".block.engine-switch .sw-main")
+        assert not await rig.exists(".plan-badge")
         await rig.wait_text(".transcript", "echo:")
         await rig.wait_text(".statusbar .st-left", "就绪")
+        await rig.js(
+            "document.querySelector('.block.engine-switch').scrollIntoView({block:'center'})"
+        )
+        await rig.shot(
+            ".block.engine-switch",
+            Path(os.environ["WITTYCODE_TEST_EVIDENCE"]) / "harness-handoff.png",
+        )
         await rig.click(".controls .chip", 0)
         await rig.click_text(".menu-item", "GPT-6.1-Sol")
         await rig.wait_text(".chip-model .chip-v", "GPT-6.1-Sol")
         assert rig.core.order[0].engine == "devin"
+        await rig.wait_text(".plan-badge", "Using ChatGPT Plan")
         model.next(say("Back on ChatGPT."), hold=False)
         await rig.send("Return to ChatGPT")
         await rig.wait_for(".block.engine-switch", 2, timeout=15)
         await rig.wait_text(".transcript", "Back on ChatGPT.")
-        assert rig.core.order[0].engine == "chatgpt", "and back on the own loop"
+        assert rig.core.order[0].engine == "wittyharness", "and back on the own loop"
         await rig.finish()
 
     run(scenario())
@@ -680,6 +909,26 @@ def test_files_dropped_from_explorer_are_attached(tmp_path):
     run(scenario())
 
 
+def test_a_damaged_zip_shows_the_localized_error_without_its_contents(tmp_path):
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        try:
+            await new_conversation(rig)
+            bundle = tmp_path / "invalid.zip"
+            bundle.write_bytes(b"PK\x03\x04 private archive contents")
+            assert await rig.drop_files([bundle]) == "copy"
+            await rig.wait_text(".notice-text", "[422] 压缩包损坏")
+            notice = await rig.text(".notice-text")
+            assert "invalid.zip" in notice and "private archive contents" not in notice
+            assert await rig.count(".att-row .att") == 0
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".notice-text", Path(evidence) / "attachment-archive-error.png")
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
 def test_a_dropped_zip_sends_unpacked_text_without_writing_files(tmp_path):
     import zipfile
 
@@ -843,6 +1092,26 @@ def test_while_a_turn_runs_enter_queues_the_message_and_ctrl_enter_gives_it_to_t
 
         # Ctrl+Enter: given to the running turn now
         await rig.type("actually, stop at the docs")
+        for language, queue, steer, stop in (
+            ("en-US", "Queue", "Steer", "Stop"),
+            ("zh-CN", "排队", "引导", "停止"),
+        ):
+            await rig.core.call("settings.set", {"key": "uiLanguage", "value": language})
+            await rig.wait_text(".qs-tag", queue)
+            assert await rig.texts(".send.how") == [steer, queue]
+            assert (await rig.text(".send.stop")).strip() == stop
+            assert steer in await rig.js("document.querySelector('.input').placeholder")
+            assert (
+                await rig.js("document.querySelector('.input').value")
+                == "actually, stop at the docs"
+            )
+            assert await rig.text(".qs-text") == "then do this"
+            assert model.prompts == ["long job"] and steers_of(rig) == []
+            if evidence := os.getenv("WITTYCODE_TEST_EVIDENCE"):
+                await rig.js(
+                    "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))"
+                )
+                await rig.shot(".composer-wrap", Path(evidence) / f"steering-{language}.png")
         await rig.press("Enter", modifiers=2)
         await rig.wait_for(".block.user.steer", 1)
         assert "actually, stop at the docs" in await rig.text(".block.user.steer .body")
@@ -983,6 +1252,8 @@ def test_a_waiting_message_can_be_looked_at_changed_and_sent_now_from_its_line(t
         await rig.focus_composer()
         await rig.type("then do this")
         await rig.press("Enter")
+        await rig.wait_text(".qs-row .qs-text", "then do this")
+        await wait_for(lambda: rig.js("document.querySelector('.input').value === ''"), 10, "box")
         await rig.type("and that")
         await rig.press("Enter")
         await rig.wait_for(".qs-row", 2)
@@ -1280,10 +1551,10 @@ def test_closing_the_window_during_a_turn_asks_first(tmp_path):
 
 
 def test_a_provider_is_added_through_the_settings_editor(tmp_path):
-    from core.provider.api.store import ProviderStore
+    from core.provider.api.account import ApiAccount
 
     async def scenario():
-        store = ProviderStore(
+        store = ApiAccount(
             models_file=tmp_path / "app" / "models.json",
             sidecar=tmp_path / "app" / "providers.json",
             environ={},
@@ -1450,18 +1721,22 @@ def test_the_weekly_review_lists_what_the_application_wrote_and_one_confirmation
 def test_importing_from_another_application_previews_what_it_has_before_writing_anything(tmp_path):
     import sys
 
-    from core.importer.workflow import ImportWorkflow
-    from core.memory.import_target import ImportedNotes
+    from core.importer import Message
     from core.memory.launch import MemoryLaunch
     from core.memory.store import MemoryStore
-    from tests.test_import_bridge import FakeSource, candidate
+    from tests.test_import_bridge import FakeSource, bridge, candidate, conversation
+
+    page = build_page(tmp_path)
 
     async def scenario():
         launch = MemoryLaunch(tmp_path / "memory", python=sys.executable)
-        rig = await open_rig(tmp_path, memory=launch)
+        rig = await open_rig(tmp_path, memory=launch, page_file=page)
+        info = conversation("claude:example", rig.project)
         source = FakeSource(
             "claude",
             label="Claude Code",
+            sessions=[info],
+            messages={info.key: [Message("user", "你好"), Message("assistant", "已收到")]},
             memories=[
                 candidate(
                     "a", "回答用中文", "和我说话用中文；命令和报错原文保持英文。", app="claude"
@@ -1469,9 +1744,7 @@ def test_importing_from_another_application_previews_what_it_has_before_writing_
                 candidate("b", "提交前跑测试", "提交之前必须跑完整的测试。", app="claude"),
             ],
         )
-        rig.core.import_panel.workflow = ImportWorkflow(
-            ImportedNotes(MemoryStore(launch.root)), None, make_sources=lambda: [source]
-        )
+        rig.core.import_panel.workflow, _, _ = bridge(tmp_path, source)
         changes_ready = asyncio.Event()
         call = rig.core.call
 
@@ -1505,8 +1778,20 @@ def test_importing_from_another_application_previews_what_it_has_before_writing_
         assert await rig.texts(".imp-item .mem-title") == ["回答用中文", "提交前跑测试"]
         assert await rig.exists(".imp-source input:disabled") is False, "the only app is there"
         assert MemoryStore(launch.root).entries() == [], "a preview writes nothing"
+        await rig.click_text(".imp-tabs button", "会话")
+        await rig.wait_text(".imp-help", "WittyHarness")
+        session_option = '.imp-item input[aria-label="导入会话「修缓存」"]'
+        await rig.wait_for(session_option)
+        await rig.click(session_option)
         await rig.click_text(".imp-foot .btn.primary", "导入所选")
-        await rig.wait_for(".imp-done", 1, timeout=10)
+        await rig.wait_text(".imp-done", "WittyHarness", timeout=10)
+        assert "ChatGPT Plan" not in await rig.text(".imp")
+        if evidence:
+            await rig.js("document.querySelector('.imp-done').scrollIntoView({block:'center'})")
+            await rig.js(
+                "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
+            )
+            await rig.shot(".imp-done", Path(evidence) / "harness-import.png")
         entries = MemoryStore(launch.root).entries()
         assert [(entry.title, entry.source["engine"]) for entry in entries] == [
             ("提交前跑测试", "claude"),
@@ -1546,6 +1831,19 @@ def test_a_note_is_written_and_the_memory_switched_off_from_the_settings(tmp_pat
         await rig.type("Use pytest")  # the title box has the focus
         await rig.click(".mem-create textarea")
         await rig.type("Run python -m pytest tests -q.")
+        for locale, kind, submit in (
+            ("en-US", "Preference", "Save note"),
+            ("zh-CN", "偏好", "记下来"),
+        ):
+            await rig.core.call("settings.set", {"key": "uiLanguage", "value": locale})
+            await rig.wait_text(".mem-create", kind)
+            await rig.wait_text(".mem-create .btn.primary", submit)
+            assert (
+                await rig.js("document.querySelector('.mem-create textarea').value")
+                == "Run python -m pytest tests -q."
+            )
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".mem-create", Path(evidence) / f"memory-{locale}.png")
         await rig.click_text(".mem-create .segc button", "所有项目")
         await rig.click_text(".mem-create .btn", "记下来")
         await rig.wait_for(".mem-note", 1)
@@ -1569,10 +1867,10 @@ def test_a_note_is_written_and_the_memory_switched_off_from_the_settings(tmp_pat
         )
         await rig.wait_for(".mem-engine", 0)
         await rig.click(".settings-body .field .switch", 0)
-        await rig.wait_for(".mem-engine", 3)
+        await rig.wait_for(".mem-engine", 4)
         await rig.click(".mem-engine .switch", 1)
         await wait_for(
-            lambda: rig.core.settings.memory_engines == ["chatgpt", "factory"],
+            lambda: rig.core.settings.memory_engines == ["wittyharness", "factory", "antigravity"],
             message="the engine switch to reach the settings",
         )
         await rig.finish()
@@ -1640,14 +1938,14 @@ def test_changing_engine_asks_which_of_the_attachments_go_along(tmp_path):
         assert await rig.texts(".dialog .dialog-btns .btn") == ["取消", "都不带，换过去"]
         await rig.press("Escape")
         await rig.wait_for(".dialog", 0)
-        assert rig.core.order[0].engine == "chatgpt", "cancelling changes nothing"
+        assert rig.core.order[0].engine == "wittyharness", "cancelling changes nothing"
 
         await pick_devin()
         await rig.click(".dialog .carry-list input", names.index("shot.png"))
         await rig.wait_text(".dialog .dialog-btns .btn.primary", "带上选中的 1 个，换过去")
         await rig.click_text(".dialog .btn", "带上选中的 1 个")
         await rig.wait_text(".chip-model .chip-v", "SWE-2")
-        assert rig.core.order[0].engine == "chatgpt" and len(model.requests) == 1
+        assert rig.core.order[0].engine == "wittyharness" and len(model.requests) == 1
         model.next(say("Previous request: read it; response: noted."), hold=False)
         await rig.send("Continue with the selected picture")
         await wait_for(
@@ -1891,7 +2189,7 @@ def test_the_devin_program_path_is_set_from_the_settings(tmp_path):
 
 
 def test_factory_program_path_matches_devin_and_is_separate_from_models(tmp_path):
-    from core.provider.factory_engine import FactoryEngine
+    from core.provider.factory.engine import FactoryEngine
 
     async def scenario():
         detected = r"C:\Demo\Factory\resources\bin\droid.exe"
@@ -1899,8 +2197,10 @@ def test_factory_program_path_matches_devin_and_is_separate_from_models(tmp_path
         manual.touch()
         engine = FactoryEngine(None, tmp_path / "factory", locate=lambda _: detected)
 
-        async def list_models():
-            return [{"id": "demo-model", "displayName": "Factory Demo"}] if engine.binary() else []
+        async def list_models(*, refresh=False):
+            from core.provider.model import ModelInfo
+
+            return [ModelInfo("demo-model", "Factory Demo")] if engine.binary() else []
 
         engine.list_models = list_models
         rig = await open_rig(tmp_path, factory_engine=engine)
@@ -1968,15 +2268,17 @@ def test_factory_program_path_matches_devin_and_is_separate_from_models(tmp_path
 
 
 def test_factory_redetect_puts_newly_discovered_models_in_the_menu(tmp_path, monkeypatch):
-    from core.provider.factory_engine import FactoryEngine
+    from core.provider.factory.engine import FactoryEngine
 
     async def scenario():
         detected = None
         binary = r"C:\Demo\Factory\resources\bin\droid.exe"
         engine = FactoryEngine(None, tmp_path / "factory", locate=lambda _: detected)
 
-        async def list_models():
-            return [{"id": "demo-model", "displayName": "Factory Demo"}] if engine.binary() else []
+        async def list_models(*, refresh=False):
+            from core.provider.model import ModelInfo
+
+            return [ModelInfo("demo-model", "Factory Demo")] if engine.binary() else []
 
         monkeypatch.setattr(engine, "list_models", list_models)
         rig = await open_rig(tmp_path, factory_engine=engine)
@@ -1987,6 +2289,16 @@ def test_factory_redetect_puts_newly_discovered_models_in_the_menu(tmp_path, mon
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "账号与模型")
             await rig.wait_text(".factory-card .pstate", "尚未检测到 droid")
+            for selector, expected, name in (
+                (".providers > .pcard:last-child", "断开本地连接不会撤销密钥", "api"),
+                (".factory-card", "断开连接不会退出 CLI 账号", "factory"),
+            ):
+                await rig.wait_text(selector, expected)
+                if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                    await rig.js(
+                        f"document.querySelector('{selector}').scrollIntoView({{block:'center'}})"
+                    )
+                    await rig.shot(selector, Path(evidence) / f"{name}-credentials.png")
             detected = binary
             await rig.click_text(".factory-card button", "重新检测")
             await rig.wait_text(".factory-card .pstate", "已检测到 CLI")
@@ -2188,15 +2500,14 @@ async def chatgpt_rig(tmp_path, fake, *, welcomed: bool = True, **options):
 
 
 def test_a_chatgpt_plan_model_can_ask_a_question_mid_turn_and_goes_on_with_the_answer(tmp_path):
-    async def scenario():
-        import os
-        from pathlib import Path
+    page = build_page(tmp_path)
 
+    async def scenario():
         from tests.chatgpt_support import ACCESS_TOKEN
         from tests.fake_responses import FakeResponses, call, say
 
         with FakeResponses(token=ACCESS_TOKEN) as fake:
-            rig = await chatgpt_rig(tmp_path, fake)
+            rig = await chatgpt_rig(tmp_path, fake, page_file=page)
             try:
                 await wait_for(
                     lambda: any(m["id"] == "chatgpt:gpt-6.1-sol" for m in rig.core.catalog.models),
@@ -2207,7 +2518,7 @@ def test_a_chatgpt_plan_model_can_ask_a_question_mid_turn_and_goes_on_with_the_a
                 await rig.click(".controls .chip", 0)
                 await rig.click_text(".menu-item", "GPT-6.1-Sol")
                 await wait_for(
-                    lambda: rig.core.order[0].controller.engine == "chatgpt",
+                    lambda: rig.core.order[0].controller.engine == "wittyharness",
                     15,
                     "the conversation to move to ChatGPT Plan",
                 )
@@ -2351,7 +2662,7 @@ def test_a_chatgpt_plan_conversation_goes_from_the_model_menu_to_the_answer_and_
                 )
                 await rig.click_text(".menu-item", "GPT-6.1-Sol")
                 await wait_for(
-                    lambda: rig.core.order[0].controller.engine == "chatgpt",
+                    lambda: rig.core.order[0].controller.engine == "wittyharness",
                     15,
                     "the conversation to move to ChatGPT Plan",
                 )

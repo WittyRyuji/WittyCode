@@ -16,6 +16,8 @@ import zipfile
 
 import pytest
 
+from desktop.ui.service.errors import error_payload
+
 from core.http_response import HttpResponse
 from core.extension.connections import ConnectionStore
 from core.extension import skills
@@ -52,7 +54,7 @@ class OfficialFake:
     async def request(self, method, url, **kwargs):
         self.calls.append(url)
         if self.fail:
-            raise PluginError("Offline test.")
+            raise PluginError("plugin.http.unavailable")
         if "/commits/" in url:
             value = {"sha": COMMIT, "commit": {"tree": {"sha": TREE}}}
         elif "/git/trees/" in url:
@@ -87,8 +89,9 @@ def test_installs_both_official_sources_with_resources_licenses_and_explicit_con
         preview = await market.preview(source, "demo-skill")
         assert preview["license"] == "MIT" and "synthetic test archive" in preview["licenseText"]
         assert preview["files"] == 3 and COMMIT in preview["url"]
-        with pytest.raises(PluginError, match="确认"):
+        with pytest.raises(PluginError) as caught:
             market.install(preview["preview"])
+        assert "确认" in error_payload(caught.value)["ErrorMsg"]
         assert not store.file.exists()
         result = market.install(preview["preview"], confirmed=True)
         assert result["ok"] and not market.previews
@@ -100,8 +103,9 @@ def test_installs_both_official_sources_with_resources_licenses_and_explicit_con
         entry = (await market.catalog(source))["items"][0]
         assert entry["installed"] and entry["active"]
         assert len(fake.calls) == 3, "catalogue is reused; archive downloads are pinned"
-        with pytest.raises(PluginError, match="已经安装"):
+        with pytest.raises(PluginError) as caught:
             await market.preview(source, "demo-skill")
+        assert "已经安装" in error_payload(caught.value)["ErrorMsg"]
 
     asyncio.run(scenario())
 
@@ -166,8 +170,9 @@ def test_existing_but_unregistered_skill_can_be_confirmed_without_overwriting_or
         assert (target / "SKILL.md").read_bytes() == original
         preview = await market.preview(source, "demo-skill")
         (target / "scripts/demo.py").write_text("changed after preview", encoding="utf-8")
-        with pytest.raises(PluginError, match="变化"):
+        with pytest.raises(PluginError) as caught:
             market.install(preview["preview"], confirmed=True)
+        assert "变化" in error_payload(caught.value)["ErrorMsg"]
         market.cancel(preview["preview"])
         assert (target / "scripts/demo.py").read_text(encoding="utf-8") == "changed after preview"
         preview = await market.preview(source, "demo-skill")
@@ -233,8 +238,12 @@ def test_store_refuses_a_skill_which_cannot_be_used(tmp_path, flags):
     async def scenario():
         text = SKILL.replace("license: MIT", "license: MIT\n" + flags)
         market, store, _, _ = setup_market(tmp_path, skill=text)
-        with pytest.raises(PluginError, match="停用|禁止调用"):
+        with pytest.raises(PluginError) as caught:
             await market.preview("openai", "demo-skill")
+        assert (
+            "停用" in error_payload(caught.value)["ErrorMsg"]
+            or "禁止调用" in error_payload(caught.value)["ErrorMsg"]
+        )
         assert not store.file.exists() and not market.previews
 
     asyncio.run(scenario())
@@ -255,8 +264,12 @@ def test_archive_traversal_windows_streams_and_links_are_rejected_without_instal
 ):
     async def scenario():
         market, store, _, _ = setup_market(tmp_path, extra=(name, "outside", mode))
-        with pytest.raises(PluginError, match="越界|无效"):
+        with pytest.raises(PluginError) as caught:
             await market.preview("openai", "demo-skill")
+        assert (
+            "越界" in error_payload(caught.value)["ErrorMsg"]
+            or "无效" in error_payload(caught.value)["ErrorMsg"]
+        )
         assert not store.file.exists() and not market.previews
         assert not (tmp_path / "escape.txt").exists()
 
@@ -269,8 +282,9 @@ def test_modified_previews_and_existing_destinations_are_never_overwritten(tmp_p
         preview = await market.preview("openai", "demo-skill")
         record = market.previews[preview["preview"]]
         (record["path"] / "scripts/demo.py").write_text("changed", encoding="utf-8")
-        with pytest.raises(PluginError, match="变化"):
+        with pytest.raises(PluginError) as caught:
             market.install(preview["preview"], confirmed=True)
+        assert "变化" in error_payload(caught.value)["ErrorMsg"]
         assert not store.file.exists()
         market.cancel(preview["preview"])
         assert not record["path"].exists()
@@ -278,8 +292,9 @@ def test_modified_previews_and_existing_destinations_are_never_overwritten(tmp_p
         target = market.previews[preview["preview"]]["target"]
         target.mkdir(parents=True)
         (target / "own.txt").write_text("keep", encoding="utf-8")
-        with pytest.raises(PluginError, match="目标已存在"):
+        with pytest.raises(PluginError) as caught:
             market.install(preview["preview"], confirmed=True)
+        assert "目标已存在" in error_payload(caught.value)["ErrorMsg"]
         assert (target / "own.txt").read_text(encoding="utf-8") == "keep"
 
     asyncio.run(scenario())
@@ -309,8 +324,9 @@ def test_offline_catalogue_is_labeled_and_never_trusts_cached_source_links(tmp_p
 def test_skill_metadata_is_required_and_failed_downloads_leave_no_registered_skill(tmp_path):
     async def scenario():
         market, store, _, _ = setup_market(tmp_path, skill="# Missing metadata")
-        with pytest.raises(PluginError, match="缺少"):
+        with pytest.raises(PluginError) as caught:
             await market.preview("openai", "demo-skill")
+        assert "缺少" in error_payload(caught.value)["ErrorMsg"]
         assert not store.file.exists() and not market.previews
 
     asyncio.run(scenario())
@@ -325,13 +341,15 @@ def test_abandoned_previews_are_bounded_and_shutdown_reclaims_only_downloads(tmp
             tokens.append(result["preview"])
             paths.append(market.previews[tokens[-1]]["path"])
         assert len(market.previews) == 5 and not paths[0].exists()
-        with pytest.raises(PluginError, match="过期"):
+        with pytest.raises(PluginError) as caught:
             market.install(tokens[0], confirmed=True)
+        assert "过期" in error_payload(caught.value)["ErrorMsg"]
         market.close()
         assert not market.previews and all(not path.exists() for path in paths)
         calls = len(fake.calls)
-        with pytest.raises(PluginError, match="关闭"):
+        with pytest.raises(PluginError) as caught:
             await market.preview("openai", "demo-skill")
+        assert "关闭" in error_payload(caught.value)["ErrorMsg"]
         assert len(fake.calls) == calls and not store.file.exists()
 
     asyncio.run(scenario())
@@ -359,8 +377,9 @@ def test_shutdown_while_unpacking_cannot_register_a_late_preview(tmp_path, monke
             )
             market.close()
             release.set()
-            with pytest.raises(PluginError, match="关闭"):
+            with pytest.raises(PluginError) as caught:
                 await work
+            assert "关闭" in error_payload(caught.value)["ErrorMsg"]
             assert not market.previews and not list(
                 (store.file.parent / "skill-downloads").iterdir()
             )

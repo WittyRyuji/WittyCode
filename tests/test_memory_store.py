@@ -198,7 +198,7 @@ def test_a_conversation_sees_the_global_notes_and_its_projects_and_no_others(sto
     }, "the application sees all"
     with pytest.raises(MemoryRejected) as hidden:
         store.read(theirs.id, project=proj)
-    assert hidden.value.code == "not_found", "no hint that it exists"
+    assert hidden.value.reason == "memory.not_found", "no hint that it exists"
     for change in (
         lambda: store.update(theirs.id, by=DROID, project=proj, text="x"),
         lambda: store.forget(theirs.id, by=DROID, project=proj),
@@ -236,7 +236,7 @@ def test_a_forgotten_note_is_not_found_unless_asked_for(store, proj):
 def test_what_cannot_be_a_note_is_refused_with_a_reason(store, proj, fields, code):
     with pytest.raises(MemoryRejected) as refused:
         store.create(scope=fields.pop("scope", "global"), by=CODEX, **fields)
-    assert refused.value.code == code and refused.value.message
+    assert refused.value.reason == f"memory.{code}" and refused.value.message
     assert store.entries(status=None) == [], "nothing was written"
 
 
@@ -267,13 +267,13 @@ def test_ordinary_long_things_are_not_taken_for_secrets(store, text):
 def test_things_shaped_like_secrets_are_refused(store, text):
     with pytest.raises(MemoryRejected) as refused:
         note(store, "Looks risky", text, scope="global")
-    assert refused.value.code == "secret"
+    assert refused.value.reason == "memory.secret"
 
 
 def test_a_project_note_needs_a_project(store):
     with pytest.raises(MemoryRejected) as refused:
         note(store, scope="project", project="")
-    assert refused.value.code == "bad_scope"
+    assert refused.value.reason == "memory.bad_scope"
 
 
 def test_a_note_that_says_what_one_already_says_is_refused_with_the_id_of_that_one(store, proj):
@@ -286,7 +286,7 @@ def test_a_note_that_says_what_one_already_says_is_refused_with_the_id_of_that_o
         with pytest.raises(MemoryRejected) as refused:
             note(store, title, text, scope="project", project=proj)
         assert (
-            refused.value.code == "duplicate"
+            refused.value.reason == "memory.duplicate"
             and refused.value.entry.id == first.id
             and first.id in refused.value.message
         )
@@ -310,7 +310,8 @@ def test_a_scope_holds_only_so_many_active_notes(store, proj, monkeypatch):
     ]
     with pytest.raises(MemoryRejected) as full:
         note(store, "One more entirely", "Over the limit.", scope="project", project=proj)
-    assert full.value.code == "limit"
+    assert full.value.reason == "memory.limit" and full.value.code == 429
+    assert full.value.params == {"limit": 3} and "3 notes" in full.value.to_payload()["ErrorMsg"]
     note(store, "Global is separate", "Not counted with the project.", scope="global")
     store.forget(made[0].id, by=CODEX)
     note(store, "One more entirely", "Room again.", scope="project", project=proj)
@@ -416,7 +417,7 @@ def test_a_note_keeps_at_most_eight_tags_and_each_is_short(store, proj):
 def test_undo_of_something_that_is_not_there_says_so(store):
     with pytest.raises(MemoryRejected) as missing:
         store.undo(99)
-    assert missing.value.code == "not_found"
+    assert missing.value.reason == "memory.not_found"
 
 
 def test_the_user_can_make_a_project_note_global_and_back(store, proj, other):
@@ -537,7 +538,7 @@ def test_a_lock_held_too_long_is_a_clear_refusal_not_a_hang(store, monkeypatch, 
         other_view = MemoryStore(store.root)
         with pytest.raises(MemoryRejected) as busy:
             note(other_view, scope="project", project=proj)
-    assert busy.value.code == "busy"
+    assert busy.value.reason == "memory.busy"
     note(other_view, scope="project", project=proj)  # the lock is released: it works
 
 

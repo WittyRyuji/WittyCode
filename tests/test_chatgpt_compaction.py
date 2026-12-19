@@ -14,17 +14,17 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from core.session import turn_lifetime
-from core.session.observe import TurnObserver
+from core.session.turn import lifetime as turn_lifetime
+from core.session.view.observe import TurnObserver
 from core.prompt.input import user_message
-from core.session.context import format_tokens
+from core.session.meter.context import format_tokens
 from core.harness import compact
 from core.harness.command_call import INTERRUPTED
 from core.prompt.instructions import build_instructions
-from core.session.record import SavedTurn
+from core.session.record.saved import SavedTurn
 from core.harness.toolset import HarnessTools
 from core.session.state import SessionState
-from core.session.turn import TurnStatus
+from core.session.turn.record import TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, http_error, say, usage
 from tests.test_chatgpt_controller import opened, run
@@ -58,7 +58,7 @@ async def roomy(controller: Any, room: int = 3000) -> int:
     """A window ``room`` tokens bigger than what every request of ``controller`` holds besides the conversation (its
     instructions and tools, which count since the whole request has to fit): too small for the long conversation, big
     enough for its summary, however long the instructions and the tools become."""
-    tools = await controller._ensure_tools()
+    tools = await controller.ensure_tools()
     instructions = build_instructions(
         controller.project,
         model=controller.model,
@@ -303,7 +303,7 @@ def test_compaction_goes_by_the_window_the_page_shows_while_the_list_has_none(tm
             fill(controller)
             window = engine.plan_directory.windows[SOL] = await roomy(controller)
             controller.refresh_context()
-            engine.plan_directory.invalidate_models()  # (another account signed in; its list is not read yet)
+            engine.plan_directory.invalidate()  # (another account signed in; its list is not read yet)
             assert engine.model_window(SOL) is None and controller.context.window == window
             controller.send_prompt("next question")
             await finish_turn(controller)
@@ -356,7 +356,7 @@ def test_compaction_goes_by_the_window_the_page_shows_while_the_list_has_none(tm
             fill(controller)
             window = engine.plan_directory.windows[SOL] = await roomy(controller)
             controller.refresh_context()
-            engine.plan_directory.invalidate_models()  # (another account signed in; its list is not read yet)
+            engine.plan_directory.invalidate()  # (another account signed in; its list is not read yet)
             assert engine.model_window(SOL) is None and controller.context.window == window
             controller.send_prompt("next question")
             await finish_turn(controller)
@@ -471,10 +471,13 @@ def test_a_summary_that_cannot_be_written_pauses_and_keeps_the_execution_record(
             assert len(controller.saved.items) == 12 and "question 0" in str(
                 controller.saved.items[0]
             )
-            assert any(
-                "overloaded" in getattr(block, "message", "")
-                for block in controller.transcript.turns[-1].blocks
-            )
+            from desktop.localization.messages import message
+
+            errors = [
+                b.message for b in controller.transcript.turns[-1].blocks if b.kind == "error"
+            ]
+            assert errors == [message("error.harness.request.invalid")]
+            assert "overloaded" not in str(errors)
             await engine.close_all()
 
     run(go())

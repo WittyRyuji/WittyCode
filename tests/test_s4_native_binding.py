@@ -19,7 +19,7 @@ import pytest
 from core.harness.rating import text_of
 from core.provider.inference import Finished, TextDone
 from core.session.state import SessionState
-from core.session.turn import NoticeBlock, Turn, TurnStatus
+from core.session.turn.record import NoticeBlock, Turn, TurnStatus
 from tests.devin_support import make_engine
 from tests.fakes import until
 from tests.fusion_acp_support import make_guarded_engine
@@ -44,11 +44,12 @@ def test_factory_handle_does_not_settle_on_submission_receipt(tmp_path) -> None:
             assert session.send_prompt("[hold] check inventory")
             handle, turn = session.execution, session.transcript.active_turn
             assert handle is not None and turn is not None
-            await until(lambda: session.prompt_submitted(turn))
+            await until(lambda: session.history_ready)
             assert not handle.done()
             assert handle.cancel() and not handle.cancel()
             assert await asyncio.wait_for(handle.wait(), 5) == (2, "interrupted")
-            assert [event.kind async for event in handle.events()] == ["terminal"]
+            events = [event.kind async for event in handle.events()]
+            assert events[-1] == "terminal" and events.count("terminal") == 1
             assert session.state is SessionState.READY
             assert session.send_prompt("No network retry")
             assert session.execution is not handle
@@ -60,18 +61,20 @@ def test_factory_handle_does_not_settle_on_submission_receipt(tmp_path) -> None:
     asyncio.run(scenario())
 
 
-def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) -> None:
-    """Run through the actual ACP client and guard bridge with a local synthetic peer."""
+def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(
+    desktop_language, tmp_path
+) -> None:
+    """Run through the actual ACP client with a tool-free local synthetic peer."""
 
     async def scenario() -> None:
         """Confirm rating did not run as a second prompt in the writable native session."""
 
         from functools import partial
-        from core.fusion.summary import devin_advisory
+        from core.harness.native_summary import native_advisory
 
         rig = make_guarded_engine(tmp_path)
         engine = rig.engine
-        engine.rating_stream = partial(devin_advisory, engine, tmp_path)
+        engine.rating_stream = partial(native_advisory, engine)
         session = await engine.open_new(tmp_path, model="swe-2-high")
         try:
             assert session.send_prompt("Rate this inventory response.")
@@ -89,9 +92,165 @@ def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) ->
     asyncio.run(scenario())
 
 
+def test_factory_rating_uses_a_separate_acp_process_with_no_tools(
+    desktop_language, tmp_path, monkeypatch
+):
+    from functools import partial
+    from types import SimpleNamespace
+    from core.harness.native_summary import native_advisory
+    from tests.fusion_backend_support import factory_peer, factory_turns
+
+    async def scenario():
+        engine = factory_peer(tmp_path, monkeypatch)
+        engine.settings = SimpleNamespace(factory_enabled=True, factory_path="")
+        engine.rating_stream = partial(native_advisory, engine)
+        project = tmp_path / "proj"
+        project.mkdir()
+        session = await engine.open_new(project, model="demo-wire")
+        try:
+            assert session.send_prompt("Rate this inventory response.")
+            assert await session.execution.wait() == (0, "done")
+            turn = session.transcript.turns[-1]
+            await until(
+                lambda: any("参考评分：目标完成 8/10" in note for note in _notes(turn)), timeout=12
+            )
+            records = factory_turns(tmp_path)
+            advisory = next(row for row in records if row["action"] == "advisory")
+            primary = next(row for row in records if row["action"] != "advisory")
+            assert advisory["tools"] == []
+            assert advisory["pid"] != primary["pid"] and advisory["session"] != primary["session"]
+            assert advisory["model"] == "demo-wire" and len(session.transcript.turns) == 1
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("tool_attempt", [False, True])
+def test_native_summary_decodes_its_configured_statistics_without_vendor_defaults(
+    tmp_path, tool_attempt
+):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from core.harness.native_summary import native_advisory
+    from core.provider.devin.guarded import DevinGuardedProfile
+    from core.provider.devin.session import DevinSessionProfile
+    from tests.acp_extension_support import EXTENSIONS, STATS
+
+    async def scenario():
+        session = replace(DevinSessionProfile(), extensions=EXTENSIONS)
+        engine = SimpleNamespace(
+            root=tmp_path,
+            enabled=True,
+            session_profile=session,
+            account_service=SimpleNamespace(snapshot=lambda: {}),
+            cli=SimpleNamespace(env={}),
+        )
+        profile = engine.guarded_profile = DevinGuardedProfile(engine)
+        peer = SimpleNamespace(
+            start=AsyncMock(), running=True, notify=AsyncMock(), close=AsyncMock()
+        )
+
+        async def request(method, params, **_options):
+            if method == "session/new":
+                assert params["mcpServers"] == []
+                return {"sessionId": "native-session"}
+            if method == "session/set_config_option":
+                return {
+                    "configOptions": [{"id": params["configId"], "currentValue": params["value"]}]
+                }
+            if method == "session/prompt":
+                handlers = profile.create_client.call_args.kwargs
+                notify = handlers["on_notification"]
+                notify(EXTENSIONS.stats_method, {"sessionId": "native-session", **STATS})
+                if tool_attempt:
+                    from core.provider.acp.values import CANCELLED
+
+                    target = {"sessionId": "native-session"}
+                    reply = await handlers["on_request"]("session/request_permission", target, 1)
+                    assert reply == CANCELLED
+                    notify("session/update", {**target, "update": {"sessionUpdate": "tool_call"}})
+                    await asyncio.sleep(0)
+                    peer.notify.assert_awaited_once_with("session/cancel", target)
+                notify(
+                    "_cognition.ai/turn_stats",
+                    {
+                        "sessionId": "native-session",
+                        "turnClientMessageId": "unrelated",
+                        "responseDimensions": [{"uid": "output_tokens", "kind": {"value": 99}}],
+                    },
+                )
+                notify(
+                    "session/update",
+                    {
+                        "sessionId": "native-session",
+                        "update": {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"text": "result"},
+                        },
+                    },
+                )
+                return {"stopReason": "end_turn"}
+            return {}
+
+        peer.request = request
+        profile.create_client = AsyncMock(return_value=peer)
+        stream = native_advisory(engine, tmp_path, {"model": "native-model"})
+        if tool_attempt:
+            from core.provider.acp.errors import ACPError
+
+            with pytest.raises(ACPError, match="acp.summary.tool_requested") as failure:
+                async for event in stream:
+                    assert not isinstance(event, (TextDone, Finished))
+            assert failure.value.sent == "yes"
+            peer.close.assert_awaited_once()
+            return
+        events = [event async for event in stream]
+        assert [event.text for event in events if isinstance(event, TextDone)] == ["result"]
+        assert isinstance(events[-1], Finished)
+        assert events[-1].usage.tokens().to_json() == {
+            "input": 90,
+            "output": 8,
+            "cacheWrite": None,
+            "cacheRead": 30,
+        }
+        peer.close.assert_awaited_once()
+
+    asyncio.run(scenario())
+
+
+def test_v2_guarded_summary_keeps_only_the_latest_native_snapshots(tmp_path):
+    from core.harness.native_summary import native_advisory
+    from tests.test_factory import peer_requests
+
+    async def scenario():
+        engine, _, project = engine_for(tmp_path, peer="fake_factory_v2.py")
+        try:
+            events = [
+                event
+                async for event in native_advisory(
+                    engine,
+                    project,
+                    {"model": "demo-model", "instructions": "Synthetic advisory", "input": []},
+                )
+            ]
+            assert [event.text for event in events if isinstance(event, TextDone)] == [
+                "Factory v2 answer"
+            ]
+            calls = peer_requests(tmp_path / "peer")
+            assert any(row.get("method") == "session/close" for row in calls)
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("backend", ["devin", "factory"])
 @pytest.mark.parametrize("approved", [False, True])
 def test_native_rating_runs_after_delivery_without_occupying_the_live_session(
+    desktop_language,
     tmp_path,
     monkeypatch,
     backend: str,
@@ -117,48 +276,20 @@ def test_native_rating_runs_after_delivery_without_occupying_the_live_session(
             engine = rig.engine
             session = await engine.open_new(tmp_path, model="swe-2-high")
 
-            async def stream(request):
-                assert request["model"] == "swe-2-high" and not request.get("tools")
-                payloads.append(str(request["input"]))
-                entered.set()
-                await release.wait()
-                yield TextDone("score", result)
-                yield Finished(None)
-
-            monkeypatch.setattr(engine, "rating_stream", stream)
         else:
             engine, _, project = engine_for(tmp_path)
             session = await engine.open_new(project, model="demo-model")
 
-            @asynccontextmanager
-            async def guarded(owner, project, *, model, bridge, on_notification):
-                assert owner is engine
-                assert model == "demo-model" and bridge.tool_free and bridge.dispatcher is None
+        async def stream(project, request):
+            assert request["model"] == ("swe-2-high" if backend == "devin" else "demo-model")
+            assert not request.get("tools")
+            payloads.append(str(request["input"]))
+            entered.set()
+            await release.wait()
+            yield TextDone("score", result)
+            yield Finished(None)
 
-                class Seat:
-                    async def prompt(self, prompt: str) -> dict[str, Any]:
-                        payloads.append(prompt)
-                        entered.set()
-                        await release.wait()
-                        on_notification(
-                            "notification",
-                            {
-                                "notification": {
-                                    "type": "assistant_text_delta",
-                                    "textDelta": result,
-                                    "messageId": "score",
-                                }
-                            },
-                        )
-                        return {}
-
-                yield Seat()
-
-            from functools import partial
-            from core.fusion import factory_seat
-
-            engine.rating_stream = partial(factory_seat.advisory, engine)
-            monkeypatch.setattr(factory_seat, "guarded_factory_client", guarded)
+        monkeypatch.setattr(engine, "rating_stream", stream)
         try:
             assert session.state is SessionState.READY
             if approved:

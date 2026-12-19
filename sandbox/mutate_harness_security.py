@@ -52,12 +52,12 @@ M = [
     ("R6 every pattern in a process", T / "file_search.py", "    if _plain_text(pattern):\n        out, truncated", "    if False:\n        out, truncated", GREP),
     ("R6 every pattern in this process", T / "file_search.py", "    if _plain_text(pattern):\n        out, truncated", "    if True:\n        out, truncated", GREP),
     ("R6 + is not a meta character", T / "file_search.py", "_REGEX_META = frozenset(\"\\\\^$.|?*+()[]{}\")", "_REGEX_META = frozenset(\"\\\\^$.|?*()[]{}\")", GREP),
-    ("R6 no time limit", T / "file_search.py", "        if time.monotonic() >= deadline:\n            raise ToolError(\n                f\"The search took too long", "        if False:\n            raise ToolError(\n                f\"The search took too long", GREP),
-    ("R6 a stop does not end the search", T / "file_search.py", "        if abort.is_set():\n            raise ToolError(\"Stopped by the user.\")\n        if time.monotonic() >= deadline:", "        if time.monotonic() >= deadline:", GREP),
+    ("R6 no time limit", T / "file_search.py", "        if time.monotonic() >= deadline:\n            raise ToolError(\n                \"tool.timeout\",\n                f\"The search took too long", "        if False:\n            raise ToolError(\n                \"tool.timeout\",\n                f\"The search took too long", GREP),
+    ("R6 a stop does not end the search", T / "file_search.py", "        if abort.is_set():\n            raise ToolError(\"tool.cancelled\", \"Stopped by the user.\")\n        if time.monotonic() >= deadline:", "        if time.monotonic() >= deadline:", GREP),
     ("R6 the process is not killed", T / "file_search.py", "                process.kill()\n", "", GREP),
     ("R6 protected folders not passed on", T / "file_search.py", "        \"blocked\": [_fold(str(root)) for root in protected_roots(ctx)],", "        \"blocked\": [],", GREP),
-    ("R6 a failed start is not reported", T / "file_search.py", "        except OSError as error:\n            raise ToolError(f\"The search could not be started", "        except ZeroDivisionError as error:\n            raise ToolError(f\"The search could not be started", GREP),
-    ("R6 a process even when already stopped", T / "file_search.py", "    if abort.is_set():\n        raise ToolError(\"Stopped by the user.\")\n    folder = ", "    folder = ", GREP),
+    ("R6 a failed start is not reported", T / "file_search.py", "        except OSError as error:\n            raise ToolError(\n                \"tool.unavailable\", f\"The search could not be started", "        except ZeroDivisionError as error:\n            raise ToolError(\n                \"tool.unavailable\", f\"The search could not be started", GREP),
+    ("R6 a process even when already stopped", T / "file_search.py", "    if abort.is_set():\n        raise ToolError(\"tool.cancelled\", \"Stopped by the user.\")\n    folder = ", "    folder = ", GREP),
 ]
 
 check_only = "--check" in sys.argv[1:]

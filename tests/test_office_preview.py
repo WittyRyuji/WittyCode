@@ -17,9 +17,9 @@ import zlib
 
 import pytest
 
-from desktop.ui import files
+from desktop.ui.media import files
 from tests.test_app_files import conversation, run
-from desktop.ui.platform import AppError
+from desktop.ui.service.errors import AppError
 
 
 def write_package(path, parts=None):

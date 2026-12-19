@@ -34,6 +34,12 @@ def factory_values(profile):
     return EngineValues(profile, ("factory_enabled", "factory_path"))
 
 
+def antigravity_values(profile):
+    return EngineValues(
+        profile, ("antigravity_enabled", "antigravity_path", "antigravity_autonomy")
+    )
+
+
 def model_values(profile):
     return EngineValues(
         profile,
@@ -41,6 +47,7 @@ def model_values(profile):
             "chatgpt_enabled",
             "factory_enabled",
             "devin_enabled",
+            "antigravity_enabled",
             "chatgpt_autonomy",
             "chatgpt_compact",
             "chatgpt_compact_at",
@@ -60,6 +67,7 @@ def model_values(profile):
             "fusion_lights",
             "fusion_preference",
             "fusion_reasoning",
+            "fusion_affinities",
             "fusion_max_seconds",
             "fusion_max_seconds_adaptive",
             "fusion_steps_min",

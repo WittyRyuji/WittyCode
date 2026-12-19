@@ -35,7 +35,7 @@ import logging
 import random
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from core.harness.attempt import execute_turn, report_acceptance
@@ -53,7 +53,10 @@ from core.harness.result import TurnEnd
 from core.limits import DEFAULT_MAX_STEPS, DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT
 from core.prompt.history import replayable
 from core.prompt.input import user_message
-from core.provider.errors import InferenceError, is_transient
+from core.provider.contracts import Stream
+from core.error.base import message_key
+from core.harness.errors import WittyHarnessError
+from core.provider.errors import is_transient
 from core.provider.inference import (
     CallBegun,
     CallDone,
@@ -72,9 +75,9 @@ from core.provider.inference import (
     declare_tools,
     history_item,
 )
-from core.session.steering import Steer
+from core.session.input.steering import Steer
 
-log = logging.getLogger("desktop.harness")
+log = logging.getLogger(__name__)
 
 NOTICE_TOOL = "work_order_notice"
 """The name a delivered work-order notification takes in the history: the result of a wait."""
@@ -94,6 +97,8 @@ class Observer:
     def text_delta(self, item_id: str, text: str) -> None: ...
 
     def text_done(self, item_id: str, text: str) -> None: ...
+
+    def message_snapshot(self, item_id: str, kind: str, text: str, *, streaming=False) -> None: ...
 
     def thinking_delta(self, item_id: str, text: str) -> None: ...
 
@@ -142,10 +147,6 @@ class Observer:
         """The tool-driven end reason (e.g. plan or report), or empty if the turn should continue."""
         return ""
 
-    def retry_allowed(self) -> bool:
-        """Whether an unmetered failure may be retried automatically."""
-        return True
-
     def has_steer(self) -> bool:
         """Is something the user said waiting to be given to the model? (Asked when a step brought no tool call.)"""
         return False
@@ -166,10 +167,10 @@ class Observer:
     def release_answer(self) -> None:
         """Publish the staged final answer, if any: the turn settled without a continuation."""
 
+    def present(self, key: str, **values: object) -> str:
+        return message_key(key, **values)
+
     def notice(self, text: str) -> None: ...
-
-
-Stream = Callable[[dict[str, Any]], AsyncIterator[Any]]
 
 
 class BoundTurn:
@@ -323,9 +324,13 @@ class AgentLoop(ToolDispatcher):
             step += 1
             self._deliver_steers(history)
             await self._prepare(history)
+            if self.observer.finish_requested() == "token_limit":
+                return TurnEnd("token_limit", steps=self.completed_steps)
             calls, incomplete = await self._step(history)
             self.completed_steps = step
             if not calls:
+                if self.observer.finish_requested() == "token_limit":
+                    return TurnEnd("token_limit", steps=step)
                 if self.observer.has_steer():
                     continue
                 if (
@@ -413,7 +418,7 @@ class AgentLoop(ToolDispatcher):
                 defer_retry = getattr(self.observer, "defer_retry", None)
                 if defer_retry is not None and defer_retry(error):
                     raise  # Fusion persists this wait outside the active execution budget.
-                network = getattr(error, "code", None) in (
+                network = getattr(error, "provider_code", None) in (
                     "network",
                     "stream",
                     "stream_idle",
@@ -427,7 +432,11 @@ class AgentLoop(ToolDispatcher):
                 ):
                     self._continuations += 1
                     self.observer.notice(
-                        f"连接中断，已保留收到的内容；用新请求接着做（第 {self._continuations}/{self._max_continuations} 次），不是重发上一请求。"
+                        self.observer.present(
+                            "retry.continue",
+                            count=self._continuations,
+                            limit=self._max_continuations,
+                        )
                     )
                     update = {
                         "type": "message",
@@ -458,18 +467,17 @@ class AgentLoop(ToolDispatcher):
                     if shortened or not await self._prepare(history, overflow=True):
                         raise
                     shortened = True
-                elif (network and (self._acknowledged or error.code != "network")) or getattr(
-                    error, "status", None
-                ) in (408, 504):
+                elif (
+                    network
+                    and (
+                        self._acknowledged or error.sent != "no" or error.provider_code != "network"
+                    )
+                ) or getattr(error, "status", None) in (408, 504):
                     raise  # Only a known pre-send connection failure is safe to retry without a reply.
                 else:
                     reconnect = getattr(error, "status", None) == 502
                     limit = self._reconnect_limit if reconnect else len(self._retry_delays)
-                    if (
-                        repeats >= limit
-                        or not is_transient(error)
-                        or not self.observer.retry_allowed()
-                    ):
+                    if repeats >= limit or not is_transient(error):
                         raise
                     delay = (
                         self._reconnect_interval if reconnect else self._retry_pause(repeats, error)
@@ -483,7 +491,13 @@ class AgentLoop(ToolDispatcher):
                         limit,
                     )
                     self.observer.notice(
-                        f"{self._why(error)}，{delay:.0f} 秒后自动重试（第 {repeats}/{limit} 次）。"
+                        self.observer.present(
+                            "retry.scheduled",
+                            cause=self._why(error),
+                            delay=f"{delay:.0f}",
+                            count=repeats,
+                            limit=limit,
+                        )
                     )
                     await self._pause(delay)
 
@@ -494,15 +508,16 @@ class AgentLoop(ToolDispatcher):
             return min(max(float(asked), base), RETRY_LONGEST)
         return base * (1 + 0.25 * self._jitter())
 
-    @staticmethod
-    def _why(error: BaseException) -> str:
+    def _why(self, error: BaseException) -> str:
         status = getattr(error, "status", None)
-        code = str(getattr(error, "code", "") or "")
+        code = str(getattr(error, "provider_code", "") or "")
         if status == 429 or "rate" in code.lower() or "throttl" in code.lower():
-            return "请求太频繁" + (f"（HTTP {status}）" if status else "")
-        if code in ("network", "stream"):
-            return "连接中断了" if code == "network" else "回答被截断了"
-        return "服务暂时出错" + (f"（HTTP {status}）" if status else "")
+            cause = self.observer.present("retry.rate")
+        elif code in ("network", "stream"):
+            return self.observer.present("retry.network" if code == "network" else "retry.stream")
+        else:
+            cause = self.observer.present("retry.service")
+        return self.observer.present("retry.http", cause=cause, status=status) if status else cause
 
     async def _read(
         self, history: list[dict[str, Any]], request: dict[str, Any]
@@ -569,7 +584,9 @@ class AgentLoop(ToolDispatcher):
                         self.observer.usage(event.usage)
                     break
             if finished is None:
-                raise InferenceError("响应流未确认完成。", code="stream")
+                raise WittyHarnessError(
+                    "harness.stream.interrupted", provider_code="stream", transient=False
+                )
             self._visible_text = any(text.strip() for text in texts.values())
             failed = False
         finally:

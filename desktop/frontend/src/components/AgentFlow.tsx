@@ -1,9 +1,10 @@
+import { t } from "../lib/locale";
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Background, BackgroundVariant, getViewportForBounds, Handle, Position, ReactFlow, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps, type Viewport } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import type { AgentInfo, Session } from "../../types";
 import { useStore } from "../store";
-import { AGENT_STATE, groupAgentIdentities } from "../lib/agentTeam";
+import { agentName, agentState, groupAgentIdentities } from "../lib/agentTeam";
 import { FLOW_NODE_WIDTH, FLOW_PORTRAIT_SIZE, buildAgentFlowTree, flowBranchBounds, keepExpandedGroups, type FlowRoute } from "../lib/agentFlowTree";
 import { FLOW_SPARK_PERIOD_MS, FLOW_SPARK_SPACING, flowArrivalDelay, flowSparkPhase } from "../lib/agentFlowSignal";
 import { dragonNestArt } from "../lib/dragonNestArt";
@@ -23,6 +24,7 @@ const PAN_BUTTONS = [1];
 const PRO_OPTIONS = { hideAttribution: true };
 
 function FlowDragon({ data }: NodeProps<DragonNode>) {
+  useStore((s) => s.uiLanguage);
   const { identity, paletteKey, status, name, caption, open } = data;
   const portrait = <>
     <span className="agent-flow-ring"><DragonSprite identity={identity} palette={dragonPalette(identity, paletteKey)} status={status} scale={3} /></span>
@@ -30,17 +32,18 @@ function FlowDragon({ data }: NodeProps<DragonNode>) {
     {caption && <span className="agent-flow-model" title={caption}>{caption}</span>}
   </>;
   return <div className={`agent-flow-node ${status}`}>
-    {open ? <button type="button" className="agent-flow-character" onClick={open} aria-label={`查看专家 ${name} · ${AGENT_STATE[status].text}`} title={name}>{portrait}</button>
+    {open ? <button type="button" className="agent-flow-character" onClick={open} aria-label={t("flow.view", { name, status: agentState(status).text })} title={name}>{portrait}</button>
       : <div className="agent-flow-character">{portrait}</div>}
     <Handle type={identity === "main" ? "source" : "target"} position={identity === "main" ? Position.Right : Position.Left} isConnectable={false} />
   </div>;
 }
 
 function FlowNest({ data }: NodeProps<NestNode>) {
+  useStore((s) => s.uiLanguage);
   const { identity, count, status, expanded, toggle } = data;
   const { gif, png } = dragonNestArt(identity);
-  const action = expanded ? "收起" : "展开";
-  const label = `${action} ${identity} · ${count} 位成员 · ${AGENT_STATE[status].text}`;
+  const action = expanded ? t("common.collapse") : t("team.expand");
+  const label = t("flow.group", { action, identity, count, status: agentState(status).text });
   return <div className={`agent-flow-node ${status}`}>
     <button type="button" className="agent-flow-character" onClick={toggle} aria-expanded={expanded} aria-label={label} title={label}>
       <span className="agent-flow-ring"><picture className="agent-flow-nest-art">
@@ -48,7 +51,7 @@ function FlowNest({ data }: NodeProps<NestNode>) {
         <img src={gif} width={48} height={48} alt="" draggable={false} />
       </picture></span>
       <span className="agent-flow-name">{identity}</span>
-      <span className="agent-flow-model">{count} 位 · {action} {expanded ? "▾" : "▸"}</span>
+      <span className="agent-flow-model">{count} {t("flow.members")} {action} {expanded ? "▾" : "▸"}</span>
     </button>
     <Handle type="target" position={Position.Left} isConnectable={false} />
     <Handle type="source" position={Position.Right} isConnectable={false} />
@@ -79,6 +82,7 @@ const edgeTypes = { current: FlowCurrent };
 
 type Bounds = ReturnType<typeof buildAgentFlowTree>["bounds"];
 function RefitFlow({ chart, bounds: { x, y, width, height }, branch }: { chart: RefObject<HTMLDivElement | null>; bounds: Bounds; branch: Bounds | null }) {
+  useStore((s) => s.uiLanguage);
   const { getViewport, getNodesBounds, setViewport } = useReactFlow();
   const [overview, setOverview] = useState<Viewport | null>(null);
   const { x: bx, y: by, width: bw, height: bh } = branch ?? {};
@@ -127,7 +131,7 @@ function RefitFlow({ chart, bounds: { x, y, width, height }, branch }: { chart: 
     return () => panel.removeEventListener("focusin", reveal);
   }, [chart, getNodesBounds, getViewport, setViewport]);
 
-  return overview && <button type="button" className="agent-flow-overview" title="缩小以查看完整脑图" onClick={() => void setViewport(overview)}>全图</button>;
+  return overview && <button type="button" className="agent-flow-overview" title={t("flow.fit")} onClick={() => void setViewport(overview)}>{t("flow.overview")}</button>;
 }
 
 type FlowProps = { sessionId: string; modelId: string; mark: Session["mark"]; agents: AgentInfo[]; onOpen: (id: string) => void };
@@ -137,6 +141,7 @@ export const AgentFlow = memo(function AgentFlow(props: FlowProps) {
 });
 
 function SessionFlow({ sessionId, modelId, mark, agents, onOpen }: FlowProps) {
+  useStore((s) => s.uiLanguage);
   const chart = useRef<HTMLDivElement>(null);
   const label = useStore((s) => s.models.find((model) => model.id === modelId)?.label) || modelId;
   const groups = useMemo(() => groupAgentIdentities(agents), [agents]);
@@ -156,7 +161,7 @@ function SessionFlow({ sessionId, modelId, mark, agents, onOpen }: FlowProps) {
   const mainStatus = mark === "attention" ? "waiting" : mark === "running" ? "working" : mark === "dead" ? "failed" : "pending";
   const nodes: (DragonNode | NestNode)[] = [{ id: tree.main.id, type: "dragon", width: FLOW_NODE_WIDTH, height: tree.main.height,
     position: { x: tree.main.x, y: tree.main.y },
-    data: { identity: "main", paletteKey: sessionId, status: mainStatus, name: "主代理", caption: label } }];
+    data: { identity: "main", paletteKey: sessionId, status: mainStatus, name: t("flow.main"), caption: label } }];
   for (const node of tree.nodes) {
     const place = { id: node.id, width: FLOW_NODE_WIDTH, height: node.height, position: { x: node.x, y: node.y } };
     if (node.kind === "nest") {
@@ -165,13 +170,13 @@ function SessionFlow({ sessionId, modelId, mark, agents, onOpen }: FlowProps) {
     } else {
       const { agent, caption } = node;
       nodes.push({ ...place, type: "dragon", data: { identity: dragonIdentity(agent.fusionRole), paletteKey: agent.id, status: agent.status,
-        name: agent.name, caption, open: () => onOpen(agent.id) } });
+        name: agentName(agent), caption, open: () => onOpen(agent.id) } });
     }
   }
   // A nonworking outer tap can own the neutral trunk. Keep it below the live carrier, and both below the portraits.
   const edges: CurrentEdge[] = tree.edges.map(({ status, route, ...edge }) => ({ ...edge, type: "current",
     zIndex: route.signal ? -1 : -2, data: { status, route } }));
-  return <div ref={chart} className="agent-flow" style={FLOW_STYLE} role="region" aria-label="专家流程图" title="滚轮缩放，按住鼠标中键拖动">
+  return <div ref={chart} className="agent-flow" style={FLOW_STYLE} role="region" aria-label={t("flow.title")} title={t("flow.hint")}>
     <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} proOptions={PRO_OPTIONS}
       nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} nodesFocusable={false} edgesFocusable={false}
       disableKeyboardA11y deleteKeyCode={null} zoomOnScroll preventScrolling zoomOnDoubleClick={false} panOnDrag={PAN_BUTTONS}

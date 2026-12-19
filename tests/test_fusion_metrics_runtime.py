@@ -12,14 +12,14 @@ from __future__ import annotations
 
 import asyncio
 
-from core.fusion.metrics import RETAINED_TASKS, Recorder
-from core.fusion.policy import Policy
-from core.fusion.registry import FusionRegistry
+from core.fusion.budget.metrics import RETAINED_TASKS, Recorder
+from core.fusion.team.policy import Policy
+from core.fusion.team.registry import FusionRegistry
 from tests.chatgpt_support import finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, say
 from tests.test_fusion_identity_runtime import _brief, _fusion, _turn
 
-POLICY = Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 5)
+POLICY = Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna")
 LEGACY = {"scope": "src", "model": "chatgpt:gpt-6-luna", "role": "worker", "task": "Inspect."}
 DRIVE_COUNTS = {
     "shared_hits",
@@ -51,7 +51,7 @@ def test_a_stopped_turn_still_closes_its_record(tmp_path):
                 assert main.send_prompt("Inspect")
                 await until(lambda: len(fake.requests) == 1)
                 await main.interrupt()
-                await until(lambda: main._turn is None)
+                await until(lambda: main.current_turn is None)
                 (task,) = _tasks(main)
                 assert (
                     task["main"]["runs"] == 1

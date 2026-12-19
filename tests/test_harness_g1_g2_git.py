@@ -51,6 +51,7 @@ from core.harness.permissions import (
 )
 from core.tool.shell import SHELL
 from core.tool.registry import ToolContext
+from desktop.ui.service.errors import session_message
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="runs Windows PowerShell")
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="no Git on PATH")
@@ -174,7 +175,7 @@ def test_a_default_hook_is_asked_about_although_no_setting_names_it(repo):
     marker = repo.parent / "hook-ran.txt"
     plant_hook(repo / ".git" / "hooks", marker)
     stale_index(repo / "a.txt")
-    ctx = ToolContext(project=repo)
+    ctx = ToolContext(project=repo, present=session_message)
     found = git_runs_own_programs(repo)
     assert found is not None and _STATUS_HOOK in found
     assert is_readonly_command("git status --short", repo, repo), (
@@ -335,7 +336,7 @@ def test_submodules_that_are_not_checked_out_keep_a_read_only_command_allowed(re
 def test_an_index_with_more_submodules_than_are_looked_for_is_asked_about(repo):
     add_gitlinks(repo, [f"vendor/lib{index}" for index in range(git_metadata._GIT_LINKS + 1)])
     found = git_runs_own_programs(repo)
-    assert found is not None and "Git folders" in found
+    assert found.reason == "tool.git.folders"
     assert verdict("code", {"command": "git status --short"}, ToolContext(project=repo)) == "ask"
 
 
@@ -396,7 +397,7 @@ def test_a_repository_with_more_git_folders_than_are_examined_is_asked_about(mad
     for index in range(git_metadata._GIT_FOLDERS + 1):
         (modules / f"sub{index}").mkdir(parents=True)
     found = git_runs_own_programs(made)
-    assert found is not None and "Git folders" in found
+    assert found.reason == "tool.git.folders"
     assert verdict("code", {"command": "git status"}, ToolContext(project=made)) == "ask"
 
 
@@ -494,7 +495,7 @@ def test_the_check_finds_the_programs_git_reads_and_no_others(tmp_path, spelling
 )
 def test_a_textconv_in_an_unusual_spelling_is_asked_about(made, spelling):
     configure(made / ".git", CONFIGS[spelling])
-    ctx = ToolContext(project=made)
+    ctx = ToolContext(project=made, present=session_message)
     found = git_runs_own_programs(made)
     assert found is not None and found.endswith(".textconv"), spelling
     decision = decide("code", SHELL, {"command": "git diff"}, ctx, remembered=set())
@@ -688,13 +689,13 @@ def test_an_index_that_cannot_be_read_is_asked_about(made):
     (made / ".git" / "index").write_bytes(
         whole[: len(whole) // 2]
     )  # the gitlink's mode is there, its name is not
-    assert git_runs_own_programs(made) == git_metadata._GIT_UNREADABLE
+    assert git_runs_own_programs(made).reason == "tool.git.unreadable"
     assert verdict("code", {"command": "git status"}, ToolContext(project=made)) == "ask"
 
 
 def test_a_submodule_path_that_is_not_utf8_is_asked_about(made):
     (made / ".git" / "index").write_bytes(index_file(b"vendor/\xe9"))
-    assert git_runs_own_programs(made) == git_metadata._GIT_UNREADABLE
+    assert git_runs_own_programs(made).reason == "tool.git.unreadable"
 
 
 def test_a_checked_out_submodule_found_through_a_hand_made_index_is_examined(made):
@@ -808,12 +809,12 @@ def test_a_network_path_in_the_git_metadata_is_never_entered_and_is_asked_about(
         "code",
         SHELL,
         {"command": "git status --short"},
-        ToolContext(project=project),
+        ToolContext(project=project, present=session_message),
         remembered=set(),
     )
     assert watcher.reached == [], named
-    assert found == git_metadata._GIT_REMOTE, named
-    assert decision.verdict == "ask" and "network" in decision.reason, named
+    assert found.reason == "tool.git.remote", named
+    assert decision.verdict == "ask" and "网络或设备路径" in decision.reason, named
 
 
 def test_a_working_tree_on_a_share_is_asked_about_without_being_entered(monkeypatch):
@@ -821,10 +822,10 @@ def test_a_working_tree_on_a_share_is_asked_about_without_being_entered(monkeypa
     watcher = Watcher()
     watcher.install(monkeypatch)
     assert (
-        git_runs_own_programs(Path("\\\\review.invalid\\share\\proj")) == git_metadata._GIT_REMOTE
+        git_runs_own_programs(Path("\\\\review.invalid\\share\\proj")).reason == "tool.git.remote"
     )
     assert (
-        git_runs_own_programs(Path("//review.invalid/share/proj/sub")) == git_metadata._GIT_REMOTE
+        git_runs_own_programs(Path("//review.invalid/share/proj/sub")).reason == "tool.git.remote"
     )
     assert watcher.reached == []
 
@@ -849,13 +850,13 @@ def test_a_configuration_that_cannot_be_read_is_asked_about_not_passed(made):
     config = made / ".git" / "config"
     config.unlink()
     config.mkdir()  # reading a folder fails with something other than "no such file"
-    assert git_runs_own_programs(made) == git_metadata._GIT_UNREADABLE
+    assert git_runs_own_programs(made).reason == "tool.git.unreadable"
     assert verdict("code", {"command": "git status --short"}, ToolContext(project=made)) == "ask"
 
 
 def test_a_commondir_that_cannot_be_read_is_asked_about(made):
     (made / ".git" / "commondir").mkdir()
-    assert git_runs_own_programs(made) == git_metadata._GIT_UNREADABLE
+    assert git_runs_own_programs(made).reason == "tool.git.unreadable"
 
 
 def test_a_hook_that_cannot_be_looked_at_is_asked_about(made, monkeypatch):
@@ -867,5 +868,5 @@ def test_a_hook_that_cannot_be_looked_at_is_asked_about(made, monkeypatch):
         return original(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "stat", refusing)
-    assert git_runs_own_programs(made) == git_metadata._GIT_UNREADABLE
+    assert git_runs_own_programs(made).reason == "tool.git.unreadable"
     assert verdict("code", {"command": "git status --short"}, ToolContext(project=made)) == "ask"

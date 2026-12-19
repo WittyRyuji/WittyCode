@@ -25,7 +25,7 @@ def test_start_context_survives_rejected_prompt_but_is_consumed_only_once(tmp_pa
                 assert payload["source"] == "resume"
                 return "startup context"
             if len(events) == 2:
-                raise ConnectionError("rejected")
+                raise ConnectionError("connection.hook_denied")
             return "prompt context"
 
     async def run():

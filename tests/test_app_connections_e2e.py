@@ -114,6 +114,7 @@ def test_qt_import_requires_consent_and_really_tests_the_stdio_server(
             peer.write_text("raise SystemExit(2)\n", encoding="utf-8")
             await rig.click_text(".connection-row .btn", "测试连接")
             await rig.wait_text(".connection-error[role=alert]", "提前退出")
+            assert "[503]" in await rig.text(".connection-error[role=alert]")
             assert not await rig.exists(".connection-result"), (
                 "a failed test must clear the previous success"
             )
@@ -154,13 +155,32 @@ def test_qt_factory_menu_uses_the_native_peer_and_not_the_own_loop(tmp_path):
             live = rig.core.order[0]
             assert (
                 live.controller.engine == "factory"
-                and live.controller.usage_series()["self"].total == 130
+                and live.controller.context.used == 130
+                and live.controller.usage_series() == {}
             )
             assert await rig.text(".controls .src-tag") == "订阅"
+            await until(lambda: not live.controller.busy)
+            rig.core.updates.flush(live)
+            await rig.wait_text(".ctxmeter .v", "130/64K")
+            await rig.wait_text(".tab", "Factory demo task")
+            await rig.wait_text(".srow .stitle", "Factory demo task")
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.js(
+                    "document.querySelectorAll('.ppath').forEach(e => { e.textContent = 'C:/Demo/project'; e.title = 'C:/Demo/project'; })"
+                )
+                await rig.js(
+                    "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
+                )
+                await rig.capture(Path(evidence) / "factory-acp-window.png")
             await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "共享记忆")
-            assert await rig.texts(".mem-engine") == ["WittyHarness", "Devin", "Factory"]
+            assert await rig.texts(".mem-engine") == [
+                "WittyHarness",
+                "Devin",
+                "Factory",
+                "Antigravity",
+            ]
         finally:
             await rig.finish()
 
@@ -306,7 +326,7 @@ def test_qt_skill_switches_keep_sorted_rows_scroll_and_runtime_state_and_setting
             await rig.wait_for(".connection-row", len(shown))
             assert await rig.texts(".connection-info b") == shown
             await rig.click_text(".snav", "外观")
-            assert await rig.texts(".field-label") == ["主题", "文字大小"]
+            assert await rig.texts(".field-label") == ["主题", "文字大小", "界面语言"]
             assert not await rig.exists(".preview, .preview-k")
             assert "session_manager.py" not in await rig.text(".settings-scroll")
             await rig.click_text(".snav", "关于")

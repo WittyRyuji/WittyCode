@@ -1,14 +1,16 @@
+import { t } from "../lib/locale";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, ChevronDown, Paperclip, Square, Target } from "lucide-react";
+import { ArrowUp, ChevronDown, Paperclip, Square } from "lucide-react";
 import type { FollowUp } from "../../protocol";
 import { currentSession, landingProjectId, settingsForModel, useStore } from "../store";
-import { MODES, effortLabel, permissionsFor, reasoningChoices } from "../lib/vocab";
+import { modeChoices, effortLabel, permissionsFor, reasoningChoices } from "../lib/vocab";
+import { ownEngine } from "../lib/sources";
 import { baseModelForChoice, engineOfSource, findModel, planSpeedChoice, sourceLabel, sourceTag, unavailablePlanSpeed } from "../lib/models";
 import { fusionEffort } from "../lib/fusionReasoning";
 import { CHATGPT_USAGE_URL, chatgptReady } from "../lib/chatgpt";
 import { LIVE } from "../mode";
 import { commandNamed, fromSkills, parseSlash, suggestions, unavailable, type Scene, type SlashCommand } from "../lib/commands";
-import type { Engine, Session, SessionSettings } from "../../types";
+import type { Engine, SessionSettings } from "../../types";
 import { AttachmentCard } from "./Attachments";
 import { buildModelMenu, type ModelMenuInput } from "./modelMenu";
 import { QueueStrip } from "./QueueStrip";
@@ -16,20 +18,14 @@ import { PlanApproval } from "./PlanApproval";
 import { LabelWithSuffix, MenuButton, Tip, type MenuItem } from "./ui";
 
 /** What a message typed while a turn runs can become: held until the turn is over, or given to the turn now. */
-const HOW: Record<FollowUp, { label: string; what: string }> = {
-  queue: { label: "排队", what: "排队：本轮结束后自动发出，发出前可以撤回" },
-  steer: { label: "引导", what: "立即引导：现在交给正在运行的这一轮，模型在下一步就读到" },
-};
 const otherHow = (how: FollowUp): FollowUp => (how === "queue" ? "steer" : "queue");
 /** What the box says while it is empty: what to do and which keys do what (it used to be a line of its own under the box). */
-const READY_PLACEHOLDER = "输入消息…  Enter 发送 · Shift+Enter 换行 · 可粘贴图片、拖入文件";
-const runningPlaceholder = (how: FollowUp) => `本轮运行中…  Enter ${HOW[how].label} · Ctrl+Enter ${HOW[otherHow(how)].label} · Esc 停止`;
 
 /** `bare`: the label is not shown (the value says it: a model, a level, a permission); it stays as the name of the button and its tooltip. */
 function Chip({ label, value, valueSuffix, items, disabled, tag, title, extra, bare }: { label: string; value: string; valueSuffix?: string; items: MenuItem[]; disabled?: boolean; tag?: string; title?: string; extra?: string; bare?: boolean }) {
   const accessibleValue = valueSuffix ? `${value} ${valueSuffix}` : value;
   return (
-    <MenuButton className={`chip${extra ? ` ${extra}` : ""}`} items={items} up disabled={disabled} minWidth={250} title={title ?? (bare ? label : undefined)} ariaLabel={`${label}：${accessibleValue}`}>
+    <MenuButton className={`chip${extra ? ` ${extra}` : ""}`} items={items} up disabled={disabled} minWidth={250} title={title ?? (bare ? label : undefined)} ariaLabel={t("common.value", { label, value: accessibleValue })}>
       {!bare && <span className="chip-k">{label}</span>}
       <span className="chip-v"><LabelWithSuffix label={value} suffix={valueSuffix} /></span>
       {tag && <span className="src-tag">{tag}</span>}
@@ -40,6 +36,7 @@ function Chip({ label, value, valueSuffix, items, disabled, tag, title, extra, b
 
 /** `live`: the open session's state, or null when the controls edit the defaults for new sessions. */
 function Controls({ values, disabled, fixedModel, fusion, live, onChoose }: { values: SessionSettings; disabled: boolean; fixedModel: boolean; fusion: ModelMenuInput["fusion"]; live: { running: boolean; fresh: boolean; engine?: Engine } | null; onChoose: (f: keyof SessionSettings, v: string) => void }) {
+  const modes = modeChoices();
   const { models, providers, devin, chatgpt, hiddenModels } = useStore();
   const openSettings = useStore((s) => s.openSettings);
   const chatgptLogin = useStore((s) => s.chatgptLogin);
@@ -49,7 +46,7 @@ function Controls({ values, disabled, fixedModel, fusion, live, onChoose }: { va
   const modelName = model?.label ?? unavailable ?? values.model;
   const billing = model && sourceLabel(model.source, providers);
   // An open session knows its engine even before the model list has arrived.
-  const engine = fusion?.selected ? "chatgpt" : live?.engine ?? engineOfSource(model?.source ?? "chatgpt");
+  const engine = fusion?.selected ? ownEngine() : live?.engine ?? engineOfSource(model?.source ?? "");
   const levels = permissionsFor(engine);
   // No level chosen: the model's own default is what runs.
   const reasoning = values.reasoning || model?.defaultEffort || "";
@@ -58,15 +55,15 @@ function Controls({ values, disabled, fixedModel, fusion, live, onChoose }: { va
   const noReasoning = !!model && model.efforts.length === 0;
   const shown = (text: string) => text || "—";
   return (
-    <div className="controls" role="group" aria-label="会话设置">
+    <div className="controls" role="group" aria-label={t("composer.options")}>
       <Chip
-        label="模型"
+        label={t("common.model")}
         bare
         extra="chip-model"
         value={fusion?.selected ? "Fusion" : shown(modelName)}
         valueSuffix={fusion?.selected ? undefined : speed}
-        tag={!fusion?.selected && model ? sourceTag(model.source) : undefined}
-        title={fusion?.selected ? `Fusion · 主模型：${shown(modelName)}${speed ? ` ${speed}` : ""}` : model ? `${model.label}${speed ? ` ${speed}` : ""}${billing ? ` · ${billing}` : ""}` : unavailable}
+        tag={!fusion?.selected && values.model ? sourceTag(model?.source ?? "") : undefined}
+        title={fusion?.selected ? t("composer.main", { name: shown(modelName), speed: speed ? ` ${speed}` : "" }) : model ? `${model.label}${speed ? ` ${speed}` : ""}${billing ? ` · ${billing}` : ""}` : unavailable}
         disabled={disabled || fixedModel}
         items={buildModelMenu({
           models,
@@ -86,47 +83,18 @@ function Controls({ values, disabled, fixedModel, fusion, live, onChoose }: { va
         })}
       />
       {!fusion?.selected && <Chip
-        label="推理"
+        label={t("common.reasoning")}
         bare
         extra="chip-reasoning"
         value={noReasoning ? "—" : shown(effortLabel(reasoning))}
         disabled={disabled || noReasoning}
-        title={noReasoning ? "这个模型没有推理档位" : "推理强度"}
+        title={noReasoning ? t("composer.no_effort") : t("composer.effort")}
         items={pick("reasoning", reasoningChoices(model), reasoning)}
       />}
-      <Chip label="权限" bare extra="chip-permission" title="权限：不经询问能做多少事" value={shown(levels.find((r) => r.value === values.autonomy)?.label ?? values.autonomy)} disabled={disabled} items={pick("autonomy", levels)} />
-      <Chip label="模式" extra="chip-mode" value={shown(MODES.find((r) => r.value === values.mode)?.label ?? values.mode)} disabled={disabled} items={pick("mode", MODES)} />
+      <Chip label={t("common.permissions")} bare extra="chip-permission" title={t("composer.permission_hint")} value={shown(levels.find((r) => r.value === values.autonomy)?.label ?? values.autonomy)} disabled={disabled} items={pick("autonomy", levels)} />
+      <Chip label={t("common.mode")} extra="chip-mode" value={shown(modes.find((r) => r.value === values.mode)?.label ?? values.mode)} disabled={disabled} items={pick("mode", modes)} />
     </div>
   );
-}
-
-function FusionBudget({ session }: { session: Session }) {
-  const open = useStore((s) => s.openDialog);
-  const update = useStore((s) => s.updateFusionBudget);
-  const say = useStore((s) => s.say);
-  const policy = session.fusionPolicy;
-  if (!policy || (!policy.maxCalls && !policy.maxTokens)) return null;
-  const change = () => open({
-    title: "专家调用总上限", body: `目前已调用 ${policy.calls} 次，当前上限 ${policy.maxCalls} 次；只能提高或保持原上限。`,
-    confirmLabel: "下一步", onConfirm: () => undefined,
-    input: { value: String(policy.maxCalls), onSubmit: (rawCalls) => {
-      const calls = Number(rawCalls);
-      if (!Number.isSafeInteger(calls) || calls < policy.maxCalls || calls > 1000) return say("调用上限必须是不低于原值的整数，最多 1000 次。");
-      open({ title: "已知 Token 总上限", body: `已知用量 ${policy.knownTokens.toLocaleString()}，当前上限 ${policy.maxTokens.toLocaleString()}；未知用量不包含在内。`,
-        confirmLabel: "下一步", onConfirm: () => undefined,
-        input: { value: String(policy.maxTokens), onSubmit: (rawTokens) => {
-          const tokens = Number(rawTokens);
-          if (!Number.isSafeInteger(tokens) || tokens < Math.max(1, policy.maxTokens, policy.knownTokens)) return say("Token 上限不能低于原上限或已知用量。");
-          open({ title: "确认本会话预算？", noEnter: true, confirmLabel: "确认预算", onConfirm: () => update(session.id, calls, tokens, policy.unknown),
-            body: `专家调用上限 ${calls} 次，已知 Token 上限 ${tokens.toLocaleString()}。${policy.unknown || policy.hadUnknown ? "此前有未知用量，无法保证历史总额；确认表示你接受这一不确定性。" : "单次请求实际用量可能超过估算。"}确认不会自动启动任务。` });
-        } },
-      });
-    } },
-  });
-  return <button type="button" className="linkbtn fusion-budget" disabled={session.mark !== "ready"} onClick={change}
-    title={`专家调用 ${policy.calls}/${policy.maxCalls} · 已知 Token ${policy.knownTokens}/${policy.maxTokens}${policy.unknown || policy.hadUnknown ? " · 存在未知用量" : ""}`}>
-    {policy.unknown ? "用量未知 · 预算…" : "预算…"}
-  </button>;
 }
 
 /** OpenAI's guideline: say that the plan is in use, near the composer, with the way to manage it. It sits at the right end of
@@ -137,9 +105,9 @@ function PlanBadge() {
   return (
     <span className={`plan-badge${ready ? "" : " off"}`}>
       <span className="pdot" />
-      {ready ? "Using ChatGPT Plan" : "ChatGPT 未登录"}
+      {ready ? t("chatgpt.brand_using") : t("composer.signed_out")}
       <a className="inline-link" href={CHATGPT_USAGE_URL}>
-        Manage usage
+        {t("chatgpt.brand_manage")}
       </a>
     </span>
   );
@@ -152,7 +120,7 @@ function SlashMenu({ items, active, scene, onPick, onHover }: { items: SlashComm
     lit.current?.scrollIntoView({ block: "nearest" });
   }, [active, items.length]);
   return (
-    <div className="slash-menu" role="listbox" aria-label="命令">
+    <div className="slash-menu" role="listbox" aria-label={t("composer.commands")}>
       {items.map((c, i) => {
         // (a skill or a command of the user's can always be named; the page's own may not be runnable now)
         const why = c.kind ? null : unavailable(c.name, scene, c.args ? "x" : "");
@@ -173,7 +141,7 @@ function SlashMenu({ items, active, scene, onPick, onHover }: { items: SlashComm
             >
               <span className="sl-name">/{c.name}</span>
               {c.args && <span className="sl-args">{c.args}</span>}
-              {c.kind && <span className="sl-kind">{c.kind === "skill" ? "技能" : "命令"}</span>}
+              {c.kind && <span className="sl-kind">{c.kind === "skill" ? t("composer.skill") : t("composer.commands")}</span>}
               <span className="sl-hint">{why ?? c.hint}</span>
             </button>
           </Fragment>
@@ -192,13 +160,17 @@ function ProjectChip({ disabled }: { disabled: boolean }) {
   const items: MenuItem[] = [
     ...projects.map((p) => ({ id: p.id, label: p.name, description: p.path, checked: p.id === chosen, onSelect: () => setProject(p.id) })),
     ...(projects.length ? [{ id: "sep", separator: true } as MenuItem] : []),
-    { id: "add", label: "添加项目文件夹…", onSelect: addProject },
+    { id: "add", label: t("composer.add_project"), onSelect: addProject },
   ];
   const project = projects.find((p) => p.id === chosen);
-  return <Chip label="项目" extra="chip-project" value={project?.name ?? "—"} title={project?.path} disabled={disabled} items={items} />;
+  return <Chip label={t("composer.project")} extra="chip-project" value={project?.name ?? "—"} title={project?.path} disabled={disabled} items={items} />;
 }
 
 export function Composer() {
+  const followUpText: Record<FollowUp, { label: string; what: string }> = {
+    queue: { label: t("common.queue"), what: t("composer.queue_hint") },
+    steer: { label: t("composer.steer"), what: t("composer.steer_hint") },
+  };
   const session = useStore(currentSession);
   const defaults = useStore((s) => s.defaults);
   const landing = useStore((s) => s.landing);
@@ -207,7 +179,7 @@ export function Composer() {
   const fusionReasoning = useStore((s) => s.fusionReasoning);
   const fusionReady = useStore((s) => !!s.fusionMain && !!s.fusionLight && s.fusionWorkers.length > 0);
   const models = useStore((s) => s.models);
-  const { setDraft, setLandingDraft, setLandingFusion, setLandingGoal, openSettings, startSession, adoptLanding, send, stop, choose, attachFiles, pickAttachments, removeAttachment, say, reconnect, compact, startGoal, startLandingGoal } = useStore.getState();
+  const { setDraft, setLandingDraft, setLandingFusion, openSettings, startSession, adoptLanding, send, stop, choose, attachFiles, pickAttachments, removeAttachment, say, reconnect, compact, startGoal, startLandingGoal } = useStore.getState();
   const area = useRef<HTMLTextAreaElement>(null);
   // The command menu: which entry is lit, and the draft for which the user closed it with Esc.
   const [pick, setPick] = useState(0);
@@ -226,21 +198,23 @@ export function Composer() {
   const attachments = session?.attachments ?? [];
   const hasContent = draft.trim().length > 0 || attachments.length > 0;
   const canSend = !disconnected && (session ? (mark === "ready" || connecting) && hasContent : hasContent && !landing.starting);
-  const followUp = useStore((s) => s.followUp);
+  const preferredFollowUp = useStore((s) => s.followUp);
+  const canSteer = session?.canSteer !== false;
+  const followUp = canSteer ? preferredFollowUp : "queue";
+  const queueReason = canSteer ? "" : t("composer.no_steer", { reason: session?.steerUnavailableReason ?? "steer.not_declared" });
+  const followUps: FollowUp[] = canSteer ? [otherHow(followUp), followUp] : ["queue"];
 
   const placeholder = !session
     ? landing.starting
-      ? "正在连接…"
-      : landing.goal
-        ? "输入目标… Enter 开始，模型会一轮轮做下去，直到完成或需要你"
-        : READY_PLACEHOLDER
+      ? t("composer.connecting")
+      : t("composer.ready")
     : dead
-      ? "连接已断开，重新连接后才能继续。"
+      ? t("composer.disconnected")
       : session.preparing
-        ? "正在准备发送，可先写下一条…"
+        ? t("composer.preparing")
         : running
-          ? runningPlaceholder(followUp)
-          : READY_PLACEHOLDER;
+          ? t("composer.running", { enter: followUpText[followUp].label, alternate: followUpText[canSteer ? otherHow(followUp) : "queue"].label })
+          : t("composer.ready");
 
   useEffect(() => {
     const el = area.current;
@@ -275,7 +249,7 @@ export function Composer() {
   }, [session?.id, editable]);
 
   const add = (files: File[]) => {
-    if (!editable) return say("现在不能添加附件。");
+    if (!editable) return say(t("composer.no_attachments"));
     if (session) return void attachFiles(session.id, files);
     // (a file needs a conversation to be put in: it is opened now, with what is typed so far)
     void adoptLanding().then((id) => void (id && attachFiles(id, files)));
@@ -318,7 +292,7 @@ export function Composer() {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       // A handoff has not started the model turn; keep a new draft rather than pretending to steer or queue it.
-      if (!session.preparing) send(session.id, e.ctrlKey || e.metaKey ? otherHow(followUp) : followUp);
+      if (!session.preparing) send(session.id, canSteer && (e.ctrlKey || e.metaKey) ? otherHow(followUp) : followUp);
     } else if (e.key === "Escape" && running) {
       e.preventDefault();
       stop(session.id);
@@ -341,12 +315,10 @@ export function Composer() {
   } : baseValues;
   const fusionSelected = session ? !!session.fusion : !!landing.fusion;
   const chipsDisabled = !!session && dead;
-  // An open session knows its engine even before the model list has arrived (the demo's sessions do not say: their model does).
   const modelSource = findModel(models, values.model)?.source;
-  // (the own loop also runs the API providers' models: the plan's badge and usage are for the plan's models only)
-  const onPlan = !!session && (session.engine ?? engineOfSource(modelSource ?? "chatgpt")) === "chatgpt" && !modelSource?.startsWith("api:");
+  const onPlan = !!session && modelSource === "chatgpt";
 
-  const scene: Scene = { session: !!session, engine: session?.engine ?? engineOfSource(modelSource ?? "chatgpt"), running, plan: values.mode === "spec" };
+  const scene: Scene = { session: !!session, engine: session?.engine ?? engineOfSource(modelSource ?? ""), running, plan: values.mode === "spec" };
   // The skills and commands of the user's come from the files, read again whenever a slash is started (one made a moment ago is there).
   const userSkills = useStore((s) => s.skills);
   const extra = useMemo(() => fromSkills(userSkills), [userSkills]);
@@ -364,8 +336,8 @@ export function Composer() {
     if (command.name === "plan") {
       const on = values.mode !== "spec";
       choose("mode", on ? "spec" : "auto");
-      const own = scene.engine === "chatgpt";
-      return say(on ? (own ? "已切到 Plan：模型只读不改，提出完整方案后可选择执行或继续修改。" : "已切到 Plan：模型先出方案，批准后再动手。") : "已回到 Auto：模型直接动手。");
+      const own = scene.engine === ownEngine();
+      return say(on ? (own ? t("composer.read_only") : t("composer.plan_mode")) : t("composer.auto_mode"));
     }
     if (session && command.name === "compact") return void compact(session.id);
     if (session && command.name === "goal") return void startGoal(session.id, args);
@@ -415,16 +387,16 @@ export function Composer() {
           }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
-          aria-label="消息"
+          aria-label={t("composer.message")}
         />
         <div className="composer-bar">
-          <Tip text="添加图片或文件（也可以粘贴、拖入）" side="top">
+          <Tip text={t("composer.add_hint")} side="top">
             {LIVE ? (
               // Python's own file dialog: it reads the files itself.
               <button
                 type="button"
                 className={`icon-btn attach${!editable ? " disabled" : ""}`}
-                aria-label="添加图片或文件"
+                aria-label={t("composer.add")}
                 disabled={!editable}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => (session ? void pickAttachments(session.id) : void adoptLanding().then((id) => void (id && pickAttachments(id))))}
@@ -462,39 +434,25 @@ export function Composer() {
               choose(field, value);
             }}
           />
-          {!session && (
-            <Tip text={values.mode === "spec" ? "Plan 模式只出方案、不动手，做不了目标：先切回 Auto。" : "首条消息作为目标：模型一轮轮做下去，直到完成或需要你"} side="top">
-              <button
-                type="button"
-                className={`chip goal-toggle${landing.goal ? " on" : ""}`}
-                aria-pressed={!!landing.goal}
-                aria-label="目标"
-                disabled={landing.starting || values.mode === "spec"}
-                onClick={() => setLandingGoal(!landing.goal)}
-              >
-                <Target size={14} />
-              </button>
-            </Tip>
-          )}
           <span className="spacer" />
           <div className="bar-actions">
           {running ? (
             <>
               {hasContent && !session?.preparing &&
-                [otherHow(followUp), followUp].map((how) => (
-                  <Tip key={how} text={`${HOW[how].what}${how === followUp ? "（Enter）" : "（Ctrl+Enter）"}`} side="top">
-                    <button type="button" className={`send how${how === followUp ? "" : " alt"}`} onClick={() => session && send(session.id, how)} aria-label={HOW[how].label}>
-                      {HOW[how].label}
+                followUps.map((how) => (
+                  <Tip key={how} text={`${queueReason}${followUpText[how].what}${t("composer.shortcut", { shortcut: how === followUp ? "Enter" : "Ctrl+Enter" })}`} side="top">
+                    <button type="button" className={`send how${how === followUp ? "" : " alt"}`} onClick={() => session && send(session.id, how)} aria-label={followUpText[how].label}>
+                      {followUpText[how].label}
                     </button>
                   </Tip>
                 ))}
               <button type="button" className="send stop" onClick={() => session && stop(session.id)}>
-                <Square size={11} fill="currentColor" /> 停止
+                <Square size={11} fill="currentColor" /> {t("common.stop")}
               </button>
             </>
           ) : (
-            <button type="button" className="send" disabled={!canSend} onClick={() => (runTyped() ? undefined : session ? send(session.id) : void startSession())} aria-label="发送">
-              发送 <ArrowUp size={15} />
+            <button type="button" className="send" disabled={!canSend} onClick={() => (runTyped() ? undefined : session ? send(session.id) : void startSession())} aria-label={t("common.send")}>
+              {t("common.send")} <ArrowUp size={15} />
             </button>
           )}
           </div>
@@ -505,18 +463,21 @@ export function Composer() {
       {(!session || session.fusion || (dead && session) || (session?.handoff && !running) || onPlan) && (
         <div className={`hint${session?.handoff && !running ? " handoff" : ""}`}>
           {!session && <ProjectChip disabled={landing.starting} />}
-          {session?.fusion && <FusionBudget session={session} />}
           {session && dead ? (
             <span className="hint-text">
-              连接已断开 ·{" "}
+              {t("composer.offline")}{" "}
               <button type="button" className="linkbtn" onClick={() => reconnect(session.id)}>
-                重新连接
+                {t("common.reconnect")}
               </button>
             </span>
           ) : session?.handoff && !running ? (
             <span className="hint-text">
-              下一条消息会带上之前 {session.handoff.carried} 条对话的文字{session.handoff.truncated ? "（节选）" : ""}
-              {session.handoff.attachments ? `和 ${session.handoff.attachments} 个附件` : ""}，交给 {session.handoff.to}
+              {t("composer.handoff", {
+                count: session.handoff.carried,
+                excerpt: session.handoff.truncated ? t("composer.excerpt") : "",
+                attachments: session.handoff.attachments ? t("composer.attachment_count", { count: session.handoff.attachments }) : "",
+                target: session.handoff.to,
+              })}
             </span>
           ) : (
             <span className="hint-text" />

@@ -94,8 +94,8 @@ def test_a_saved_conversation_reads_back_as_it_was_typed_in_every_engine():
 def test_a_message_that_carried_an_earlier_conversation_and_notes_is_read_back_too():
     from core.prompt.input import split_handoff
     from core.prompt.handoff import build_handoff
-    from core.session.transcript import Transcript
-    from core.session.turn import TurnStatus
+    from core.session.view.transcript import Transcript
+    from core.session.turn.record import TurnStatus
 
     transcript = Transcript()
     turn = transcript.start_turn("earlier?")
@@ -324,7 +324,7 @@ def test_the_store_hands_over_the_notes_a_project_may_see_and_nothing_forgotten(
     )
 
 
-def test_the_memorys_hook_gives_the_notes_a_notice_and_their_ids(tmp_path):
+def test_the_memorys_hook_gives_the_notes_a_notice_and_their_ids(desktop_language, tmp_path):
     store = MemoryStore(tmp_path / "memory")
     proj = tmp_path / "proj"
     proj.mkdir()

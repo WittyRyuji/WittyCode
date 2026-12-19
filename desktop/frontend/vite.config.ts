@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { viteSingleFile } from "vite-plugin-singlefile";
+import { readBackendRegistry } from "./build/backend-sources.mjs";
 
 /** Inline the page and disallow network access; only the desktop partition can serve local video leases. */
 const CSP =
@@ -33,6 +34,7 @@ function selfContained(): Plugin {
 // `npm run build` writes one self-contained dist/index.html (scripts, styles, fonts and pictures inlined): it opens from
 // disk with no server and no network, which is also how the Electron renderer loads it (`npm run build:app`).
 export default defineConfig({
+  define: { __BACKEND_SOURCES__: JSON.stringify(readBackendRegistry()) },
   plugins: [react(), selfContained(), viteSingleFile()],
   build: {
     target: "chrome120",

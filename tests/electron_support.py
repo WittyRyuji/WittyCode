@@ -24,9 +24,10 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from desktop.assembly import Desktop
-from desktop.ui.errors import error_text
-from desktop.ui.electron_platform import ElectronPlatform
-from desktop.ui.service import MAX_FRAME, Service, write_frame
+from desktop.localization.messages import using_language
+from desktop.ui.service.errors import error_payload
+from desktop.ui.service.electron_platform import ElectronPlatform
+from desktop.ui.service.service import MAX_FRAME, Service, write_frame
 from tests.app_support import Plan, make_core, save_conversation
 from tests.ui_support import wait_for
 
@@ -105,7 +106,8 @@ class Rig:
         self.platform = core.platform
         core.emit = service.emit
         self._reader = asyncio.create_task(self._read(source))
-        self._service = asyncio.create_task(self._serve(service))
+        with using_language(core.settings):
+            self._service = asyncio.create_task(self._serve(service))
 
     async def _read(self, source: asyncio.StreamReader) -> None:
         try:
@@ -147,7 +149,7 @@ class Rig:
                 return await self.core.call(method, params)
 
             await service.serve_frames(
-                self._incoming.get, self.platform.with_media_reads(dispatch), error_text
+                self._incoming.get, self.platform.with_media_reads(dispatch), error_payload
             )
         finally:
             try:
@@ -321,6 +323,10 @@ class Rig:
             await self._call("Input.dispatchDragEvent", type=stage, x=x, y=y, data=data)
         return await self.js("window.testDropEffect")
 
+    async def disconnect_service(self) -> None:
+        await self._call("disconnectService")
+        await self.closed.wait()
+
     async def close_window(self) -> None:
         await self._call("close")
 
@@ -363,6 +369,9 @@ class Rig:
     async def reload(self) -> None:
         await self._call("reload")
         await self.ready()
+
+    async def reduced_motion(self, enabled: bool) -> None:
+        await self._call("reducedMotion", enabled=enabled)
 
     async def capture_png(self) -> bytes:
         return base64.b64decode(await self._call("capture"))
@@ -472,7 +481,11 @@ async def _launch(
     server = await asyncio.start_server(admit, "127.0.0.1", 0)
     try:
         port = server.sockets[0].getsockname()[1]
-        environment = {**os.environ, "WITTYCODE_TEST_RIG_NONCE": nonce}
+        environment = {
+            **os.environ,
+            "WITTYCODE_TEST_RIG_NONCE": nonce,
+            "WITTYCODE_TEST_PYTHON": sys.executable,
+        }
         # Chromium opens its log and cache before the JavaScript entry can switch profiles.
         environment.pop("ELECTRON_LOG_FILE", None)
         switches = [f"--user-data-dir={log.parent / 'electron'}", "--enable-logging=stderr"]

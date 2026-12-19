@@ -8,6 +8,7 @@
 # --------------------------------------------------------------------------
 """The launcher and its GUI interpreter must not fall back to a Python icon."""
 
+import json
 from pathlib import Path
 import struct
 from types import SimpleNamespace
@@ -159,8 +160,12 @@ def test_release_brands_only_the_copied_electron_executable(tmp_path, monkeypatc
     (runtime / "resources").mkdir(parents=True)
     (runtime / "electron.exe").write_bytes(b"Synthetic executable")
     (runtime / "resources/default_app.asar").touch()
-    (host / "build").mkdir()
-    (host / "build/entry.js").touch()
+    (host / "build/host").mkdir(parents=True)
+    (host / "build/host/entry.js").write_text("require('./errorLog');", encoding="utf-8")
+    (host / "build/unused.js").touch()
+    (host / "build/host/errorLog.js").write_text("// host logging fixture\n", encoding="utf-8")
+    (host / "build/tests").mkdir()
+    (host / "build/tests/window.js").touch()
     target = tmp_path / "release"
     monkeypatch.setattr(build_release, "ROOT", root)
     build_python = root / ".venv-build/Scripts/python.exe"
@@ -172,7 +177,13 @@ def test_release_brands_only_the_copied_electron_executable(tmp_path, monkeypatc
     build_release.copy_electron(target)
     assert (target / "WittyCode.ico").read_bytes() == ico.read_bytes()
     assert (target / "WittyCode.exe").read_bytes() == b"Synthetic executable"
-    assert (target / "resources/app/entry.js").is_file()
+    app = target / "resources/app"
+    entry = app / json.loads((app / "package.json").read_text(encoding="utf-8"))["main"]
+    assert entry == app / "host/entry.js"
+    assert entry.read_text(encoding="utf-8") == "require('./errorLog');"
+    assert (app / "host/errorLog.js").read_text(encoding="utf-8") == "// host logging fixture\n"
+    assert not (app / "unused.js").exists()
+    assert not (app / "tests").exists()
     assert not (target / "resources/default_app.asar").exists()
     assert calls == [
         (

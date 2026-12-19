@@ -7,7 +7,7 @@
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
 """The API providers' models inside the application, end to end: the real ``Desktop``, the real engine with the real agent loop and
-tools, and the real ``ApiBackend``, talking to servers on this machine. Nobody is signed in to ChatGPT: an API provider's
+tools, and the real ``ApiTransport``, talking to servers on this machine. Nobody is signed in to ChatGPT: an API provider's
 model needs its key and nothing else."""
 
 from __future__ import annotations
@@ -21,10 +21,10 @@ from typing import Any
 
 import pytest
 
-from desktop.ui.platform import AppError
-from core.provider.openai.http import HttpClient
-from core.provider.api.backend import ApiBackend
-from core.provider.api.store import ProviderStore
+from desktop.ui.service.errors import AppError
+from core.provider.common.http import HttpClient
+from core.provider.api.transport import ApiTransport
+from core.provider.api.account import ApiAccount
 from tests.app_support import make_core, ready_core, without_numbered_reply
 from tests.chatgpt_support import make_engine
 from tests.fakes import until
@@ -92,14 +92,14 @@ async def api_core(tmp_path: Path, api: FakeApi, *, key: str | None = "sk-test-1
         "maxContextLimit": 64_000,
     }
     path.write_text(json.dumps({"customModels": [{**base, **entry}]}), encoding="utf-8")
-    store = ProviderStore(
+    store = ApiAccount(
         models_file=path,
         sidecar=tmp_path / "providers.json",
         environ={"TEST_API_KEY": key} if key else {},
         registry_env=lambda: {},
     )
     no_proxy = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
-    engine = make_engine(tmp_path, None, signed_in=False, api=ApiBackend(store, http=no_proxy))
+    engine = make_engine(tmp_path, None, signed_in=False, api=ApiTransport(store, http=no_proxy))
     core, factory, events, platform, _ = await ready_core(
         tmp_path, chatgpt_engine=engine, providers=store
     )
@@ -154,13 +154,13 @@ def test_the_providers_models_are_in_the_list_for_the_own_loop_without_any_sign_
             ]
             assert (model["label"], model["engine"], model["window"], model["defaultEffort"]) == (
                 "Deep",
-                "chatgpt",
+                "wittyharness",
                 64_000,
                 "medium",
             )
             assert (
-                core.catalog.target(model["id"]).engine == "chatgpt"
-                and core.catalog.engine_of(model["id"]) == "chatgpt"
+                core.catalog.target(model["id"]).engine == "wittyharness"
+                and core.catalog.engine_of(model["id"]) == "wittyharness"
             )
             assert not [m for m in events.last("models")["models"] if m["source"] == "chatgpt"], (
                 "no ChatGPT plan models: nobody is signed in"
@@ -181,7 +181,7 @@ def test_a_conversation_with_an_api_model_is_asked_at_the_provider(tmp_path, num
             core, _, events, _, _ = await api_core(tmp_path, api)
             await core.call("settings.set", {"key": "numberedReply", "value": numbered_reply})
             cid = await new_session(core, events, tmp_path, api_model_id(events))
-            assert meta(events, cid)["engine"] == "chatgpt"
+            assert meta(events, cid)["engine"] == "wittyharness"
             await core.call("session.send", {"id": cid, "text": "what is 2+2"})
             await until(
                 lambda: meta(events, cid).get("mark") == "ready"
@@ -249,13 +249,12 @@ def test_an_api_question_names_the_api_model_as_its_asker(tmp_path):
             try:
                 cid = await new_session(core, events, tmp_path, api_model_id(events))
                 await core.call("session.send", {"id": cid, "text": "先确认方案"})
-                controller = core.sessions[cid].controller
-                await until(lambda: controller.transcript.pending_prompts())
-                (prompt,) = controller.transcript.pending_prompts()
-                assert prompt.who == "API 模型"
+                await until(lambda: meta(events, cid).get("mark") == "attention")
+                (prompt,) = events.visible_turns(cid)[-1]["prompts"]
+                assert (prompt["source"], prompt["who"]) == ("api", "API 模型")
                 assert await core.call(
                     "session.answerQuestion",
-                    {"id": cid, "promptId": prompt.id, "answers": ["先测试"]},
+                    {"id": cid, "promptId": prompt["id"], "answers": ["先测试"]},
                 ) == {"ok": True}
                 await until(
                     lambda: meta(events, cid).get("mark") == "ready"
@@ -394,7 +393,7 @@ def test_the_conversation_is_in_the_sidebar_even_when_the_chatgpt_plan_is_switch
             await core.call("session.close", {"id": cid})
             await core.listings.reload(str((tmp_path / "proj").resolve()))
             rows = core.sidebar.saved_for(tmp_path / "proj")
-            assert [row.engine for row in rows] == ["chatgpt"], (
+            assert [row.engine for row in rows] == ["wittyharness"], (
                 "the saved conversation is listed: it belongs to the own loop, not to the plan"
             )
             model = api_model_id(events)
@@ -415,7 +414,7 @@ def test_an_imported_conversation_goes_on_with_a_plan_model_never_with_an_api_on
         with FakeApi() as api:
             core, _, events, _, _ = await api_core(tmp_path, api)
             core.settings.default_model = api_model_id(events)
-            from desktop.ui.import_panel import import_defaults
+            from desktop.ui.panel.import_panel import import_defaults
 
             assert import_defaults(core.catalog, core.settings)["model"] == "", (
                 "the text of another app is not sent to an API provider that happens to be the default"

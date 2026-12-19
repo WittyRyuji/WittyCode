@@ -18,11 +18,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from desktop.ui.platform import AppError
-from desktop.ui.cache import Cache
-from core.provider.acp.session_options import SessionOptions
-from core.provider.acp.errors import DevinError
-from core.provider.acp.models import DevinModel
+from desktop.ui.service.errors import AppError
+from desktop.ui.page.cache import Cache
+from core.provider.acp.options import SessionOptions
+from core.provider.acp.errors import ACPError
+from core.provider.devin.models import DevinModel
 from core.session.state import SessionState
 from tests.app_support import make_core, ready_core, without_numbered_reply
 from tests.devin_support import make_engine
@@ -130,7 +130,7 @@ def test_startup_refreshes_devin_even_with_a_warm_model_cache(tmp_path):
             engine.account_service.account()
         )  # warm credentials too, so the account check does not invalidate the old list
         account = engine.account_service.account = AsyncMock(wraps=engine.account_service.account)
-        engine._models = [DevinModel("swe-2-high", "SWE-2")]
+        engine.models._models = [DevinModel("swe-2-high", "SWE-2")]
         cache = Cache(tmp_path / "catalog-cache")
         cache.save_index(
             {"models": [{"id": "devin:swe-2-high", "label": "SWE-2", "source": "devin"}]}
@@ -193,12 +193,11 @@ def test_without_the_engine_the_account_is_missing_and_nothing_else_changes(tmp_
         init = await core.call("app.init")
         assert init["devin"] == {"cli": "missing", "auth": "signed-out", "enabled": True}
         assert not [m for m in events.last("models")["models"] if m["source"] == "devin"]
-        try:
+        with pytest.raises(ACPError) as failed:
             await core.call("devin.login")
-        except Exception as error:
-            assert "没有找到 Devin" in str(error)
-        else:
-            raise AssertionError("signing in without a CLI must say so")
+        error = failed.value
+        assert (error.reason, error.backend, error.sent) == ("acp.cli.missing", "devin", "no")
+        assert error.code == 503
         await core.shutdown()
 
     run(scenario())
@@ -256,7 +255,7 @@ def test_the_program_path_is_a_setting_that_makes_the_engine_look_again(tmp_path
             and core.settings.devin_path == "D:\\tools\\devin.exe"
         )
         await until(
-            lambda: harness.engine._models is None
+            lambda: harness.engine.models._models is None
         )  # (what was read from the old program is dropped)
         assert events.last("settings")["settings"]["devinPath"] == "D:\\tools\\devin.exe"
         await core.shutdown()
@@ -280,10 +279,10 @@ def test_a_devin_startup_failure_after_allocation_leaves_no_project_row(tmp_path
 
             async def rejected(options, client, sid, *args):
                 allocated.append(sid)
-                raise DevinError("demo configuration failure")
+                raise ACPError("acp.session.model_unconfirmed", backend="devin", sent="no")
 
             monkeypatch.setattr(SessionOptions, "configure", rejected)
-            with pytest.raises(AppError, match="demo configuration failure"):
+            with pytest.raises(AppError, match="未确认原模型"):
                 await core.call(
                     "session.new", {"projectId": project, "modelId": "devin:swe-2-high"}
                 )
@@ -302,6 +301,42 @@ def test_a_devin_startup_failure_after_allocation_leaves_no_project_row(tmp_path
     run(scenario())
 
 
+@pytest.mark.parametrize("prompt, restored", [("[reject]", True), ("[fail]", False)])
+def test_attachment_returns_only_on_confirmed_native_rejection(tmp_path, prompt, restored):
+    import base64
+    from tests.support import tiny_png
+
+    async def scenario():
+        core, _, events, harness = await devin_core(tmp_path)
+        try:
+            cid = await new_devin(core, events, tmp_path)
+            controller = core.sessions[cid].controller
+            await core.call(
+                "attachments.add",
+                {
+                    "id": cid,
+                    "files": [{"name": "shot.png", "data": base64.b64encode(tiny_png()).decode()}],
+                },
+            )
+            await core.call("session.send", {"id": cid, "text": prompt})
+            await controller.execution.wait()
+            await until(lambda: not core.sessions[cid].queue.ran)
+            assert controller.history_ready is not restored
+            assert [event["text"] for event in events.of("restore")] == (
+                [prompt] if restored else []
+            )
+            sent = [
+                row
+                for row in harness.requests("session/prompt")
+                if row["sessionId"] == controller.session_id
+            ]
+            assert len(sent) == 1 and any(block["type"] == "image" for block in sent[0]["prompt"])
+        finally:
+            await core.shutdown()
+
+    run(scenario())
+
+
 def test_a_rejected_devin_prompt_keeps_a_draft_until_retry_succeeds(tmp_path):
     async def scenario():
         core, _, events, harness = await devin_core(tmp_path)
@@ -310,9 +345,9 @@ def test_a_rejected_devin_prompt_keeps_a_draft_until_retry_succeeds(tmp_path):
             cid = await new_devin(core, events, tmp_path)
             native = core.sessions[cid].controller.session_id
             assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == []
-            await core.call("session.send", {"id": cid, "text": "[fail]"})
+            await core.call("session.send", {"id": cid, "text": "[reject]"})
             await until(lambda: events.of("restore"))
-            assert events.last("restore")["text"] == "[fail]"
+            assert events.last("restore")["text"] == "[reject]"
             await core.call("project.refresh", {"id": project})
             assert (
                 not await harness.engine.list_sessions(project)
@@ -348,9 +383,9 @@ def test_old_devin_keeps_only_confirmed_new_rows_after_close_and_restart(tmp_pat
             await core.call("session.close", {"id": blank})
             rejected = await new_devin(core, events, tmp_path)
             rejected_native = core.sessions[rejected].controller.session_id
-            await core.call("session.send", {"id": rejected, "text": "[fail]"})
+            await core.call("session.send", {"id": rejected, "text": "[reject]"})
             await until(lambda: events.of("restore"))
-            assert events.last("restore")["text"] == "[fail]"
+            assert events.last("restore")["text"] == "[reject]"
             await core.call("session.close", {"id": rejected})
             good = await new_devin(core, events, tmp_path)
             controller = core.sessions[good].controller
@@ -811,7 +846,7 @@ def test_a_chatgpt_plan_conversation_moves_to_devin_with_its_earlier_text_and_ba
         plan.script(say("It is four."), say("what is 2+2: It is four."))
         cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
         await until(lambda: meta(events, cid).get("mark") == "ready")
-        assert core.sessions[cid].engine == "chatgpt"
+        assert core.sessions[cid].engine == "wittyharness"
         await core.call("session.send", {"id": cid, "text": "what is 2+2"})
         await until(
             lambda: core.sessions[cid].controller.state is SessionState.READY
@@ -820,7 +855,7 @@ def test_a_chatgpt_plan_conversation_moves_to_devin_with_its_earlier_text_and_ba
         result = await core.call(
             "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
         )
-        assert result == {"ok": True} and core.sessions[cid].engine == "chatgpt"
+        assert result == {"ok": True} and core.sessions[cid].engine == "wittyharness"
         assert len(plan.requests) == 1, "selection does not request a summary"
         await core.call("session.send", {"id": cid, "text": "and 3+3?"})
         await until(
@@ -847,7 +882,7 @@ def test_a_chatgpt_plan_conversation_moves_to_devin_with_its_earlier_text_and_ba
         assert core.sessions[cid].controller.transcript.turns[-1].status.value == "done", (
             "closing the source must not cancel the destination's first turn"
         )
-        assert core.sessions[cid].engine == "chatgpt"
+        assert core.sessions[cid].engine == "wittyharness"
         await core.shutdown()
 
     run(scenario())

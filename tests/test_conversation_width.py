@@ -12,7 +12,7 @@ import asyncio
 
 import pytest
 
-from desktop.ui.platform import AppError
+from desktop.ui.service.errors import AppError
 from desktop.setting.profile import settings_from_dict, settings_to_dict
 from tests.app_support import ready_core
 

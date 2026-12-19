@@ -17,7 +17,9 @@ from types import SimpleNamespace
 import pytest
 
 from core.provider.inference import Finished, Shape, Started, TextDone
-from core.fusion import title
+from core.session.harness_engine import ModelSessionEngine
+from core.harness import title
+from core.harness.title import TITLE_ATTEMPT as ATTEMPT
 
 
 def test_legacy_title_offer_is_bound_to_its_original_retained_row(monkeypatch):
@@ -37,22 +39,20 @@ def test_factory_title_discards_result_if_credential_changes(monkeypatch, change
         model = "factory:demo"
         factory = SimpleNamespace(settings=SimpleNamespace(factory_path="demo-factory.exe"))
         saved = SimpleNamespace(origin={}, title="Before request", requests=[], fusion={})
-        fusion = SimpleNamespace(
-            registry=SimpleNamespace(policy=SimpleNamespace(max_tokens=0)),
-            budget=SimpleNamespace(check=lambda _: None),
-        )
         writes, notices = [], []
         controller = SimpleNamespace(
-            manager=SimpleNamespace(factory=factory, shape=Shape()),
+            manager=SimpleNamespace(
+                factory=factory, shape=Shape(), prepare_request=ModelSessionEngine.prepare_request
+            ),
             model=model,
             saved=saved,
-            _close_requested=False,
-            active_team=fusion,
+            close_requested=False,
+            active_team=SimpleNamespace(),
             paused_team=None,
             history_ready=True,
-            _summary_effort=lambda: None,
+            summary_effort=lambda: None,
             checkpoints=SimpleNamespace(now=lambda **_: writes.append(saved.title) or True),
-            _notify=notices.append,
+            notify=notices.append,
         )
         initial = "fixture-" + "first"
         monkeypatch.setenv("FACTORY_API_KEY", initial)
@@ -62,7 +62,7 @@ def test_factory_title_discards_result_if_credential_changes(monkeypatch, change
         with pytest.raises(TypeError, match="cannot be serialized"):
             pickle.dumps(accepted[-1])
 
-        def channel(host, chosen, *, before_prompt):
+        def channel(host, chosen, *, before_prompt, native):
             assert host is controller and chosen == model
 
             async def stream(request):
@@ -86,7 +86,7 @@ def test_factory_title_discards_result_if_credential_changes(monkeypatch, change
         )
         assert writes == ["Before request", expected or "Before request"]
         assert notices == (["fusion_title"] if expected else [])
-        assert saved.origin == {title.ATTEMPT: "attempted"}
+        assert saved.origin == {ATTEMPT: "attempted"}
         assert saved.requests == [{"kind": "title", "model": model, "usage": None}]
 
     asyncio.run(go())

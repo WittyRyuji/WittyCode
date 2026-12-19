@@ -10,9 +10,12 @@ import asyncio
 
 import pytest
 
-from core.provider.inference import Finished, ItemDone, TextDelta, Usage
-from core.provider.openai.errors import ChatGPTError, RequestNotSent, request_refused
-from core.session import turn_lifetime
+from core.provider.inference import Finished, ItemDone, Started, TextDelta, Usage
+from core.harness.side_stream import request as side_request
+from core.harness.errors import WittyHarnessError
+from core.provider.common.http import response_failure
+from core.provider.errors import request_refused
+from core.session.turn import lifetime as turn_lifetime
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, http_error
 
@@ -20,20 +23,37 @@ from tests.fake_responses import FakeResponses, http_error
 @pytest.mark.parametrize(
     ("error", "refused"),
     [
-        (RequestNotSent("could not construct request", code="api"), True),
-        (ChatGPTError("could not decode reply", code="api"), False),
+        (WittyHarnessError("api.setup.config", sent="no"), True),
+        (response_failure("could not decode reply", code="api"), False),
         (ValueError("malformed response"), False),
         (
-            ChatGPTError(
+            response_failure(
                 "account lookup unavailable", code="subscription_sharing_user_unavailable"
             ),
             False,
         ),
-        (ChatGPTError("gateway timed out", status=504), False),
+        (response_failure("gateway timed out", status=504), False),
+        (WittyHarnessError("harness.request.invalid", detail={"status": 400}), False),
+        (response_failure("invalid", code="invalid_request_error"), True),
+        (response_failure("foreign", code="subscription_sharing_invalid_user"), False),
     ],
 )
 def test_only_proven_rejection_allows_draft_rollback(error, refused):
     assert request_refused(error, started=False) is refused
+
+
+@pytest.mark.parametrize(
+    "events,sent", [([], "unknown"), ([Started()], "yes"), ([Finished(None)], "yes")]
+)
+def test_incomplete_side_request_reports_only_observed_delivery(events, sent):
+    async def stream(body):
+        for event in events:
+            yield event
+
+    body = {"tool_choice": {"type": "function", "name": "summary"}}
+    with pytest.raises(WittyHarnessError) as caught:
+        asyncio.run(side_request(stream, body))
+    assert caught.value.sent == sent and caught.value.reason == "harness.request.failed"
 
 
 @pytest.mark.parametrize("refused", [False, True], ids=["silent-eof", "http-refusal"])
@@ -60,6 +80,39 @@ def test_single_submission_keeps_uncertainty_but_retracts_a_refused_first_prompt
     asyncio.run(run())
 
 
+@pytest.mark.parametrize(
+    "error,reason",
+    [(RuntimeError, "harness.loop.internal"), (ValueError, "harness.stream.delivery")],
+)
+def test_unexpected_decoder_failure_keeps_the_receipt_without_exposing_wire_data(
+    tmp_path, error, reason
+):
+    from desktop.localization.messages import message
+
+    requests = []
+
+    async def stream(request):
+        requests.append(request)
+        yield Started()
+        raise error("private reply fragment")
+
+    async def run():
+        engine = make_engine(tmp_path, None)
+        engine.stream = stream
+        session = await engine.open_new(tmp_path / "project", model="gpt-6-luna")
+        try:
+            assert session.send_prompt("submitted")
+            await finish_turn(session)
+            stored = engine.sessions.load(session.session_id)
+            assert len(requests) == 1
+            assert stored.turns[-1].error == message(f"error.{reason}")
+            assert "private reply fragment" not in str(session.transcript.turns) + str(stored)
+        finally:
+            await engine.close_all()
+
+    asyncio.run(run())
+
+
 def test_local_binding_veto_never_marks_the_first_message_as_submitted(tmp_path, monkeypatch):
     async def run():
         with FakeResponses() as peer:
@@ -69,7 +122,7 @@ def test_local_binding_veto_never_marks_the_first_message_as_submitted(tmp_path,
             def veto():
                 raise ValueError("binding changed before submission")
 
-            monkeypatch.setattr(session, "_check_fusion_title_source", veto)
+            monkeypatch.setattr(session, "check_fusion_title_source", veto)
             try:
                 assert session.send_prompt("inspect the sample")
                 await finish_turn(session)
